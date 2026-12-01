@@ -2,6 +2,7 @@
 	import BellMinus from "$icon/bell-minus";
 	import BellPlus from "$icon/bell-plus";
 	import TriangleAlert from "$icon/triangle-alert";
+	import type { Public } from "#lib/api/public.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import {
@@ -16,14 +17,14 @@
 	import { resetFailureSoon } from "#lib/optimistic.svelte.ts";
 
 	interface Props {
-		entityUri: string;
+		entity: Public<{ uri: string }>;
 		bobbinUrl?: string;
 		variant?: "button" | "block" | "menuitem";
 		// true for the ticket's author and the repo's owner, who get notices without a subscription record
 		notifiedByDefault?: boolean;
 	}
 
-	let { entityUri, bobbinUrl, variant = "button", notifiedByDefault = false }: Props = $props();
+	let { entity, bobbinUrl, variant = "button", notifiedByDefault = false }: Props = $props();
 
 	const auth = getAuth();
 
@@ -44,7 +45,7 @@
 		let cancelled = false;
 		known = false;
 		error = null;
-		getEntitySubscription(createBobbinClient({ serviceUrl: bobbinUrl }), did, entityUri)
+		getEntitySubscription(createBobbinClient({ serviceUrl: bobbinUrl }), did, entity.uri)
 			.then((found) => {
 				if (cancelled) return;
 				rkey = found?.rkey ?? null;
@@ -66,7 +67,7 @@
 	$effect(() => {
 		const onSubscribed = (event: Event) => {
 			const detail = (event as CustomEvent<{ entityUri: string; rkey: string }>).detail;
-			if (detail.entityUri !== entityUri) return;
+			if (detail.entityUri !== entity.uri) return;
 			subscribed = true;
 			rkey = detail.rkey;
 		};
@@ -91,7 +92,7 @@
 		subscribed = !wasSubscribed;
 		try {
 			const ctx = createBobbinClient({ serviceUrl: bobbinUrl });
-			rkey = await setEntitySubscribed(agent, ctx, did, entityUri, !wasSubscribed);
+			rkey = await setEntitySubscribed(agent, ctx, did, entity, !wasSubscribed);
 		} catch {
 			subscribed = wasSubscribed;
 			rkey = wasRkey;

@@ -1,53 +1,15 @@
 mod common;
 
 use std::collections::BTreeSet;
-use std::io::Write;
 use std::path::Path;
-use std::process::Stdio;
 use std::sync::Arc;
 
-use bytes::Bytes;
-use common::Edge;
+use common::{Edge, extract_pack, fetch_body, git, index_pack, object_set};
 use http::Method;
 use knot_edge::RequiresFullHandshake;
 use knot_git::Layout;
 use knot_pack::{RepoLookup, RepoResolver, RepoTarget};
 use knot_types::{ObjectFormat, RepoDid};
-
-const PINNED_DATE: &str = "2026-06-20T12:00:00+00:00";
-
-fn git(cwd: &Path, args: &[&str]) -> String {
-    let out = knot_fixtures::command(cwd)
-        .args(args)
-        .env("GIT_AUTHOR_DATE", PINNED_DATE)
-        .env("GIT_COMMITTER_DATE", PINNED_DATE)
-        .output()
-        .expect("git runs");
-    assert!(
-        out.status.success(),
-        "git {args:?} failed: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    String::from_utf8(out.stdout)
-        .expect("git stdout is utf-8")
-        .trim()
-        .to_string()
-}
-
-fn object_set(dir: &Path) -> BTreeSet<String> {
-    git(
-        dir,
-        &[
-            "cat-file",
-            "--batch-all-objects",
-            "--batch-check=%(objectname)",
-        ],
-    )
-    .lines()
-    .map(|line| line.trim().to_string())
-    .filter(|line| !line.is_empty())
-    .collect()
-}
 
 fn seed_bare(work: &Path, bare: &Path, format: ObjectFormat) -> String {
     let fmt = format!("--object-format={}", format.capability());
@@ -70,66 +32,13 @@ fn init(dir: &Path, format: ObjectFormat) {
     git(dir, &["init", &fmt, "-q", dir.to_str().unwrap()]);
 }
 
-fn index_pack(repo: &Path, pack: &[u8]) {
-    let mut child = knot_fixtures::command(repo)
-        .args(["index-pack", "--stdin", "--fix-thin"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn index-pack");
-    child.stdin.take().unwrap().write_all(pack).unwrap();
-    let output = child.wait_with_output().unwrap();
-    assert!(
-        output.status.success(),
-        "index-pack failed: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-}
-
-fn fetch_body(tip: &str) -> Bytes {
-    let mut body = Vec::new();
-    body.extend_from_slice(&common::pkt(b"command=fetch\n"));
-    body.extend_from_slice(&common::pkt(b"agent=knot/0\n"));
-    body.extend_from_slice(b"0001");
-    body.extend_from_slice(&common::pkt(b"no-progress\n"));
-    body.extend_from_slice(&common::pkt(b"ofs-delta\n"));
-    body.extend_from_slice(&common::pkt(format!("want {tip}\n").as_bytes()));
-    body.extend_from_slice(&common::pkt(b"done\n"));
-    body.extend_from_slice(b"0000");
-    Bytes::from(body)
-}
-
-fn extract_pack(response: &[u8]) -> Vec<u8> {
-    let mut channel = Vec::new();
-    let mut pos = 0usize;
-    while pos + 4 <= response.len() {
-        let len = std::str::from_utf8(&response[pos..pos + 4])
-            .ok()
-            .and_then(|hex| usize::from_str_radix(hex, 16).ok())
-            .unwrap_or(0);
-        pos += 4;
-        if len < 4 {
-            continue;
-        }
-        let end = (pos + len - 4).min(response.len());
-        let payload = &response[pos..end];
-        pos = end;
-        if payload.first() == Some(&1) {
-            channel.extend_from_slice(&payload[1..]);
-        }
-    }
-    match channel.windows(4).position(|window| window == b"PACK") {
-        Some(start) => channel.split_off(start),
-        None => channel,
-    }
-}
-
 fn serve_dids() -> Arc<dyn RepoResolver> {
-    Arc::new(|target: &RepoTarget| match target {
-        RepoTarget::Did(did) => RepoLookup::Hosted(did.clone()),
-        RepoTarget::OwnerPath(_, _) => RepoLookup::Unhosted,
-    })
+    Arc::new(
+        |target: &RepoTarget, _viewer: &knot_acl::Viewer| match target {
+            RepoTarget::Did(did) => RepoLookup::Hosted(knot_acl::ReadGrant::internal(did.clone())),
+            RepoTarget::OwnerPath(_, _) => RepoLookup::Unhosted,
+        },
+    )
 }
 
 async fn clone_over_h3(edge: &Edge, did: &RepoDid, tip: &str) -> Vec<u8> {
@@ -195,7 +104,7 @@ async fn cloned_set(
         let (write_routes, advertisement) = knot_pack::edge_routes(knot_pack::EdgeConfig {
             pack_slots: knot_resource::PackSlots::new(4),
             ..knot_pack::EdgeConfig::serving(
-                layout.clone(),
+                knot_acl::Repos::new(layout.clone()),
                 serve_dids(),
                 Arc::new(knot_runtime::SystemClock),
             )

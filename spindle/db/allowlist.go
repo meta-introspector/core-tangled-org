@@ -95,3 +95,7 @@ func (d *DB) Gate(srv *config.Server, repoDid syntax.DID) (RepoGate, error) {
 	enrolled := srv.OpenAdmission() || srv.IsAdmin(owner) || listed
 	return RepoGate{Served: true, Banned: banned, Paused: !banned && !enrolled}, nil
 }
+
+func (d *DB) AddToAllowlist(did syntax.DID) error      { return AddToAllowlist(d, did) }
+func (d *DB) RemoveFromAllowlist(did syntax.DID) error { return RemoveFromAllowlist(d, did) }
+func (d *DB) ListAllowlist() ([]syntax.DID, error)     { return ListAllowlist(d) }

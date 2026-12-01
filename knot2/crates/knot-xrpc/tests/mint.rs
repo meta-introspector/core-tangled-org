@@ -6,9 +6,14 @@ use http::StatusCode;
 
 use knot_atproto::ServiceJwt;
 use knot_types::service_auth::{PublicKey, parse_jwt, verify_signature};
-use knot_types::{AccountDid, DidService, Nsid, RepoDid, RepoName, ServiceDid, UnixSeconds};
+use knot_types::{
+    AccountDid, DidService, Indexers, Nsid, RepoDid, RepoName, ServiceDid, UnixSeconds, Visibility,
+};
 
-use common::{World, empty_repo, owner, post_as, post_authed};
+use common::{
+    World, asked_as_missing, bobbin, declared, empty_repo, name_spindle, owner, post_as,
+    post_authed, world_declaring,
+};
 
 fn mint_method() -> Nsid {
     Nsid::new_owned("org.tangled.repo.mintToken").expect("the mint method NSID parses")
@@ -30,15 +35,15 @@ fn spindle() -> DidService {
     DidService::new_owned("did:web:spindle.test").expect("the spindle fixture DID parses")
 }
 
-fn secret_method() -> Nsid {
-    Nsid::new_owned("org.tangled.secret.addSecret").expect("the secret method NSID parses")
+fn other_method() -> Nsid {
+    Nsid::new_owned("org.tangled.ci.example").expect("the unrelated NSID parses")
 }
 
 fn mint_body(repo: &RepoDid, exp: i64) -> serde_json::Value {
     serde_json::json!({
         "repo": repo,
         "aud": spindle(),
-        "lxm": secret_method(),
+        "lxm": other_method(),
         "exp": exp,
     })
 }
@@ -100,7 +105,7 @@ async fn owner_mint_should_be_signed_by_knot_key_for_repo() {
     let claims = claims_of(&token);
     assert_eq!(claims["iss"], repo.as_str());
     assert_eq!(claims["aud"], spindle().as_str());
-    assert_eq!(claims["lxm"], secret_method().as_str());
+    assert_eq!(claims["lxm"], other_method().as_str());
     assert_eq!(claims["iat"], 1_000);
     assert_eq!(claims["exp"], 1_030);
     assert_eq!(claims["act"]["sub"], owner().as_str());
@@ -151,16 +156,14 @@ async fn freshly_revoked_collaborator_must_not_be_able_to_mint() {
 }
 
 #[tokio::test]
-async fn out_of_bounds_exp_should_be_refused() {
+async fn an_exp_already_past_is_refused() {
     let world = World::new();
     let (repo, _bare, _work) = empty_repo(&world, &RepoName::new("kelp").unwrap());
 
-    for (exp, want) in [(999, "future"), (1_100, "60")] {
-        let (status, response) = mint_as(&world, &repo, &owner(), exp);
-        assert_eq!(status, StatusCode::BAD_REQUEST, "{response}");
-        let message = response["message"].as_str().unwrap_or_default();
-        assert!(message.contains(want), "exp {exp}: {message}");
-    }
+    let (status, response) = mint_as(&world, &repo, &owner(), 999);
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{response}");
+    let message = response["message"].as_str().unwrap_or_default();
+    assert!(message.contains("future"), "{message}");
 }
 
 #[tokio::test]
@@ -203,7 +206,7 @@ async fn mint_for_unhosted_repo_should_return_404() {
     let body = serde_json::json!({
         "repo": foreign_repo(),
         "aud": spindle(),
-        "lxm": secret_method(),
+        "lxm": other_method(),
         "exp": 1_030,
     });
     let (status, response) = futures::executor::block_on(post_as(
@@ -214,4 +217,255 @@ async fn mint_for_unhosted_repo_should_return_404() {
         body,
     ));
     assert_eq!(status, StatusCode::NOT_FOUND, "{response}");
+}
+
+const SPINDLE_READS: [&str; 5] = [
+    "org.tangled.ci.getPipeline",
+    "org.tangled.ci.getWorkflowDefinition",
+    "org.tangled.ci.listWorkflowDefinitions",
+    "org.tangled.ci.queryPipelines",
+    "org.tangled.ci.subscribePipelineLogs",
+];
+const SPINDLE_PUSH_METHODS: [&str; 13] = [
+    "org.tangled.ci.approvePipeline",
+    "org.tangled.ci.cancelPipeline",
+    "org.tangled.ci.retryPipeline",
+    "org.tangled.event.notifyEvent",
+    "org.tangled.secret.addSecret",
+    "org.tangled.secret.listSecrets",
+    "org.tangled.secret.removeSecret",
+    "org.tangled.webhook.createWebhook",
+    "org.tangled.webhook.deleteWebhook",
+    "org.tangled.webhook.listWebhookDeliveries",
+    "org.tangled.webhook.listWebhooks",
+    "org.tangled.webhook.retryWebhookDelivery",
+    "org.tangled.webhook.updateWebhook",
+];
+const GET_PIPELINE: &str = "org.tangled.ci.getPipeline";
+const DESCRIBE_REPO: &str = "com.atproto.repo.describeRepo";
+const CI_READER: &str = "did:web:ci-reader.test";
+
+fn spindle_account() -> AccountDid {
+    AccountDid::new(spindle().as_str()).expect("the spindle fixture is an account DID")
+}
+
+fn mint_for(
+    world: &World,
+    repo: &RepoDid,
+    actor: &AccountDid,
+    aud: &DidService,
+    lxm: &str,
+) -> (StatusCode, serde_json::Value) {
+    mint_for_exp(world, repo, actor, aud, lxm, 1_030)
+}
+
+fn mint_for_exp(
+    world: &World,
+    repo: &RepoDid,
+    actor: &AccountDid,
+    aud: &DidService,
+    lxm: &str,
+    exp: i64,
+) -> (StatusCode, serde_json::Value) {
+    let body = serde_json::json!({ "repo": repo, "aud": aud, "lxm": lxm, "exp": exp });
+    futures::executor::block_on(post_as(
+        world,
+        &mint_method(),
+        actor,
+        &ServiceDid::new(repo.as_str()).unwrap(),
+        body,
+    ))
+}
+
+fn read_repo(world: &World, name: &str, visibility: Visibility) -> RepoDid {
+    let repo = world.fixture_repo(name, visibility);
+    name_spindle(world, &repo, Some(&spindle_account()));
+    repo
+}
+
+fn lease_bobbin(world: &World, repo: &RepoDid) {
+    let indexer = ServiceDid::from(bobbin());
+    world
+        .state
+        .index
+        .refresh_lease(repo, &indexer, world.state.now());
+}
+
+#[tokio::test]
+async fn an_account_that_cant_push_mints_every_spindle_read_for_a_public_repo() {
+    let world = World::new();
+    let repo = read_repo(&world, "open", Visibility::Public);
+
+    for lxm in SPINDLE_READS {
+        let (status, response) = mint_for(&world, &repo, &stranger(), &spindle(), lxm);
+        assert_eq!(status, StatusCode::OK, "{lxm}: {response}");
+        let claims = claims_of(&token_in(&response));
+        assert_eq!(claims["lxm"], lxm);
+        assert_eq!(claims["aud"], spindle().as_str());
+        assert_eq!(claims["act"]["sub"], stranger().as_str());
+    }
+}
+
+#[tokio::test]
+async fn an_exp_past_the_knots_ceiling_is_signed_at_the_ceiling() {
+    let world = World::new();
+    let repo = read_repo(&world, "hidden", Visibility::Private);
+    let actor = collaborator();
+    world.add_collaborator(&repo, &actor, &owner(), UnixSeconds::new(1_000));
+
+    let browser_now = 1_006;
+    let (status, response) = mint_for_exp(
+        &world,
+        &repo,
+        &actor,
+        &spindle(),
+        GET_PIPELINE,
+        browser_now + 55,
+    );
+    assert_eq!(status, StatusCode::OK, "{response}");
+    let token = token_in(&response);
+    let signer = world.state.secrets.signer(&world.state.knot_did).unwrap();
+    let key = PublicKey::from_k256_bytes(knot_runtime::Signer::public_key(&signer).as_bytes())
+        .expect("The knot key converts to a verifying key.");
+    verify_signature(&parse_jwt(token.as_str()).unwrap(), &key)
+        .expect("This repo token verifies under the knot's key.");
+    let claims = claims_of(&token);
+    assert_eq!(claims["iat"], 1_000);
+    assert_eq!(claims["exp"], 1_060);
+}
+
+#[tokio::test]
+async fn a_stranger_minting_a_spindle_read_for_a_private_repo_gets_the_missing_answer() {
+    let world = World::new();
+    let hidden = read_repo(&world, "hidden", Visibility::Private);
+
+    let answer = asked_as_missing(
+        &hidden,
+        async |repo| mint_for(&world, repo, &stranger(), &spindle(), GET_PIPELINE),
+        "a stranger's read mint",
+    )
+    .await;
+    assert_eq!(answer.0, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn a_listed_indexer_mints_a_spindle_read_only_while_it_holds_a_lease() {
+    let world = World::declaring(
+        Indexers::new(vec![
+            declared(bobbin().as_str(), &[DESCRIBE_REPO]),
+            declared(CI_READER, &[GET_PIPELINE]),
+        ])
+        .unwrap(),
+    );
+    let hidden = read_repo(&world, "hidden", Visibility::Private);
+    world.list_default_indexers(&hidden);
+    let ci_reader = AccountDid::new(CI_READER).unwrap();
+
+    let before = asked_as_missing(
+        &hidden,
+        async |repo| mint_for(&world, repo, &ci_reader, &spindle(), GET_PIPELINE),
+        "an indexer with no lease",
+    )
+    .await;
+    assert_eq!(before.0, StatusCode::NOT_FOUND);
+
+    let now = world.state.now();
+    world
+        .state
+        .index
+        .refresh_lease(&hidden, &ServiceDid::from(&ci_reader), now);
+    let (status, response) = mint_for(&world, &hidden, &ci_reader, &spindle(), GET_PIPELINE);
+    assert_eq!(status, StatusCode::OK, "{response}");
+    assert_eq!(
+        claims_of(&token_in(&response))["act"]["sub"],
+        ci_reader.as_str()
+    );
+}
+
+#[tokio::test]
+async fn a_leased_indexer_mints_no_spindle_read_its_methods_dont_name() {
+    let world = world_declaring(&[DESCRIBE_REPO]);
+    let hidden = read_repo(&world, "hidden", Visibility::Private);
+    world.list_default_indexers(&hidden);
+    lease_bobbin(&world, &hidden);
+
+    let (status, response) = mint_for(&world, &hidden, &bobbin(), &spindle(), GET_PIPELINE);
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{response}");
+}
+
+#[tokio::test]
+async fn an_indexer_the_repo_doesnt_list_gets_no_lease_through_a_mint() {
+    let world = world_declaring(&[DESCRIBE_REPO]);
+    let hidden = read_repo(&world, "hidden", Visibility::Private);
+    lease_bobbin(&world, &hidden);
+
+    let answer = asked_as_missing(
+        &hidden,
+        async |repo| mint_for(&world, repo, &bobbin(), &spindle(), GET_PIPELINE),
+        "an indexer off the list",
+    )
+    .await;
+    assert_eq!(answer.0, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn a_read_token_only_goes_to_the_spindle_the_repo_names() {
+    let world = World::new();
+    let named = read_repo(&world, "named", Visibility::Public);
+    let unnamed = world.fixture_repo("unnamed", Visibility::Public);
+    let other = DidService::new_owned("did:web:other.test").unwrap();
+
+    let (status, response) = mint_for(&world, &named, &owner(), &other, GET_PIPELINE);
+    assert_eq!(status, StatusCode::FORBIDDEN, "{response}");
+    let (status, response) = mint_for(&world, &unnamed, &owner(), &spindle(), GET_PIPELINE);
+    assert_eq!(status, StatusCode::FORBIDDEN, "{response}");
+}
+
+#[tokio::test]
+async fn a_pusher_can_only_renew_ci_write_tokens_at_the_current_spindle() {
+    for lxm in SPINDLE_PUSH_METHODS {
+        let world = World::new();
+        let repo = read_repo(&world, "hidden", Visibility::Private);
+        let pusher = collaborator();
+        world.add_collaborator(&repo, &pusher, &owner(), UnixSeconds::new(1_000));
+        let old = spindle();
+        let new = AccountDid::new("did:web:new-spindle.test").unwrap();
+        let (status, _) = mint_for(&world, &repo, &pusher, &old, lxm);
+        assert_eq!(status, StatusCode::OK, "{lxm} at the original spindle");
+
+        name_spindle(&world, &repo, Some(&new));
+        let new = DidService::new_owned(new.as_str()).unwrap();
+        let (status, _) = mint_for(&world, &repo, &pusher, &old, lxm);
+        assert_eq!(status, StatusCode::FORBIDDEN, "{lxm} at the old spindle");
+        let (status, _) = mint_for(&world, &repo, &pusher, &new, lxm);
+        assert_eq!(status, StatusCode::OK, "{lxm} at the current spindle");
+        let answer = asked_as_missing(
+            &repo,
+            async |repo| mint_for(&world, repo, &stranger(), &old, lxm),
+            lxm,
+        )
+        .await;
+        assert_eq!(answer.0, StatusCode::NOT_FOUND);
+    }
+}
+
+#[tokio::test]
+async fn every_other_method_stays_push_gated_for_a_reader() {
+    let world = world_declaring(&[DESCRIBE_REPO]);
+    let open = read_repo(&world, "open", Visibility::Public);
+    let hidden = read_repo(&world, "hidden", Visibility::Private);
+    world.list_default_indexers(&hidden);
+    lease_bobbin(&world, &hidden);
+
+    for lxm in [
+        "org.tangled.secret.addSecret",
+        "org.tangled.secret.listSecrets",
+        "org.tangled.ci.cancelPipeline",
+        "org.tangled.git.getTree",
+    ] {
+        let (status, response) = mint_for(&world, &open, &stranger(), &spindle(), lxm);
+        assert_eq!(status, StatusCode::FORBIDDEN, "{lxm}: {response}");
+        let (status, response) = mint_for(&world, &hidden, &bobbin(), &spindle(), lxm);
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{lxm}: {response}");
+    }
 }

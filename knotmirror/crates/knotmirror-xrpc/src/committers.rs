@@ -3,11 +3,10 @@ use std::time::Duration;
 
 use bobbin_runtime::Clock;
 use jacquard_common::types::did::Did;
+use knotmirror_types::ServiceSigner;
 use lexicons::sh_tangled::identity::resolve_committers::ResolveCommittersOutput;
 use serde_json::json;
 use tracing::warn;
-
-use crate::signer::ServiceSigner;
 
 const RESOLVE_COMMITTERS: &str = "sh.tangled.identity.resolveCommitters";
 const TIMEOUT: Duration = Duration::from_secs(1);

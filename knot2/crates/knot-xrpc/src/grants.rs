@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use knot_acl::ReadGrant;
 use knot_git::Repo;
 use knot_index::{Entry, Resolved};
 use knot_record::chain;
@@ -45,14 +46,15 @@ fn sync_grants_for<H: HttpTransport, C: Clock>(
             .map(|(subject, entry)| (subject, entry.created_at)),
         collection,
     ));
-    let mut emit = crate::firehose::FirehoseEmit::new(&state.firehose, did, now);
+    let feed = crate::firehose::feed_of(state, did);
+    let mut emit = feed.emit(did, now);
     let chunks = futures::executor::block_on(chain::settle(
         git,
         did,
         std::slice::from_ref(&collection.records()),
         &records,
         &signer,
-        &mut emit,
+        &mut *emit,
         now,
     ))?;
     emit.finish()?;
@@ -72,18 +74,20 @@ pub(crate) fn sync_members<H: HttpTransport, C: Clock>(
     )
 }
 
+// `leaving` comes off the records before its grant does, since indexers decide who reads from them
 pub(crate) fn sync_collaborators<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     git: &Repo,
     repo: &RepoDid,
+    leaving: Option<&AccountDid>,
 ) -> Result<usize, SyncError> {
-    sync_grants_for(
-        state,
-        git,
-        repo,
-        state.index.collaborator_entries(repo),
-        GrantCollection::Collaborator,
-    )
+    let entries = state.index.collaborator_entries(repo).map(|entries| {
+        entries
+            .into_iter()
+            .filter(|(subject, _)| Some(subject) != leaving)
+            .collect()
+    });
+    sync_grants_for(state, git, repo, entries, GrantCollection::Collaborator)
 }
 
 pub(crate) fn sync_blocks<H: HttpTransport, C: Clock>(
@@ -101,7 +105,7 @@ pub(crate) fn sync_blocks<H: HttpTransport, C: Clock>(
 
 pub fn sweep_members<H: HttpTransport, C: Clock>(state: &Arc<XrpcState<H, C>>) {
     let _guard = state.cob_locks.meta();
-    match Repo::open(&state.meta_path) {
+    match state.repos.open_meta(&state.knot_did) {
         Ok(meta) => noted(sync_members(state, &meta), GrantCollection::Member),
         Err(error) => tracing::warn!(%error, "the grant sweep couldn't open the members chain"),
     }
@@ -112,9 +116,9 @@ pub fn sweep_collaborators<H: HttpTransport, C: Clock>(
     repo: &RepoDid,
 ) {
     let _guard = state.cob_locks.repo(repo);
-    match state.layout.open(repo) {
+    match state.repos.open(&ReadGrant::internal(repo.clone())) {
         Ok(git) => noted(
-            sync_collaborators(state, &git, repo),
+            sync_collaborators(state, &git, repo, None),
             GrantCollection::Collaborator,
         ),
         Err(error) => tracing::warn!(

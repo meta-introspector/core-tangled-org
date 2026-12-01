@@ -34,7 +34,7 @@
             "exp": {
               "type": "integer",
               "format": "int64",
-              "description": "Unix seconds. Must be in the future, and at most 60s after mint time."
+              "description": "Unix seconds. Must be in the future; the knot caps it at 60s after mint time."
             }
           }
         }

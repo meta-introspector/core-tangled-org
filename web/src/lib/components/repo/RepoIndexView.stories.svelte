@@ -16,6 +16,7 @@
 		ownerHandle: "alice.test",
 		repoDid: "did:plc:repo",
 		knot: "knot1.tangled.sh",
+		private: false,
 		git: { defaultBranch: "main", isEmpty: false }
 	};
 

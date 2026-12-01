@@ -1,11 +1,8 @@
 use std::error::Error as StdError;
-use std::fmt;
 use std::io;
 use std::net::SocketAddr;
 
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
-
-use crate::host::{PrivateHostReason, classify_ip};
 
 pub struct PrivateAddressFilter {
     allow_private: bool,
@@ -34,8 +31,14 @@ fn partition_safe(
     allow_private: bool,
     resolved: Vec<SocketAddr>,
 ) -> Result<Addrs, Box<dyn StdError + Send + Sync>> {
-    if !allow_private && let Some(reason) = resolved.iter().find_map(|sa| classify_ip(&sa.ip())) {
-        return Err(Box::new(BlockedAddressError { host, reason }));
+    if !allow_private
+        && resolved
+            .iter()
+            .any(|addr| netguard::is_blocked_ip(addr.ip()))
+    {
+        return Err(Box::new(io::Error::other(format!(
+            "{host} resolves to a non-public address"
+        ))));
     }
     if resolved.is_empty() {
         return Err(Box::new(io::Error::other(format!(
@@ -45,28 +48,9 @@ fn partition_safe(
     Ok(Box::new(resolved.into_iter()))
 }
 
-#[derive(Debug)]
-pub(crate) struct BlockedAddressError {
-    host: String,
-    reason: PrivateHostReason,
-}
-
-impl fmt::Display for BlockedAddressError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "dns resolution for {} returned {} address",
-            self.host, self.reason,
-        )
-    }
-}
-
-impl StdError for BlockedAddressError {}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::net::{IpAddr, Ipv4Addr};
 
     fn sa(ip: &str, port: u16) -> SocketAddr {
         SocketAddr::new(ip.parse().unwrap(), port)
@@ -96,14 +80,22 @@ mod tests {
     }
 
     #[test]
-    fn empty_resolution_is_an_error() {
-        let res = partition_safe("nx.example".into(), false, vec![]);
-        assert!(res.is_err(), "empty address list must surface an error");
+    fn blocks_resolved_addresses_netguard_refuses_under_strict() {
+        let dialed: Vec<_> = [
+            "198.18.0.1",
+            "240.0.0.1",
+            "2002:7f00:1::",
+            "64:ff9b::7f00:1",
+        ]
+        .into_iter()
+        .filter(|ip| partition_safe("knot.example".into(), false, vec![sa(ip, 0)]).is_ok())
+        .collect();
+        assert!(dialed.is_empty(), "the proxy would dial {dialed:?}");
     }
 
     #[test]
-    fn classify_ip_matches_url_classifier() {
-        assert!(classify_ip(&IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1))).is_some());
-        assert!(classify_ip(&IpAddr::V4(Ipv4Addr::new(8, 8, 8, 8))).is_none());
+    fn empty_resolution_is_an_error() {
+        let res = partition_safe("nx.example".into(), false, vec![]);
+        assert!(res.is_err(), "empty address list must surface an error");
     }
 }

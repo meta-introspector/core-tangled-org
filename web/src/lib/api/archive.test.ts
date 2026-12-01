@@ -1,10 +1,16 @@
-import { describe, expect, it } from "vitest";
+import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
+import { describe, expect, it, vi } from "vitest";
+import { didOf, knotOf } from "#lib/api/syntax.ts";
 import {
 	archiveUrl,
 	defaultArchivePrefix,
 	immutableArchiveUrl,
+	openPrivateArchive,
 	parseArchiveRequest
 } from "#lib/api/archive.ts";
+
+const mintLink = vi.hoisted(() => vi.fn());
+vi.mock("#lib/api/knotLink.ts", () => ({ mintLink }));
 
 // kit hands the route its rest param decoded
 const parse = (target: string, userAgent = "") => {
@@ -141,5 +147,40 @@ describe("archive urls", () => {
 		);
 		expect(url.pathname).toBe("/xrpc/org.tangled.temp.git.getArchive");
 		expect(Object.fromEntries(url.searchParams)).toEqual({ repo: "did:plc:limpet", ...served });
+	});
+});
+
+describe("private archives", () => {
+	const knot = knotOf("git.example.test:8443");
+	const agent = {} as OAuthUserAgent;
+	const repo = didOf("did:plc:limpet");
+	const params = {
+		repo,
+		ref: "refs/heads/feat/uni",
+		format: "zip",
+		prefix: "kelp-feat-uni"
+	} as const;
+
+	it("opens the link minted by the repo's knot", async () => {
+		const url = `https://${knot}/xrpc/org.tangled.git.getArchive?token=archive`;
+		mintLink.mockResolvedValueOnce({ url });
+		const navigate = vi.fn();
+		await openPrivateArchive(agent, knot, params, navigate);
+		expect(mintLink).toHaveBeenLastCalledWith(
+			agent,
+			knot,
+			repo,
+			"org.tangled.git.getArchive",
+			params
+		);
+		expect(navigate).toHaveBeenCalledExactlyOnceWith(url);
+	});
+
+	it("doesn't fall back to any other URL when minting fails", async () => {
+		const error = new Error("Link not available");
+		mintLink.mockRejectedValueOnce(error);
+		const navigate = vi.fn();
+		await expect(openPrivateArchive(agent, knot, params, navigate)).rejects.toBe(error);
+		expect(navigate).not.toHaveBeenCalled();
 	});
 });

@@ -1,9 +1,14 @@
 import { Client, simpleFetchHandler } from "@atcute/client";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { isNsid, type Did } from "@atcute/lexicons/syntax";
-import { mintServiceAuth, serviceDidForHost } from "#lib/auth/agent.ts";
+import { MissingGrant, mintServiceAuth, serviceDidForHost } from "#lib/auth/agent.ts";
 import { hasPinnedRpc } from "#lib/auth/scopes.ts";
-import { DEFAULT_POCKET_DID, rpcServices, serviceAudience } from "#lib/auth/services.ts";
+import {
+	DEFAULT_POCKET_DID,
+	privateNotificationMethods,
+	rpcServices,
+	serviceAudience
+} from "#lib/auth/services.ts";
 import { didOf, nsidOf, type Nsid } from "#lib/api/syntax.ts";
 import { normalizeHandle } from "#lib/handle.ts";
 import type { Fetch } from "#lib/fetch.ts";
@@ -42,9 +47,46 @@ export const nsidFromUrl = (input: RequestInfo | URL): Nsid | null => {
 };
 
 // pocket keys stored preferences by the token's `aud`
+// left off PREFERENCES_LXMS because the invite page prompts for everything in it
+const POCKET_RECORD_LXMS: readonly Nsid[] = [
+	nsidOf("com.bad-example.pocket.getRecord"),
+	nsidOf("com.bad-example.pocket.putRecord"),
+	nsidOf("com.bad-example.pocket.deleteRecord")
+];
+const POCKET_GET_PREFERENCES = nsidOf("com.bad-example.pocket.getPreferences");
+const POCKET_PUT_PREFERENCES = nsidOf("com.bad-example.pocket.putPreferences");
+export const RECENTS_PREF = "org.tangled.temp.actor.defs#recentsPref";
+export const PRIVATE_KNOTS_PREF = "org.tangled.temp.actor.defs#privateKnotsPref";
+
 export const PREFERENCES_LXMS = Object.keys(rpcServices)
 	.filter((lxm) => rpcServices[lxm] === "pocket")
-	.map(nsidOf);
+	.map(nsidOf)
+	.filter((lxm) => !POCKET_RECORD_LXMS.includes(lxm));
+
+const canProxy = (lxm: Nsid, body: BodyInit | null | undefined): boolean => {
+	// even a caller asking for public prefs gets the whole list
+	if (POCKET_RECORD_LXMS.includes(lxm) || lxm === POCKET_GET_PREFERENCES) return false;
+	if (lxm !== POCKET_PUT_PREFERENCES) return true;
+	// any edit can send back private knots and recents from private repos
+	if (typeof body !== "string") return false;
+	try {
+		const { preferences } = JSON.parse(body) as { preferences?: unknown };
+		return (
+			Array.isArray(preferences) &&
+			preferences.every(
+				(pref: unknown) =>
+					pref !== null &&
+					typeof pref === "object" &&
+					"$type" in pref &&
+					typeof pref.$type === "string" &&
+					pref.$type !== PRIVATE_KNOTS_PREF &&
+					pref.$type !== RECENTS_PREF
+			)
+		);
+	} catch {
+		return false;
+	}
+};
 
 export const withServiceAuth = (
 	base: Fetch,
@@ -64,11 +106,22 @@ export const withServiceAuth = (
 			(!service || (service !== fixedService && !(fixedService === "bobbin" && isPocket)))
 		)
 			return base(input, init);
-		const aud = isPocket ? didOf(pocketServiceDid) : serviceDidForHost(origin);
-		const proxy = fixedService && service ? serviceAudience(service, aud) : undefined;
+		const did = isPocket ? didOf(pocketServiceDid) : serviceDidForHost(origin);
+		const proxy = fixedService && service ? serviceAudience(service, did) : undefined;
+		const privateNotification =
+			fixedService === "deliberi" && privateNotificationMethods.has(lxm);
+		const notificationAudience = privateNotification ? serviceAudience("deliberi", did) : null;
+		const scope = agent.session?.token.scope ?? "";
+		if (notificationAudience && !hasPinnedRpc(scope, lxm, notificationAudience))
+			throw new MissingGrant(lxm, notificationAudience);
+		const aud = notificationAudience ?? (isPocket ? serviceAudience("pocket", did) : did);
 		const headers = new Headers(init?.headers);
-		// old and loopback sessions have wildcard grants and keep calling services directly
-		if (proxy && hasPinnedRpc(agent.session?.token.scope ?? "", lxm, proxy)) {
+		if (
+			proxy &&
+			!privateNotification &&
+			hasPinnedRpc(scope, lxm, proxy) &&
+			canProxy(lxm, init?.body)
+		) {
 			const url = new URL(input instanceof Request ? input.url : input);
 			headers.set("atproto-proxy", proxy);
 			return agent.handle(url.pathname + url.search, { ...init, headers });
@@ -109,6 +162,28 @@ export const withNormalizedHandles = (base: Fetch): Fetch => {
 	};
 };
 
+// off until bobbin has set its viewer cookie, because a credentialed call fails outright
+// against a `*` cors answer
+let credentialedOrigin: string | null = null;
+
+export const sendViewerCookie = (serviceUrl: string | null): void => {
+	credentialedOrigin = serviceUrl && new URL(serviceUrl).origin;
+};
+
+export const withCredentials =
+	(base: Fetch): Fetch =>
+	(input, init) =>
+		base(input, { ...init, credentials: "include" });
+
+// for a call to bobbin that doesn't go through createBobbinClient
+export const viewerCredentials = (url: string): RequestCredentials | undefined =>
+	URL.parse(url)?.origin === credentialedOrigin ? "include" : undefined;
+
+const withViewerCookie =
+	(base: Fetch, serviceUrl: string): Fetch =>
+	(input, init) =>
+		viewerCredentials(serviceUrl) ? withCredentials(base)(input, init) : base(input, init);
+
 export const createBobbinClient = ({
 	serviceUrl,
 	fetch,
@@ -118,7 +193,7 @@ export const createBobbinClient = ({
 	normalizeHandles = true
 }: CreateBobbinOptions): BobbinContext => {
 	const origin = serviceUrl.replace(/\/+$/, "");
-	const rawFetch = fetch ?? globalThis.fetch;
+	const rawFetch = withViewerCookie(fetch ?? globalThis.fetch, origin);
 	const authenticated = agent
 		? withServiceAuth(rawFetch, agent, origin, fixedService, pocketServiceDid)
 		: rawFetch;

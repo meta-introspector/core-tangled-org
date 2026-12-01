@@ -669,7 +669,7 @@ func BenchmarkRecordWorkflow(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		m.RecordWorkflowStart("nixery")
+		m.RecordWorkflowStart(context.Background(), "nixery")
 		m.RecordWorkflowEnd(context.Background(), "nixery", "success", "none", "success", 123*time.Millisecond)
 	}
 }
@@ -679,7 +679,7 @@ func BenchmarkRecordStep(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		m.RecordStepStart("nixery")
+		m.RecordStepStart(context.Background(), "nixery")
 		m.RecordStepEnd(context.Background(), "nixery", "success", 45*time.Millisecond)
 	}
 }
@@ -792,7 +792,7 @@ func TestRecordWorkflowEnd_Exemplar(t *testing.T) {
 
 func TestWorkflowQueueAndExecutorMetrics(t *testing.T) {
 	m := NewMetrics()
-	m.RecordWorkflowStart("microvm")
+	m.RecordWorkflowStart(context.Background(), "microvm")
 	m.RecordWorkflowEnd(
 		context.Background(),
 		"microvm",
@@ -801,7 +801,7 @@ func TestWorkflowQueueAndExecutorMetrics(t *testing.T) {
 		"command_failed",
 		15*time.Minute,
 	)
-	m.RecordWorkflowTerminal("arbitrary", "invalid_status", "did:plc:123", "dial tcp 10.0.0.1:5432: connection refused")
+	m.RecordWorkflowTerminal(VisibilityUnknown, "arbitrary", "invalid_status", "did:plc:123", "dial tcp 10.0.0.1:5432: connection refused")
 	m.RecordJobDequeueLatency(context.Background(), 20*time.Minute)
 	m.RecordWorkflowStartupDelay(context.Background(), "microvm", "mill", 12*time.Minute)
 	m.RecordQuotaWait("workflow", "workflows", time.Second)
@@ -819,8 +819,8 @@ func TestWorkflowQueueAndExecutorMetrics(t *testing.T) {
 		t.Fatal("spindle_workflows_total missing")
 	}
 	for _, metric := range workflows.GetMetric() {
-		if got := len(metric.GetLabel()); got != 2 {
-			t.Fatalf("spindle_workflows_total label count = %d, want existing engine/result schema", got)
+		if got := len(metric.GetLabel()); got != 3 {
+			t.Fatalf("spindle_workflows_total label count = %d, want engine/result/visibility", got)
 		}
 	}
 

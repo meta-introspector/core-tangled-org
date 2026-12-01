@@ -4,22 +4,38 @@ use std::marker::PhantomData;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use knot_cob::{Change, ChangePayload, Checkpoint, CobStore, Evaluate, cob_ref_name};
+use knot_cob::{Change, ChangePayload, Checkpoint, CobStore, Evaluate};
 use knot_cobs::{
-    CollaboratorsChange, CollaboratorsCob, Effect, Entry, Grant, GrantChange, GrantList, Policy,
-    Registration, Registry, RegistryChange, Rename, RepoRef, RepoRegistryCob,
+    CollaboratorsChange, CollaboratorsCob, Deregistration, Effect, Entry, Grant, GrantChange,
+    GrantList, Policy, Publish, Registration, Registry, RegistryChange, Rename, RepoRef,
+    RepoRegistryCob, Spindle,
 };
 use knot_types::{
     AccountDid, ChangeId, ClonePath, CobId, ContributionPolicy, OfferedKey, OwnerDid, RepoDid,
-    RepoRkey, UnixSeconds,
+    RepoRkey, ServiceDid, UnixSeconds, Visibility,
 };
 
 use crate::coverage::{Coverage, CoverageCell, Resolved};
 use crate::error::IndexError;
 use crate::intern::{AccountKey, Interner, NameKey, OwnerKey, RepoKey, RkeyKey};
 use crate::{
-    IndexGeneration, KeyBudget, KeyLease, KeyRecord, KeyReprieve, KeyReprieved, SweepInterval,
+    GrantGeneration, KeyBudget, KeyLease, KeyRecord, KeyReprieve, KeyReprieved, SweepInterval,
 };
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PublicRepo(RepoDid);
+
+impl PublicRepo {
+    pub fn repo(&self) -> &RepoDid {
+        &self.0
+    }
+
+    #[cfg(feature = "test-support")]
+    #[doc(hidden)]
+    pub fn assumed(repo: RepoDid) -> Self {
+        Self(repo)
+    }
+}
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Provenance {
@@ -328,29 +344,35 @@ impl CollaboratorsProjection {
         self.rows(interner, repo, |did, _| did)
     }
 
-    pub(crate) fn mark_repo_empty(&self, repo: RepoKey) {
-        let lock = self.repo_lock(repo);
-        let _guard = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        self.install(
-            repo,
-            RepoGrantList {
-                tip: None,
-                entries: BTreeMap::new(),
-            },
-        );
-    }
-
+    // the roster read sits under the lock, so an older read can't replace a newer one
+    // hosted is checked under the lock too, so a refresh after an evacuation installs nothing
     pub(crate) fn refresh_repo(
         &self,
         interner: &Interner,
         store: &CobStore,
         repo: RepoKey,
-        object: CobId,
+        hosted: impl FnOnce() -> bool,
     ) -> Result<(), IndexError> {
         let lock = self.repo_lock(repo);
         let _guard = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        self.materialize_repo(interner, store, repo, object)
-            .inspect_err(|_| self.purge_repo(repo))
+        if !hosted() {
+            return Ok(());
+        }
+        match crate::Index::sole_cob::<CollaboratorsCob>(store)? {
+            None => {
+                self.install(
+                    repo,
+                    RepoGrantList {
+                        tip: None,
+                        entries: BTreeMap::new(),
+                    },
+                );
+                Ok(())
+            }
+            Some(object) => self
+                .materialize_repo(interner, store, repo, object)
+                .inspect_err(|_| self.purge_repo(repo)),
+        }
     }
 
     fn materialize_repo(
@@ -449,6 +471,17 @@ fn apply(
     entries
 }
 
+pub(crate) enum Touched {
+    Everything,
+    Repos(Vec<RepoDid>),
+}
+
+pub(crate) struct RegistryTurn {
+    pub(crate) evacuated: Vec<RepoDid>,
+    pub(crate) touched: Touched,
+}
+
+#[derive(Clone, Copy)]
 struct RecordSlot {
     owner: OwnerKey,
     rkey: RkeyKey,
@@ -456,12 +489,15 @@ struct RecordSlot {
     created_at: UnixSeconds,
     policy: ContributionPolicy,
     fostered: bool,
+    visibility: Visibility,
 }
 
 pub(crate) struct RegistryProjection {
     aliases: scc::HashMap<(OwnerKey, RkeyKey), RepoKey>,
     names: scc::HashMap<(OwnerKey, NameKey), BTreeSet<(UnixSeconds, RepoKey)>>,
     records: scc::HashMap<RepoKey, RecordSlot>,
+    spindles: scc::HashMap<RepoKey, ServiceDid>,
+    deleted: scc::HashSet<RepoKey>,
     coverage: CoverageCell,
     tip: Mutex<Option<ChangeId>>,
 }
@@ -472,6 +508,8 @@ impl RegistryProjection {
             aliases: scc::HashMap::new(),
             names: scc::HashMap::new(),
             records: scc::HashMap::new(),
+            spindles: scc::HashMap::new(),
+            deleted: scc::HashSet::new(),
             coverage: CoverageCell::new(Coverage::Warming),
             tip: Mutex::new(None),
         }
@@ -485,7 +523,7 @@ impl RegistryProjection {
         self.coverage.set(Coverage::Warming);
     }
 
-    pub(crate) fn reset(&self, interner: &Interner) -> Vec<RepoDid> {
+    pub(crate) fn reset(&self, interner: &Interner) -> RegistryTurn {
         let mut tip = self
             .tip
             .lock()
@@ -495,9 +533,14 @@ impl RegistryProjection {
         self.aliases.clear_sync();
         self.names.clear_sync();
         self.records.clear_sync();
+        self.spindles.clear_sync();
+        self.deleted.clear_sync();
         *tip = None;
         self.coverage.set(Coverage::Ready);
-        evacuated
+        RegistryTurn {
+            evacuated,
+            touched: Touched::Everything,
+        }
     }
 
     pub(crate) fn resolve(
@@ -566,22 +609,24 @@ impl RegistryProjection {
             .flatten()
     }
 
+    pub(crate) fn was_deleted(&self, interner: &Interner, repo: &RepoDid) -> Resolved<bool> {
+        match self.coverage.get() {
+            Coverage::Warming => Resolved::Warming,
+            Coverage::Ready => Resolved::Ready(
+                interner
+                    .repo(repo)
+                    .is_some_and(|repo| self.deleted.contains_sync(&repo)),
+            ),
+        }
+    }
+
     pub(crate) fn owner_of(
         &self,
         interner: &Interner,
         repo: &RepoDid,
     ) -> Resolved<Option<OwnerDid>> {
-        if self.coverage.get() == Coverage::Warming {
-            return Resolved::Warming;
-        }
-        let Some(target) = interner.repo(repo) else {
-            return Resolved::Ready(None);
-        };
-        Resolved::Ready(
-            self.records
-                .read_sync(&target, |_, slot| slot.owner)
-                .map(|owner| interner.resolve_owner(owner)),
-        )
+        self.slot_of(interner, repo, |slot| slot.owner)
+            .map(|owner| owner.map(|owner| interner.resolve_owner(owner)))
     }
 
     pub(crate) fn rkey_of(
@@ -589,17 +634,8 @@ impl RegistryProjection {
         interner: &Interner,
         repo: &RepoDid,
     ) -> Resolved<Option<RepoRkey>> {
-        if self.coverage.get() == Coverage::Warming {
-            return Resolved::Warming;
-        }
-        let Some(target) = interner.repo(repo) else {
-            return Resolved::Ready(None);
-        };
-        Resolved::Ready(
-            self.records
-                .read_sync(&target, |_, slot| slot.rkey)
-                .map(|rkey| interner.resolve_rkey(rkey)),
-        )
+        self.slot_of(interner, repo, |slot| slot.rkey)
+            .map(|rkey| rkey.map(|rkey| interner.resolve_rkey(rkey)))
     }
 
     pub(crate) fn policy_of(
@@ -607,13 +643,24 @@ impl RegistryProjection {
         interner: &Interner,
         repo: &RepoDid,
     ) -> Resolved<Option<ContributionPolicy>> {
+        self.slot_of(interner, repo, |slot| slot.policy)
+    }
+
+    pub(crate) fn visibility_of(
+        &self,
+        interner: &Interner,
+        repo: &RepoDid,
+    ) -> Resolved<Option<Visibility>> {
+        self.slot_of(interner, repo, |slot| slot.visibility)
+    }
+
+    pub(crate) fn spindle_of(&self, repo: Option<RepoKey>) -> Resolved<Option<ServiceDid>> {
         if self.coverage.get() == Coverage::Warming {
             return Resolved::Warming;
         }
-        let Some(target) = interner.repo(repo) else {
-            return Resolved::Ready(None);
-        };
-        Resolved::Ready(self.records.read_sync(&target, |_, slot| slot.policy))
+        Resolved::Ready(
+            repo.and_then(|repo| self.spindles.read_sync(&repo, |_, spindle| spindle.clone())),
+        )
     }
 
     pub(crate) fn ownership(
@@ -621,20 +668,13 @@ impl RegistryProjection {
         interner: &Interner,
         repo: &RepoDid,
     ) -> Resolved<Option<RepoRef>> {
-        if self.coverage.get() == Coverage::Warming {
-            return Resolved::Warming;
-        }
-        let Some(target) = interner.repo(repo) else {
-            return Resolved::Ready(None);
-        };
-        Resolved::Ready(
-            self.records
-                .read_sync(&target, |_, slot| (slot.owner, slot.rkey))
-                .map(|(owner, rkey)| RepoRef {
+        self.slot_of(interner, repo, |slot| (slot.owner, slot.rkey))
+            .map(|slot| {
+                slot.map(|(owner, rkey)| RepoRef {
                     owner: interner.resolve_owner(owner),
                     rkey: interner.resolve_rkey(rkey),
-                }),
-        )
+                })
+            })
     }
     pub(crate) fn fostered_of(&self, interner: &Interner, repo: &RepoDid) -> Resolved<bool> {
         if self.coverage.get() == Coverage::Warming {
@@ -651,18 +691,39 @@ impl RegistryProjection {
     }
 
     pub(crate) fn hosted_repos(&self, interner: &Interner) -> Vec<RepoDid> {
-        let mut repos = BTreeSet::new();
-        self.records.iter_sync(|repo, _| {
-            repos.insert(interner.resolve_repo(*repo));
-            true
-        });
-        repos.into_iter().collect()
+        self.repos_where(interner, |_| true)
     }
 
-    pub(crate) fn native_repos(&self, interner: &Interner) -> Vec<RepoDid> {
+    pub(crate) fn public_repo(
+        &self,
+        interner: &Interner,
+        repo: &RepoDid,
+    ) -> Resolved<Option<PublicRepo>> {
+        self.visibility_of(interner, repo).map(|visibility| {
+            (visibility == Some(Visibility::Public)).then(|| PublicRepo(repo.clone()))
+        })
+    }
+
+    pub(crate) fn public_repos(&self, interner: &Interner) -> Resolved<Vec<PublicRepo>> {
+        if self.coverage.get() == Coverage::Warming {
+            return Resolved::Warming;
+        }
+        Resolved::Ready(
+            self.repos_where(interner, |slot| slot.visibility == Visibility::Public)
+                .into_iter()
+                .map(PublicRepo)
+                .collect(),
+        )
+    }
+
+    pub(crate) fn private_repos(&self, interner: &Interner) -> Vec<RepoDid> {
+        self.repos_where(interner, |slot| slot.visibility == Visibility::Private)
+    }
+
+    fn repos_where(&self, interner: &Interner, keep: impl Fn(&RecordSlot) -> bool) -> Vec<RepoDid> {
         let mut repos = BTreeSet::new();
         self.records.iter_sync(|repo, slot| {
-            if !slot.fostered {
+            if keep(slot) {
                 repos.insert(interner.resolve_repo(*repo));
             }
             true
@@ -670,18 +731,31 @@ impl RegistryProjection {
         repos.into_iter().collect()
     }
 
+    pub(crate) fn native_repos(&self, interner: &Interner) -> Vec<RepoDid> {
+        self.repos_where(interner, |slot| !slot.fostered)
+    }
+
+    fn slot_of<T>(
+        &self,
+        interner: &Interner,
+        repo: &RepoDid,
+        read: impl FnOnce(&RecordSlot) -> T,
+    ) -> Resolved<Option<T>> {
+        if self.coverage.get() == Coverage::Warming {
+            return Resolved::Warming;
+        }
+        let Some(target) = interner.repo(repo) else {
+            return Resolved::Ready(None);
+        };
+        Resolved::Ready(self.records.read_sync(&target, |_, slot| read(slot)))
+    }
+
     pub(crate) fn refresh(
         &self,
         interner: &Interner,
         store: &CobStore,
         object: CobId,
-    ) -> Result<Vec<RepoDid>, IndexError> {
-        let private_registry = || {
-            cob_ref_name(&RegistryChange::type_name(), object)
-                .map_or_else(IndexError::from, |reference| {
-                    IndexError::PrivateReposRegistered { reference }
-                })
-        };
+    ) -> Result<RegistryTurn, IndexError> {
         let mut tip = self
             .tip
             .lock()
@@ -691,13 +765,13 @@ impl RegistryProjection {
                 let (registry, seeded) = store
                     .materialize::<RepoRegistryCob>(object)
                     .inspect_err(|_| self.coverage.set(Coverage::Warming))?;
-                if registry.has_private_repos() {
-                    return Err(private_registry());
-                }
                 self.seed(interner, &registry);
                 *tip = Some(seeded);
                 self.coverage.set(Coverage::Ready);
-                Ok(Vec::new())
+                Ok(RegistryTurn {
+                    evacuated: Vec::new(),
+                    touched: Touched::Everything,
+                })
             }
             Some(prev) => {
                 let delta = store
@@ -705,18 +779,26 @@ impl RegistryProjection {
                     .inspect_err(|_| self.coverage.set(Coverage::Warming))?;
                 let decoded = decode_delta::<RegistryChange>(&delta.changes)
                     .inspect_err(|_| self.coverage.set(Coverage::Warming))?;
-                if decoded.iter().any(|change| {
-                    matches!(change, RegistryChange::RegisterFromLine(row) if !row.is_public())
-                }) {
-                    // firehose replay reads hosted repos even when the registry is warming.
-                    self.seed(interner, &Registry::default());
-                    *tip = None;
-                    return Err(private_registry());
-                }
+                let mut touched: Vec<RepoDid> = decoded
+                    .iter()
+                    .filter_map(|change| match change {
+                        RegistryChange::Register(registration) => Some(registration.repo.clone()),
+                        RegistryChange::Publish(change) => Some(change.repo.clone()),
+                        RegistryChange::Rename(_)
+                        | RegistryChange::Deregister(_)
+                        | RegistryChange::SetPolicy(_)
+                        | RegistryChange::Retired(_)
+                        | RegistryChange::SetSpindle(_) => None,
+                    })
+                    .collect();
                 let displaced = self.apply_delta(interner, decoded);
+                touched.extend(displaced.iter().map(|repo| interner.resolve_repo(*repo)));
                 *tip = Some(delta.tip);
                 self.coverage.set(Coverage::Ready);
-                Ok(self.evacuated(interner, displaced))
+                Ok(RegistryTurn {
+                    evacuated: self.evacuated(interner, displaced),
+                    touched: Touched::Repos(touched),
+                })
             }
         }
     }
@@ -726,20 +808,31 @@ impl RegistryProjection {
         self.aliases.clear_sync();
         self.names.clear_sync();
         self.records.clear_sync();
+        self.spindles.clear_sync();
+        self.deleted.clear_sync();
+        for did in registry.deleted_repos() {
+            let _ = self.deleted.insert_sync(interner.intern_repo(did));
+        }
         registry.records().for_each(|(repo, record)| {
             let repo = interner.intern_repo(repo);
             let owner = interner.intern_owner(&record.owner);
             let name = interner.intern_name(&record.name);
-            self.upsert_record(
+            self.records.upsert_sync(
                 repo,
-                owner,
-                interner.intern_rkey(&record.rkey),
-                name,
-                record.created_at,
-                record.policy,
-                record.fostered,
+                RecordSlot {
+                    owner,
+                    rkey: interner.intern_rkey(&record.rkey),
+                    name,
+                    created_at: record.created_at,
+                    policy: record.policy,
+                    fostered: record.fostered,
+                    visibility: record.visibility,
+                },
             );
             self.bind_name(owner, name, record.created_at, repo);
+            if let Some(spindle) = &record.spindle {
+                self.spindles.upsert_sync(repo, spindle.clone());
+            }
         });
         registry.aliases().for_each(|(owner, rkey, repo)| {
             self.upsert_alias(
@@ -780,17 +873,16 @@ impl RegistryProjection {
                 RegistryChange::Register(registration) => {
                     self.apply_register(interner, registration, displaced)
                 }
-                RegistryChange::RegisterFromLine(row) => {
-                    self.apply_register(interner, row.registration, displaced)
-                }
                 RegistryChange::Rename(rename) => self.apply_rename(interner, rename, displaced),
                 RegistryChange::Deregister(target) => {
                     self.apply_deregister(interner, target, displaced)
                 }
                 RegistryChange::SetPolicy(policy) => self.apply_policy(interner, policy, displaced),
-                RegistryChange::Retired(_)
-                | RegistryChange::SetSpindle(_)
-                | RegistryChange::Publish(_) => displaced,
+                RegistryChange::Retired(_) => displaced,
+                RegistryChange::SetSpindle(change) => {
+                    self.apply_spindle(interner, change, displaced)
+                }
+                RegistryChange::Publish(change) => self.apply_publish(interner, change, displaced),
             })
     }
 
@@ -801,6 +893,9 @@ impl RegistryProjection {
         mut displaced: Vec<RepoKey>,
     ) -> Vec<RepoKey> {
         let repo = interner.intern_repo(&registration.repo);
+        if self.deleted.contains_sync(&repo) {
+            return displaced;
+        }
         let owner = interner.intern_owner(&registration.owner);
         let rkey = interner.intern_rkey(&registration.rkey);
         let name = interner.intern_name(&registration.name);
@@ -809,17 +904,23 @@ impl RegistryProjection {
             displaced.push(repo);
         }
         displaced.extend(self.steal_alias(owner, rkey, repo));
-        self.upsert_record(
+        self.records.upsert_sync(
             repo,
-            owner,
-            rkey,
-            name,
-            registration.created_at,
-            registration.policy,
-            registration.fostered,
+            RecordSlot {
+                owner,
+                rkey,
+                name,
+                created_at: registration.created_at,
+                policy: registration.policy(),
+                fostered: registration.fostered,
+                visibility: registration.visibility(),
+            },
         );
         self.upsert_alias(owner, rkey, repo);
         self.bind_name(owner, name, registration.created_at, repo);
+        if let Some(spindle) = registration.spindle {
+            let _ = self.spindles.upsert_sync(repo, spindle);
+        }
         displaced
     }
 
@@ -841,14 +942,26 @@ impl RegistryProjection {
                     slot.name,
                     slot.policy,
                     slot.fostered,
+                    slot.visibility,
                 ))
             })
             .flatten();
-        let Some((created_at, previous, policy, fostered)) = record else {
+        let Some((created_at, previous, policy, fostered, visibility)) = record else {
             return displaced;
         };
         displaced.extend(self.steal_alias(owner, rkey, repo));
-        self.upsert_record(repo, owner, rkey, name, created_at, policy, fostered);
+        self.records.upsert_sync(
+            repo,
+            RecordSlot {
+                owner,
+                rkey,
+                name,
+                created_at,
+                policy,
+                fostered,
+                visibility,
+            },
+        );
         self.upsert_alias(owner, rkey, repo);
         self.bind_name(owner, name, created_at, repo);
         if previous != name {
@@ -886,10 +999,66 @@ impl RegistryProjection {
         displaced
     }
 
+    fn apply_publish(
+        &self,
+        interner: &Interner,
+        change: Publish,
+        displaced: Vec<RepoKey>,
+    ) -> Vec<RepoKey> {
+        let repo = interner.intern_repo(&change.repo);
+        let owner = interner.intern_owner(&change.owner);
+        let applied = self
+            .records
+            .update_sync(&repo, |_, slot| {
+                let owner_match = slot.owner == owner;
+                if owner_match {
+                    slot.visibility = Visibility::Public;
+                }
+                owner_match
+            })
+            .unwrap_or(false);
+        if !applied {
+            tracing::warn!(
+                repo = %change.repo,
+                owner = %change.owner,
+                "publish names a repository the registry doesn't have under that owner, so it stays as it was"
+            );
+        }
+        displaced
+    }
+
+    fn apply_spindle(
+        &self,
+        interner: &Interner,
+        change: Spindle,
+        displaced: Vec<RepoKey>,
+    ) -> Vec<RepoKey> {
+        let repo = interner.intern_repo(&change.repo);
+        let owner = interner.intern_owner(&change.owner);
+        let owned = self
+            .records
+            .read_sync(&repo, |_, slot| slot.owner == owner)
+            .unwrap_or(false);
+        match (owned, change.spindle) {
+            (true, Some(spindle)) => {
+                let _ = self.spindles.upsert_sync(repo, spindle);
+            }
+            (true, None) => {
+                let _ = self.spindles.remove_sync(&repo);
+            }
+            (false, _) => tracing::warn!(
+                repo = %change.repo,
+                owner = %change.owner,
+                "spindle change names repository registry doesn't have under that owner. Its spindle stays put"
+            ),
+        }
+        displaced
+    }
+
     fn apply_deregister(
         &self,
         interner: &Interner,
-        target: RepoRef,
+        target: Deregistration,
         mut displaced: Vec<RepoKey>,
     ) -> Vec<RepoKey> {
         let Some(owner) = interner.owner(&target.owner) else {
@@ -901,6 +1070,12 @@ impl RegistryProjection {
         let Some(repo) = self.aliases.read_sync(&(owner, rkey), |_, repo| *repo) else {
             return displaced;
         };
+        if let Some(deleted) = target.deleted {
+            if interner.repo(&deleted) != Some(repo) {
+                return displaced;
+            }
+            let _ = self.deleted.insert_sync(repo);
+        }
         self.drop_record(repo);
         displaced.push(repo);
         displaced
@@ -925,6 +1100,7 @@ impl RegistryProjection {
     }
 
     fn drop_record(&self, repo: RepoKey) {
+        let _ = self.spindles.remove_sync(&repo);
         if let Some((_, slot)) = self.records.remove_sync(&repo) {
             self.unbind_name(slot.owner, slot.name, slot.created_at, repo);
         }
@@ -947,43 +1123,6 @@ impl RegistryProjection {
             registered.remove(&(created_at, repo));
             registered.is_empty()
         });
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn upsert_record(
-        &self,
-        repo: RepoKey,
-        owner: OwnerKey,
-        rkey: RkeyKey,
-        name: NameKey,
-        created_at: UnixSeconds,
-        policy: ContributionPolicy,
-        fostered: bool,
-    ) {
-        if self
-            .records
-            .update_sync(&repo, |_, slot| {
-                slot.owner = owner;
-                slot.rkey = rkey;
-                slot.name = name;
-                slot.created_at = created_at;
-                slot.policy = policy;
-                slot.fostered = fostered;
-            })
-            .is_none()
-        {
-            let _ = self.records.insert_sync(
-                repo,
-                RecordSlot {
-                    owner,
-                    rkey,
-                    name,
-                    created_at,
-                    policy,
-                    fostered,
-                },
-            );
-        }
     }
 
     fn upsert_alias(&self, owner: OwnerKey, rkey: RkeyKey, repo: RepoKey) {
@@ -1115,7 +1254,7 @@ impl KeyProjection {
         }
     }
 
-    pub(crate) fn coverage(&self, generation: IndexGeneration) -> Coverage {
+    pub(crate) fn coverage(&self, generation: GrantGeneration) -> Coverage {
         match self.ready_at.load(Ordering::Acquire) == generation.get() {
             true => Coverage::Ready,
             false => Coverage::Warming,
@@ -1141,7 +1280,7 @@ impl KeyProjection {
         }
     }
 
-    pub(crate) fn mark_ready(&self, generation: IndexGeneration) {
+    pub(crate) fn mark_ready(&self, generation: GrantGeneration) {
         self.ready_at.store(generation.get(), Ordering::Release);
     }
 

@@ -1,14 +1,17 @@
 package mill
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"slices"
 	"time"
 
+	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/engine"
 	"tangled.org/core/spindle/models"
+	"tangled.org/core/spindle/observability"
 
 	millv1 "tangled.org/core/spindle/mill/proto/gen"
 )
@@ -59,6 +62,10 @@ func (m *Mill) LiveQuotaReservationIDs() []string {
 	return ids
 }
 
+func (m *Mill) SetRunResumePolicy(allow func(context.Context, syntax.DID, models.PipelineId) bool) {
+	m.mayResumeRun = allow
+}
+
 func (m *Mill) RestoreState() error {
 	if m.db == nil {
 		return nil
@@ -72,6 +79,22 @@ func (m *Mill) RestoreState() error {
 		return err
 	}
 
+	// lease rows only store the target repo, not the source repo
+	visibility := make(map[string]observability.Visibility)
+	for _, r := range rows {
+		if _, known := visibility[r.RepoDID]; !known {
+			repo := observability.RepoVisibility(context.Background(), m.db, syntax.DID(r.RepoDID))
+			visibility[r.RepoDID] = repo.Join(observability.VisibilityUnknown)
+		}
+	}
+
+	revoked := make(map[string]bool)
+	if m.mayResumeRun != nil {
+		for _, r := range rows {
+			revoked[r.LeaseID] = !m.mayResumeRun(context.Background(), syntax.DID(r.RepoDID), models.PipelineId(r.PipelineID))
+		}
+	}
+	var refused []*RemoteLease
 	m.mu.Lock()
 	for _, c := range cursors {
 		m.nodeSeqno[c.NodeID+"/"+c.Epoch] = c.AckedSeqno
@@ -87,6 +110,7 @@ func (m *Mill) RestoreState() error {
 		lease.quotaID = r.QuotaReservationID
 		lease.ownerDID = r.OwnerDID
 		lease.repoDID = r.RepoDID
+		lease.visibility = visibility[r.RepoDID]
 		lease.millRecordsTerminalMetrics = r.MillRecordsTerminalMetrics
 		// restored leases start as orphans, an executor must reclaim it via
 		// its first snapshot, or the sweep will fail it
@@ -95,10 +119,20 @@ func (m *Mill) RestoreState() error {
 		if r.State == leaseRowRunning {
 			lease.state = leaseRunning
 		}
+		if revoked[r.LeaseID] {
+			refused = append(refused, lease)
+			continue
+		}
 		m.leases[r.LeaseID] = lease
 	}
-	restored := len(rows)
+	restored := len(rows) - len(refused)
 	m.mu.Unlock()
+	for _, lease := range refused {
+		reason := "run authorization unavailable after restart"
+		if err := m.finishOrphan(lease, string(models.StatusKindCancelled), &reason, nil); err != nil {
+			return err
+		}
+	}
 
 	if restored > 0 {
 		m.l.Info("restored mill leases from previous run", "leases", restored, "cursors", len(cursors))
@@ -129,9 +163,9 @@ func (m *Mill) sweepUnclaimedOrphans() {
 	retry := false
 	reason := "executor did not reconnect after mill restart"
 	for _, lease := range unclaimed {
-		m.l.Warn("failing unclaimed restored lease", "lease", lease.id, "node", lease.nodeID)
+		m.leaseLogger(lease).Warn("failing unclaimed restored lease", "lease", lease.id, "node", lease.nodeID)
 		if err := m.finishOrphan(lease, string(models.StatusKindFailed), &reason, nil); err != nil {
-			m.l.Error("finish unclaimed restored lease", "lease", lease.id, "err", err)
+			m.leaseLogger(lease).Error("finish unclaimed restored lease", "lease", lease.id, "err", err)
 			retry = true
 		}
 	}
@@ -179,7 +213,7 @@ func (m *Mill) reconcileLeases(sess *millSession, activeLeaseIDs []string) error
 			status = string(models.StatusKindCancelled)
 			reason = cancelReason
 		}
-		m.l.Warn("finishing reconciled lease", "lease", lease.id, "node", sess.nodeID, "leaseInc", lease.epoch, "sessInc", sess.epoch)
+		m.leaseLogger(lease).Warn("finishing reconciled lease", "lease", lease.id, "node", sess.nodeID, "leaseInc", lease.epoch, "sessInc", sess.epoch)
 		if lease.orphaned {
 			if err := m.finishOrphan(lease, status, &reason, nil); err != nil {
 				return err
@@ -270,7 +304,7 @@ func (m *Mill) recordSyntheticTerminal(lease *RemoteLease, status string) {
 		class = engine.FailureClassUser
 		reason = engine.FailureReasonCancelled
 	}
-	m.metrics.RecordWorkflowTerminal(lease.engine, result, string(class), string(reason))
+	m.metrics.RecordWorkflowTerminal(lease.telemetryVisibility(), lease.engine, result, string(class), string(reason))
 }
 
 func mapTerminalStatusString(s string) millv1.TerminalStatus {

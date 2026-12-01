@@ -30,9 +30,10 @@ the stack is either compose or the container-free one in `localinfra/pc`. `E2E_S
 is installed. for pc run `pnpm e2e:up` (the nix app brings go and cargo), it
 starts the stack in the background, and `localinfra/pc/bin/pc down`, from the repo root, stops it.
 service urls come from `E2E_*_URL` (see `harness/config.ts`) and default to the localinfra
-hostnames. the `deliberi` hop asks deliberi's dev only `/xrpc/_ingested` route, so deliberi has to run with
-`DELIBERI_DEV=true` (both localinfra stacks set it). making accounts needs the pds admin password, read from `localinfra/pds.env` or
-`E2E_PDS_ADMIN_PASSWORD`.
+hostnames. the `deliberi` hop uses `/xrpc/_ingested`, which requires `DELIBERI_DEV=true` and
+`DELIBERI_INGESTED_TOKEN`. pc generates a token that the local harness reads; when pointing at a
+custom stack set `E2E_DELIBERI_INGESTED_TOKEN` to the server's token. making accounts needs the pds
+admin password, read from `localinfra/pds.env` or `E2E_PDS_ADMIN_PASSWORD`.
 
 ## outages
 
@@ -65,6 +66,7 @@ harness/
   firehose.ts           watching the knot and pds for the action and cid of a write
   frames.ts             bounded frame history and waking checks when a frame arrives
   api.ts                writes from node, accounts, repos, tickets, pulls
+  private.ts            a private repo, and reading it as its owner the way the web's server does
   git.ts                pushing and cloning over ssh and https like a real git client
   net.ts                tracing every http request node makes
   tabs.ts               one browser window per account, waiting for a page to go quiet

@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { ClientResponseError } from "#lib/api/client.ts";
 import { createAction } from "#lib/action.svelte.ts";
 
 describe("createAction", () => {
@@ -29,6 +30,32 @@ describe("createAction", () => {
 		await action.run();
 		expect(action.error).toBe("nope");
 	});
+
+	it.each([
+		[
+			503,
+			"SpaceUpdating",
+			undefined,
+			"Access to this repository is changing. Try again in a moment."
+		],
+		[
+			503,
+			"AuthorityUnavailable",
+			undefined,
+			"Couldn't confirm your access with the knot. Try again in a moment."
+		],
+		[404, "RepoNotFound", "repository not found", "RepoNotFound > repository not found"]
+	])(
+		"shows the action error for %i %s without retrying",
+		async (status, error, message, copy) => {
+			const cause = new ClientResponseError({ status, data: { error, message } });
+			const write = vi.fn().mockRejectedValue(cause);
+			const action = createAction(write);
+			await action.run();
+			expect(action.error).toBe(copy);
+			expect(write).toHaveBeenCalledOnce();
+		}
+	);
 
 	it("ignores an older result after a newer run starts", async () => {
 		const resolvers: Array<(value: string) => void> = [];

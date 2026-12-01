@@ -13,7 +13,14 @@ const makeAgent = () => {
 	const handle = vi.fn<(path: string, init: RequestInit) => Promise<Response>>(async () =>
 		Response.json({ token: "service-jwt" })
 	);
-	return { handle, agent: { sub: "did:plc:alice", handle } as unknown as OAuthUserAgent };
+	return {
+		handle,
+		agent: {
+			sub: "did:plc:alice",
+			session: { token: { scope: metadata.scope } },
+			handle
+		} as unknown as OAuthUserAgent
+	};
 };
 const account = { did: "did:plc:org", handle: "org.example", controllerDid: "did:plc:alice" };
 
@@ -148,7 +155,11 @@ it("asks older sessions to reauthorize before any account is created", async () 
 	const fetch = vi.fn<Fetch>();
 	await expect(
 		provisionDelegate(
-			{ handle, sub: "did:plc:alice" } as unknown as OAuthUserAgent,
+			{
+				handle,
+				sub: "did:plc:alice",
+				session: { token: { scope: metadata.scope } }
+			} as unknown as OAuthUserAgent,
 			"org.example",
 			{ serviceUrl: "https://gate.example", serviceDid: "did:web:tranquil.example", fetch }
 		)

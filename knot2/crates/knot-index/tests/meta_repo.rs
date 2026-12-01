@@ -42,34 +42,36 @@ fn the_meta_repo_round_trips_every_projection_from_git() {
     let registry = store
         .create(
             &CobHome::from(&knot),
-            &RegistryChange::Register(Registration {
-                owner: own("nel"),
-                rkey: rkey("anemone"),
-                name: RepoName::new("anemone").unwrap(),
-                repo: repo.clone(),
-                created_at: at(1),
-                policy: knot_types::ContributionPolicy::default(),
-                fostered: false,
-                retired_at: None,
-            }),
+            &RegistryChange::Register(Registration::new(
+                own("nel"),
+                rkey("anemone"),
+                RepoName::new("anemone").unwrap(),
+                repo.clone(),
+                at(1),
+                knot_types::ContributionPolicy::default(),
+                knot_types::Visibility::default(),
+                None,
+            )),
             &signer,
             at(1),
         )
         .unwrap();
+    let mut pearl = Registration::new(
+        own("nel"),
+        rkey("pearl"),
+        RepoName::new("pearl").unwrap(),
+        shadow.clone(),
+        at(2),
+        knot_types::ContributionPolicy::default(),
+        knot_types::Visibility::default(),
+        None,
+    );
+    pearl.fostered = true;
     store
         .update(
             &CobHome::from(&knot),
             registry.object,
-            &RegistryChange::Register(Registration {
-                owner: own("nel"),
-                rkey: rkey("pearl"),
-                name: RepoName::new("pearl").unwrap(),
-                repo: shadow.clone(),
-                created_at: at(2),
-                policy: knot_types::ContributionPolicy::default(),
-                fostered: true,
-                retired_at: None,
-            }),
+            &RegistryChange::Register(pearl),
             &signer,
             at(2),
         )

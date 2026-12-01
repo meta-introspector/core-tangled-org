@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"errors"
 	"io"
 	"log/slog"
 	"testing"
@@ -48,9 +49,12 @@ func TestDebugKeyCheckBoundToTheWorkflowDecidesInsteadOfTheLocalAuthorizer(t *te
 	key := debugTestKey(t)
 	for _, allow := range []bool{true, false} {
 		var gotKey []byte
-		e := debugTestEngine(debugTarget{repoDid: "did:plc:repo", keyCheck: func(_ context.Context, k []byte) bool {
+		e := debugTestEngine(debugTarget{repoDid: "did:plc:repo", keyCheck: func(_ context.Context, k []byte) error {
 			gotKey = k
-			return allow
+			if !allow {
+				return errors.New("refused")
+			}
+			return nil
 		}})
 		local := &fakeAuthorizer{allow: !allow}
 		e.SetDebugAuthorizer(local)

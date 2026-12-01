@@ -2,6 +2,7 @@ package models
 
 type PipelineRecord struct {
 	ID         PipelineId          `json:"id"`
+	PrivateRun bool                `json:"-"`
 	RepoDID    string              `json:"repoDid"`
 	SourceRepo *string             `json:"sourceRepo,omitempty"`
 	Commit     string              `json:"commit"`

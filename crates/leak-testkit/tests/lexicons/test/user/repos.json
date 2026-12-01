@@ -1,0 +1,21 @@
+{
+  "lexicon": 1,
+  "id": "test.user.repos",
+  "defs": {
+    "main": {
+      "type": "query",
+      "parameters": {
+        "type": "params",
+        "required": [
+          "user"
+        ],
+        "properties": {
+          "user": {
+            "type": "string",
+            "format": "did"
+          }
+        }
+      }
+    }
+  }
+}

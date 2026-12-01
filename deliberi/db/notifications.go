@@ -141,6 +141,21 @@ func MarkEmailed(e Execer, ids []int64) error {
 	return err
 }
 
+// a lapsed repo keeps its notices but mails nobody until it's claimed again,
+// and recipient and row selection share this so they agree
+const emailDigestRepoVisible = `not exists (
+	select 1 from private_spaces p
+	where p.repo_did = n.repo_did and p.published = 0
+	  and not exists (
+		select 1 from repo_names r
+		where r.repo_did = p.repo_did and ` + matchingClaim + `
+		  and (r.owner_did = n.recipient_did or exists (
+			select 1 from repo_collaborators c
+			where c.repo_did = p.repo_did and c.did = n.recipient_did
+		  ))
+	  )
+)`
+
 func GetPendingEmailDigestRecipients(e Execer, olderThan time.Time) ([]string, error) {
 	ph := make([]string, len(models.EmailNotificationTypes))
 	args := []any{olderThan.UTC().Format(time.RFC3339)}
@@ -156,7 +171,8 @@ func GetPendingEmailDigestRecipients(e Execer, olderThan time.Time) ([]string, e
 		where n.emailed = 0 and n.read = 0 and n.created < ?
 		  and np.email_notifications = 1
 		  and n.type in (%s)
-	`, strings.Join(ph, ", "))
+		  and %s
+	`, strings.Join(ph, ", "), emailDigestRepoVisible)
 	rows, err := e.Query(query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query digest recipients: %w", err)
@@ -181,11 +197,12 @@ func GetPendingNotificationsForEmailDigest(e Execer, recipientDid string, olderT
 		args = append(args, string(t))
 	}
 	query := fmt.Sprintf(`
-		select %s from notifications
-		where recipient_did = ? and emailed = 0 and read = 0 and created < ?
-		  and type in (%s)
-		order by created desc
-	`, notifCols, strings.Join(ph, ", "))
+		select %s from notifications n
+		where n.recipient_did = ? and n.emailed = 0 and n.read = 0 and n.created < ?
+		  and n.type in (%s)
+		  and %s
+		order by n.created desc
+	`, notifCols, strings.Join(ph, ", "), emailDigestRepoVisible)
 	rows, err := e.Query(query, args...)
 	if err != nil {
 		return nil, err

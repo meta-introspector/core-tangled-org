@@ -2,12 +2,14 @@ package spindle
 
 import (
 	"context"
+	"database/sql"
 	_ "embed"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"maps"
+	"net"
 	"net/http"
 	"net/url"
 	"path/filepath"
@@ -31,7 +33,6 @@ import (
 	"tangled.org/core/jetstream"
 	"tangled.org/core/log"
 	"tangled.org/core/notifier"
-	"tangled.org/core/rbac"
 	"tangled.org/core/spindle/artifactstore"
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/db"
@@ -40,6 +41,7 @@ import (
 	"tangled.org/core/spindle/engines/namespace"
 	"tangled.org/core/spindle/engines/nixery"
 	"tangled.org/core/spindle/identity"
+	"tangled.org/core/spindle/internal/repoaccess"
 	"tangled.org/core/spindle/knotclient"
 	"tangled.org/core/spindle/mill"
 	"tangled.org/core/spindle/mill/executor"
@@ -64,7 +66,6 @@ import (
 var defaultMotd []byte
 
 const (
-	rbacDomain              = "thisserver"
 	executorShutdownTimeout = 8 * time.Minute
 	serverShutdownTimeout   = 10 * time.Second
 	dequeueRetryDelay       = time.Second
@@ -86,13 +87,14 @@ type Spindle struct {
 	jc          *jetstream.JetstreamClient
 	backfill    *backfill
 	db          *db.DB
-	e           *rbac.Enforcer
 	l           *slog.Logger
 	n           *notifier.Notifier
 	wh          *webhook.Service
 	metrics     *observability.Metrics
 	engs        map[string]models.Engine
 	debugKeys   debugKeyCache
+	access      *repoaccess.Access
+	accessOnce  sync.Once
 	jobWake     chan struct{}
 	jobWorkers  sync.WaitGroup
 	jobsMu      sync.Mutex
@@ -123,6 +125,7 @@ type Spindle struct {
 	knots     *knotclient.Client
 
 	pushGroup           singleflight.Group
+	refreshes           singleflight.Group
 	notifySlots         notifySlots
 	notifyWork          sync.WaitGroup
 	notifyPriorityOnce  sync.Once
@@ -205,8 +208,9 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 	}
 
 	var id http.HandlerFunc
+	var signer *serviceauth.Signer
 	if cfg.Role != config.RoleExecutor && cfg.Server.KeyPath != "" {
-		id, err = identity.Load(cfg.Server.Hostname, cfg.Server.KeyPath)
+		id, signer, err = identity.Load(cfg.Server.Hostname, cfg.Server.KeyPath)
 		if err != nil {
 			return nil, fmt.Errorf("failed to load spindle identity: %w", err)
 		}
@@ -217,7 +221,6 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 		db:         d,
 		l:          logger,
 		n:          &n,
-		wh:         webhook.New(d, cfg.Server.Dev, pauseGate(d, &cfg.Server)),
 		metrics:    metrics,
 		engs:       engines,
 		cfg:        cfg,
@@ -273,13 +276,6 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 		keepLifecycle = true
 		return spindle, nil
 	}
-
-	e, err := rbac.NewEnforcer(cfg.Server.DBPath)
-	if err != nil {
-		return nil, fmt.Errorf("failed to setup rbac enforcer: %w", err)
-	}
-	e.E.EnableAutoSave(true)
-	spindle.e = e
 
 	switch cfg.Server.Secrets.Provider {
 	case "openbao":
@@ -348,18 +344,9 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 
 	spindle.res = idresolver.DefaultResolver(cfg.Server.PlcUrl)
 	guarded := knotclient.HTTPClient(cfg.Server.Dev)
-	spindle.knots = knotclient.New(idresolver.DocumentDirectory(cfg.Server.PlcUrl), guarded, cfg.Server.Dev)
+	spindle.knots = knotclient.New(idresolver.AuthorityDirectory(cfg.Server.PlcUrl), guarded, cfg.Server.Dev).SignedBy(signer)
+	spindle.wh = spindle.newWebhooks()
 	spindle.scheduler = newPipelineScheduler(spindle)
-
-	err = e.AddSpindle(rbacDomain)
-	if err != nil {
-		return nil, fmt.Errorf("failed to set rbac domain: %w", err)
-	}
-	err = spindle.configureOwner()
-	if err != nil {
-		return nil, err
-	}
-	logger.Info("owner set", "did", cfg.Server.Owner)
 
 	spindle.backfill = newBackfill(spindle, log.SubLogger(logger, "backfill"), cfg.Server.Hydrant.Dir)
 	jc.SetGapHandler(func(context.Context) { spindle.backfill.CatchUpLater() })
@@ -372,24 +359,20 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 	return spindle, nil
 }
 
-func (s *Spindle) DB() *db.DB {
-	return s.db
-}
-
-func (s *Spindle) Engines() map[string]models.Engine {
-	return s.engs
-}
-
-func (s *Spindle) Vault() secrets.Manager {
-	return s.vault
-}
-
-func (s *Spindle) Notifier() *notifier.Notifier {
-	return s.n
-}
-
-func (s *Spindle) Enforcer() *rbac.Enforcer {
-	return s.e
+// a crash can leave wipes half done, jobs claimed and never started, and workflows nobody runs
+func (s *Spindle) recoverStartup(ctx context.Context) error {
+	s.resumeWipes(ctx)
+	if err := s.db.ResetJobClaims(ctx); err != nil {
+		return fmt.Errorf("resetting job claims: %w", err)
+	}
+	failed, err := s.db.FailOrphanedWorkflows(s.n)
+	if err != nil {
+		return fmt.Errorf("failing orphaned workflows: %w", err)
+	}
+	if failed > 0 {
+		s.l.Warn("failed workflows a restart left behind", "count", failed)
+	}
+	return nil
 }
 
 func (s *Spindle) SetMotdContent(content []byte) {
@@ -419,6 +402,15 @@ func (s *Spindle) Start(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("starting metrics listener: %w", err)
 	}
+
+	// knots fetch our did doc to check our tokens, so listen first.
+	// early connections wait in the backlog until Serve
+	ln, err := net.Listen("tcp", s.cfg.Server.ListenAddr)
+	if err != nil {
+		return fmt.Errorf("listening on %s: %w", s.cfg.Server.ListenAddr, err)
+	}
+	defer ln.Close()
+
 	if s.scheduler != nil {
 		s.scheduler.Start(runCtx)
 	}
@@ -453,14 +445,8 @@ func (s *Spindle) Start(ctx context.Context) error {
 	}
 
 	if s.cfg.Role != config.RoleExecutor {
-		s.resumeWipes(ctx)
-
-		failed, err := s.db.FailOrphanedWorkflows(s.n)
-		if err != nil {
-			return fmt.Errorf("failing orphaned workflows: %w", err)
-		}
-		if failed > 0 {
-			s.l.Warn("failed workflows a restart left behind", "count", failed)
+		if err := s.recoverStartup(ctx); err != nil {
+			return err
 		}
 
 		owners, err := s.backfillOwners()
@@ -510,7 +496,7 @@ func (s *Spindle) Start(ctx context.Context) error {
 	serverErr := make(chan error, 1)
 	go func() {
 		s.l.Info("starting spindle server", "address", s.cfg.Server.ListenAddr)
-		serverErr <- server.ListenAndServe()
+		serverErr <- server.Serve(ln)
 	}()
 
 	var listenErr error
@@ -733,6 +719,9 @@ func Run(ctx context.Context) error {
 	if cfg.SharesNixUploadWithOpenAdmission() {
 		logger.Warn("SPINDLE_NIX_CACHE_UPLOAD_URL is shared by every repository and admission is open; any workflow can poison it")
 	}
+	if cfg.NixCache.SharePrivateBuilds && strings.TrimSpace(cfg.NixCache.UploadURL) != "" {
+		logger.Warn("SPINDLE_NIX_CACHE_SHARE_PRIVATE_BUILDS is on, so private repos' builds land in a cache every repo reads")
+	}
 
 	var engines map[string]models.Engine
 	var m *mill.Mill
@@ -830,11 +819,12 @@ func Run(ctx context.Context) error {
 	if m != nil {
 		// the engines built above hold the mill, but the mill's db and
 		// notifier only exist after New, so attach them here
-		m.Attach(s.DB(), s.Notifier(), qm)
+		m.Attach(s.db, s.n, qm)
 		m.AttachCache(s.cache)
 		s.mill = m
 		s.mill.SetDebugKeyChecker(s)
 		s.mill.RegisterMetrics(s.metrics)
+		s.mill.SetRunResumePolicy(s.repoAccess().MayResumeRun)
 		if err := m.RestoreState(); err != nil {
 			return fmt.Errorf("restoring mill state: %w", err)
 		}
@@ -885,7 +875,7 @@ func Run(ctx context.Context) error {
 		evictor.Start(ctx, cfg.Cache.PruneInterval)
 	}
 	if cfg.Role == config.RoleExecutor {
-		s.exec, err = executor.New(cfg, engines, s.DB(), s.Notifier(), log.SubLogger(logger, "executor"), s.store, s.cache)
+		s.exec, err = executor.New(cfg, engines, s.db, s.n, log.SubLogger(logger, "executor"), s.store, s.cache)
 		if err != nil {
 			return err
 		}
@@ -953,25 +943,31 @@ func (s *Spindle) XrpcRouter() http.Handler {
 
 	l := log.SubLogger(s.l, "xrpc")
 
+	quotaStore := db.NewQuotaStore(s.db, quota.Defaults{})
+	access := s.repoAccess().WithOperations(repoaccess.Operations{
+		Trigger:           s.triggerManual,
+		Retry:             s.retryPipelineGranted,
+		Approve:           s.approvePipelineGranted,
+		Definitions:       s.scopedWorkflowDefinitions,
+		Redeliver:         s.wh.RedeliverAuthorized,
+		Vault:             s.vault,
+		Artifacts:         s.reader,
+		Notifier:          s.n,
+		Engines:           s.engs,
+		Quota:             quotaStore,
+		RepoWebhookLimit:  s.cfg.Quota.Repo.Webhooks,
+		OwnerWebhookLimit: s.cfg.Quota.User.Webhooks,
+	})
 	x := xrpc.Xrpc{
-		Logger:         l,
-		Db:             s.db,
-		Enforcer:       s.e,
-		Engines:        s.engs,
-		Config:         s.cfg,
-		ArtifactReader: s.reader,
-		Resolver:       s.res,
-		Vault:          s.vault,
-		Notifier:       s.Notifier(),
-		Webhooks:       s.wh,
-		ServiceAuth:    serviceAuth,
-		Trigger:        s,
-		QuotaStore:     db.NewQuotaStore(s.db, quota.Defaults{}),
-		Wiper:          s,
-		Backfill:       s.backfill,
-		Knots:          s.knots,
-		Events:         s,
-		Repos:          s,
+		Logger:      l,
+		Access:      access,
+		Admin:       s.db,
+		Config:      s.cfg,
+		ServiceAuth: serviceAuth,
+		QuotaStore:  quotaStore,
+		Wiper:       s,
+		Backfill:    s.backfill,
+		Events:      s,
 	}
 
 	return x.Router()
@@ -1000,59 +996,13 @@ func (s *Spindle) buildTriggerRepoFrom(ctx context.Context, knot, did, rkey, rep
 	}
 }
 
-func (s *Spindle) resolvePipelineSourceRepo(ctx context.Context, trigger *workflow.TriggerMetadata) (*workflow.TriggerRepo, error) {
-	if trigger == nil {
-		return nil, nil
-	}
-	if trigger.SourceRepo == nil || *trigger.SourceRepo == "" {
-		return trigger.Repo, nil
-	}
-	repoDid, err := syntax.ParseDID(*trigger.SourceRepo)
-	if err != nil {
-		return nil, fmt.Errorf("parse sourceRepo %s: %w", *trigger.SourceRepo, err)
-	}
-	return s.resolveSourceRepoInfo(ctx, repoDid)
-}
-
-func (s *Spindle) resolveSourceRepoInfo(ctx context.Context, repoDid syntax.DID) (*workflow.TriggerRepo, error) {
-	repo, err := s.db.GetRepoByDid(repoDid)
-	if err == nil {
-		return s.buildTriggerRepo(ctx, repo)
-	}
-
-	// the knot comes from the did doc, not the caller, or the source could point anywhere
-	k, err := s.knots.KnotOf(ctx, repoDid)
-	if err != nil {
-		return nil, fmt.Errorf("verify sourceRepo %s: %w", repoDid, err)
-	}
-	var manifest org_tangled.RepoManifest
-	if err := s.knots.GetRecord(ctx, k, repoDid, org_tangled.RepoManifestNSID, knotclient.ManifestRkey, &manifest); err != nil {
-		return nil, fmt.Errorf("verify sourceRepo %s: reading manifest: %w", repoDid, err)
-	}
-	owner, _, rkey, err := manifestIdentity(&manifest)
-	if err != nil {
-		return nil, fmt.Errorf("verify sourceRepo %s: %w", repoDid, err)
-	}
-	declared, err := s.pdsDeclaredRepo(ctx, owner, rkey.String())
-	if err != nil {
-		return nil, fmt.Errorf("verify sourceRepo %s: reading declaration %s/%s: %w", repoDid, owner, rkey, err)
-	}
-	if declared != repoDid {
-		return nil, fmt.Errorf("verify sourceRepo %s: %s/%s declares %s", repoDid, owner, rkey, declared)
-	}
-	return s.buildTriggerRepoFrom(ctx, k.Host, owner.String(), rkey.String(), repoDid.String()), nil
-}
-
-func (s *Spindle) runPipeline(ctx context.Context, pipelineId models.PipelineId, repoDid syntax.DID, compiler *workflow.Compiler, repoCloneUri, repoPath, rev string, only []string, sourceRepo *workflow.TriggerRepo, blocked bool) (models.PipelineId, error) {
-	l := log.FromContext(ctx)
-
-	// all triggers go through this gate, not just pushes
-	if gate, err := s.db.Gate(&s.cfg.Server, repoDid); err != nil {
-		return "", fmt.Errorf("checking admission: %w", err)
-	} else if gate.Paused {
-		l.Info("owner isn't admitted, starting nothing for their repo", "repo", repoDid)
-		return "", nil
-	}
+func (s *Spindle) runAuthorizedPipeline(ctx context.Context, grant repoaccess.RunGrant, pipelineId models.PipelineId, compiler *workflow.Compiler, repoCloneUri, repoPath, rev string, only []string, sourceRepo *workflow.TriggerRepo, blocked bool) (models.PipelineId, error) {
+	repoDid := grant.Repo().RepoDid
+	visibility := grant.Visibility()
+	observability.SetRequestVisibility(ctx, visibility)
+	ctx = observability.WithVisibility(ctx, visibility)
+	l := log.FromContext(ctx).With(observability.VisibilityKey, visibility)
+	ctx = log.IntoContext(ctx, l)
 
 	rawPipeline, _, err := s.loadPipeline(ctx, repoCloneUri, repoPath, rev)
 	if err != nil {
@@ -1082,7 +1032,11 @@ func (s *Spindle) runPipeline(ctx context.Context, pipelineId models.PipelineId,
 	if err != nil {
 		return "", fmt.Errorf("creating pipeline: %w", err)
 	}
-	err = s.processPipeline(ctx, repoDid, tpl, record, sourceRepo, blocked)
+	grant, err = grant.Renew(ctx)
+	if err != nil {
+		return "", err
+	}
+	err = s.enqueueRun(ctx, grant, tpl, record, sourceRepo, blocked)
 	// both errors mean nothing to enqueue, since a pause or wipe can land mid checkout
 	if errors.Is(err, db.ErrOwnerPaused) || errors.Is(err, db.ErrNotServed) {
 		l.Info("nothing enqueued, the owner is paused or the repo is gone", "repo", repoDid)
@@ -1111,27 +1065,9 @@ func filterWorkflows(workflows []*workflow.WorkflowSpec, only []string) []*workf
 	return filtered
 }
 
-// TriggerManual dispatches a pipeline at sha, authorized against and recorded
-// under repoDid. sourceRepo, pull, and inputs are optional trigger payload.
-func (s *Spindle) TriggerManual(ctx context.Context, actor, repoDid syntax.DID, sha, ref string, workflows []string, inputs []*workflow.TriggerPair) (models.PipelineId, error) {
-	repo, err := s.db.GetRepoByDid(repoDid)
-	if err != nil {
-		return "", fmt.Errorf("unknown repoDid %s: %w", repoDid, err)
-	}
-
-	if ban, err := s.db.IsBanned(repoDid, repo.Owner); err != nil {
-		return "", fmt.Errorf("checking bans: %w", err)
-	} else if ban != nil {
-		return "", fmt.Errorf("repo %s is banned", repoDid)
-	}
-	// checked before the checkout, otherwise a paused owner matches nothing instead of erroring
-	if gate, err := s.db.Gate(&s.cfg.Server, repoDid); err != nil {
-		return "", fmt.Errorf("checking admission: %w", err)
-	} else if gate.Paused {
-		return "", xrpc.ErrOwnerPaused
-	}
-
-	triggerRepo, err := s.buildTriggerRepo(ctx, repo)
+func (s *Spindle) triggerManual(ctx context.Context, grant repoaccess.RunGrant, sha, ref string, workflows []string, inputs []*workflow.TriggerPair) (models.PipelineId, error) {
+	repo, actor := grant.Repo(), grant.Actor()
+	triggerRepo, err := s.buildTriggerRepo(ctx, &repo)
 	if err != nil {
 		return "", fmt.Errorf("building trigger repo: %w", err)
 	}
@@ -1151,12 +1087,13 @@ func (s *Spindle) TriggerManual(ctx context.Context, actor, repoDid syntax.DID, 
 		},
 	}
 
-	repoCloneUri, repoPath := s.resolveCheckout(repo)
+	repoCloneUri, repoPath := s.resolveCheckout(&repo)
 
 	// a manual ref only becomes a signable claim once the server has seen the
 	// sha inside the ref's history
 	if refPtr != nil {
-		contains, err := gitutil.RefContainsCommit(s.gitContext(ctx), repoCloneUri, ref, sha)
+		gitCtx := s.knots.SignGit(s.gitContext(ctx), repoCloneUri)
+		contains, err := gitutil.RefContainsCommit(gitCtx, repoCloneUri, ref, sha)
 		if err != nil {
 			return "", fmt.Errorf("checking ref %s: %w", ref, err)
 		}
@@ -1165,7 +1102,7 @@ func (s *Spindle) TriggerManual(ctx context.Context, actor, repoDid syntax.DID, 
 		}
 	}
 
-	pipelineId, err := s.runPipeline(ctx, models.PipelineId(tid.TID()), repoDid, &workflow.Compiler{Trigger: trigger}, repoCloneUri, repoPath, sha, workflows, triggerRepo, false)
+	pipelineId, err := s.runAuthorizedPipeline(ctx, grant, models.PipelineId(tid.TID()), &workflow.Compiler{Trigger: trigger}, repoCloneUri, repoPath, sha, workflows, triggerRepo, false)
 	if err != nil {
 		return "", err
 	}
@@ -1181,20 +1118,24 @@ func (s *Spindle) resolveCheckout(repo *db.Repo) (cloneUri, repoPath string) {
 
 // resolves the workflow definition at sha without executing it
 // returns a deterministic fingerprint over the resolved files.
-func (s *Spindle) ListWorkflowDefinitions(ctx context.Context, repoDid syntax.DID, ref string) ([]*models.WorkflowDefinition, error) {
+func (s *Spindle) scopedWorkflowDefinitions(ctx context.Context, repo db.Repo, ref string, private bool) ([]*models.WorkflowDefinition, error) {
 	if ref == "" {
 		ref = "HEAD"
 	}
-	return s.workflowDefs.list(repoDid, ref, func() ([]*models.WorkflowDefinition, error) {
-		return s.loadWorkflowDefinitions(ctx, repoDid, ref)
-	})
+	load := func() ([]*models.WorkflowDefinition, error) {
+		raw, commit, err := s.readWorkflowDirForRepo(ctx, repo, ref, !private)
+		if err != nil {
+			return nil, err
+		}
+		return compileWorkflowDefinitions(raw, repo.RepoDid, commit)
+	}
+	if private {
+		return load()
+	}
+	return s.workflowDefs.list(repo.RepoDid, ref, load)
 }
 
-func (s *Spindle) loadWorkflowDefinitions(ctx context.Context, repoDid syntax.DID, ref string) ([]*models.WorkflowDefinition, error) {
-	rawPipeline, commit, err := s.readWorkflowDir(ctx, repoDid, ref)
-	if err != nil {
-		return nil, fmt.Errorf("loading pipeline: %w", err)
-	}
+func compileWorkflowDefinitions(rawPipeline workflow.RawPipeline, repoDid syntax.DID, commit string) ([]*models.WorkflowDefinition, error) {
 	expanded, diags := workflow.Expand(rawPipeline)
 	if diags.IsErr() {
 		return nil, fmt.Errorf("parsing workflows: %s", diags.Errors[0].String())
@@ -1211,6 +1152,9 @@ func (s *Spindle) loadWorkflowDefinitions(ctx context.Context, repoDid syntax.DI
 }
 
 func (s *Spindle) syncRepo(ctx context.Context, cloneUri, repoPath, rev string) error {
+	if s.knots != nil {
+		ctx = s.knots.SignGit(ctx, cloneUri)
+	}
 	err := s.guardedSync(ctx, cloneUri, repoPath, rev)
 	if err != nil {
 		log.FromContext(ctx).Error("sync git repo", "uri", cloneUri, "err", err)
@@ -1298,38 +1242,6 @@ func ensureGitVersion() error {
 	return nil
 }
 
-func (s *Spindle) configureOwner() error {
-	cfgOwner := s.cfg.Server.Owner
-
-	existing, err := s.e.GetSpindleUsersByRole("server:owner", rbacDomain)
-	if err != nil {
-		return err
-	}
-
-	switch len(existing) {
-	case 0:
-		// no owner configured, continue
-	case 1:
-		// find existing owner
-		existingOwner := existing[0]
-
-		// no ownership change, this is okay
-		if existingOwner == s.cfg.Server.Owner {
-			break
-		}
-
-		// remove existing owner
-		err = s.e.RemoveSpindleOwner(rbacDomain, existingOwner)
-		if err != nil {
-			return nil
-		}
-	default:
-		return fmt.Errorf("more than one owner in DB, try deleting %q and starting over", s.cfg.Server.DBPath)
-	}
-
-	return s.e.AddSpindleOwner(rbacDomain, cfgOwner)
-}
-
 func (s *Spindle) StartJobWorkers(ctx context.Context) {
 	for range s.cfg.Server.MaxJobCount {
 		s.jobWorkers.Add(1)
@@ -1343,8 +1255,12 @@ func (s *Spindle) StartJobWorkers(ctx context.Context) {
 				if job == nil {
 					// polls because a failed dequeue can leave jobs queued with nobody to wake us
 					var retry <-chan time.Time
-					if err != nil {
+					retryAt, retryErr := s.repoAccess().NextJobRetry(ctx)
+					switch {
+					case err != nil || retryErr != nil:
 						retry = time.After(dequeueRetryDelay)
+					case !retryAt.IsZero():
+						retry = time.After(time.Until(retryAt))
 					}
 					select {
 					case <-ctx.Done():
@@ -1354,17 +1270,21 @@ func (s *Spindle) StartJobWorkers(ctx context.Context) {
 					}
 					continue
 				}
-				s.metrics.RecordJobQueueActivity("dequeue")
-				if s.queuesItself(job) {
+				grant, err := s.startClaimedRun(ctx, job.ID)
+				if err != nil {
+					s.finishJob(job.Owner)
+					continue
+				}
+				if s.queuesItself(grant.Job()) {
 					s.finishJob(job.Owner)
 					s.jobWorkers.Add(1)
 					go func() {
 						defer s.jobWorkers.Done()
-						s.runJob(ctx, job)
+						s.runJob(ctx, grant)
 					}()
 					continue
 				}
-				s.runJob(ctx, job)
+				s.runJob(ctx, grant)
 				s.finishJob(job.Owner)
 			}
 		}()
@@ -1385,10 +1305,10 @@ func (s *Spindle) queuesItself(job *db.JobRow) bool {
 	return queued
 }
 
-func (s *Spindle) dequeueJob(ctx context.Context) (*db.JobRow, error) {
+func (s *Spindle) dequeueJob(ctx context.Context) (*repoaccess.QueueClaim, error) {
 	s.jobsMu.Lock()
 	defer s.jobsMu.Unlock()
-	job, err := s.db.DequeueJob(ctx, s.jobsByOwner)
+	job, err := s.repoAccess().NextJob(ctx, s.jobsByOwner)
 	if job != nil {
 		if s.jobsByOwner == nil {
 			s.jobsByOwner = make(map[string]int)
@@ -1407,7 +1327,35 @@ func (s *Spindle) finishJob(owner string) {
 	}
 }
 
-func (s *Spindle) runJob(ctx context.Context, job *db.JobRow) {
+func (s *Spindle) startClaimedRun(ctx context.Context, id int64) (repoaccess.RunGrant, error) {
+	a := s.repoAccess()
+	grant, err := a.ClaimRun(ctx, id)
+	if err == nil {
+		grant, err = grant.Start(ctx)
+	}
+	if err != nil && ctx.Err() == nil {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		var finishErr error
+		if errors.Is(err, repoaccess.ErrAuthorityUnavailable) {
+			finishErr = a.DeferClaim(cleanup, id, s.n)
+		} else {
+			finishErr = a.RefuseClaim(cleanup, id, s.n)
+		}
+		if finishErr != nil && !errors.Is(finishErr, sql.ErrNoRows) {
+			s.l.Error("failed to record job authorization result", "error", finishErr)
+		}
+	}
+	return grant, err
+}
+
+func (s *Spindle) runJob(ctx context.Context, grant repoaccess.RunGrant) {
+	job := grant.Job()
+	if job == nil {
+		return
+	}
+	ctx, stop := grant.Watch(ctx)
+	defer stop()
 	pipelineId := job.PipelineId
 	repoDID := job.RepoDid
 	if job.SourceRepo != nil && job.SourceRepo.RepoDid != nil && *job.SourceRepo.RepoDid != "" {
@@ -1415,6 +1363,9 @@ func (s *Spindle) runJob(ctx context.Context, job *db.JobRow) {
 	}
 
 	jobCtx := observability.ExtractFromTraceparentAndTracestate(ctx, job.Traceparent, job.Tracestate)
+	visibility := grant.Visibility()
+	jobCtx = observability.WithVisibility(jobCtx, visibility)
+	s.metrics.RecordJobQueueActivity(jobCtx, "dequeue")
 	if job.CreatedAtNs > 0 {
 		queueDelay := time.Since(time.Unix(0, job.CreatedAtNs))
 		if queueDelay < 0 {
@@ -1423,7 +1374,7 @@ func (s *Spindle) runJob(ctx context.Context, job *db.JobRow) {
 		s.metrics.RecordJobDequeueLatency(jobCtx, queueDelay)
 	}
 
-	jobCtx, span := observability.Tracer().Start(jobCtx, "job.run")
+	jobCtx, span := observability.StartRepoSpan(jobCtx, "job.run")
 	if span.IsRecording() {
 		attrs := []attribute.KeyValue{
 			attribute.Int64(observability.JobIDKey, job.Id),
@@ -1462,7 +1413,7 @@ func (s *Spindle) runJob(ctx context.Context, job *db.JobRow) {
 		tm.Repo = job.SourceRepo
 		initTpl.TriggerMetadata = &tm
 	}
-	trustedSource := models.TrustedPipelineSource(initTpl.TriggerMetadata, job.RepoDid)
+	trustedSource := job.Intent.LegacySource == "" && models.TrustedPipelineSource(initTpl.TriggerMetadata, job.RepoDid)
 
 	workflows := make(map[models.Engine][]models.Workflow)
 	for _, w := range job.Tpl.Workflows {
@@ -1477,6 +1428,7 @@ func (s *Spindle) runJob(ctx context.Context, job *db.JobRow) {
 				Name:       w.Name,
 			}, fmt.Sprintf("unknown engine %#v", w.Engine), -1, s.n)
 			s.metrics.RecordWorkflowTerminal(
+				visibility,
 				fmt.Sprint(w.Engine),
 				"failure",
 				string(engine.FailureClassUser),
@@ -1494,6 +1446,7 @@ func (s *Spindle) runJob(ctx context.Context, job *db.JobRow) {
 			}, err.Error(), -1, s.n)
 			failureClass, failureReason := engine.FailureAttribution("failure", err)
 			s.metrics.RecordWorkflowTerminal(
+				visibility,
 				fmt.Sprint(w.Engine),
 				"failure",
 				failureClass,
@@ -1519,13 +1472,42 @@ func (s *Spindle) runJob(ctx context.Context, job *db.JobRow) {
 		workflows[eng] = append(workflows[eng], *ewf)
 	}
 
-	engine.StartWorkflows(l, s.vault, s.cfg, s.qm, s.stores, s.db, s.n, s.cache, s.cacheCtl, jobCtx, &models.Pipeline{
-		RepoDid:         syntax.DID(job.RepoDid),
+	var idToken func(time.Duration, string, string) (string, error)
+	if mint := s.idTokenMinter(job, trustedSource, l.With(observability.VisibilityKey, visibility)); mint != nil {
+		idToken = func(budget time.Duration, audience, engine string) (string, error) {
+			if err := grant.Check(jobCtx); err != nil {
+				return "", err
+			}
+			return mint(budget, audience, engine)
+		}
+	}
+	cache, attic := s.cache, s.nixCacheGranter(job, trustedSource)
+	if !grant.AllowsRepoCache(jobCtx) {
+		cache, attic = nil, nil
+	}
+	if grant.Private() && !trustedSource {
+		attic = nil
+	}
+	if attic != nil {
+		mint := attic
+		attic = func(ctx context.Context, wid models.WorkflowId, budget time.Duration) (*models.NixCacheGrant, error) {
+			if !grant.AllowsRepoCache(ctx) {
+				return nil, repoaccess.ErrRefused
+			}
+			return mint(ctx, wid, budget)
+		}
+	}
+	engine.StartWorkflows(l, s.cfg, s.qm, s.stores, s.db, s.n, cache, s.cacheCtl, jobCtx, &models.Pipeline{
+		RepoDid:         grant.Repo().RepoDid,
 		Workflows:       workflows,
 		TrustedSource:   trustedSource,
+		RepoPrivate:     grant.Private(),
 		TriggerMetadata: job.Tpl.TriggerMetadata,
-		MintIDToken:     s.idTokenMinter(job, trustedSource),
-		GrantNixCache:   s.nixCacheGranter(job, trustedSource),
+		OpenSecrets:     func(ctx context.Context) ([]secrets.UnlockedSecret, error) { return grant.OpenSecrets(ctx, s.vault) },
+		CheckAuthority:  grant.Check,
+		MintIDToken:     idToken,
+		GrantNixCache:   attic,
+		MintCloneToken:  grant.MintGitToken,
 	}, pipelineId)
 }
 
@@ -1542,14 +1524,14 @@ func (s *Spindle) nixCacheGranter(job *db.JobRow, trustedSource bool) func(conte
 
 // only trusted source runs receive a token. unrecordable identities withhold
 // it; signing failures fail the workflow.
-func (s *Spindle) idTokenMinter(job *db.JobRow, trustedSource bool) func(time.Duration, string, string) (string, error) {
+func (s *Spindle) idTokenMinter(job *db.JobRow, trustedSource bool, l *slog.Logger) func(time.Duration, string, string) (string, error) {
 	if s.oidc == nil || !trustedSource || job.Tpl.TriggerMetadata == nil {
 		return nil
 	}
 
 	identity := models.RunIdentityFor(job.Tpl.TriggerMetadata, job.RepoDid)
 	if identity.SHA == "" {
-		s.l.Warn("id tokens are off for a run with no recorded commit", "job_id", job.Id)
+		l.Warn("id tokens are off for a run with no recorded commit", "job_id", job.Id)
 		return nil
 	}
 
@@ -1564,7 +1546,7 @@ func (s *Spindle) idTokenMinter(job *db.JobRow, trustedSource bool) func(time.Du
 		run.Engine = engine
 		token, err := s.oidc.Mint(run, workflowTimeBudget, audience)
 		if errors.Is(err, oidc.ErrUnrecordableRun) {
-			s.l.Warn("withholding an id token the issuer will not sign", "job_id", job.Id, "err", err)
+			l.Warn("withholding an id token the issuer will not sign", "job_id", job.Id, "err", err)
 			return "", nil
 		}
 		return token, err
@@ -1573,8 +1555,9 @@ func (s *Spindle) idTokenMinter(job *db.JobRow, trustedSource bool) func(time.Du
 
 // reruns the spec a pipeline was enqueued with under a new id, on behalf of actor. a pipeline
 // that was blocked has to be approved first, even once cancelled. a retry would skip the approval
-func (s *Spindle) RetryPipeline(ctx context.Context, actor, repoDid syntax.DID, id models.PipelineId, workflows []string) (models.PipelineId, error) {
-	stored, err := s.db.GetStoredPipeline(id)
+func (s *Spindle) retryPipelineGranted(ctx context.Context, grant repoaccess.RunGrant, id models.PipelineId, workflows []string) (models.PipelineId, error) {
+	actor := grant.Actor()
+	stored, err := grant.StoredPipeline(id)
 	if err != nil {
 		return "", err
 	}
@@ -1602,23 +1585,24 @@ func (s *Spindle) RetryPipeline(ctx context.Context, actor, repoDid syntax.DID, 
 	if err != nil {
 		return "", fmt.Errorf("creating pipeline: %w", err)
 	}
-	if err := s.processPipeline(ctx, repoDid, tpl, record, stored.SourceRepo, false); err != nil {
+	record.PrivateRun = stored.PrivateRun
+	if err := s.enqueueRun(ctx, grant, tpl, record, stored.SourceRepo, false); err != nil {
 		return "", err
 	}
 	return retryId, nil
 }
 
 // the guards run again, an owner paused or banned since the pipeline was blocked stays blocked
-func (s *Spindle) ApprovePipeline(ctx context.Context, repoDid syntax.DID, id models.PipelineId) error {
-	traceparent, tracestate := observability.InjectToTraceparentAndTracestate(ctx)
+
+func (s *Spindle) approvePipelineGranted(ctx context.Context, grant repoaccess.RunGrant, id models.PipelineId) error {
 	err := func() error {
-		defer s.lockRepo(repoDid).Unlock()
-		return s.db.ApprovePipeline(s.rootCtx, repoDid.String(), id, traceparent, tracestate, s.n, db.Admitted(&s.cfg.Server))
+		defer s.lockRepo(grant.Repo().RepoDid).Unlock()
+		return grant.Approve(context.WithoutCancel(ctx), id, s.n)
 	}()
 	if err != nil {
 		return err
 	}
-	s.l.Info("pipeline approved", "id", id)
+	s.l.InfoContext(ctx, "pipeline approved", "id", id)
 
 	select {
 	case s.jobWake <- struct{}{}:
@@ -1627,12 +1611,14 @@ func (s *Spindle) ApprovePipeline(ctx context.Context, repoDid syntax.DID, id mo
 	return nil
 }
 
-func (s *Spindle) processPipeline(ctx context.Context, repoDid syntax.DID, tpl workflow.PipelineSpec, record *models.PipelineRecord, sourceRepo *workflow.TriggerRepo, blocked bool) error {
-	traceparent, tracestate := observability.InjectToTraceparentAndTracestate(ctx)
-	// only the insert holds the repo lock, which keeps a wipe from landing halfway through
+func (s *Spindle) newWebhooks() *webhook.Service {
+	return webhook.New(s.db, s.cfg.Server.Dev, pauseGate(s.db, &s.cfg.Server), webhook.WithSendAuthority(s.repoAccess().DeliveryWebhook))
+}
+
+func (s *Spindle) enqueueRun(ctx context.Context, grant repoaccess.RunGrant, tpl workflow.PipelineSpec, record *models.PipelineRecord, sourceRepo *workflow.TriggerRepo, blocked bool) error {
 	err := func() error {
-		defer s.lockRepo(repoDid).Unlock()
-		return s.db.EnqueuePipeline(s.rootCtx, repoDid.String(), record, sourceRepo, tpl, blocked, traceparent, tracestate, s.n, db.Admitted(&s.cfg.Server))
+		defer s.lockRepo(grant.Repo().RepoDid).Unlock()
+		return grant.Enqueue(context.WithoutCancel(ctx), record, sourceRepo, tpl, blocked, s.n)
 	}()
 	if err != nil {
 		return fmt.Errorf("failed to enqueue durable job: %w", err)

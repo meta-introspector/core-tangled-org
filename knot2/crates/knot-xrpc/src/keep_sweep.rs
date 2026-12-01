@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use futures::StreamExt as _;
+use knot_acl::ReadGrant;
 use knot_record::pull::{PATCH_COLLECTION, patch_collection};
 use knot_runtime::{Clock, HttpTransport};
 use knot_storage::{RepoKv as _, RepoKvKey, StorageError};
@@ -28,7 +29,7 @@ pub async fn run<H: HttpTransport, C: Clock>(
         .into_iter()
         .filter(|repo| {
             state
-                .repo_kv(repo)
+                .repo_kv(&ReadGrant::internal(repo.clone()))
                 .is_ok_and(|kv| crate::has(&kv, RepoKvKey::HandoverDone))
         })
         .collect();
@@ -67,7 +68,8 @@ pub(crate) async fn sweep_repo<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     repo: &RepoDid,
 ) -> (usize, usize) {
-    let unpinned = match unpinned(state, repo).await {
+    let grant = ReadGrant::internal(repo.clone());
+    let unpinned = match unpinned(state, &grant).await {
         Ok(unpinned) => unpinned,
         Err(error) => {
             tracing::warn!(repo = %repo, %error, "the keep sweep couldn't read the repo's patches");
@@ -80,7 +82,7 @@ pub(crate) async fn sweep_repo<H: HttpTransport, C: Clock>(
     tracing::info!(repo = %repo, patches = unpinned.len(), "the keep sweep pins unpinned patch heads");
     let (mut pinned, mut failed) = (0, 0);
     for patch in unpinned {
-        match pin(state, repo, &patch).await {
+        match pin(state, &grant, &patch).await {
             Ok(fetched) => {
                 pinned += 1;
                 tracing::info!(
@@ -111,7 +113,7 @@ pub(crate) async fn sweep_repo<H: HttpTransport, C: Clock>(
                     %error,
                     "the keep sweep can never pin this head, so it won't try again"
                 );
-                remember_failure(state, repo, &patch)
+                remember_failure(state, &grant, &patch)
                     .inspect_err(|error| {
                         tracing::error!(repo = %repo, %error, "the keep sweep couldn't record a failed head")
                     })
@@ -125,13 +127,14 @@ pub(crate) async fn sweep_repo<H: HttpTransport, C: Clock>(
 
 async fn unpinned<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
-    repo: &RepoDid,
+    grant: &ReadGrant,
 ) -> Result<Vec<Unpinned>, XrpcError> {
     let state = Arc::clone(state);
-    let repo = repo.clone();
+    let grant = grant.clone();
     run_blocking(move || {
+        let repo = grant.repo().clone();
         let kv = state
-            .repo_kv(&repo)
+            .repo_kv(&grant)
             .map_err(|error| XrpcError::internal(error.to_string()))?;
         let failed = kv
             .get(RepoKvKey::KeepFailed)
@@ -142,7 +145,8 @@ async fn unpinned<H: HttpTransport, C: Clock>(
         let failed: BTreeSet<&str> = failed.lines().collect();
         let found = crate::atproto::AtprotoRepo {
             did: repo.clone(),
-            repo: state.layout.open(&repo)?,
+            repo: state.repos.open(&grant)?,
+            grant: Some(grant.clone()),
         };
         let mut unpinned = Vec::new();
         for (rkey, value) in crate::atproto::records_in(&found, PATCH_COLLECTION)? {
@@ -185,14 +189,14 @@ enum PinError {
 
 async fn pin<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
-    repo: &RepoDid,
+    grant: &ReadGrant,
     patch: &Unpinned,
 ) -> Result<bool, PinError> {
     let head = patch.head;
     let local = {
         let state = Arc::clone(state);
-        let repo = repo.clone();
-        run_blocking(move || Ok(state.layout.open(&repo)?.contains(head)))
+        let grant = grant.clone();
+        run_blocking(move || Ok(state.repos.open(&grant)?.contains(head)))
             .await
             .map_err(PinError::Retry)?
     };
@@ -202,18 +206,19 @@ async fn pin<H: HttpTransport, C: Clock>(
                 "the head {head} isn't in this repo and the patch has no fork to fetch it from"
             ))));
         };
-        crate::forks::fetch_commit(state, repo, fork, head)
+        crate::forks::fetch_commit(state, grant, fork, head)
             .await
             .map_err(PinError::Retry)?;
     }
     let state = Arc::clone(state);
-    let repo = repo.clone();
+    let grant = grant.clone();
     let address = patch.address.clone();
     run_blocking(move || {
-        let _guard = state.cob_locks.repo(&repo);
-        let git = state.layout.open(&repo)?;
+        let repo = grant.repo();
+        let _guard = state.cob_locks.repo(repo);
+        let git = state.repos.open(&grant)?;
         git.peel_to_commit(head)?;
-        git.set_reference(&crate::git::keep_ref(&repo, &address, head)?, head)?;
+        git.set_reference(&crate::git::keep_ref(repo, &address, head)?, head)?;
         Ok(!local)
     })
     .await
@@ -223,11 +228,11 @@ async fn pin<H: HttpTransport, C: Clock>(
 // "<rkey> <head>" per line. ie. don't retry if patch head is here
 fn remember_failure<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
-    repo: &RepoDid,
+    grant: &ReadGrant,
     patch: &Unpinned,
 ) -> Result<(), StorageError> {
     let kv = state
-        .repo_kv(repo)
+        .repo_kv(grant)
         .map_err(|error| StorageError::Backend(error.to_string()))?;
     let line = format!("{} {}\n", patch.address.rkey().as_str(), patch.head);
     kv.append(RepoKvKey::KeepFailed, line.as_bytes())

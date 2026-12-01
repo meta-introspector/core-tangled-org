@@ -1,12 +1,9 @@
 package spindle
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
-	"log/slog"
-	"net/url"
 	"slices"
 	"sync"
 	"time"
@@ -16,14 +13,12 @@ import (
 	gossh "golang.org/x/crypto/ssh"
 
 	"tangled.org/core/api/org_tangled"
-	"tangled.org/core/rbac"
 	"tangled.org/core/spindle/knotclient"
+	"tangled.org/core/spindle/models"
 )
 
 const (
-	debugKeyTTL = time.Minute
-	// the owner plus this many collaborators at most, so one login can't fan out to every pds
-	debugKeyHolderCap  = 20
+	debugKeyTTL        = time.Minute
 	debugKeysPerHolder = 50
 	debugKeyCacheSize  = 512
 )
@@ -41,65 +36,25 @@ func (c *debugKeyCache) lru() *expirable.LRU[syntax.DID, [][]byte] {
 	return c.byDid
 }
 
-// fails closed, any error along the way refuses the key
 func (s *Spindle) DebugKeyAllowed(ctx context.Context, repoDid syntax.DID, key gossh.PublicKey) bool {
-	l := s.l.With("component", "debugssh", "repo", repoDid)
-	repo, err := s.db.GetRepoByDid(repoDid)
-	if err != nil {
-		l.Warn("debug key refused, repo lookup failed", "err", err)
-		return false
-	}
-	if ban, err := s.db.IsBanned(repoDid, repo.Owner); err != nil || ban != nil {
-		l.Warn("debug key refused, repo is banned or the ban lookup failed", "err", err)
-		return false
-	}
-	if gate, err := s.db.Gate(&s.cfg.Server, repoDid); err != nil || gate.Paused {
-		l.Warn("debug key refused, owner is paused or the gate lookup failed", "err", err)
-		return false
-	}
-
-	want := key.Marshal()
-	for _, holder := range s.debugKeyHolders(l, repoDid, repo.Owner) {
-		keys, err := s.sshKeysOf(ctx, holder)
-		if err != nil {
-			l.Warn("debug key holder skipped, reading their keys failed", "holder", holder, "err", err)
-			continue
-		}
-		if slices.ContainsFunc(keys, func(k []byte) bool { return bytes.Equal(k, want) }) {
-			return true
-		}
-	}
-	return false
+	_, err := s.AuthorizeDebugKey(ctx, repoDid, key)
+	return err == nil
 }
 
-// owner first and a stable order, otherwise the cap could cut different collaborators each login
-func (s *Spindle) debugKeyHolders(l *slog.Logger, repoDid, owner syntax.DID) []syntax.DID {
-	candidates := []string{owner.String()}
-	byRepo, err := s.e.GetCollaboratorsByRepo(rbac.ThisServer)
+func (s *Spindle) AuthorizeDebugKey(ctx context.Context, repoDid syntax.DID, key gossh.PublicKey) (func(context.Context) (time.Time, error), error) {
+	grant, err := s.repoAccess().DebugKey(ctx, repoDid, key.Marshal(), s.sshKeysOf)
 	if err != nil {
-		l.Warn("debug key holders limited to the owner, collaborator lookup failed", "err", err)
-	} else {
-		candidates = append(candidates, byRepo[repoDid.String()]...)
+		return nil, err
 	}
+	return grant.Renew, nil
+}
 
-	var holders []syntax.DID
-	for _, candidate := range candidates {
-		did, err := syntax.ParseDID(candidate)
-		if err != nil || slices.Contains(holders, did) {
-			continue
-		}
-		if ok, err := s.e.IsPushAllowed(candidate, rbac.ThisServer, repoDid.String()); err != nil || !ok {
-			continue
-		}
-		if ban, err := s.db.GetBan(did); err != nil || ban != nil {
-			continue
-		}
-		holders = append(holders, did)
-		if len(holders) == debugKeyHolderCap {
-			break
-		}
+func (s *Spindle) AuthorizeRunDebugKey(ctx context.Context, run models.DebugRun, key gossh.PublicKey) (func(context.Context) (time.Time, error), error) {
+	grant, err := s.repoAccess().DebugKeyForRun(ctx, run, key.Marshal(), s.sshKeysOf)
+	if err != nil {
+		return nil, err
 	}
-	return holders
+	return grant.Renew, nil
 }
 
 func (s *Spindle) sshKeysOf(ctx context.Context, did syntax.DID) ([][]byte, error) {
@@ -111,7 +66,7 @@ func (s *Spindle) sshKeysOf(ctx context.Context, did syntax.DID) ([][]byte, erro
 	if err != nil {
 		return nil, err
 	}
-	records, err := s.knots.ListRecords(ctx, pds, did, org_tangled.KeySshKeyNSID, debugKeysPerHolder)
+	records, err := s.knots.PdsRecords(ctx, pds, did, org_tangled.KeySshKeyNSID, debugKeysPerHolder)
 	if err != nil {
 		return nil, fmt.Errorf("listing ssh keys of %s: %w", did, err)
 	}
@@ -135,22 +90,14 @@ func (s *Spindle) sshKeysOf(ctx context.Context, did syntax.DID) ([][]byte, erro
 	return keys, nil
 }
 
-func (s *Spindle) pdsOf(ctx context.Context, did syntax.DID) (knotclient.Knot, error) {
+func (s *Spindle) pdsOf(ctx context.Context, did syntax.DID) (knotclient.Pds, error) {
 	ident, err := s.res.ResolveIdent(ctx, did.String())
 	if err != nil {
-		return knotclient.Knot{}, fmt.Errorf("resolving %s: %w", did, err)
+		return knotclient.Pds{}, fmt.Errorf("resolving %s: %w", did, err)
 	}
-	pds, ok := knotAt(ident.PDSEndpoint())
+	pds, ok := knotclient.PdsAt(ident.PDSEndpoint())
 	if !ok {
-		return knotclient.Knot{}, fmt.Errorf("%s has no usable pds endpoint", did)
+		return knotclient.Pds{}, fmt.Errorf("%s has no usable pds endpoint", did)
 	}
 	return pds, nil
-}
-
-func knotAt(endpoint string) (knotclient.Knot, bool) {
-	u, err := url.Parse(endpoint)
-	if err != nil || u.Host == "" {
-		return knotclient.Knot{}, false
-	}
-	return knotclient.Knot{Host: u.Host, Scheme: u.Scheme}, true
 }

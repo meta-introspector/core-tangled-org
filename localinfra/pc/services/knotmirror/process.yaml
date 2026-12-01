@@ -5,6 +5,8 @@ processes:
     depends_on:
       dns:
         condition: process_healthy
+      caddy:
+        condition: process_healthy
       pg-init:
         condition: process_completed_successfully
       redis:

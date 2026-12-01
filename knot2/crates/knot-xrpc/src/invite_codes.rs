@@ -72,7 +72,10 @@ pub(crate) async fn redeem_invite_code<H: HttpTransport, C: Clock>(
     method: crate::Method,
     body: Bytes,
 ) -> Result<Response, XrpcError> {
-    let actor = state.authenticate_write(&headers, &method).await?;
+    let actor = state
+        .authenticate_write(&headers, &method)
+        .await?
+        .into_did();
     let CodeInput { code } = decode(&body)?;
 
     let now = state.now();

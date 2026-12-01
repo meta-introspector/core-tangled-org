@@ -29,23 +29,14 @@ export const liveCommitStatuses = (target: () => Promise<CommitStatusTarget>): C
 		void pendingTarget
 			.then(async (resolved) => {
 				if (!resolved.repo.spindle || resolved.shas.length === 0) return;
-				const initial = await fetchCommitStatuses(
-					resolved.repo.ownerHandle,
-					resolved.repo.name,
-					resolved.shas
-				);
+				const initial = await fetchCommitStatuses(resolved.repo, resolved.shas);
 				if (stopped) return;
 				replaceStatuses(current, initial);
 				stopPolling = pollPipelineCollection(
 					Object.values(initial),
 					async (_pipelines, signal) =>
 						Object.values(
-							await fetchCommitStatuses(
-								resolved.repo.ownerHandle,
-								resolved.repo.name,
-								resolved.shas,
-								signal
-							)
+							await fetchCommitStatuses(resolved.repo, resolved.shas, signal)
 						),
 					(updated) =>
 						replaceStatuses(

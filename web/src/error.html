@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta name="robots" content="noindex" />
+		<title>%sveltekit.status% · Tangled</title>
+		<style>
+			:root {
+				color-scheme: light dark;
+				font-family: system-ui, sans-serif;
+			}
+
+			body {
+				display: grid;
+				place-items: center;
+				min-height: 100vh;
+				margin: 0;
+			}
+
+			main {
+				max-width: 32rem;
+				padding: 1.5rem;
+			}
+		</style>
+	</head>
+	<body>
+		<main>
+			<h1>%sveltekit.status%</h1>
+			<p>%sveltekit.error.message%</p>
+			<!-- retry action -->
+			<a href="/">Back to home</a>
+		</main>
+	</body>
+</html>

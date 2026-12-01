@@ -1,11 +1,14 @@
 <script lang="ts">
 	import { refreshAll } from "$app/navigation";
 	import { resolve } from "$app/paths";
+	import { page } from "$app/state";
 	import { createAction, createLoad } from "#lib/action.svelte.ts";
-	import { serviceUrlFor } from "#lib/api/_request.ts";
+	import { serviceUrlFor, tryHostForKnot } from "#lib/api/_request.ts";
 	import { createAuthenticatedBobbinClient } from "#lib/api/client.ts";
 	import { editSavedServices, getPreferences } from "#lib/api/preferences.ts";
+	import { declareRepo } from "#lib/api/pipelineActions.ts";
 	import { editManifest } from "#lib/api/repoSettings.ts";
+	import { didOf } from "#lib/api/syntax.ts";
 	import { serviceDidForHost } from "#lib/auth/agent.ts";
 	import { spindleTargetOf } from "#lib/api/spindlewrite.ts";
 	import { listSecrets, removeSecret, type Secret } from "#lib/api/secrets.ts";
@@ -52,6 +55,11 @@
 		chosenHost(choice, address) || (choice === OTHER_SERVICE ? current : "")
 	);
 	const dirty = $derived(chosen !== current);
+	const addressError = $derived(
+		repo.spindleNamed && !repo.spindle
+			? "This spindle has no web address. Choose a spindle by hostname instead."
+			: undefined
+	);
 	guardUnsavedChanges(() => dirty);
 	const reset = () => {
 		choice = current;
@@ -69,13 +77,33 @@
 		confirming = false;
 	};
 
+	// save is disabled once the picker is clean, a failed declare needs its own retry
+	const declare = createAction(async () => {
+		const agent = await agentActingAs(auth.agent, data.actAs);
+		if (!agent || !repo.spindle || !repo.repoDid) return;
+		await declareRepo(agent, new URL(serviceUrlFor(repo.spindle)), didOf(repo.repoDid));
+		return true;
+	});
+
+	const declareError = $derived.by(() => {
+		const failed = page.state.spindleDeclarationError;
+		if (declare.data || declare.loading) return undefined;
+		return (
+			declare.error ??
+			(failed && failed.repoDid === repo.repoDid
+				? `The repository was created, but its spindle couldn't be set up: ${failed.message}`
+				: undefined)
+		);
+	});
+
 	const save = createAction(async () => {
 		const agent = await agentActingAs(auth.agent, data.actAs);
 		if (!agent) return;
-		if (choice === OTHER_SERVICE && remember && address.trim()) {
+		const host = tryHostForKnot(chosen);
+		if (host && choice === OTHER_SERVICE && remember && address.trim()) {
 			const ctx = createAuthenticatedBobbinClient(data.publicConfig, agent);
 			await editSavedServices(ctx, "spindles", (hosts) =>
-				hosts.includes(chosen) ? hosts : [...hosts, chosen]
+				hosts.includes(host) ? hosts : [...hosts, host]
 			);
 		}
 		// the manifest names the spindle by did, the picker by host
@@ -88,6 +116,7 @@
 		});
 		await refreshAll();
 		reset();
+		if (repo.private) await declare.run();
 	});
 
 	const official = $derived(data.publicConfig.primarySpindleHostname);
@@ -139,7 +168,7 @@
 		{/snippet}
 	</SettingsHeader>
 
-	<ErrorAlert label={save.error ?? drop.error ?? secrets.error} />
+	<ErrorAlert label={save.error ?? declareError ?? drop.error ?? secrets.error ?? addressError} />
 
 	<SettingsBlock
 		title="Spindle"
@@ -171,6 +200,11 @@
 					<span class="typography-monospace-regular font-normal text-foreground-default">
 						{current || "No spindle"}
 					</span>
+				{/if}
+				{#if owner && (declareError || declare.loading)}
+					<Button loading={declare.loading} onclick={() => declare.run()}
+						>Try again</Button
+					>
 				{/if}
 			</SettingsRow>
 		</SettingsList>
@@ -209,7 +243,7 @@
 				{/each}
 			</SettingsList>
 		{:else if secrets.error}
-			<SettingsEmpty message="Couldn't reach {repo.spindle}" />
+			<Button onclick={secrets.run}>Try again</Button>
 		{:else if (secrets.data ?? []).length === 0}
 			<SettingsEmpty message="No secrets yet" />
 		{:else}

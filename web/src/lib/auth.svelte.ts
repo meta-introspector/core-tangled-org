@@ -19,10 +19,20 @@ import {
 } from "@atcute/oauth-browser-client";
 import { getContext, untrack } from "svelte";
 import { SvelteMap, SvelteURL, SvelteURLSearchParams } from "svelte/reactivity";
+import { serviceDidForHost } from "#lib/auth/agent.ts";
 import { DEFAULT_POCKET_DID } from "#lib/auth/services.ts";
-import { loginScope, loopbackClientId, loopbackScope } from "#lib/oauth-client-metadata.ts";
+import {
+	fallbackLoginScope,
+	loopbackClientId,
+	loopbackScopeFor,
+	oauthLoginScope
+} from "#lib/oauth-client-metadata.ts";
+import { ClientResponseError, sendViewerCookie } from "#lib/api/client.ts";
+import { clear as clearCache } from "#lib/api/cache.ts";
+import type { ViewerClaims } from "#lib/server/viewer.ts";
 import {
 	type AuthAccount,
+	CURRENT_DID_KEY,
 	clearActive,
 	dropAccount,
 	loadAccounts,
@@ -39,6 +49,19 @@ import { revokeAllOrgSessions, revokeOrgSessionsFor } from "#lib/auth/orgSession
 import { consumePendingCallback, writePendingLogin } from "#lib/auth/pending.ts";
 import { safeReturnTo } from "#lib/auth/returnTo.ts";
 import { isDeadSessionError } from "#lib/auth/session.ts";
+import {
+	endViewer,
+	forgetRefusals,
+	isRefused,
+	loadBobbinViewer,
+	owedHalves,
+	oweClears,
+	refuse,
+	renewAt,
+	startBobbinViewer,
+	startWebViewer,
+	type ViewerHalf
+} from "#lib/auth/viewer.ts";
 import { handleResolverFor, handleResolverUrls } from "#lib/auth/handleResolver.ts";
 import { sentence } from "#lib/format.ts";
 import { normalizeHandle } from "#lib/handle.ts";
@@ -61,15 +84,26 @@ let clientAssertion = false;
 
 export const handleResolver = handleResolverFor(HANDLE_RESOLVER_URLS, () => handleBobbinUrl);
 
-const identityResolver = new LocalActorResolver({
-	handleResolver,
-	didDocumentResolver: new CompositeDidDocumentResolver({
-		methods: {
-			plc: new PlcDidDocumentResolver(PLC_DIRECTORY_URL ? { apiUrl: PLC_DIRECTORY_URL } : {}),
-			web: new WebDidDocumentResolver()
-		}
-	})
+const didDocumentResolver = new CompositeDidDocumentResolver({
+	methods: {
+		plc: new PlcDidDocumentResolver(PLC_DIRECTORY_URL ? { apiUrl: PLC_DIRECTORY_URL } : {}),
+		web: new WebDidDocumentResolver()
+	}
 });
+const identityResolver = new LocalActorResolver({ handleResolver, didDocumentResolver });
+
+export const knotOfRepoDid = async (did: Did): Promise<string> => {
+	if (!did.startsWith("did:plc:") && !did.startsWith("did:web:")) {
+		throw new Error("This repository doesn't have a supported DID.");
+	}
+	const doc = await didDocumentResolver.resolve(did as Did<"plc" | "web">);
+	const endpoint = doc.service?.find(
+		(service) => service.id === "#tangled_knot" || service.id === `${did}#tangled_knot`
+	)?.serviceEndpoint;
+	const url = typeof endpoint === "string" ? URL.parse(endpoint) : null;
+	if (url?.protocol !== "https:") throw new Error("This repository doesn't have a knot yet.");
+	return url.host;
+};
 
 let configured = false;
 
@@ -119,7 +153,7 @@ export interface Auth {
 	bobbinUrl: string;
 	readonly pocketServiceDid: Did;
 	readonly oauthScope: string;
-	refresh(): Promise<void>;
+	refresh(onViewerStarted?: () => void): Promise<void>;
 	adoptHandle(handle: string): void;
 	signIn(identifier: string, returnTo?: string): Promise<void>;
 	addAccount(identifier: string, returnTo?: string): Promise<void>;
@@ -145,23 +179,24 @@ type MiniDoc = {
 type OAuthSession = ConstructorParameters<typeof OAuthUserAgent>[0];
 
 const ENV_OAUTH_SCOPE = import.meta.env.VITE_OAUTH_SCOPE as string | undefined;
-const DEV_CLIENT_ID = loopbackClientId(DEV_REDIRECT_URI, ENV_OAUTH_SCOPE ?? loopbackScope);
+const ENV_OAUTH_CLIENT_ID = import.meta.env.VITE_OAUTH_CLIENT_ID as string | undefined;
 const ENV_OAUTH_REDIRECT_URI = import.meta.env.VITE_OAUTH_REDIRECT_URI as string | undefined;
 const HAS_LOCALHOST_REDIRECT = ENV_OAUTH_REDIRECT_URI?.includes("://localhost") ?? false;
-const OAUTH_CLIENT_ID = HAS_LOCALHOST_REDIRECT
-	? DEV_CLIENT_ID
-	: ((import.meta.env.VITE_OAUTH_CLIENT_ID as string | undefined) ?? DEV_CLIENT_ID);
+const NAMED_CLIENT_ID =
+	HAS_LOCALHOST_REDIRECT || ENV_OAUTH_CLIENT_ID?.startsWith("http://localhost?")
+		? undefined
+		: ENV_OAUTH_CLIENT_ID;
 const OAUTH_REDIRECT_URI = HAS_LOCALHOST_REDIRECT
 	? DEV_REDIRECT_URI
 	: (ENV_OAUTH_REDIRECT_URI ?? DEV_REDIRECT_URI);
 
-const configure = () => {
+const configureClient = (scope: () => string) => {
 	if (!browser || configured) return;
 
 	configureOAuth({
 		...refreshTransport,
 		metadata: {
-			client_id: OAUTH_CLIENT_ID,
+			client_id: NAMED_CLIENT_ID || loopbackClientId(OAUTH_REDIRECT_URI, scope()),
 			redirect_uri: OAUTH_REDIRECT_URI
 		},
 		identityResolver,
@@ -252,18 +287,29 @@ const returnToFromState = (state: object | null): string => {
 	return "/";
 };
 
+// setTimeout fires at once past this
+const MAX_TIMEOUT_MS = 2 ** 31 - 1;
+
 export const createAuth = (
 	bobbinUrl: string,
 	initial?: { did: string; handle: string } | null,
 	{
 		oauthClientAssertion = false,
 		pocketServiceDid = DEFAULT_POCKET_DID,
-		oauthLoginScope = () => loginScope
+		deliberiUrl = "",
+		oauthLoginScope = () => fallbackLoginScope(pocketServiceDid),
+		initialViewer = null as ViewerClaims | null
 	} = {}
 ): Auth => {
 	const oauthScope = () =>
 		ENV_OAUTH_SCOPE ??
-		(OAUTH_CLIENT_ID.startsWith("http://localhost?") ? loopbackScope : oauthLoginScope());
+		(NAMED_CLIENT_ID
+			? oauthLoginScope()
+			: loopbackScopeFor(
+					pocketServiceDid,
+					deliberiUrl ? serviceDidForHost(deliberiUrl) : undefined
+				));
+	const configure = () => configureClient(oauthScope);
 	const seed = initial ?? null;
 	const bobbinUrlValue = bobbinUrl;
 	handleBobbinUrl = bobbinUrl;
@@ -312,8 +358,112 @@ export const createAuth = (
 		profile: currentProfile() ?? undefined
 	});
 
-	const resetLoggedOut = (message?: string) => {
+	let webViewer = initialViewer ?? null;
+	let bobbinViewer = browser ? loadBobbinViewer() : null;
+	const live = (viewer: ViewerClaims | null, did: string | undefined) =>
+		!!viewer && viewer.did === did && Date.now() < viewer.expiresAt;
+	const due = (viewer: ViewerClaims | null, did: Did) =>
+		viewer?.did !== did || Date.now() >= renewAt(viewer);
+	if (browser) sendViewerCookie(live(bobbinViewer, seed?.did) ? bobbinUrl : null);
+	let viewerTimer: ReturnType<typeof setTimeout> | undefined;
+	// one at a time because both cookies have to end up pointing to the account adopted last
+	let viewerWork = Promise.resolve();
+	const queueViewer = (work: () => Promise<void>) =>
+		(viewerWork = viewerWork.then(work).catch(() => {}));
+
+	const keepHalf = async (
+		half: ViewerHalf,
+		viewer: ViewerClaims | null,
+		did: Did,
+		start: () => Promise<ViewerClaims>
+	): Promise<ViewerClaims | null> => {
+		if (!due(viewer, did)) return viewer;
+		if (isRefused(did, half)) return live(viewer, did) ? viewer : null;
+		return start().catch((cause: unknown) => {
+			// a 5xx or a dropped connection says nothing about grants
+			if (cause instanceof ClientResponseError && cause.status < 500) refuse(did, half);
+			return live(viewer, did) ? viewer : null;
+		});
+	};
+
+	const knownViewers = () => ({
+		web: webViewer?.expiresAt ?? 0,
+		bobbin: bobbinViewer?.expiresAt ?? 0
+	});
+	const endViewers = async () => {
+		const known = knownViewers();
+		webViewer = bobbinViewer = null;
+		await endViewer(bobbinUrl, known);
+	};
+	const owed = browser ? owedHalves() : [];
+	if (owed.length > 0) {
+		// the web cookie this page came with is the one its clear is owed for
+		if (owed.includes("web")) webViewer = null;
+		void queueViewer(() => endViewer(bobbinUrl, {}, owed));
+	}
+
+	const keepViewer = (
+		agent: OAuthUserAgent,
+		did: Did,
+		onStarted?: () => void,
+		switched = false
+	) =>
+		queueViewer(async () => {
+			clearTimeout(viewerTimer);
+			if (!live(bobbinViewer, did)) sendViewerCookie(null);
+			// a failed mint below must not leave the previous account's cookies behind
+			if ([webViewer, bobbinViewer].some((viewer) => viewer && viewer.did !== did))
+				await endViewers();
+			const before = [live(webViewer, did), live(bobbinViewer, did)];
+			[webViewer, bobbinViewer] = await Promise.all([
+				keepHalf("web", webViewer, did, () => startWebViewer(agent, bobbinUrl)),
+				keepHalf("bobbin", bobbinViewer, did, () => startBobbinViewer(agent, bobbinUrl))
+			]);
+			sendViewerCookie(currentDid() === did && live(bobbinViewer, did) ? bobbinUrl : null);
+			// reads that started while the cookies were changing can still belong to the old viewer
+			if (switched) clearCache();
+			const after = [live(webViewer, did), live(bobbinViewer, did)];
+			if (after.some((now, half) => now && !before[half])) onStarted?.();
+			const renewals = [webViewer, bobbinViewer].flatMap((viewer) =>
+				viewer?.did === did ? [renewAt(viewer)] : []
+			);
+			if (renewals.length === 0) return;
+			// a clock far ahead of bobbin's puts the renewal in the past
+			const wait = Math.min(
+				Math.max(Math.min(...renewals) - Date.now(), 60_000),
+				MAX_TIMEOUT_MS
+			);
+			viewerTimer = setTimeout(() => void keepViewer(agent, did), wait);
+		});
+
+	// a sign out someone asked for clears both, even ones this tab lost track of. the debt is
+	// written before it waits its turn, so closing the tab right after can't lose it
+	const dropViewer = (asked: boolean) => {
+		if (browser) oweClears(knownViewers());
+		return queueViewer(async () => {
+			clearTimeout(viewerTimer);
+			sendViewerCookie(null);
+			if (asked || webViewer || bobbinViewer) await endViewers();
+			if (browser) clearCache();
+		});
+	};
+
+	if (browser) {
+		// another tab switched accounts, and the cookies follow it
+		window.addEventListener("storage", (event) => {
+			if (event.key !== CURRENT_DID_KEY || event.newValue === currentDid()) return;
+			sendViewerCookie(null);
+			location.reload();
+		});
+	}
+
+	const resetLoggedOut = (message?: string, asked = false) => {
+		if (browser) {
+			sendViewerCookie(null);
+			clearCache();
+		}
 		clearActive();
+		void dropViewer(asked);
 		state = message ? { kind: "failed", message } : { kind: "logged-out" };
 		syncAccounts();
 	};
@@ -347,9 +497,14 @@ export const createAuth = (
 		persistActive(did, handle);
 	};
 
-	const adoptSession = (session: OAuthSession) => {
+	const adoptSession = (session: OAuthSession, onViewerStarted?: () => void) => {
 		const nextAgent = new OAuthUserAgent(session);
 		const did = nextAgent.sub as Did;
+		const switched = browser && did !== currentDid();
+		if (switched) {
+			sendViewerCookie(null);
+			clearCache();
+		}
 		otherAgents.delete(did);
 		const previous = currentProfile();
 		const known = loadAccounts().find((account) => account.did === did);
@@ -361,6 +516,7 @@ export const createAuth = (
 			profile: handle ? { did, handle } : null
 		};
 		persistActive(did, handle ?? did);
+		void keepViewer(nextAgent, did, onViewerStarted, switched);
 		syncAccounts();
 		void hydrateProfile(did, nextAgent);
 	};
@@ -373,10 +529,10 @@ export const createAuth = (
 		void revokeOrgSessionsFor(did);
 	};
 
-	const activate = async (did: Did): Promise<boolean> => {
+	const activate = async (did: Did, onViewerStarted?: () => void): Promise<boolean> => {
 		try {
 			const session = await getSession(did);
-			adoptSession(session);
+			adoptSession(session, onViewerStarted);
 			return true;
 		} catch (cause) {
 			if (isDeadSessionError(cause)) {
@@ -433,7 +589,7 @@ export const createAuth = (
 		}
 	};
 
-	const refresh = async () => {
+	const refresh = async (onViewerStarted?: () => void) => {
 		if (!browser) return;
 		configure();
 		const previousDid = currentDid();
@@ -450,7 +606,7 @@ export const createAuth = (
 
 		let lastFailure: string | undefined;
 		for (const candidate of candidates) {
-			if (await activate(candidate)) return;
+			if (await activate(candidate, onViewerStarted)) return;
 			const nextState = state as AuthState;
 			if (nextState.kind === "failed") lastFailure = nextState.message;
 		}
@@ -528,6 +684,7 @@ export const createAuth = (
 			deleteStoredSession(session.info.sub);
 			throw new Error("The PDS signed in a different account than the one just created.");
 		}
+		forgetRefusals();
 		adoptSession(session);
 		reportSignIn();
 	};
@@ -542,8 +699,10 @@ export const createAuth = (
 			history.replaceState(null, "", location.pathname + location.search);
 
 			const { session, state } = await finalizeAuthorization(params);
+			forgetRefusals();
 			adoptSession(session);
 			reportSignIn();
+			await viewerWork;
 
 			return returnToFromState(state);
 		} catch (cause) {
@@ -561,8 +720,10 @@ export const createAuth = (
 		pendingExchange = exchange;
 		try {
 			const { session } = await exchange;
+			forgetRefusals();
 			adoptSession(session);
 			reportSignIn();
+			await viewerWork;
 		} catch (cause) {
 			// the callback already seeded cookies for a login that didn't happen
 			resetLoggedOut();
@@ -575,7 +736,10 @@ export const createAuth = (
 	const switchAccount = async (did: Did, returnTo = "/") => {
 		if (!browser) return false;
 		configure();
-		if (await activate(did)) return true;
+		if (await activate(did)) {
+			await viewerWork;
+			return true;
+		}
 		syncAccounts();
 		await signIn(did, returnTo);
 		return false;
@@ -604,7 +768,7 @@ export const createAuth = (
 			for (const account of accounts) {
 				if (await activate(account.did)) return;
 			}
-			resetLoggedOut();
+			resetLoggedOut(undefined, true);
 		}
 	};
 
@@ -613,8 +777,9 @@ export const createAuth = (
 		if (did) {
 			await removeAccount(did);
 		} else {
-			resetLoggedOut();
+			resetLoggedOut(undefined, true);
 		}
+		await viewerWork;
 	};
 
 	const signOutAll = async () => {
@@ -628,7 +793,8 @@ export const createAuth = (
 			for (const did of listStoredSessions()) deleteStoredSession(did);
 		}
 		saveAccounts([]);
-		resetLoggedOut();
+		resetLoggedOut(undefined, true);
+		await viewerWork;
 	};
 
 	const auth: Auth = {
@@ -695,22 +861,38 @@ export const createAuth = (
 		signOut,
 		signOutAll
 	};
+	if (browser) authBuilt(auth);
 	return auth;
 };
 
 let browserAuth: Auth | null = null;
+let authBuilt: (auth: Auth) => void;
+const built = new Promise<Auth>((resolve) => (authBuilt = resolve));
 
-export const authFor = (
-	bobbinUrl: string,
-	initial?: { did: string; handle: string } | null,
-	options?: Parameters<typeof createAuth>[2]
-): Auth => {
-	if (!browser) return createAuth(bobbinUrl, initial, options);
-	browserAuth ??= createAuth(bobbinUrl, initial, options);
+export const authFor = ({
+	publicConfig,
+	auth,
+	viewer
+}: {
+	publicConfig: Parameters<typeof oauthLoginScope>[0] & { oauthClientAssertion: boolean };
+	auth?: { did: string; handle: string } | null;
+	viewer: ViewerClaims | null;
+}): Auth => {
+	const make = () =>
+		createAuth(publicConfig.bobbinUrl, auth, {
+			...publicConfig,
+			oauthLoginScope: () => oauthLoginScope(publicConfig),
+			initialViewer: viewer
+		});
+	if (!browser) return make();
+	browserAuth ??= make();
 	return browserAuth;
 };
 
 export const getBrowserAuth = (): Auth | null => browserAuth;
+
+// the root layout builds auth after the loads, so a load that awaits this directly never finishes
+export const browserAuthReady = (): Promise<Auth> => built;
 
 export const getAuth = () => getContext<Auth>(AUTH_KEY);
 

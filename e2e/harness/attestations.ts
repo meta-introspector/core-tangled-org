@@ -1,12 +1,13 @@
 import { expect } from "@playwright/test";
 
-import type { Account } from "./config";
-import type { Written } from "./net";
+import { pocketRecord } from "./api";
+import { config, type Account } from "./config";
+import { ok, type Written } from "./net";
 import type { Run } from "./run";
 import { knot, lookBefore, pds, settle } from "./services";
 import type { Held } from "./tabs";
 import { versionsOf } from "./versions";
-import { attestationId, record, type Slot } from "./vocabulary";
+import { attestationId, manifestId, record, type Ctx, type Slot } from "./vocabulary";
 
 // an attestation is a record in its author's own repo, and the run erases a slot's records as
 // the first account to write it, so each account gets a slot of its own
@@ -17,7 +18,17 @@ const attestationBy = ({ name }: Account) => {
 	return slot;
 };
 
-export const isAttested = (held: Held) => held.host === knot.host && held.method !== "delete";
+const privateRepos = new Set<string>();
+export const skipsPdsAttestationsFor = (repoDid: string) => void privateRepos.add(repoDid);
+
+// once the knot takes a public manifest the page attests the repo's writes on the pds again
+export const notesPublication = (held: Held) => {
+	if (held.body?.collection === manifestId.nsid && held.body.record?.visibility === "public")
+		privateRepos.delete(held.body.repo);
+};
+
+export const isAttested = (held: Held) =>
+	held.host === knot.host && held.method !== "delete" && !privateRepos.has(held.body?.repo);
 
 // the page attests every knot write by itself, so tracing one has to claim that put too
 export const claimAttestation = async (run: Run, written: Written) => {
@@ -47,4 +58,38 @@ export const claimAttestation = async (run: Run, written: Written) => {
 	const before = { ...(await lookBefore([pds], held)), released: Date.now() };
 	const attestation = await run.release(slot, held);
 	await settle(attestation, [pds], run.actor, attestationId.nsid, held.method, before);
+};
+
+const pocketPuts = new WeakMap<Ctx, Map<string, string>>();
+const pocketPutUrl = new URL("/xrpc/com.bad-example.pocket.putRecord", config.bobbinUrl).href;
+
+export const watchPocketAttestations = async (ctx: Ctx) => {
+	const writes = new Map<string, string>();
+	pocketPuts.set(ctx, writes);
+	ctx.page.on("response", (response) => {
+		if (response.url() !== pocketPutUrl || !response.ok()) return;
+		const request = response.request();
+		if (request.method() !== "POST") return;
+		const put = request.postDataJSON();
+		if (put?.collection === attestationId.nsid)
+			writes.set(`${put.record?.subject?.uri} ${put.record?.subject?.cid}`, put.rkey);
+	});
+};
+
+export const pocketAttested = (slot: Slot) => async (ctx: Ctx) => {
+	const subject = ctx.get(slot);
+	const writes = pocketPuts.get(ctx);
+	if (!writes) throw new Error("not watching the browser's pocket responses");
+	const key = `${subject.uri} ${subject.cid}`;
+	await expect
+		.poll(() => writes.get(key), {
+			message: `pocket should acknowledge ${key}`,
+			timeout: 30_000
+		})
+		.toBeTruthy();
+	const stored = await pocketRecord(ctx.actor, attestationId.nsid, writes.get(key)!);
+	expect(ok("pocket getRecord", stored).value).toMatchObject({
+		$type: attestationId.nsid,
+		subject
+	});
 };

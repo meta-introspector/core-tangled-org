@@ -11,8 +11,8 @@ import (
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/api/org_tangled"
-	"tangled.org/core/rbac"
 	"tangled.org/core/spindle/db"
+	"tangled.org/core/spindle/internal/repoaccess"
 	"tangled.org/core/spindle/knotclient"
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/tapc"
@@ -417,16 +417,19 @@ func (s *Spindle) triggerPullPipeline(ctx context.Context, repo *db.Repo, ev db.
 	if ev.Head.Sha == "" {
 		return nil
 	}
-	if ban, err := s.db.IsBanned(repo.RepoDid, repo.Owner); err != nil {
-		return fmt.Errorf("checking bans: %w", err)
-	} else if ban != nil {
-		l.Warn("dropping pull trigger for banned repo")
+	grant, stored, blocked, err := s.repoAccess().PullRun(ctx, ev.ID)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if errors.Is(err, repoaccess.ErrAuthorityUnavailable) {
+		return err
+	}
+	if err != nil || stored.RepoDid != repo.RepoDid || stored.Pipeline != ev.Pipeline {
 		return nil
 	}
-	allowed, err := s.mayTriggerPull(repo.RepoDid, ev.Author, ev.Sender)
-	if err != nil {
-		return fmt.Errorf("authorizing pull-triggered pipeline: %w", err)
-	}
+	ev = stored
+	current := grant.Repo()
+	repo = &current
 
 	triggerRepo, err := s.buildTriggerRepo(ctx, repo)
 	if err != nil {
@@ -434,10 +437,13 @@ func (s *Spindle) triggerPullPipeline(ctx context.Context, repo *db.Repo, ev db.
 	}
 	cloneUri, repoPath := s.resolveCheckout(repo)
 	trigger := pullTrigger(triggerRepo, ev, targetBranch)
-	if !allowed {
+	if blocked {
 		l.Info("blocking pull-triggered pipeline until approved", "actor", ev.Sender, "author", ev.Author)
 	}
-	pipelineId, err := s.runPipeline(ctx, ev.Pipeline, repo.RepoDid, &workflow.Compiler{Trigger: trigger}, cloneUri, repoPath, ev.Head.Sha, nil, triggerRepo, !allowed)
+	pipelineId, err := s.runAuthorizedPipeline(ctx, grant, ev.Pipeline, &workflow.Compiler{Trigger: trigger}, cloneUri, repoPath, ev.Head.Sha, nil, triggerRepo, blocked)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	switch {
 	case errors.Is(err, errRevRefused), errors.Is(err, db.ErrBannedSubject):
 		l.Warn("dropping pull trigger", "sha", ev.Head.Sha, "err", err)
@@ -450,16 +456,6 @@ func (s *Spindle) triggerPullPipeline(ctx context.Context, repo *db.Repo, ev db.
 	}
 	l.Info("pipeline triggered", "pipeline", pipelineId)
 	return nil
-}
-
-// random users' pipelines wait for approval, so running right away needs the author to
-// have push access, and whoever caused the event to be the author or have push access too
-func (s *Spindle) mayTriggerPull(repoDid, author, actor syntax.DID) (bool, error) {
-	allowed, err := s.e.IsPushAllowed(author.String(), rbac.ThisServer, repoDid.String())
-	if err != nil || !allowed || actor == author {
-		return allowed, err
-	}
-	return s.e.IsPushAllowed(actor.String(), rbac.ThisServer, repoDid.String())
 }
 
 // the head is always checked out from the target repo, and a fork's branch name

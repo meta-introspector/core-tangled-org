@@ -157,7 +157,7 @@ type Metrics struct {
 	backfillParkedRecords prometheus.Gauge
 
 	jobQueueActivity  *prometheus.CounterVec
-	jobDequeueLatency prometheus.Histogram
+	jobDequeueLatency *prometheus.HistogramVec
 
 	workflowsActive      *prometheus.GaugeVec
 	workflowsTotal       *prometheus.CounterVec
@@ -215,13 +215,13 @@ func newMetricsWithClock(clock clock) *Metrics {
 		httpRequests: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "spindle_http_requests_total",
 			Help: "Total count of HTTP requests.",
-		}, []string{"method", "route", "status_code", "status_class"}),
+		}, []string{"method", "route", "status_code", "status_class", VisibilityKey}),
 
 		httpRequestDuration: prometheus.NewHistogramVec(prometheus.HistogramOpts{
 			Name:    "spindle_http_request_duration_seconds",
 			Help:    "Duration of HTTP requests in seconds.",
 			Buckets: prometheus.DefBuckets,
-		}, []string{"method", "route", "status_code", "status_class"}),
+		}, []string{"method", "route", "status_code", "status_class", VisibilityKey}),
 
 		httpInFlight: prometheus.NewGauge(prometheus.GaugeOpts{
 			Name: "spindle_http_requests_in_flight",
@@ -266,56 +266,56 @@ func newMetricsWithClock(clock clock) *Metrics {
 		jobQueueActivity: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "spindle_job_queue_activity_total",
 			Help: "Total count of job queue operations.",
-		}, []string{"action"}),
+		}, []string{"action", VisibilityKey}),
 
-		jobDequeueLatency: prometheus.NewHistogram(prometheus.HistogramOpts{
+		jobDequeueLatency: prometheus.NewHistogramVec(prometheus.HistogramOpts{
 			Name:    "spindle_job_dequeue_latency_seconds",
 			Help:    "Time from durable pipeline admission until a worker dequeues the job.",
 			Buckets: queueDurationBuckets,
-		}),
+		}, []string{VisibilityKey}),
 
 		workflowsActive: prometheus.NewGaugeVec(prometheus.GaugeOpts{
 			Name: "spindle_workflows_active",
 			Help: "Current number of active workflows by engine.",
-		}, []string{"engine"}),
+		}, []string{"engine", VisibilityKey}),
 
 		workflowsTotal: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "spindle_workflows_total",
 			Help: "Total number of completed workflows by engine and result.",
-		}, []string{"engine", "result"}),
+		}, []string{"engine", "result", VisibilityKey}),
 
 		workflowTerminations: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "spindle_workflow_terminations_total",
 			Help: "Total number of completed workflows by engine, result, failure class and bounded reason.",
-		}, []string{"engine", "result", "failure_class", "reason"}),
+		}, []string{"engine", "result", "failure_class", "reason", VisibilityKey}),
 
 		workflowDuration: prometheus.NewHistogramVec(prometheus.HistogramOpts{
 			Name:    "spindle_workflow_duration_seconds",
 			Help:    "Time completed workflows spent running, not waiting for quota or a slot, by engine and result.",
 			Buckets: workflowDurationBuckets,
-		}, []string{"engine", "result"}),
+		}, []string{"engine", "result", VisibilityKey}),
 
 		workflowStartupDelay: prometheus.NewHistogramVec(prometheus.HistogramOpts{
 			Name:    "spindle_workflow_startup_delay_seconds",
 			Help:    "Time from pending admission until a workflow starts running.",
 			Buckets: queueDurationBuckets,
-		}, []string{"engine", "placement"}),
+		}, []string{"engine", "placement", VisibilityKey}),
 
 		stepsActive: prometheus.NewGaugeVec(prometheus.GaugeOpts{
 			Name: "spindle_steps_active",
 			Help: "Current number of active steps by engine.",
-		}, []string{"engine"}),
+		}, []string{"engine", VisibilityKey}),
 
 		stepsTotal: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "spindle_steps_total",
 			Help: "Total number of completed steps by engine and status.",
-		}, []string{"engine", "status"}),
+		}, []string{"engine", "status", VisibilityKey}),
 
 		stepDuration: prometheus.NewHistogramVec(prometheus.HistogramOpts{
 			Name:    "spindle_step_duration_seconds",
 			Help:    "Duration of completed steps by engine and status.",
 			Buckets: workflowDurationBuckets,
-		}, []string{"engine", "status"}),
+		}, []string{"engine", "status", VisibilityKey}),
 
 		poolMemory: prometheus.NewGaugeVec(prometheus.GaugeOpts{
 			Name: "spindle_engine_pool_memory_mib",
@@ -345,12 +345,12 @@ func newMetricsWithClock(clock clock) *Metrics {
 		millPlacementAdmission: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "spindle_mill_placement_admission_total",
 			Help: "Total count of mill placement admissions.",
-		}, []string{"status", "reason"}),
+		}, []string{"status", "reason", VisibilityKey}),
 
 		millPlacementResults: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "spindle_mill_placement_results_total",
 			Help: "Total count of mill placement results.",
-		}, []string{"result"}),
+		}, []string{"result", VisibilityKey}),
 
 		millReconnects: prometheus.NewCounter(prometheus.CounterOpts{
 			Name: "spindle_mill_reconnects_total",
@@ -361,7 +361,7 @@ func newMetricsWithClock(clock clock) *Metrics {
 			Name:    "spindle_mill_placement_wait_seconds",
 			Help:    "Time spent waiting for mill placement by engine and result.",
 			Buckets: queueDurationBuckets,
-		}, []string{"engine", "result"}),
+		}, []string{"engine", "result", VisibilityKey}),
 
 		jumpActive: prometheus.NewGauge(prometheus.GaugeOpts{
 			Name: "spindle_jump_active_connections",
@@ -851,18 +851,19 @@ func (m *Metrics) SetBackfillParkedRecords(n int) {
 	m.backfillParkedRecords.Set(float64(n))
 }
 
-func (m *Metrics) RecordJobQueueActivity(action string) {
+func (m *Metrics) RecordJobQueueActivity(ctx context.Context, action string) {
 	if m == nil {
 		return
 	}
-	m.jobQueueActivity.WithLabelValues(action).Inc()
+	m.jobQueueActivity.WithLabelValues(action, string(VisibilityFromContext(ctx))).Inc()
 }
 
 func (m *Metrics) RecordJobDequeueLatency(ctx context.Context, d time.Duration) {
 	if m == nil || d < 0 {
 		return
 	}
-	observeWithExemplar(ctx, m.jobDequeueLatency, d.Seconds())
+	observer := m.jobDequeueLatency.WithLabelValues(string(VisibilityFromContext(ctx)))
+	observeWithExemplar(ctx, observer, d.Seconds())
 }
 
 func (m *Metrics) SetQuotaDefaultLimit(scope, resource string, limit int64) {
@@ -877,11 +878,11 @@ func (m *Metrics) SetQuotaDefaultLimit(scope, resource string, limit int64) {
 	m.quotaDefaultLimit.WithLabelValues(boundedScope, boundedResource).Set(float64(limit))
 }
 
-func (m *Metrics) RecordWorkflowStart(engine string) {
+func (m *Metrics) RecordWorkflowStart(ctx context.Context, engine string) {
 	if m == nil {
 		return
 	}
-	m.workflowsActive.WithLabelValues(boundEngine(engine)).Inc()
+	m.workflowsActive.WithLabelValues(boundEngine(engine), string(VisibilityFromContext(ctx))).Inc()
 }
 
 func observeWithExemplar(ctx context.Context, observer prometheus.Observer, val float64) {
@@ -907,7 +908,7 @@ func (m *Metrics) RecordWorkflowEnd(
 		return
 	}
 	m.RecordWorkflowExecutionEnd(ctx, engine, result, duration)
-	m.RecordWorkflowTerminal(engine, result, failureClass, reason)
+	m.RecordWorkflowTerminal(VisibilityFromContext(ctx), engine, result, failureClass, reason)
 }
 
 func (m *Metrics) RecordWorkflowExecutionEnd(
@@ -920,12 +921,13 @@ func (m *Metrics) RecordWorkflowExecutionEnd(
 	}
 	engine = boundEngine(engine)
 	result = boundWorkflowResult(result)
-	m.workflowsActive.WithLabelValues(engine).Dec()
-	observer := m.workflowDuration.WithLabelValues(engine, result)
+	visibility := string(VisibilityFromContext(ctx))
+	m.workflowsActive.WithLabelValues(engine, visibility).Dec()
+	observer := m.workflowDuration.WithLabelValues(engine, result, visibility)
 	observeWithExemplar(ctx, observer, duration.Seconds())
 }
 
-func (m *Metrics) RecordWorkflowTerminal(engine, result, failureClass, reason string) {
+func (m *Metrics) RecordWorkflowTerminal(visibility Visibility, engine, result, failureClass, reason string) {
 	if m == nil {
 		return
 	}
@@ -933,8 +935,8 @@ func (m *Metrics) RecordWorkflowTerminal(engine, result, failureClass, reason st
 	result = boundWorkflowResult(result)
 	failureClass = boundFailureClass(failureClass)
 	reason = boundFailureReason(reason)
-	m.workflowsTotal.WithLabelValues(engine, result).Inc()
-	m.workflowTerminations.WithLabelValues(engine, result, failureClass, reason).Inc()
+	m.workflowsTotal.WithLabelValues(engine, result, string(visibility)).Inc()
+	m.workflowTerminations.WithLabelValues(engine, result, failureClass, reason, string(visibility)).Inc()
 }
 
 func (m *Metrics) RecordWorkflowStartupDelay(
@@ -945,24 +947,26 @@ func (m *Metrics) RecordWorkflowStartupDelay(
 	if m == nil || d < 0 {
 		return
 	}
-	observer := m.workflowStartupDelay.WithLabelValues(boundEngine(engine), boundPlacement(placement))
+	visibility := string(VisibilityFromContext(ctx))
+	observer := m.workflowStartupDelay.WithLabelValues(boundEngine(engine), boundPlacement(placement), visibility)
 	observeWithExemplar(ctx, observer, d.Seconds())
 }
 
-func (m *Metrics) RecordStepStart(engine string) {
+func (m *Metrics) RecordStepStart(ctx context.Context, engine string) {
 	if m == nil {
 		return
 	}
-	m.stepsActive.WithLabelValues(engine).Inc()
+	m.stepsActive.WithLabelValues(engine, string(VisibilityFromContext(ctx))).Inc()
 }
 
 func (m *Metrics) RecordStepEnd(ctx context.Context, engine, status string, duration time.Duration) {
 	if m == nil {
 		return
 	}
-	m.stepsActive.WithLabelValues(engine).Dec()
-	m.stepsTotal.WithLabelValues(engine, status).Inc()
-	observer := m.stepDuration.WithLabelValues(engine, status)
+	visibility := string(VisibilityFromContext(ctx))
+	m.stepsActive.WithLabelValues(engine, visibility).Dec()
+	m.stepsTotal.WithLabelValues(engine, status, visibility).Inc()
+	observer := m.stepDuration.WithLabelValues(engine, status, visibility)
 	observeWithExemplar(ctx, observer, duration.Seconds())
 }
 
@@ -1035,11 +1039,12 @@ func (m *Metrics) RegisterMillGauges(
 }
 
 type MillWorkflows struct {
-	State    string
-	OwnerDID string
-	RepoDID  string
-	Repo     string
-	Count    int
+	Visibility Visibility
+	State      string
+	OwnerDID   string
+	RepoDID    string
+	Repo       string
+	Count      int
 }
 
 // repo labels are only safe because a repo has series while it has work on
@@ -1055,11 +1060,16 @@ func (c *millWorkflowsCollector) Describe(ch chan<- *prometheus.Desc) {
 
 func (c *millWorkflowsCollector) Collect(ch chan<- prometheus.Metric) {
 	for _, w := range c.snapshot() {
-		ch <- prometheus.MustNewConstMetric(c.desc, prometheus.GaugeValue, float64(w.Count), w.State, w.OwnerDID, w.RepoDID, w.Repo)
+		visibility := ParseVisibility(string(w.Visibility))
+		if visibility != VisibilityPublic {
+			continue
+		}
+		ch <- prometheus.MustNewConstMetric(c.desc, prometheus.GaugeValue, float64(w.Count),
+			w.State, w.OwnerDID, w.RepoDID, w.Repo, string(visibility))
 	}
 }
 
-// snapshot has to return each state, owner and repo at most once
+// snapshot has to return each state, owner, repo and visibility at most once
 func (m *Metrics) RegisterMillWorkflows(snapshot func() []MillWorkflows) {
 	if m == nil {
 		return
@@ -1068,13 +1078,13 @@ func (m *Metrics) RegisterMillWorkflows(snapshot func() []MillWorkflows) {
 		desc: prometheus.NewDesc(
 			"spindle_mill_workflows",
 			"Workflows on the mill right now by state (running, waiting_seat, waiting_quota) and repo. Repos with none have no series.",
-			[]string{"state", "owner_did", "repo_did", "repo"}, nil,
+			[]string{"state", "owner_did", "repo_did", "repo", VisibilityKey}, nil,
 		),
 		snapshot: snapshot,
 	})
 }
 
-func (m *Metrics) RecordMillPlacementAdmission(allowed bool, reason string) {
+func (m *Metrics) RecordMillPlacementAdmission(ctx context.Context, allowed bool, reason string) {
 	if m == nil {
 		return
 	}
@@ -1082,7 +1092,7 @@ func (m *Metrics) RecordMillPlacementAdmission(allowed bool, reason string) {
 	if allowed {
 		status = "allowed"
 	}
-	m.millPlacementAdmission.WithLabelValues(status, boundMillPlacementReason(reason)).Inc()
+	m.millPlacementAdmission.WithLabelValues(status, boundMillPlacementReason(reason), string(VisibilityFromContext(ctx))).Inc()
 }
 
 func (m *Metrics) RecordMillPlacementResult(ctx context.Context, engine, result string, d time.Duration) {
@@ -1091,8 +1101,9 @@ func (m *Metrics) RecordMillPlacementResult(ctx context.Context, engine, result 
 	}
 	engine = boundEngine(engine)
 	result = boundMillPlacementResult(result)
-	m.millPlacementResults.WithLabelValues(result).Inc()
-	observeWithExemplar(ctx, m.millPlacementWait.WithLabelValues(engine, result), d.Seconds())
+	visibility := string(VisibilityFromContext(ctx))
+	m.millPlacementResults.WithLabelValues(result, visibility).Inc()
+	observeWithExemplar(ctx, m.millPlacementWait.WithLabelValues(engine, result, visibility), d.Seconds())
 }
 
 func (m *Metrics) RecordMillReconnect() {
@@ -1429,7 +1440,7 @@ type recordedKey struct{}
 
 func HTTPMiddleware(m *Metrics) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		return WithRequestVisibility(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if m == nil {
 				next.ServeHTTP(w, r)
 				return
@@ -1458,9 +1469,10 @@ func HTTPMiddleware(m *Metrics) func(http.Handler) http.Handler {
 			statusCode := boundStatusCode(captured.Code)
 			statusClass := getStatusClass(captured.Code)
 
-			m.httpRequests.WithLabelValues(method, route, statusCode, statusClass).Inc()
-			observer := m.httpRequestDuration.WithLabelValues(method, route, statusCode, statusClass)
+			visibility := string(VisibilityFromContext(r.Context()))
+			m.httpRequests.WithLabelValues(method, route, statusCode, statusClass, visibility).Inc()
+			observer := m.httpRequestDuration.WithLabelValues(method, route, statusCode, statusClass, visibility)
 			observeWithExemplar(r.Context(), observer, captured.Duration.Seconds())
-		})
+		}))
 	}
 }

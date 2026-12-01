@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Fetch } from "#lib/fetch.ts";
 import { spindleUrl, toPipelineSummary } from "#lib/api/spindle.ts";
 import type * as CiDefs from "#lib/api/lexicons/types/org/tangled/ci/defs.ts";
 
@@ -201,8 +202,88 @@ describe("createSpindleClient", () => {
 			repo: "did:plc:alice"
 		});
 		expect(fetch).toHaveBeenCalledTimes(1);
-		const [url, init] = fetch.mock.calls[0] as unknown as [URL, RequestInit];
-		expect(String(url)).toMatch(/^https:\/\/spindle\.example\.com\/xrpc\//);
-		expect(init).toMatchObject({ redirect: "error" });
+		const [request] = fetch.mock.calls[0] as unknown as [Request];
+		expect(request.url).toMatch(/^https:\/\/spindle\.example\.com\/xrpc\//);
+		expect(request.redirect).toBe("error");
+	});
+});
+
+describe("spindleReader", () => {
+	const load = async () => {
+		vi.resetModules();
+		vi.doMock("$app/env", () => ({ browser: false, dev: false }));
+		return import("#lib/api/spindle.ts");
+	};
+	const repo = { repoDid: "did:plc:alice", knot: "knot.test" };
+
+	it("reads a public repo's spindle with the fetch it's given and no token", async () => {
+		const { spindleReader, queryPipelines } = await load();
+		const fetch = vi.fn(async () => Response.json({ pipelines: [] }));
+		const reader = await spindleReader(
+			"spindle.example.com",
+			{ ...repo, private: false },
+			fetch
+		);
+		await queryPipelines(reader!, { repo: "did:plc:alice" });
+		const [request] = fetch.mock.calls[0] as unknown as [Request];
+		expect(request.headers.get("authorization")).toBeNull();
+	});
+
+	it("leaves a private repo's spindle to the browser, which holds the session", async () => {
+		const { spindleReader } = await load();
+		const fetch = vi.fn();
+		expect(
+			await spindleReader("spindle.example.com", { ...repo, private: true }, fetch)
+		).toBeNull();
+		expect(fetch).not.toHaveBeenCalled();
+	});
+});
+
+describe("spindleReader in the browser", () => {
+	const load = async (ready: Promise<unknown>) => {
+		vi.resetModules();
+		vi.doMock("$app/env", () => ({ browser: true, dev: false }));
+		vi.doMock("#lib/auth.svelte.ts", () => ({ browserAuthReady: () => ready }));
+		return import("#lib/api/spindle.ts");
+	};
+	const repo = { repoDid: "did:plc:alice", knot: "knot.test", private: true } as const;
+
+	it("waits for the layout to build auth on a full load instead of failing", async () => {
+		let build!: (auth: unknown) => void;
+		const { spindleReader } = await load(new Promise((resolve) => (build = resolve)));
+		let settled = false;
+		const reading = spindleReader("spindle.example.com", repo, vi.fn()).finally(
+			() => (settled = true)
+		);
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(settled).toBe(false);
+		const agentFor = vi.fn(async () => ({ sub: "did:plc:alice" }));
+		build({ currentDid: "did:plc:alice", agentFor });
+		expect(await reading).not.toBeNull();
+		expect(agentFor).toHaveBeenCalledWith("did:plc:alice", { relogin: false });
+	});
+
+	it("keeps the repo read token but not ambient credentials", async () => {
+		vi.doMock("#lib/api/cob.ts", () => ({
+			knotProcedure: async () => ({ token: "repo-read" })
+		}));
+		const auth = {
+			currentDid: "did:plc:alice",
+			agentFor: async () => ({ sub: "did:plc:alice" })
+		};
+		const { spindleReader, queryPipelines } = await load(Promise.resolve(auth));
+		const fetch = vi.fn<Fetch>(async () => Response.json({ pipelines: [] }));
+		const reader = await spindleReader("spindle.example.com", repo, fetch);
+		await queryPipelines(reader!, { repo: repo.repoDid });
+		const [, init] = fetch.mock.calls[0];
+		expect(new Headers(init?.headers).get("authorization")).toBe("Bearer repo-read");
+		expect(init?.credentials).toBe("omit");
+	});
+
+	it("asks a signed-out visitor to sign in rather than blaming the spindle", async () => {
+		const { spindleReader, SpindleSignIn } = await load(Promise.resolve({ currentDid: null }));
+		await expect(spindleReader("spindle.example.com", repo, vi.fn())).rejects.toBeInstanceOf(
+			SpindleSignIn
+		);
 	});
 });

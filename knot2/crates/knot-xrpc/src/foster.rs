@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-use std::path::Path;
 use std::str::FromStr;
 use std::sync::Arc;
 
@@ -17,6 +16,7 @@ use http::{HeaderMap, HeaderValue, StatusCode};
 use ipld_core::ipld::Ipld;
 use serde::{Deserialize, Serialize};
 
+use knot_acl::{ReadGrant, Repos};
 use knot_capability::Capability;
 use knot_cob::{
     ChangePayload, CobHome, CobStore, Emits, HistoryModel, KnotAuthored, Materialized, Record,
@@ -34,7 +34,7 @@ use knot_types::crypto::{KeyCodec, PublicKey as CryptoKey};
 use knot_types::{
     AccountDid, ActorId, CobId, ContributionPolicy, MstKey, Nsid, OwnerDid, RecordAddress,
     RecordBody, RecordBodyError, RecordCid, RecordCollection, RecordRkey, RepoDid, RepoName,
-    RepoRkey, ServiceDid, SubjectNumber, UnixSeconds,
+    RepoRkey, ServiceDid, SubjectNumber, UnixSeconds, Visibility,
 };
 use url::Url;
 
@@ -52,7 +52,7 @@ pub const REMINT_ROUTE: &str = "/xrpc/org.tangled.temp.server.reMintShadow";
 pub(crate) const ACK_CONTEXT: &str = "org.tangled.temp.handover.ack.v1";
 
 const MAX_RECORDS_PER_REQUEST: usize = 200;
-const LIAR_UNMARK_ROUTE: &str = "/xrpc/org.tangled.foster.adminUnmarkLiarAccount";
+const LIAR_UNMARK_PATH: &str = "/xrpc/org.tangled.foster.adminUnmarkLiarAccount";
 const LIAR_UNMARK_LXM: &str = "org.tangled.foster.adminUnmarkLiarAccount";
 const LIAR_UNMARK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
@@ -83,7 +83,7 @@ impl LiarHydrant {
         let mut url = self.url.clone();
         url.path_segments_mut()
             .expect("an http url always has segments")
-            .extend(LIAR_UNMARK_ROUTE.trim_start_matches('/').split('/'));
+            .extend(LIAR_UNMARK_PATH.trim_start_matches('/').split('/'));
         url
     }
 
@@ -471,19 +471,39 @@ async fn seed_repo<H: HttpTransport, C: Clock>(
         .map_err(|error| XrpcError::invalid_request(error.to_string()))?;
     let rkey = RepoRkey::from_repo_name(&name)
         .map_err(|error| XrpcError::invalid_request(error.to_string()))?;
-    if let Some(record) = read_registry_record(state, &repo_did).await?
-        && record.retired_at.is_some()
-    {
-        return Err(XrpcError::conflict(
-            "the repo's shadow was retired by a handover ack, so it no longer accepts seeds",
-        ));
+    if let Some(record) = read_registry_record(state, &repo_did).await? {
+        if record.visibility == Visibility::Private && !record.owner.is(&state.service_owner) {
+            return Err(crate::reads::repo_not_found());
+        }
+        if !record.fostered {
+            return Err(XrpcError::conflict(
+                "the owner, name or repo DID is already taken",
+            ));
+        }
+        if record.retired_at.is_some() {
+            return Err(XrpcError::conflict(
+                "the repo's shadow was retired by a handover ack, so it no longer accepts seeds",
+            ));
+        }
     }
     let (repo_did, key) = match hosted(state, &owner, &rkey)? {
         Some(existing) => {
-            if existing != repo_did {
-                return Err(XrpcError::conflict(
-                    "that owner and name is already fostered under a different repo DID",
-                ));
+            match state.index.visibility_of(&existing) {
+                Resolved::Ready(Some(Visibility::Private)) if !owner.is(&state.service_owner) => {
+                    return Err(crate::reads::repo_not_found());
+                }
+                Resolved::Ready(Some(_)) => {}
+                Resolved::Ready(None) => return Err(crate::reads::repo_not_found()),
+                Resolved::Warming => return Err(warming()),
+            }
+            match state.index.is_fostered(&existing) {
+                Resolved::Ready(true) if existing == repo_did => {}
+                Resolved::Ready(_) => {
+                    return Err(XrpcError::conflict(
+                        "the owner, name or repo DID is already taken",
+                    ));
+                }
+                Resolved::Warming => return Err(warming()),
             }
             let actor = AccountDid::from(owner.clone());
             match crate::social::replace_manifest(
@@ -500,6 +520,7 @@ async fn seed_repo<H: HttpTransport, C: Clock>(
                     crate::social::open_manifest(
                         state,
                         actor,
+                        &knot_acl::Viewer::anonymous(),
                         existing.clone(),
                         manifest,
                         state.now(),
@@ -525,6 +546,7 @@ async fn seed_repo<H: HttpTransport, C: Clock>(
             .await?
         }
     };
+    follow_manifest_spindle(state, &repo_did).await?;
     let results = commit_seeded(state, &repo_did, records, deletes).await?;
     Ok((
         http::StatusCode::OK,
@@ -535,6 +557,25 @@ async fn seed_repo<H: HttpTransport, C: Clock>(
         }),
     )
         .into_response())
+}
+
+// a seeded manifest is written verbatim. its spindle never reaches the registry on its own
+async fn follow_manifest_spindle<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    repo: &RepoDid,
+) -> Result<(), XrpcError> {
+    let signer = state.secrets.signer(&state.knot_did)?;
+    let (state, grant) = (Arc::clone(state), ReadGrant::internal(repo.clone()));
+    run_blocking(move || {
+        let _guard = state.cob_locks.repo(grant.repo());
+        let git = state.repos.open(&grant)?;
+        // a failed reconcile doesn't fail the seed, the boot reconcile retries it
+        if crate::materialize::reconcile_spindle(&state, &git, grant.repo(), &signer) == Ok(true) {
+            state.index.refresh_registry()?;
+        }
+        Ok(())
+    })
+    .await
 }
 
 #[derive(Deserialize)]
@@ -551,14 +592,16 @@ async fn upload_blob<H: HttpTransport, C: Clock>(
 ) -> Result<Response, XrpcError> {
     let state = &foster.state;
     state.legacy_admin_authorize(&headers)?;
-    match state.index.rkey_of(&params.repo_did) {
-        Resolved::Ready(Some(_)) => {}
-        Resolved::Ready(None) => {
-            return Err(XrpcError::not_found("No such repository on this knot"));
-        }
+    match state.index.is_fostered(&params.repo_did) {
+        Resolved::Ready(true) => {}
+        Resolved::Ready(false) => return Err(crate::reads::repo_not_found()),
         Resolved::Warming => return Err(warming()),
     }
-    crate::blobs::store_upload(state, params.repo_did, &headers, body).await
+    let store = state
+        .lfs
+        .store()
+        .open_internal(&ReadGrant::internal(params.repo_did));
+    crate::blobs::store_upload(state, store, &headers, body).await
 }
 
 async fn ack_handover<H: HttpTransport, C: Clock>(
@@ -704,12 +747,12 @@ async fn spot_check_record<H: HttpTransport, C: Clock>(
     repo: &RepoDid,
     superseded: &[RecordAddress],
 ) -> Result<(), XrpcError> {
-    let layout = state.layout.clone();
+    let repos = state.repos.clone();
     let repo = repo.clone();
     let versions = run_blocking({
-        let repo = repo.clone();
+        let grant = ReadGrant::internal(repo.clone());
         move || {
-            let git = layout.open(&repo)?;
+            let git = repos.open(&grant)?;
             let store = CobStore::new(&git);
             seeded_versions(&store)
         }
@@ -749,14 +792,14 @@ async fn retire<H: HttpTransport, C: Clock>(
     at: UnixSeconds,
 ) -> Result<(), XrpcError> {
     let signer = state.secrets.signer(&state.knot_did)?;
-    let meta_path = state.meta_path.clone();
+    let repos = state.repos.clone();
     let cob_locks = Arc::clone(&state.cob_locks);
     let knot_did = state.knot_did.clone();
     let repo = repo.clone();
     run_blocking(move || {
         let _guard = cob_locks.meta();
         let home = CobHome::from(&knot_did);
-        with_registry(&meta_path, |store, object, registry| {
+        with_registry(&repos, &knot_did, |store, object, registry| {
             let record = registry
                 .record_of(&repo)
                 .ok_or_else(|| XrpcError::not_found("the repo isn't registered on this knot"))?;
@@ -779,10 +822,10 @@ async fn read_registry_record<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     repo: &RepoDid,
 ) -> Result<Option<knot_cobs::RepoRecord>, XrpcError> {
-    let meta_path = state.meta_path.clone();
+    let (repos, knot) = (state.repos.clone(), state.knot_did.clone());
     let repo = repo.clone();
     run_blocking(move || {
-        with_registry(&meta_path, |_, _, registry| {
+        with_registry(&repos, &knot, |_, _, registry| {
             Ok(registry.record_of(&repo).cloned())
         })
         .map(Option::flatten)
@@ -791,10 +834,11 @@ async fn read_registry_record<H: HttpTransport, C: Clock>(
 }
 
 fn with_registry<T>(
-    meta_path: &Path,
+    repos: &Repos,
+    knot: &knot_types::KnotId,
     f: impl FnOnce(&CobStore, CobId, &Registry) -> Result<T, XrpcError>,
 ) -> Result<Option<T>, XrpcError> {
-    let meta = Repo::open(meta_path)?;
+    let meta = repos.open_meta(knot)?;
     let store = CobStore::new(&meta);
     let Some(object) = crate::repos::registry_object(&store)? else {
         return Ok(None);
@@ -853,16 +897,18 @@ async fn foster_repo<H: HttpTransport, C: Clock>(
     object_format: Option<knot_types::ObjectFormat>,
 ) -> Result<(RepoDid, ActorId), XrpcError> {
     let meta = ManifestMeta {
-        contribution_policy: Some(policy.unwrap_or(state.contribution_policy)),
+        contribution_policy: policy,
         spindle: None,
         description: None,
         website: None,
         topics: None,
         source: None,
+        visibility: None,
     };
     crate::repos::seed_repo(
         state,
         AccountDid::from(owner.clone()),
+        &knot_acl::Viewer::anonymous(),
         owner,
         name,
         meta,
@@ -872,6 +918,7 @@ async fn foster_repo<H: HttpTransport, C: Clock>(
             manifest,
             object_format,
         },
+        knot_types::Visibility::Public,
         None,
         None,
         state.now(),
@@ -913,8 +960,9 @@ async fn seed_checked<H: HttpTransport, C: Clock>(
     let repo = repo_did.clone();
     run_blocking(move || {
         let _guard = state.cob_locks.repo(&repo);
-        let _guard = state.index.guard_social(&repo)?;
-        let git = state.layout.open(&repo)?;
+        let grant = ReadGrant::internal(repo.clone());
+        let _guard = state.social.of(&grant).guard()?;
+        let git = state.repos.open(&grant)?;
         let store = CobStore::new(&git);
         let home = CobHome::from(&repo);
         let mut standing = futures::executor::block_on(chain::leaves(&git))?;
@@ -1109,13 +1157,14 @@ fn seed_one(
             slot.insert(created.object);
         }
     }
-    let mut emit = crate::FirehoseEmit::new(&state.firehose, repo, checked.created_at);
+    let feed = crate::firehose::feed_of(state, repo);
+    let mut emit = feed.emit(repo, checked.created_at);
     futures::executor::block_on(chain::apply(
         git,
         repo,
         &[(address, op)],
         signer,
-        &mut emit,
+        &mut *emit,
         checked.created_at,
     ))
     .map_err(|error| {
@@ -1167,13 +1216,14 @@ fn erase_one(
         signer,
         now,
     )?;
-    let mut emit = crate::FirehoseEmit::new(&state.firehose, repo, now);
+    let feed = crate::firehose::feed_of(state, repo);
+    let mut emit = feed.emit(repo, now);
     futures::executor::block_on(chain::apply(
         git,
         repo,
         &[(address.clone(), chain::RecordOp::Delete { from })],
         signer,
-        &mut emit,
+        &mut *emit,
         now,
     ))
     .map_err(|error| {
@@ -1220,12 +1270,12 @@ async fn remint_shadow<H: HttpTransport, C: Clock>(
     }
     let repo = input.repo_did.clone();
     let snapshot = {
-        let layout = state.layout.clone();
+        let repos = state.repos.clone();
         let locks = Arc::clone(&state.cob_locks);
         let repo = repo.clone();
         run_blocking(move || {
             let _guard = locks.repo(&repo);
-            let git = layout.open(&repo)?;
+            let git = repos.open(&ReadGrant::internal(repo.clone()))?;
             let store = CobStore::new(&git);
             Ok((manifest_body(&store)?, seeded_snapshot(&store)?))
         })
@@ -1319,10 +1369,9 @@ async fn wipe_shadow<H: HttpTransport, C: Clock>(
     record: &knot_cobs::RepoRecord,
 ) -> Result<(), XrpcError> {
     let signer = state.secrets.signer(&state.knot_did)?;
-    let layout = state.layout.clone();
+    let (repos, knot) = (state.repos.clone(), state.knot_did.clone());
     let index = Arc::clone(&state.index);
     let cob_locks = Arc::clone(&state.cob_locks);
-    let meta_path = state.meta_path.clone();
     let repo = repo.clone();
     let target = RepoRef {
         owner: record.owner.clone(),
@@ -1333,8 +1382,8 @@ async fn wipe_shadow<H: HttpTransport, C: Clock>(
     run_blocking(move || {
         let _repo_guard = cob_locks.repo(&repo);
         let _meta_guard = cob_locks.meta();
-        with_registry(&meta_path, |store, object, _| {
-            layout.remove(&repo).map_err(|error| {
+        with_registry(&repos, &knot, |store, object, _| {
+            repos.remove(&repo).map_err(|error| {
                 XrpcError::internal(format!(
                     "Shadow couldn't be removed from disk, so it'll be tried again next sweep: {error}"
                 ))
@@ -1374,9 +1423,9 @@ pub async fn gc_tick<H: HttpTransport, C: Clock>(
 ) {
     let now = state.now();
     const RETIRE_GRACE_SECS: u64 = 3_600;
-    let meta_path = state.meta_path.clone();
+    let (repos, knot) = (state.repos.clone(), state.knot_did.clone());
     let candidates = run_blocking(move || {
-        with_registry(&meta_path, |_, _, registry| {
+        with_registry(&repos, &knot, |_, _, registry| {
             Ok(registry
                 .records()
                 .filter_map(|(repo, record)| {
@@ -1413,14 +1462,14 @@ async fn liar_released<H: HttpTransport, C: Clock>(
     repo: &RepoDid,
 ) -> bool {
     if state
-        .repo_kv(repo)
+        .repo_kv(&ReadGrant::internal(repo.clone()))
         .is_ok_and(|kv| crate::has(&kv, RepoKvKey::HandoverUnmarked))
     {
         return true;
     }
     match tokio::time::timeout(LIAR_UNMARK_TIMEOUT, release_liar(state, liar, repo)).await {
         Ok(Ok(())) => {
-            if let Ok(kv) = state.repo_kv(repo)
+            if let Ok(kv) = state.repo_kv(&ReadGrant::internal(repo.clone()))
                 && let Err(error) = kv.put(RepoKvKey::HandoverUnmarked, b"")
             {
                 tracing::warn!(
@@ -1490,18 +1539,17 @@ async fn gc_repo<H: HttpTransport, C: Clock>(
     repo: &RepoDid,
 ) -> Result<(), XrpcError> {
     let signer = state.secrets.signer(&state.knot_did)?;
-    let layout = state.layout.clone();
+    let (repos, knot) = (state.repos.clone(), state.knot_did.clone());
     let index = Arc::clone(&state.index);
     let cob_locks = Arc::clone(&state.cob_locks);
-    let meta_path = state.meta_path.clone();
-    let lfs_store = Arc::clone(&state.lfs.handle.store);
+    let lfs_store = state.lfs.store().clone();
     let deleted = repo.clone();
     let home = CobHome::from(&state.knot_did);
     let now = state.now();
     run_blocking(move || {
         let _repo_guard = cob_locks.repo(&deleted);
         let _meta_guard = cob_locks.meta();
-        with_registry(&meta_path, |store, object, registry| {
+        with_registry(&repos, &knot, |store, object, registry| {
             let record = registry
                 .record_of(&deleted)
                 .ok_or_else(|| XrpcError::not_found("the repo isn't registered on this knot"))?;
@@ -1509,7 +1557,7 @@ async fn gc_repo<H: HttpTransport, C: Clock>(
                 owner: record.owner.clone(),
                 rkey: record.rkey.clone(),
             };
-            layout
+            repos
                 .remove(&deleted)
                 .map_err(|error| XrpcError::internal(format!("repo {deleted} couldn't be removed from disk, so it stays registered for the next sweep: {error}")))?;
             deregister_repo(store, &home, object, target, deleted.clone(), &signer, now)?;
@@ -1518,7 +1566,7 @@ async fn gc_repo<H: HttpTransport, C: Clock>(
                     "repo {deleted} was deregistered but registry projection refresh failed: {error}"
                 ))
             })?;
-            if let Err(error) = lfs_store.remove_repo(&deleted) {
+            if let Err(error) = lfs_store.remove(&deleted) {
                 tracing::warn!(
                     repo = %deleted,
                     %error,

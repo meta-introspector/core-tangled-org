@@ -42,7 +42,7 @@ func runQueued(t *testing.T, timeout time.Duration, runStep func(ctx context.Con
 
 	var wg sync.WaitGroup
 	wg.Go(func() {
-		StartWorkflows(logger, nil, cfg, nil, nil, testDB, nil, nil, nil, observability.WithMetrics(context.Background(), metrics), pipeline, pipelineId)
+		startTestWorkflows(logger, nil, cfg, nil, nil, testDB, nil, nil, nil, observability.WithMetrics(context.Background(), metrics), pipeline, pipelineId)
 	})
 	if during != nil {
 		holder := <-first

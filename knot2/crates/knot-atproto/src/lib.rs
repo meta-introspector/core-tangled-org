@@ -13,13 +13,22 @@ pub use identity::{
     ATPROTO_METHOD, IdentityError, MintNonce, PreparedRepoDid, knot_did_document, prepare_repo_did,
 };
 pub use jwt::{
-    JwtError, JwtNonce, MintExpiryError, RepoTokenExpiry, RepoTokenRequest, ServiceJwt,
-    mint_repo_token, mint_service_jwt, token_audience,
+    JwtError, JwtNonce, LinkedRead, MintExpiryError, RepoTokenExpiry, RepoTokenRequest, ServiceJwt,
+    mint_knot_token, mint_link, mint_repo_token, mint_service_jwt, sign_jwt, token_audience,
+    token_method, verify_link,
 };
 pub use plc::{PDS_SERVICE_TYPE, RepoTarget, update_operation};
 pub use pointer::PointerReceipt;
 pub use pubkeys::{KeyParseError, parse_authorized_key};
 pub use resolve::{Identity, PdsEndpoint, PlcDirectory, ResolveError};
+
+fn retry_after_delay(value: &str, now: UnixMicros) -> Option<Duration> {
+    value.parse().ok().map(Duration::from_secs).or_else(|| {
+        let date = httpdate::parse_http_date(value).ok()?;
+        let now = UNIX_EPOCH + Duration::from_micros(now.get());
+        Some(date.duration_since(now).unwrap_or_default())
+    })
+}
 
 #[doc(hidden)]
 pub mod fuzz {
@@ -49,6 +58,28 @@ pub enum RecordPresence {
     Absent,
 }
 
+// the fields are private so only a verified service jwt can make one
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Authenticated(AccountDid, UnixSeconds, bool);
+
+impl Authenticated {
+    pub fn did(&self) -> &AccountDid {
+        &self.0
+    }
+
+    pub fn into_did(self) -> AccountDid {
+        self.0
+    }
+
+    pub const fn verified_at(&self) -> UnixSeconds {
+        self.1
+    }
+
+    pub const fn listens_as_indexer(&self) -> bool {
+        self.2
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReplayGuard {
     SingleUse,
@@ -56,7 +87,7 @@ pub enum ReplayGuard {
 }
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, UNIX_EPOCH};
 
 use futures::stream::{self, TryStreamExt};
 use http::StatusCode;
@@ -117,6 +148,14 @@ pub enum AtprotoError {
     ReplayShareExhausted { issuer: AccountDid },
     #[error(transparent)]
     Identity(#[from] IdentityError),
+    #[error("the notify endpoint is not an HTTPS base URL")]
+    BadNotifyEndpoint,
+    #[error("{did} answered a notification with HTTP {status}")]
+    IndexerRefused {
+        did: knot_types::ServiceDid,
+        status: HttpStatus,
+        retry_after: Option<Duration>,
+    },
     #[error("PLC submission for {did} returned HTTP {status}")]
     PlcSubmit { did: RepoDid, status: HttpStatus },
     #[error("PLC log fetch for {did} returned HTTP {status}")]
@@ -153,6 +192,7 @@ impl AtprotoError {
             | AtprotoError::PlcSubmit { status, .. }
             | AtprotoError::PlcFetch { status, .. }
             | AtprotoError::PutRecord { status, .. }
+            | AtprotoError::IndexerRefused { status, .. }
             | AtprotoError::GetRecord { status, .. }
             | AtprotoError::NotifyEvent { status, .. } => status.is_transient(),
             _ => false,
@@ -175,6 +215,8 @@ impl AtprotoError {
             | AtprotoError::PlcFetch { .. }
             | AtprotoError::PutRecord { .. }
             | AtprotoError::GetRecord { .. }
+            | AtprotoError::BadNotifyEndpoint
+            | AtprotoError::IndexerRefused { .. }
             | AtprotoError::PointerEncode(_)
             | AtprotoError::MalformedReceipt(_)
             | AtprotoError::NotifyEvent { .. } => false,
@@ -500,6 +542,42 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
         resolve::identity_from_document(did, &response.body)
     }
 
+    pub async fn post_to_indexer(
+        &self,
+        auth: &ServiceAuth<'_>,
+        indexer: &knot_types::ServiceDid,
+        base: &Url,
+        method: &Nsid,
+        body: bytes::Bytes,
+    ) -> Result<bytes::Bytes, AtprotoError> {
+        let url = xrpc_url_at(base, method)?;
+        resolve::guard_fetch_url(&url)?;
+        let mut request = json_post(url, body);
+        let now = self.now().seconds();
+        auth.authorize(
+            &mut request,
+            &PointerAuth {
+                issuer: &self.knot_did,
+                audience: indexer,
+                lxm: method,
+                now_unix: now,
+            },
+        )?;
+        let response = self.http.execute(request).await?;
+        if !response.status.is_success() {
+            return Err(AtprotoError::IndexerRefused {
+                did: indexer.clone(),
+                status: HttpStatus::from(response.status),
+                retry_after: response
+                    .headers
+                    .get(http::header::RETRY_AFTER)
+                    .and_then(|value| value.to_str().ok())
+                    .and_then(|value| retry_after_delay(value, self.now())),
+            });
+        }
+        Ok(response.body)
+    }
+
     pub fn document_url(&self, did: &AccountDid) -> Result<Url, ResolveError> {
         resolve::document_url(did, &self.plc_directory)
     }
@@ -561,7 +639,7 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
         did: &AccountDid,
     ) -> Result<Vec<OfferedKey>, AtprotoError> {
         let http = &self.http;
-        let pds = &identity.pds;
+        let pds = identity.pds()?;
         let pages = stream::try_unfold(Page::First(PUBKEY_MAX_PAGES), move |state| async move {
             let (cursor, budget) = match state {
                 Page::Done | Page::First(0) | Page::Next(_, 0) => {
@@ -605,7 +683,7 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
         match read {
             RecordPresence::Absent if !cached.fresh => {
                 let current = self.fetch_identity(owner).await?;
-                match current.pds.url() == cached.value.pds.url() {
+                match current.pds().ok() == cached.value.pds().ok() {
                     true => Ok(RecordPresence::Absent),
                     false => self.read_declared(&current, owner, rkey).await,
                 }
@@ -638,7 +716,7 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
         collection: &Nsid,
         rkey: &RepoRkey,
     ) -> Result<RecordPresence, AtprotoError> {
-        let url = get_record_url(&identity.pds, owner, collection, rkey.as_str())?;
+        let url = get_record_url(identity.pds()?, owner, collection, rkey.as_str())?;
         resolve::guard_fetch_url(&url)?;
         let response = self.http.execute(HttpRequest::get(url)).await?;
         match response.status {
@@ -658,7 +736,7 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
         &self,
         token: &ServiceJwt,
         method: &Nsid,
-    ) -> Result<AccountDid, AtprotoError> {
+    ) -> Result<Authenticated, AtprotoError> {
         self.verify_service_jwt_guarded(token, method, ReplayGuard::SingleUse)
             .await
     }
@@ -668,7 +746,7 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
         token: &ServiceJwt,
         method: &Nsid,
         replay: ReplayGuard,
-    ) -> Result<AccountDid, AtprotoError> {
+    ) -> Result<Authenticated, AtprotoError> {
         self.verify_addressed(token, method, &self.knot_did, replay)
             .await
     }
@@ -678,9 +756,19 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
         token: &ServiceJwt,
         method: &Nsid,
         repo: &RepoDid,
-    ) -> Result<AccountDid, AtprotoError> {
-        self.verify_addressed(token, method, repo, ReplayGuard::SingleUse)
+    ) -> Result<Authenticated, AtprotoError> {
+        self.verify_service_jwt_for_repo_guarded(token, method, repo, ReplayGuard::SingleUse)
             .await
+    }
+
+    pub async fn verify_service_jwt_for_repo_guarded(
+        &self,
+        token: &ServiceJwt,
+        method: &Nsid,
+        repo: &RepoDid,
+        replay: ReplayGuard,
+    ) -> Result<Authenticated, AtprotoError> {
+        self.verify_addressed(token, method, repo, replay).await
     }
 
     async fn verify_addressed(
@@ -689,13 +777,13 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
         method: &Nsid,
         audience: &impl jwt::TokenAudience,
         replay: ReplayGuard,
-    ) -> Result<AccountDid, AtprotoError> {
+    ) -> Result<Authenticated, AtprotoError> {
         let parsed = jwt::parse(token)?;
         let issuer = jwt::issuer(&parsed)?;
         let now_micros = self.clock.now_unix_micros();
         let now = UnixSeconds::new((now_micros.get() / 1_000_000) as i64);
 
-        jwt::check_claims(&parsed, audience, method, now)?;
+        let passed = jwt::check_claims(&parsed, audience, method, now)?;
         let jti = jwt::nonce(&parsed)?;
 
         let identity = self.resolve_identity(&issuer).await?;
@@ -703,12 +791,11 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
 
         match replay {
             ReplayGuard::SingleUse => {
-                let exp = UnixSeconds::new(parsed.claims().exp);
-                self.record_jti(&issuer, jti, exp, now_micros)?;
+                self.record_jti(&issuer, jti, passed.retain_until, now_micros)?;
             }
             ReplayGuard::ReusableUntilExpiry => drop(jti),
         }
-        Ok(issuer)
+        Ok(Authenticated(issuer, now, identity.listens_as_indexer()))
     }
 
     pub async fn submit_plc_operation(
@@ -764,9 +851,10 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
     ) -> Result<PointerReceipt, AtprotoError> {
         let identity = self.resolve_identity(subject).await?;
         let method = pointer::put_record_method();
-        let url = xrpc_url(&identity.pds, &method)?;
+        let pds = identity.pds()?;
+        let url = xrpc_url(pds, &method)?;
         resolve::guard_fetch_url(&url)?;
-        let audience = pointer::pds_service_did(&identity.pds)?;
+        let audience = pointer::pds_service_did(pds)?;
         let now = UnixSeconds::new((self.clock.now_unix_micros().get() / 1_000_000) as i64);
         let body = pointer::put_record_body(subject, rkey, record)?;
         let mut request = json_post(url, bytes::Bytes::from(body));
@@ -940,10 +1028,10 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
         &self,
         issuer: &AccountDid,
         jti: JwtNonce,
-        exp: UnixSeconds,
+        retain_until: i64,
         now: UnixMicros,
     ) -> Result<(), AtprotoError> {
-        let horizon = exp.saturating_add_secs(jwt::CLOCK_SKEW_SECS).get().max(0) as u64;
+        let horizon = retain_until.max(0) as u64;
         let expires_at = UnixMicros::new(horizon.saturating_mul(1_000_000));
         match self.seen_jti.admit(
             (issuer.clone(), jti.clone()),
@@ -997,10 +1085,34 @@ fn json_post(url: Url, body: bytes::Bytes) -> HttpRequest {
 }
 
 fn xrpc_url(pds: &PdsEndpoint, method: &Nsid) -> Result<Url, AtprotoError> {
-    let mut url = pds.url().clone();
+    xrpc_url_at(pds.url(), method)
+}
+
+pub fn notify_endpoint(endpoint: &str) -> Result<Url, AtprotoError> {
+    let mut url = Url::parse(endpoint).map_err(|_| AtprotoError::BadNotifyEndpoint)?;
+    if url.host().is_none()
+        || url.cannot_be_a_base()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return Err(AtprotoError::BadNotifyEndpoint);
+    }
+    resolve::guard_fetch_url(&url)?;
+    while url.path().ends_with('/') && url.path() != "/" {
+        url.path_segments_mut()
+            .expect("validated base URL")
+            .pop_if_empty();
+    }
+    Ok(url)
+}
+
+fn xrpc_url_at(base: &Url, method: &Nsid) -> Result<Url, AtprotoError> {
+    let mut url = base.clone();
     url.path_segments_mut()
         .map_err(|_| AtprotoError::BadPdsEndpoint {
-            pds: pds.url().as_str().to_string(),
+            pds: base.as_str().to_string(),
         })?
         .pop_if_empty()
         .extend(["xrpc", method.as_str()]);
@@ -1090,7 +1202,10 @@ mod tests {
         });
         let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
         let identity = atproto.resolve_identity(&did(SQUID)).await.unwrap();
-        assert_eq!(identity.pds.url().as_str(), "https://pds.oyster.cafe/");
+        assert_eq!(
+            identity.pds().unwrap().url().as_str(),
+            "https://pds.oyster.cafe/"
+        );
         assert_eq!(identity.primary_handle().unwrap().as_str(), "nel.pet");
     }
 
@@ -1761,7 +1876,10 @@ mod tests {
              calling the record deleted would revoke on a guess"
         );
         assert_eq!(
-            (intact.pds.url().as_str(), lookups.load(Ordering::SeqCst)),
+            (
+                intact.pds().unwrap().url().as_str(),
+                lookups.load(Ordering::SeqCst)
+            ),
             ("https://pds.oyster.cafe/", 2),
             "a confirmation that fails leaves the document every other caller reads alone: a 400 \
              from the directory mustn't cost this account its ssh keys or its service auth, and \
@@ -1958,7 +2076,7 @@ mod tests {
         });
         let token = mint(&signing, &claims);
         let authed = atproto.verify_service_jwt(&token, &method).await.unwrap();
-        assert_eq!(authed, did(SQUID));
+        assert_eq!(authed.into_did(), did(SQUID));
     }
 
     #[tokio::test]
@@ -1995,7 +2113,11 @@ mod tests {
         });
         let token = mint(&signer(9), &claims);
         assert_eq!(
-            atproto.verify_service_jwt(&token, &method).await.unwrap(),
+            atproto
+                .verify_service_jwt(&token, &method)
+                .await
+                .unwrap()
+                .into_did(),
             did(SQUID)
         );
         let replay = atproto
@@ -2041,14 +2163,16 @@ mod tests {
             atproto
                 .verify_service_jwt(&mint(&squid_key, &squid), &method)
                 .await
-                .unwrap(),
+                .unwrap()
+                .into_did(),
             did(SQUID)
         );
         assert_eq!(
             atproto
                 .verify_service_jwt(&mint(&limpet_key, &limpet), &method)
                 .await
-                .unwrap(),
+                .unwrap()
+                .into_did(),
             did(LIMPET)
         );
     }
@@ -2089,7 +2213,7 @@ mod tests {
         name: &'static str,
         header: &'static [u8],
         mutate: fn(&mut serde_json::Value),
-        expect: fn(&Result<AccountDid, AtprotoError>) -> bool,
+        expect: fn(&Result<Authenticated, AtprotoError>) -> bool,
         zero_network: bool,
     }
 
@@ -2129,7 +2253,7 @@ mod tests {
             name: "legacy-typed issuer key verifies",
             header: JWT_HEADER,
             mutate: |c| c["iss"] = serde_json::json!(LIMPET),
-            expect: |r| matches!(r, Ok(did) if did.as_str() == LIMPET),
+            expect: |r| matches!(r, Ok(authed) if authed.did().as_str() == LIMPET),
             zero_network: false,
         },
         JwtCase {
@@ -2162,14 +2286,14 @@ mod tests {
             name: "alg none is refused",
             header: br#"{"alg":"none","typ":"JWT"}"#,
             mutate: |_| {},
-            expect: |r| matches!(r, Err(AtprotoError::Jwt(JwtError::Parse(_)))),
+            expect: |r| matches!(r, Err(AtprotoError::Jwt(JwtError::InvalidSignature))),
             zero_network: false,
         },
         JwtCase {
             name: "es256 header against a k256 doc key is refused",
             header: br#"{"alg":"ES256","typ":"JWT"}"#,
             mutate: |_| {},
-            expect: |r| matches!(r, Err(AtprotoError::Jwt(JwtError::Parse(_)))),
+            expect: |r| matches!(r, Err(AtprotoError::Jwt(JwtError::InvalidSignature))),
             zero_network: false,
         },
         JwtCase {
@@ -2189,8 +2313,22 @@ mod tests {
         JwtCase {
             name: "oversized nonce is refused before resolution",
             header: JWT_HEADER,
-            mutate: |c| c["jti"] = serde_json::json!("n".repeat(100_000)),
+            mutate: |c| c["jti"] = serde_json::json!("n".repeat(300)),
             expect: |r| matches!(r, Err(AtprotoError::Jwt(JwtError::OversizedNonce { .. }))),
+            zero_network: true,
+        },
+        JwtCase {
+            name: "token over the size cap is refused before resolution",
+            header: JWT_HEADER,
+            mutate: |c| c["jti"] = serde_json::json!("n".repeat(100_000)),
+            expect: |r| {
+                matches!(
+                    r,
+                    Err(AtprotoError::Jwt(JwtError::Parse(
+                        service_jwt::Malformed::TooLong
+                    )))
+                )
+            },
             zero_network: true,
         },
     ];

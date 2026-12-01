@@ -6,6 +6,7 @@ import (
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 
+	"tangled.org/core/spindle/secrets"
 	"tangled.org/core/workflow"
 )
 
@@ -14,12 +15,17 @@ type Pipeline struct {
 	Workflows map[Engine][]Workflow
 	// whether the code being ran was checked out from RepoDid itself
 	TrustedSource bool
+	RepoPrivate   bool
 	// used to resolve cache hash files against the checkout the workflow builds
 	TriggerMetadata *workflow.TriggerMetadata
+	OpenSecrets     func(context.Context) ([]secrets.UnlockedSecret, error)
+	CheckAuthority  func(context.Context) error
 	// mint after slot acquisition, unrecordable runs return ("", nil), errors abort the workflow
 	MintIDToken func(workflowTimeBudget time.Duration, audience, engine string) (string, error)
 	// minted after the slot is taken, like MintIDToken. nil when the spindle has no attic
 	GrantNixCache func(ctx context.Context, wid WorkflowId, workflowTimeBudget time.Duration) (*NixCacheGrant, error)
+	// the knot caps a token at five minutes, so mint it right before the clone
+	MintCloneToken func(ctx context.Context) (string, error)
 }
 
 func TrustedPipelineSource(metadata *workflow.TriggerMetadata, target string) bool {
@@ -73,9 +79,12 @@ type Workflow struct {
 	Engine         string
 	Audience       string
 	// whether the code being run was checked out from RepoDID itself
-	TrustedSource bool
-	NixCache      *NixCacheGrant
-	EngineIDToken string
+	TrustedSource  bool
+	RepoPrivate    bool
+	NixCache       *NixCacheGrant
+	EngineIDToken  string
+	CheckAuthority func(context.Context) error
+	MintCloneToken func(context.Context) (string, error)
 }
 
 type NixCacheGrant struct {
@@ -86,4 +95,9 @@ type NixCacheGrant struct {
 	PushToken string
 	// raw nar bytes the run may upload. zero means no cap
 	MaxUploadBytes int64
+}
+
+type DebugRun struct {
+	Repo, Owner syntax.DID
+	Private     bool
 }

@@ -8,9 +8,11 @@ use base64::Engine;
 use confique::Config;
 use knot_runtime::HttpLimits;
 use knot_types::{
-    AccountDid, AdmissionPolicy, AppviewEndpoint, BranchName, ContributionPolicy, KnotHostname,
-    KnotServiceUrl, ObjectFormat, TrustedProxies, comma_separated,
+    AccountDid, AdmissionPolicy, AppviewEndpoint, BranchName, ContributionPolicy, Indexer,
+    IndexerError, Indexers, KnotHostname, KnotServiceUrl, Nsid, ObjectFormat, ServiceDid,
+    TrustedProxies, comma_separated,
 };
+use serde::Deserialize;
 use url::Url;
 
 #[derive(Debug, Config)]
@@ -46,6 +48,8 @@ pub struct KnotConfig {
     #[config(nested)]
     pub keyfill: KeyfillConfig,
     #[config(nested)]
+    pub leases: LeasesConfig,
+    #[config(nested)]
     pub resources: ResourcesConfig,
     #[config(nested)]
     pub homepage: HomepageConfig,
@@ -53,6 +57,8 @@ pub struct KnotConfig {
     pub links: LinksConfig,
     #[config(nested)]
     pub contact: ContactConfig,
+    #[config(nested)]
+    pub sync: SyncConfig,
 
     #[config(nested)]
     pub messages: knot_messages::MessagesConfig,
@@ -188,6 +194,25 @@ pub struct RepoConfig {
 }
 
 #[derive(Debug, Config)]
+pub struct SyncConfig {
+    /// The indexer list every new private repo starts with, each a `did`, the
+    /// read methods it may call, and an optional `ttl` in seconds, for example
+    /// `{ did = "did:web:bobbin.example", lxm = ["com.atproto.sync.getRepo"], ttl = 604800 }`.
+    /// The repo's owner edits the list after that, and every indexer on a repo's
+    /// list hears its notices. The env var takes the same list as JSON.
+    #[config(env = "KNOT_SYNC_INDEXERS", parse_env = parse_indexers, default = [])]
+    pub indexers: Vec<IndexerConfig>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct IndexerConfig {
+    pub did: ServiceDid,
+    pub lxm: Vec<Nsid>,
+    #[serde(default)]
+    pub ttl: Option<u64>,
+}
+
+#[derive(Debug, Config)]
 pub struct HomepageConfig {
     #[config(env = "KNOT_HOMEPAGE_ENABLED", default = true)]
     pub enabled: bool,
@@ -296,10 +321,12 @@ pub struct AtprotoConfig {
 
 #[derive(Debug, Config)]
 pub struct XrpcConfig {
+    /// Default XRPC request body limit in bytes. `createRecord` and `putRecord`
+    /// use at least the record byte limit plus room for the JSON envelope.
     #[config(env = "KNOT_XRPC_MAX_BODY_BYTES", default = 65_536)]
     pub max_body_bytes: u64,
 
-    #[config(env = "KNOT_XRPC_MAX_RESPONSE_BYTES", default = 5_242_880)]
+    #[config(env = "KNOT_XRPC_MAX_RESPONSE_BYTES", default = 10_485_760)]
     pub max_response_bytes: u64,
 
     /// Upper bound on bytes that a single archive spools,
@@ -569,6 +596,18 @@ pub struct KeyfillConfig {
 }
 
 #[derive(Debug, Config)]
+pub struct LeasesConfig {
+    #[config(env = "KNOT_LEASES_TTL_DAYS", default = 3)]
+    pub ttl_days: u32,
+
+    #[config(env = "KNOT_LEASES_MIN_DAYS", default = 1)]
+    pub min_days: u32,
+
+    #[config(env = "KNOT_LEASES_MAX_DAYS", default = 30)]
+    pub max_days: u32,
+}
+
+#[derive(Debug, Config)]
 pub struct ResourcesConfig {
     #[config(env = "KNOT_MAX_THREADS", default = 0)]
     pub max_threads: u32,
@@ -585,7 +624,23 @@ fn parse_admins(raw: &str) -> Result<Vec<AccountDid>, knot_types::ParseError> {
         .collect()
 }
 
+fn parse_indexers(raw: &str) -> Result<Vec<IndexerConfig>, serde_json::Error> {
+    serde_json::from_str(raw)
+}
+
 impl KnotConfig {
+    pub fn indexers(&self) -> Result<Indexers, IndexerError> {
+        self.sync
+            .indexers
+            .iter()
+            .map(|indexer| {
+                Indexer::new(indexer.did.clone(), indexer.lxm.clone())
+                    .map(|entry| entry.with_ttl(indexer.ttl.map(Duration::from_secs)))
+            })
+            .collect::<Result<_, _>>()
+            .and_then(Indexers::new)
+    }
+
     pub fn tls_enabled(&self) -> bool {
         self.static_cert_enabled() || self.tls.acme_enabled
     }
@@ -889,6 +944,22 @@ impl KnotConfig {
                 "keyfill.reprieve_budget_secs must be at least keyfill.reprieve_retry_secs",
             ),
             check(
+                (1..=MAX_SPAN_SECS / 86_400).contains(&u64::from(self.leases.ttl_days)),
+                "leases.ttl_days must be between one day and one year",
+            ),
+            check(
+                (1..=MAX_SPAN_SECS / 86_400).contains(&u64::from(self.leases.min_days)),
+                "leases.min_days must be between one day and one year",
+            ),
+            check(
+                (1..=MAX_SPAN_SECS / 86_400).contains(&u64::from(self.leases.max_days)),
+                "leases.max_days must be between one day and one year",
+            ),
+            check(
+                (self.leases.min_days..=self.leases.max_days).contains(&self.leases.ttl_days),
+                "leases.ttl_days must be between leases.min_days and leases.max_days",
+            ),
+            check(
                 self.maintenance.interval_secs > 0,
                 "maintenance.interval_secs must be greater than zero",
             ),
@@ -976,6 +1047,22 @@ impl KnotConfig {
                 self.xrpc.trusted_proxy_header.is_some() || self.xrpc.trusted_proxies.is_empty(),
                 "xrpc.trusted_proxies needs xrpc.trusted_proxy_header, the header the knot honors from those addresses",
             ),
+            self.indexers()
+                .err()
+                .map(|error| format!("sync.indexers: {error}")),
+            self.sync.indexers.iter().find_map(|indexer| {
+                let bounds = u64::from(self.leases.min_days) * 86_400
+                    ..=u64::from(self.leases.max_days) * 86_400;
+                indexer
+                    .ttl
+                    .filter(|ttl| !bounds.contains(ttl))
+                    .map(|_| {
+                        format!(
+                            "sync.indexers: {} ttl must be between leases.min_days and leases.max_days",
+                            indexer.did
+                        )
+                    })
+            }),
             self.acl
                 .legacy_admin_secret_env
                 .as_deref()
@@ -1440,7 +1527,7 @@ mod tests {
             },
             xrpc: XrpcConfig {
                 max_body_bytes: 65_536,
-                max_response_bytes: 5_242_880,
+                max_response_bytes: 10_485_760,
                 max_archive_bytes: 1_073_741_824,
                 tree_last_commit_budget_ms: 300,
                 blob_last_commit_budget_ms: 2_000,
@@ -1514,6 +1601,11 @@ mod tests {
                 reprieve_retry_secs: 300,
                 reprieve_budget_secs: 21_600,
             },
+            leases: LeasesConfig {
+                ttl_days: 3,
+                min_days: 1,
+                max_days: 30,
+            },
             resources: ResourcesConfig {
                 max_threads: 0,
                 max_memory_bytes: 0,
@@ -1530,6 +1622,20 @@ mod tests {
             contact: ContactConfig {
                 email: "knot@nel.pet".to_string(),
             },
+            sync: SyncConfig {
+                indexers: Vec::new(),
+            },
+        }
+    }
+
+    fn indexer(did: &str, lxm: &[&str]) -> IndexerConfig {
+        IndexerConfig {
+            did: ServiceDid::new(did).unwrap(),
+            lxm: lxm
+                .iter()
+                .map(|nsid| Nsid::new_owned(*nsid).unwrap())
+                .collect(),
+            ttl: None,
         }
     }
 
@@ -1585,6 +1691,17 @@ mod tests {
             (
                 "the_widest_plc_sweep_width",
                 |config| config.atproto.plc_sweep_width = MAX_PLC_SWEEP_WIDTH,
+                false,
+                false,
+            ),
+            (
+                "a_declared_indexer",
+                |config| {
+                    config.sync.indexers = vec![indexer(
+                        "did:web:bobbin.example",
+                        &["com.atproto.sync.getRepo"],
+                    )]
+                },
                 false,
                 false,
             ),
@@ -1886,6 +2003,39 @@ mod tests {
                 "keyfill.reprieve_budget_secs must be at least",
             ),
             (
+                "a_lease_ttl_of_zero_days",
+                |config| config.leases.ttl_days = 0,
+                "leases.ttl_days",
+            ),
+            (
+                "a_lease_ttl_past_a_year",
+                |config| config.leases.ttl_days = 366,
+                "leases.ttl_days",
+            ),
+            (
+                "a_lease_min_of_zero_days",
+                |config| config.leases.min_days = 0,
+                "leases.min_days",
+            ),
+            (
+                "a_lease_max_past_a_year",
+                |config| config.leases.max_days = 366,
+                "leases.max_days",
+            ),
+            (
+                "a_default_lease_ttl_below_the_min",
+                |config| {
+                    config.leases.min_days = 4;
+                    config.leases.max_days = 8;
+                },
+                "leases.ttl_days must be between",
+            ),
+            (
+                "a_default_lease_ttl_above_the_max",
+                |config| config.leases.max_days = 2,
+                "leases.ttl_days must be between",
+            ),
+            (
                 "a_non_https_plc_directory",
                 |config| {
                     config.atproto.plc_directory = Url::parse("http://plc.nel.pet/").unwrap();
@@ -1934,6 +2084,41 @@ mod tests {
                 "an_overly_wide_foster_boot_width",
                 |config| config.social.foster_boot_width = MAX_FOSTER_BOOT_WIDTH + 1,
                 "social.foster_boot_width must be between 1 and",
+            ),
+            (
+                "an_indexer_with_no_methods",
+                |config| config.sync.indexers = vec![indexer("did:web:bobbin.example", &[])],
+                "lists no methods",
+            ),
+            (
+                "an_indexer_declared_twice",
+                |config| {
+                    config.sync.indexers = vec![
+                        indexer("did:web:bobbin.example", &["com.atproto.sync.getRepo"]),
+                        indexer("did:web:bobbin.example", &["com.atproto.sync.listRepos"]),
+                    ]
+                },
+                "is declared twice",
+            ),
+            (
+                "an_indexer_ttl_below_the_min",
+                |config| {
+                    let mut entry =
+                        indexer("did:web:bobbin.example", &["com.atproto.sync.getRepo"]);
+                    entry.ttl = Some(3_600);
+                    config.sync.indexers = vec![entry];
+                },
+                "ttl must be between leases.min_days and leases.max_days",
+            ),
+            (
+                "an_indexer_ttl_above_the_max",
+                |config| {
+                    let mut entry =
+                        indexer("did:web:bobbin.example", &["com.atproto.sync.getRepo"]);
+                    entry.ttl = Some(31 * 86_400);
+                    config.sync.indexers = vec![entry];
+                },
+                "ttl must be between leases.min_days and leases.max_days",
             ),
             (
                 "trusted_proxies_without_the_header_the_knot_honors",
@@ -1999,6 +2184,46 @@ mod tests {
         cases.iter().for_each(|(input, expect)| {
             assert!(expect(&validate_master_key("KNOT_MASTER_KEY", *input)));
         });
+    }
+
+    #[test]
+    fn indexers_parse_from_json_env() {
+        let parsed = parse_indexers(
+            r#"[{ "did": "did:web:bobbin.example", "lxm": ["com.atproto.sync.getRepo"], "ttl": 604800 }]"#,
+        )
+        .unwrap();
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].lxm[0].as_str(), "com.atproto.sync.getRepo");
+        assert_eq!(parsed[0].ttl, Some(604_800));
+        assert!(parse_indexers("did:web:bobbin.example").is_err());
+        assert!(
+            parse_indexers(r#"[{ "did": "bobbin", "lxm": ["com.atproto.sync.getRepo"] }]"#)
+                .is_err()
+        );
+        assert!(
+            parse_indexers(r#"[{ "did": "did:web:bobbin.example", "lxm": ["getRepo"] }]"#).is_err()
+        );
+    }
+
+    #[test]
+    fn declared_indexers_resolve_by_did() {
+        let mut config = sample();
+        let mut entry = indexer("did:web:bobbin.example", &["com.atproto.sync.getRepo"]);
+        entry.ttl = Some(7 * 86_400);
+        config.sync.indexers = vec![entry];
+        let indexers = config.indexers().unwrap();
+        let bobbin = AccountDid::new("did:web:bobbin.example").unwrap();
+        let method = knot_types::Nsid::new_owned("com.atproto.sync.getRepo").unwrap();
+        assert!(indexers.get(&bobbin).unwrap().allows(&method));
+        assert_eq!(
+            indexers.get(&bobbin).unwrap().ttl(),
+            Some(Duration::from_secs(7 * 86_400))
+        );
+        assert!(
+            indexers
+                .get(&AccountDid::new("did:plc:nel").unwrap())
+                .is_none()
+        );
     }
 
     #[test]

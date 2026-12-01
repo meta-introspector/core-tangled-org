@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createBobbinClient } from "#lib/api/client.ts";
 import { resolveMiniDoc, type MiniDoc } from "#lib/api/identity.ts";
 import { lookups } from "#lib/api/lookupCache.ts";
-import { resolveRepoByName } from "#lib/api/repo.ts";
+import { resolveActor } from "#lib/api/actorIdentity.ts";
 import { subscribeLookupEvents, subscribeUrl } from "#lib/server/lookupEvents.ts";
 import type { Fetch } from "#lib/fetch.ts";
 
@@ -119,18 +119,18 @@ describe("lookup events", () => {
 
 	it("drops a repo when its manifest or refs change, not on other records", async () => {
 		const { events, sockets } = follow();
-		const fetchMock = vi.fn<Fetch>(async () => json(REPO));
+		const fetchMock = vi.fn<Fetch>(async () => json({ actor: ALICE, repo: REPO }));
 		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });
-		await resolveRepoByName(ctx, ALICE.did, "kernel");
+		await resolveActor(ctx, ALICE.did, "kernel");
 
 		const commit = (collection: string) =>
 			sockets[0].send({ did: "did:plc:repo", kind: "commit", commit: { collection } });
 		commit("org.tangled.track.ticket");
-		await resolveRepoByName(ctx, ALICE.did, "kernel");
+		await resolveActor(ctx, ALICE.did, "kernel");
 		expect(fetchMock).toHaveBeenCalledTimes(1);
 
 		commit("org.tangled.git.refs");
-		await resolveRepoByName(ctx, ALICE.did, "kernel");
+		await resolveActor(ctx, ALICE.did, "kernel");
 		expect(fetchMock).toHaveBeenCalledTimes(2);
 		events.close();
 	});

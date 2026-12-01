@@ -8,7 +8,6 @@ import (
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/api/org_tangled"
-	"tangled.org/core/spindle/db"
 	xrpcerr "tangled.org/core/xrpc/errors"
 )
 
@@ -44,7 +43,7 @@ func (x *Xrpc) allowListEntry(w http.ResponseWriter, r *http.Request) (syntax.DI
 func (x *Xrpc) allowListChange(
 	w http.ResponseWriter,
 	r *http.Request,
-	write func(q db.DBTX, did syntax.DID) error,
+	write func(syntax.DID) error,
 	declare func(b OwnerBackfill, did syntax.DID),
 	change string,
 ) {
@@ -52,7 +51,7 @@ func (x *Xrpc) allowListChange(
 	if !ok {
 		return
 	}
-	if err := write(x.Db, did); err != nil {
+	if err := write(did); err != nil {
 		writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
 		return
 	}
@@ -71,11 +70,11 @@ func (x *Xrpc) allowListChanged(ctx context.Context, did syntax.DID, declare fun
 func trackAllowed(b OwnerBackfill, did syntax.DID) { b.Track(did) }
 
 func (x *Xrpc) AllowListAdd(w http.ResponseWriter, r *http.Request) {
-	x.allowListChange(w, r, db.AddToAllowlist, trackAllowed, "added")
+	x.allowListChange(w, r, x.Admin.AddToAllowlist, trackAllowed, "added")
 }
 
 func (x *Xrpc) AllowListRemove(w http.ResponseWriter, r *http.Request) {
-	x.allowListChange(w, r, db.RemoveFromAllowlist, OwnerBackfill.Untrack, "removed")
+	x.allowListChange(w, r, x.Admin.RemoveFromAllowlist, OwnerBackfill.Untrack, "removed")
 }
 
 func (x *Xrpc) AllowListList(w http.ResponseWriter, r *http.Request) {
@@ -83,7 +82,7 @@ func (x *Xrpc) AllowListList(w http.ResponseWriter, r *http.Request) {
 		writeError(w, *errObj, status)
 		return
 	}
-	dids, err := db.ListAllowlist(x.Db)
+	dids, err := x.Admin.ListAllowlist()
 	if err != nil {
 		writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
 		return

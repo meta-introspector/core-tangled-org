@@ -1,6 +1,11 @@
 import { describe, expect, it, vi, type Mock } from "vitest";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import { ClientResponseError, createBobbinClient, type BobbinContext } from "#lib/api/client.ts";
+import {
+	ClientResponseError,
+	createBobbinClient,
+	sendViewerCookie,
+	type BobbinContext
+} from "#lib/api/client.ts";
 import { jsonGet, rawGet } from "#lib/api/_request.ts";
 import type { Fetch } from "#lib/fetch.ts";
 
@@ -20,6 +25,22 @@ describe("createBobbinClient", () => {
 	it("normalizes trailing slashes off the service url", () => {
 		const ctx = makeCtx(vi.fn(), "https://bobbin.test///");
 		expect(ctx.serviceUrl).toBe("https://bobbin.test");
+	});
+});
+
+describe("bobbin's viewer cookie", () => {
+	const credentials = async (serviceUrl: string) => {
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(jsonResponse({ ok: 1 }));
+		await jsonGet(makeCtx(fetchMock, serviceUrl), "sh.tangled.x");
+		return fetchMock.mock.calls[0][1]?.credentials;
+	};
+
+	it("sends credentials only to bobbin once the cookie exists", async () => {
+		sendViewerCookie("https://bobbin.test/");
+		expect(await credentials("https://bobbin.test")).toBe("include");
+		expect(await credentials("https://knot.test")).toBeUndefined();
+		sendViewerCookie(null);
+		expect(await credentials("https://bobbin.test")).toBeUndefined();
 	});
 });
 
@@ -133,7 +154,10 @@ describe("service auth aud", () => {
 		const { calls, headers } = await minted("com.bad-example.pocket.getPreferences");
 
 		expect(calls).toEqual([
-			{ aud: "did:web:tangled.org", lxm: "com.bad-example.pocket.getPreferences" }
+			{
+				aud: "did:web:tangled.org#tangled_pocket",
+				lxm: "com.bad-example.pocket.getPreferences"
+			}
 		]);
 		expect(headers.get("authorization")).toBe("Bearer jwt");
 	});
@@ -141,8 +165,22 @@ describe("service auth aud", () => {
 	it("putting them lands on the same aud", async () => {
 		const { calls } = await minted("com.bad-example.pocket.putPreferences");
 
-		expect(calls[0].aud).toBe("did:web:tangled.org");
+		expect(calls[0].aud).toBe("did:web:tangled.org#tangled_pocket");
 	});
+
+	it.each(["getRecord", "putRecord", "deleteRecord"])(
+		"pocket's %s lands on the same aud",
+		async (method) => {
+			const { calls } = await minted(`com.bad-example.pocket.${method}`);
+
+			expect(calls).toEqual([
+				{
+					aud: "did:web:tangled.org#tangled_pocket",
+					lxm: `com.bad-example.pocket.${method}`
+				}
+			]);
+		}
+	);
 
 	it("every other method is still minted for the service it is sent to", async () => {
 		const { calls } = await minted("org.tangled.temp.search.searchCode");
@@ -162,14 +200,8 @@ describe("fixed service proxy", () => {
 			"did:web:bobbin.test#tangled_bobbin"
 		],
 		[
-			"bobbin",
-			"com.bad-example.pocket.getPreferences",
-			"did:web:app.test%23tangled_pocket",
-			"did:web:app.test#tangled_pocket"
-		],
-		[
 			"deliberi",
-			"org.tangled.temp.notification.getUnreadCount",
+			"org.tangled.temp.notification.getPreferences",
 			"did:web:deliberi.test%23tangled_deliberi",
 			"did:web:deliberi.test#tangled_deliberi"
 		],

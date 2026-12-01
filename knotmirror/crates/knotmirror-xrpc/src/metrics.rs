@@ -6,6 +6,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::get,
 };
+use bobbin_runtime::visibility::{KEY as VISIBILITY, Scope as VisibilityScope, Visibility};
 use metrics::{Gauge, counter, gauge, histogram};
 use metrics_exporter_prometheus::{Matcher, PrometheusBuilder, PrometheusHandle};
 use std::sync::OnceLock;
@@ -228,6 +229,7 @@ pub async fn metrics_middleware(request: Request<axum::body::Body>, next: Next) 
         method = %method,
         path = %path,
         repo = tracing::field::Empty,
+        tangled.visibility = tracing::field::Empty,
         base_repo = tracing::field::Empty,
         status = tracing::field::Empty,
         error = tracing::field::Empty,
@@ -237,10 +239,13 @@ pub async fn metrics_middleware(request: Request<axum::body::Body>, next: Next) 
     let _in_flight = GaugeGuard::enter(gauge!(
         "gitmirror_xrpc_in_flight",
         "method" => method,
-        "path" => path.clone()
+        "path" => path.clone(),
+        VISIBILITY => Visibility::Unknown.as_str()
     ));
 
-    let response = next.run(request).instrument(span.clone()).await;
+    let scope = VisibilityScope::new(span.clone());
+    let response = scope.run(next.run(request).instrument(span.clone())).await;
+    let visibility = scope.visibility().as_str();
 
     let duration = start.elapsed().as_secs_f64();
     let status = response.status().as_u16().to_string();
@@ -254,14 +259,16 @@ pub async fn metrics_middleware(request: Request<axum::body::Body>, next: Next) 
         "method" => method,
         "path" => path.clone(),
         "status" => status.clone(),
-        "error" => error
+        "error" => error,
+        VISIBILITY => visibility
     )
     .increment(1);
 
     histogram!(
         "gitmirror_xrpc_duration_seconds",
         "method" => method,
-        "path" => path
+        "path" => path,
+        VISIBILITY => visibility
     )
     .record(duration);
 

@@ -1,3 +1,4 @@
+import { PDS } from "#lib/api/cob.ts";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { describe, expect, it, vi } from "vitest";
 import { react, unreact, type ReactionRecord } from "#lib/api/reaction.ts";
@@ -141,6 +142,7 @@ describe("toggleReaction", () => {
 		let groups = start;
 		const done = toggleReaction({
 			agent,
+			target: PDS,
 			subject,
 			kind,
 			viewer,

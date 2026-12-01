@@ -13,7 +13,7 @@ import (
 	"github.com/bluesky-social/indigo/atproto/atclient"
 	"github.com/gorilla/websocket"
 	"tangled.org/core/api/org_tangled"
-	"tangled.org/core/spindle/logview"
+	"tangled.org/core/spindle/internal/repoaccess"
 	"tangled.org/core/spindle/models"
 )
 
@@ -27,14 +27,14 @@ const maxLogWorkflows = 100
 var wsUpgrader = websocket.Upgrader{
 	ReadBufferSize:  10_000,
 	WriteBufferSize: 10_000,
+	// browsers drop the socket unless a protocol is echoed. echo the marker, never the token
+	Subprotocols: []string{TokenProtocol},
 }
 
-func knownWorkflows(have []*models.PipelineWorkflow, asked []string) (unique []string, missing string) {
+func knownWorkflows(have []string, asked []string) (unique []string, missing string) {
 	known := make(map[string]struct{}, len(have))
-	for _, wf := range have {
-		if wf != nil {
-			known[wf.Name] = struct{}{}
-		}
+	for _, name := range have {
+		known[name] = struct{}{}
 	}
 	seen := make(map[string]struct{}, len(asked))
 	for _, name := range asked {
@@ -49,34 +49,8 @@ func knownWorkflows(have []*models.PipelineWorkflow, asked []string) (unique []s
 	return unique, ""
 }
 
-func (x *Xrpc) handleSubscribeLogs(w http.ResponseWriter, r *http.Request, pipeline models.PipelineId, workflows []string) {
+func (x *Xrpc) handleSubscribeLogs(w http.ResponseWriter, r *http.Request, grant repoaccess.ReadGrant, logs repoaccess.LogGrant, pipeline models.PipelineId, workflows []string) {
 	l := x.Logger.With("pipeline", pipeline, "workflows", workflows)
-
-	// 1. the pipeline supplies the workflow names to stream
-	tpl, err := x.Db.GetPipeline(r.Context(), pipeline)
-	if err != nil {
-		l.ErrorContext(r.Context(), "failed to find pipeline event", "err", err)
-		writeJson(w, http.StatusNotFound, atclient.ErrorBody{Name: "NotFound", Message: fmt.Sprintf("pipeline not found: %s", pipeline.String())})
-		return
-	}
-
-	if len(workflows) > 0 {
-		unique, missing := knownWorkflows(tpl.Workflows, workflows)
-		if missing != "" {
-			writeJson(w, http.StatusNotFound, atclient.ErrorBody{Name: "NotFound", Message: fmt.Sprintf("workflow %q is not part of pipeline %s", missing, pipeline.String())})
-			return
-		}
-		workflows = unique
-	}
-
-	// 2. if workflows is empty, default to all workflows defined in the pipeline
-	if len(workflows) == 0 {
-		for _, wf := range tpl.Workflows {
-			if wf != nil && wf.Name != "" {
-				workflows = append(workflows, wf.Name)
-			}
-		}
-	}
 
 	if len(workflows) == 0 {
 		writeJson(w, http.StatusBadRequest, atclient.ErrorBody{Name: "BadRequest", Message: "no workflows specified or found"})
@@ -88,7 +62,7 @@ func (x *Xrpc) handleSubscribeLogs(w http.ResponseWriter, r *http.Request, pipel
 	}
 
 	// 3. upgrade to websocket
-	ctx, cancel := context.WithCancel(r.Context())
+	ctx, cancel := grant.Watch(r.Context())
 	defer cancel()
 
 	upgrader := wsUpgrader
@@ -102,6 +76,8 @@ func (x *Xrpc) handleSubscribeLogs(w http.ResponseWriter, r *http.Request, pipel
 		return
 	}
 	defer conn.Close()
+	stopClose := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stopClose()
 	conn.SetReadLimit(logReadLimit)
 
 	lastWriteLk := sync.Mutex{}
@@ -163,19 +139,7 @@ func (x *Xrpc) handleSubscribeLogs(w http.ResponseWriter, r *http.Request, pipel
 		go func(wfName string) {
 			defer wg.Done()
 
-			wid := models.WorkflowId{
-				PipelineId: pipeline,
-				Name:       wfName,
-			}
-
-			// check if finished, but poll database to know when it finishes
-			var isFinished bool
-			status, err := x.Db.GetStatus(wid)
-			if err == nil {
-				isFinished = status.IsFinish()
-			}
-
-			lines, stop, drain, err := logview.FollowDrain(ctx, x.Db, x.ArtifactReader, x.Config.Server.LogDir, wid, isFinished)
+			lines, stop, err := x.Access.FollowLogs(ctx, logs, wfName)
 			if err != nil {
 				if errors.Is(err, sql.ErrNoRows) {
 					l.WarnContext(r.Context(), "archived workflow log unavailable", "workflow", wfName, "err", err)
@@ -185,26 +149,6 @@ func (x *Xrpc) handleSubscribeLogs(w http.ResponseWriter, r *http.Request, pipel
 				return
 			}
 			defer stop()
-
-			// if we are following, poll status in database to stop when finished
-			if !isFinished {
-				go func() {
-					ticker := time.NewTicker(2 * time.Second)
-					defer ticker.Stop()
-					for {
-						select {
-						case <-ctx.Done():
-							return
-						case <-ticker.C:
-							status, err := x.Db.GetStatus(wid)
-							if err == nil && status.IsFinish() {
-								drain()
-								return
-							}
-						}
-					}
-				}()
-			}
 
 			for {
 				select {
@@ -283,6 +227,9 @@ func (x *Xrpc) handleSubscribeLogs(w http.ResponseWriter, r *http.Request, pipel
 		case <-ctx.Done():
 			return
 		case evt, ok := <-eventsChan:
+			if ctx.Err() != nil {
+				return
+			}
 			if !ok {
 				deadline := time.Now().Add(5 * time.Second)
 				msg := websocket.FormatCloseMessage(websocket.CloseNormalClosure, "")

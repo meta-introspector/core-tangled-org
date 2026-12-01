@@ -1,8 +1,6 @@
 <script lang="ts">
 	import { page } from "$app/state";
 	import type { PageData } from "./$types";
-	import type { RepoInfo } from "#lib/components/repo/types.ts";
-	import type { IssueThreadResult } from "./+page.server";
 	import Bones from "#lib/components/ui/Bones.svelte";
 	import repoIssuesIssuethreadviewSkeletonFixture from "#lib/bones/repo-issues-issuethreadview--skeleton-fixture.bones.json";
 	import IssueThreadView from "#lib/components/repo/issues/IssueThreadView.svelte";
@@ -11,6 +9,7 @@
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import Meta from "#lib/components/seo/Meta.svelte";
 	import { issueCard } from "#lib/seo/og.ts";
+	import { ifPublic } from "#lib/api/public.ts";
 	import { trackVisit } from "#lib/components/timeline/recents.svelte.ts";
 
 	let { data }: { data: PageData } = $props();
@@ -28,61 +27,32 @@
 			open: issue.state === "open"
 		};
 	});
-
-	const synchronousRepo = $derived(data.repo instanceof Promise ? null : data.repo);
-	let asyncRepo = $state<RepoInfo | null>(null);
-	let asyncPageResult = $state<IssueThreadResult | null>(null);
-
-	$effect(() => {
-		let active = true;
-		void Promise.resolve(data.repo).then((r) => {
-			if (active) asyncRepo = r;
-		});
-		void Promise.resolve(data.page).then((res) => {
-			if (active) asyncPageResult = res;
-		});
-		return () => {
-			active = false;
-		};
-	});
-
-	const resolvedRepo = $derived(asyncRepo ?? synchronousRepo);
-	const repoName = $derived(resolvedRepo?.name ?? decodeURIComponent(page.params.repo ?? ""));
-	const currentResult = $derived(
-		asyncPageResult ?? (data.page instanceof Promise ? null : data.page)
-	);
-	const issueData = $derived(currentResult?.kind === "ok" ? currentResult.issue : null);
-	const labeled = $derived(issueData?.moderation !== undefined);
-	const issueTitle = $derived((!labeled && issueData?.title) || "Issue");
-	const pageTitle = $derived(`${issueTitle} · ${repoName} · Tangled`);
-	const repoOwner = $derived(
-		resolvedRepo?.ownerHandle ?? decodeURIComponent(page.params.handle ?? "")
-	);
-	const canonicalUrl = $derived(
-		`https://tangled.org/${repoOwner}/${repoName}/issues/${page.params.rkey}`
-	);
-	const issueDesc = $derived(
-		(!labeled && currentResult?.kind === "ok" && currentResult.summary) ||
-			`Issue${issueData?.rkey ? ` #${issueData.rkey}` : ""} in ${repoName} on Tangled.`
-	);
 </script>
 
-<Meta
-	title={pageTitle}
-	description={issueDesc}
-	canonical={canonicalUrl}
-	type="article"
-	image={issueData && resolvedRepo && !labeled
-		? issueCard(
-				resolvedRepo,
-				{
-					...issueData,
-					commentCount: currentResult?.kind === "ok" ? currentResult.comments.total : 0
-				},
-				page.data.publicConfig?.ogreUrl
-			)
-		: undefined}
-/>
+<Pending key={data.repo}>
+	{@const repo = await data.repo}
+	{#if ifPublic(repo)}
+		<Pending key={data.page}>
+			{@const result = await data.page}
+			{@const issue =
+				result.kind === "ok" && result.issue.moderation === undefined ? result.issue : null}
+			<Meta
+				title="{issue?.title || 'Issue'} · {repo.name} · Tangled"
+				description={(issue && result.kind === "ok" && result.summary) ||
+					`Issue${result.kind === "ok" ? ` #${result.issue.rkey}` : ""} in ${repo.name} on Tangled.`}
+				canonical={`https://tangled.org/${repo.ownerHandle}/${repo.name}/issues/${page.params.rkey}`}
+				type="article"
+				image={issue && result.kind === "ok"
+					? issueCard(
+							repo,
+							{ ...issue, commentCount: result.comments.total },
+							data.publicConfig?.ogreUrl
+						)
+					: undefined}
+			/>
+		</Pending>
+	{/if}
+</Pending>
 
 <Pending>
 	{#snippet skeleton()}

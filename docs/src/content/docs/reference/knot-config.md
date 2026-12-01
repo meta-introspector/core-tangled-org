@@ -322,7 +322,10 @@ Largest outbound HTTP response body read.
 
 ### `http.block_private_addresses`
 
-Refuse outbound requests to loopback, private and other non-public addresses.
+Use direct connections and refuse loopback, private, and other non-public
+addresses for atproto, git, lfs, and handover requests. When enabled, these
+clients ignore system and environment proxy settings. Turning this off does not
+remove URL checks made by individual callers.
 
 - Env var: `KNOT_HTTP_BLOCK_PRIVATE_ADDRESSES`
 - Default: `true`
@@ -354,7 +357,7 @@ Path to a per-repo signing key archive from `knot-migrate`. Its keys are sealed 
 
 ### `xrpc.max_body_bytes`
 
-XRPC request body limit.
+Default XRPC request body limit in bytes. `createRecord` and `putRecord` use at least the record byte limit plus room for the JSON envelope.
 
 - Env var: `KNOT_XRPC_MAX_BODY_BYTES`
 - Default: `65536`
@@ -364,7 +367,7 @@ XRPC request body limit.
 XRPC response size limit.
 
 - Env var: `KNOT_XRPC_MAX_RESPONSE_BYTES`
-- Default: `5242880`
+- Default: `10485760`
 
 ### `xrpc.max_archive_bytes`
 
@@ -777,6 +780,29 @@ Time cached keys stay usable while refresh fails. Must be at least `reprieve_ret
 - Env var: `KNOT_KEYFILL_REPRIEVE_BUDGET_SECS`
 - Default: `21600`
 
+## `[leases]`
+
+### `leases.ttl_days`
+
+Default read lease lifetime for private-repository indexers that omit `ttl`, in days. Must be between `min_days` and `max_days`.
+
+- Env var: `KNOT_LEASES_TTL_DAYS`
+- Default: `3`
+
+### `leases.min_days`
+
+Minimum read lease lifetime an indexer entry or `ttl_days` may set, in days. 1 to 365.
+
+- Env var: `KNOT_LEASES_MIN_DAYS`
+- Default: `1`
+
+### `leases.max_days`
+
+Maximum read lease lifetime an indexer entry or `ttl_days` may set, in days. 1 to 365.
+
+- Env var: `KNOT_LEASES_MAX_DAYS`
+- Default: `30`
+
 ## `[resources]`
 
 ### `resources.max_threads`
@@ -833,6 +859,15 @@ Operator contact email, served by `org.tangled.knot.describeKnot`.
 
 - Env var: `KNOT_CONTACT_EMAIL`
 - Default: required
+
+## `[sync]`
+
+### `sync.indexers`
+
+Default indexer list every new private repository starts with. Each entry has a unique `did`, a non-empty `lxm` list of read methods it may call, and an optional lease `ttl` in seconds between `leases.min_days` and `leases.max_days`, for example `{ did = "did:web:bobbin.example", lxm = ["com.atproto.sync.getRepo"], ttl = 604800 }`. The repository owner edits the list afterwards. JSON as an env var.
+
+- Env var: `KNOT_SYNC_INDEXERS`
+- Default: `[]`
 
 ## `[messages.*]`
 

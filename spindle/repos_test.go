@@ -20,7 +20,6 @@ import (
 
 	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/idresolver"
-	"tangled.org/core/rbac"
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/knotclient"
@@ -42,6 +41,7 @@ type fakeKnot struct {
 	records  map[string]any
 	requests int
 	failing  bool
+	warming  bool
 
 	// a proxy in front answers a bare 404, which isn't the repo being gone
 	bare404 bool
@@ -150,6 +150,12 @@ func (k *fakeKnot) serve(w http.ResponseWriter, r *http.Request) {
 	k.requests++
 	if k.failing {
 		http.Error(w, "boom", http.StatusInternalServerError)
+		return
+	}
+	if k.warming {
+		w.Header().Set("Retry-After", "60")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		json.NewEncoder(w).Encode(map[string]string{"error": "ProjectionWarming"})
 		return
 	}
 	if k.bare404 {
@@ -342,8 +348,8 @@ func TestEnsureRepoServesAManifestNamingThisSpindle(t *testing.T) {
 	if len(rows) != 1 || rows[0].Owner != testOwner || rows[0].Rkey != "test-repo" {
 		t.Fatalf("rows = %+v", rows)
 	}
-	if ok, _ := env.s.e.IsRepoOwner(testOwner.String(), rbac.ThisServer, testRepoDid.String()); !ok {
-		t.Error("owner has no repo policy")
+	if !isOwner(t, env.s, testRepoDid, testOwner) {
+		t.Error("owner has no repo row")
 	}
 	if !env.collaborator(t, testBob) {
 		t.Error("bob is not a collaborator")
@@ -520,8 +526,8 @@ func TestEnsureRepoForgetsARepoThatMoved(t *testing.T) {
 	if env.collaborator(t, testBob) {
 		t.Error("collaborator acl outlived the repo")
 	}
-	if ok, _ := env.s.e.IsRepoOwner(testOwner.String(), rbac.ThisServer, testRepoDid.String()); ok {
-		t.Error("owner acl outlived the repo")
+	if isOwner(t, env.s, testRepoDid, testOwner) {
+		t.Error("owner row outlived the repo")
 	}
 	if env.secrets(t) != 1 {
 		t.Fatal("moving to another spindle dropped the secrets")
@@ -713,6 +719,28 @@ func TestEnsureRepoKeepsTheRepoWhenTheKnotIsDown(t *testing.T) {
 	}
 }
 
+func TestEnsureRepoKeepsTheRepoWhileItsKnotWarms(t *testing.T) {
+	env := newEnsureEnv(t)
+	env.privateManifest(env.spindleDid())
+	env.declarePrivateFixture(t)
+	env.addSecret(t)
+	env.knot.mu.Lock()
+	env.knot.warming = true
+	env.knot.mu.Unlock()
+
+	if _, err := env.s.ensureRepo(t.Context(), env.k, testRepoDid); err == nil || errors.Is(err, knotclient.ErrNotFound) {
+		t.Fatalf("ensureRepo returned %v, want a retryable error", err)
+	}
+	if rows := env.rows(t); len(rows) != 1 || env.secrets(t) != 1 {
+		t.Fatalf("a warming knot dropped the repo, rows = %+v", rows)
+	}
+
+	env.knot.mu.Lock()
+	env.knot.warming = false
+	env.knot.mu.Unlock()
+	env.ensure(t)
+}
+
 func TestEnsureRepoRenameKeepsOneRow(t *testing.T) {
 	env := newEnsureEnv(t)
 	env.serve("old-name")
@@ -827,13 +855,13 @@ func TestEnsureRepoTransfersToTheDeclaredOwner(t *testing.T) {
 	if len(rows) != 1 || rows[0].Owner != testNewOwner {
 		t.Fatalf("rows = %+v", rows)
 	}
-	if ok, _ := env.s.e.IsRepoOwner(testOwner.String(), rbac.ThisServer, testRepoDid.String()); ok {
-		t.Error("previous owner kept the repo policy")
+	if isOwner(t, env.s, testRepoDid, testOwner) {
+		t.Error("previous owner kept the repo")
 	}
 }
 
 func TestBackfillOwnersBootstrapsConfiguredOwner(t *testing.T) {
-	d, _ := newTestSpindleDB(t)
+	d := newTestSpindleDB(t)
 	owner := syntax.DID("did:plc:spindleowner")
 
 	cfg := &config.Config{}
@@ -846,7 +874,7 @@ func TestBackfillOwnersBootstrapsConfiguredOwner(t *testing.T) {
 }
 
 func TestBackfillOwnersFailsWithoutTheWholeList(t *testing.T) {
-	d, _ := newTestSpindleDB(t)
+	d := newTestSpindleDB(t)
 	s := &Spindle{db: d, l: slog.Default(), cfg: &config.Config{}}
 	d.Close()
 	if dids, err := s.backfillOwners(); err == nil {

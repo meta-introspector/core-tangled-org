@@ -16,6 +16,7 @@ const parent: RepoParent = {
 		ownerDid: "did:plc:alice",
 		repoDid: "did:plc:reef",
 		knot: "knot.test",
+		private: false,
 		git: { defaultBranch: "main", isEmpty: false, languages: [] }
 	}
 };

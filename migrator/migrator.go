@@ -3,9 +3,11 @@ package migrator
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"time"
 
+	"github.com/bluesky-social/indigo/atproto/identity"
 	"tangled.org/core/idresolver"
 	"tangled.org/core/log"
 	"tangled.org/core/migrator/api"
@@ -46,7 +48,7 @@ func Run(ctx context.Context, cfg *config.Config) error {
 	}
 
 	resolver := idresolver.DefaultResolver(cfg.PlcUrl)
-	serviceAuth := serviceauth.NewServiceAuth(logger, resolver.Directory(), cfg.ServiceDid.String())
+	serviceAuth := newServiceAuth(logger, resolver.Directory(), cfg.ServiceDid.String())
 
 	oauthClient, err := migratoroauth.NewClient(cfg, database, resolver.Directory(), logger)
 	if err != nil {
@@ -131,4 +133,8 @@ func Run(ctx context.Context, cfg *config.Config) error {
 	logger.Info("migrator shutdown complete")
 
 	return nil
+}
+
+func newServiceAuth(logger *slog.Logger, dir identity.Directory, did string) *serviceauth.ServiceAuth {
+	return serviceauth.NewServiceAuth(logger, dir, did, did+"#tangled_migrator")
 }

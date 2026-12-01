@@ -6,7 +6,7 @@ use lexicons::org_tangled::feed::list_comments::ListComments;
 use serde::Deserialize;
 
 use bobbin_edge_index::{
-    EdgeItem, EdgePage, EdgeStore, PageCursor, PageLimit, PageOffset, PageToken, SortDir,
+    EdgeItem, EdgePage, PageCursor, PageLimit, PageOffset, PageToken, SortDir,
 };
 use bobbin_types::edges::editor_in;
 use bobbin_types::ids::{EdgeKey, SubjectRef, nsid_static, owner_did_from_aturi};
@@ -26,12 +26,12 @@ use jacquard_common::types::string::{AtUri, Datetime, Did, Handle};
 use jacquard_common::xrpc::XrpcResp;
 use jacquard_common::{DefaultStr, IntoStatic as _};
 
-use crate::auth::ExtractOptionalServiceAuth;
+use crate::auth::OptionalAuth;
 use crate::view::{avatar_cid, build_repo_view_basic, build_repo_view_basic_from_record};
 use crate::{
-    AppState, HasSubject, HitProvenance, RecordView, SubjectQuery, XrpcError, XrpcQuery, fetch,
-    hydrate_record_stream, json_stream, paged_tail, parse_cursor, parse_limit, parse_start,
-    parse_subject,
+    AppState, Edges, HasSubject, HitProvenance, RecordView, Seen, SubjectQuery, XrpcError,
+    XrpcQuery, fetch, hydrate_record_stream, json_stream, paged_tail, parse_cursor, parse_limit,
+    parse_start, parse_subject,
 };
 
 const REPO_NSID: &str = "org.tangled.repo.manifest";
@@ -43,7 +43,7 @@ const FOLLOW_BY_NSID: &str = "org.tangled.graph.follow.by";
 const HYDRATE_CONCURRENCY: usize = 8;
 
 pub(crate) async fn list_comments(
-    State(state): State<AppState>,
+    Seen(state): Seen,
     XrpcQuery(q): XrpcQuery<ListComments>,
 ) -> Result<Response, XrpcError> {
     let subject = parse_subject(&SubjectQuery::Uri(q.subject), CommentRecord::SHAPE)?;
@@ -78,7 +78,6 @@ pub(crate) async fn list_comments(
     let owned = state.clone();
     let items = hydrate_record_stream::<Comment<DefaultStr>>(
         &state,
-        None,
         nsid,
         page.items,
         HitProvenance::Indexed,
@@ -155,13 +154,14 @@ pub(crate) struct GetTimelineQuery {
 #[axum::debug_handler]
 pub(crate) async fn get_timeline(
     State(state): State<AppState>,
-    ExtractOptionalServiceAuth(auth): ExtractOptionalServiceAuth,
+    OptionalAuth(auth): OptionalAuth,
     XrpcQuery(q): XrpcQuery<GetTimelineQuery>,
 ) -> Result<Response, XrpcError> {
     let limit = parse_limit(q.limit)?;
     let cursor = parse_cursor(q.cursor.as_deref())?;
     let permit = state.heavy_permit()?;
     let viewer = auth.as_ref().map(|auth| auth.did().into_static());
+    let state = state.seen_by(crate::auth_did(&auth).as_ref());
 
     // Prepare timeline skeleton
     let page = if q.following_only {
@@ -269,13 +269,14 @@ async fn hydrate_repo_event(
     viewer: Option<&Did<DefaultStr>>,
     uri: &AtUri<DefaultStr>,
 ) -> Result<(TimelineItemEvent<DefaultStr>, Datetime), XrpcError> {
-    let (body, repo) = fetch::<ManifestRecord, Manifest<DefaultStr>>(state, None, uri).await?;
+    let public = state.anonymous();
+    let (body, repo) = fetch::<ManifestRecord, Manifest<DefaultStr>>(&public, uri).await?;
     let repo_did = owner_did_from_aturi(uri)
         .ok_or_else(|| XrpcError::InvalidParams("repo uri authority must be a did".into()))?;
     let view = build_repo_view_basic_from_record(state, viewer, &repo, repo_did).await?;
     let source = match &repo.source {
         Some(ManifestSource::SourceTangled(upstream)) => {
-            build_repo_view_basic(state, viewer, None, &upstream.did)
+            build_repo_view_basic(&public, viewer, &upstream.did)
                 .await
                 .ok()
         }
@@ -296,7 +297,8 @@ async fn hydrate_star_event(
     viewer: Option<&Did<DefaultStr>>,
     uri: &AtUri<DefaultStr>,
 ) -> Result<(TimelineItemEvent<DefaultStr>, Datetime), XrpcError> {
-    let (body, star) = fetch::<StarRecord, Star<DefaultStr>>(state, None, uri).await?;
+    let public = state.anonymous();
+    let (body, star) = fetch::<StarRecord, Star<DefaultStr>>(&public, uri).await?;
     let starrer = owner_did_from_aturi(uri)
         .ok_or_else(|| XrpcError::InvalidParams("star uri authority must be a did".into()))?;
     let actor = build_profile_basic(state, viewer, &starrer).await;
@@ -308,7 +310,7 @@ async fn hydrate_star_event(
             ));
         }
     };
-    let repo = build_repo_view_basic(state, viewer, None, &repo_did).await?;
+    let repo = build_repo_view_basic(&public, viewer, &repo_did).await?;
     let event_at = star.created_at.clone();
     let ev = StarEvent::new()
         .uri(body.uri.clone())
@@ -324,7 +326,7 @@ async fn hydrate_follow_event(
     viewer: Option<&Did<DefaultStr>>,
     uri: &AtUri<DefaultStr>,
 ) -> Result<(TimelineItemEvent<DefaultStr>, Datetime), XrpcError> {
-    let (body, follow) = fetch::<FollowRecord, Follow<DefaultStr>>(state, None, uri).await?;
+    let (body, follow) = fetch::<FollowRecord, Follow<DefaultStr>>(&state.anonymous(), uri).await?;
     let follower = owner_did_from_aturi(uri)
         .ok_or_else(|| XrpcError::InvalidParams("follow uri authority must be a did".into()))?;
     let actor = build_profile_basic(state, viewer, &follower).await;
@@ -388,7 +390,7 @@ async fn build_profile_detailed(
 }
 
 fn build_actor_viewer_state(
-    edges: &EdgeStore,
+    edges: &Edges,
     viewer: Option<&Did<DefaultStr>>,
     subject: &Did<DefaultStr>,
 ) -> Option<ViewerState<DefaultStr>> {

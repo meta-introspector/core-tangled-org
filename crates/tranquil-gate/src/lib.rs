@@ -10,18 +10,21 @@ use axum::{
 };
 use bobbin_runtime::{ReqwestHttp, UnixMicros};
 use gate::Gate;
-use jacquard_axum::service_auth::{ServiceAuthConfig, ServiceAuthError};
-use jacquard_common::{deps::fluent_uri::Uri, service_auth::ServiceAuthClaims, types::string::Did};
+use jacquard_axum::service_auth::ServiceAuthConfig;
+use jacquard_common::{deps::fluent_uri::Uri, types::string::Did};
 use jacquard_identity::{JacquardResolver, resolver::PlcSource};
 use k256::ecdsa::SigningKey;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use service_jwt::Token;
 use std::{
     borrow::Cow,
     sync::Arc,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
-use tangled_axum::atproto::{AtprotoService, ClaimsPolicy, ExtractAnyServiceAuth, Verified};
+use tangled_axum::atproto::{
+    AtprotoService, AuthError, ClaimsPolicy, ExtractAnyServiceAuth, Method, Verified,
+};
 
 const OWNER: &str = "atproto repo:* blob:*/* rpc:* identity:* account:*?action=manage transition:generic transition:chat.bsky transition:email";
 type Directory = JacquardResolver<ReqwestHttp>;
@@ -106,15 +109,16 @@ impl AtprotoService for App {
     }
     async fn verify_claims(
         &self,
-        claims: &ServiceAuthClaims,
-    ) -> Result<Verified<'_>, ServiceAuthError> {
-        if claims.lxm.as_ref().map(|v| v.as_str()) != Some("farm.tranquil.delegation.createAccount")
-        {
-            return Err(ServiceAuthError::MethodBindingRequired);
-        }
+        token: &Token,
+        _route: Option<&str>,
+    ) -> Result<Verified<'_>, AuthError> {
         ClaimsPolicy::from(&self.auth)
             .require_lxm(true)
-            .check(claims, UnixMicros::new(now() * 1_000_000))
+            .check(
+                token,
+                Method::Is("farm.tranquil.delegation.createAccount"),
+                UnixMicros::new(now() * 1_000_000),
+            )
             .await
     }
 }
@@ -285,16 +289,19 @@ impl App {
 
 async fn create(
     State(app): State<App>,
-    ExtractAnyServiceAuth(claims, token): ExtractAnyServiceAuth,
+    ExtractAnyServiceAuth(token): ExtractAnyServiceAuth,
     Json(input): Json<CreateInput>,
 ) -> Result<Json<Account>, Error> {
     if input.handle.is_empty() || input.handle.len() > 253 || input.handle.trim() != input.handle {
         return Err(Error::code(StatusCode::BAD_REQUEST, "InvalidHandle"));
     }
-    tokio::spawn(async move { app.create(claims.iss.as_str(), &token, input).await })
-        .await
-        .map_err(upstream)?
-        .map(Json)
+    tokio::spawn(async move {
+        app.create(&token.unverified().iss, token.raw(), input)
+            .await
+    })
+    .await
+    .map_err(upstream)?
+    .map(Json)
 }
 
 async fn did_document(State(app): State<App>) -> Json<Value> {

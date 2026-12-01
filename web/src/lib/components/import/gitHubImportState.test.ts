@@ -187,6 +187,7 @@ describe("taskStatusPatches", () => {
 		name,
 		description: "",
 		knot: "knot.example",
+		visibility: "public",
 		rkey: name,
 		migration: { status: "success", task: { taskId, name }, jobId, jobStatus }
 	});

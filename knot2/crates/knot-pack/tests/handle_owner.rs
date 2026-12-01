@@ -26,15 +26,19 @@ impl HandleResolver for FakeHandles {
 fn repo_resolver() -> Arc<dyn RepoResolver> {
     let owner = OwnerDid::new("did:plc:nel").unwrap();
     let repo = RepoDid::new("did:plc:whelk").unwrap();
-    Arc::new(move |target: &RepoTarget| match target {
-        RepoTarget::OwnerPath(o, p)
-            if *o == owner && p.rkeys().any(|rkey| rkey.as_str() == "squid") =>
-        {
-            RepoLookup::Hosted(repo.clone())
-        }
-        RepoTarget::Did(d) if *d == repo => RepoLookup::Hosted(d.clone()),
-        _ => RepoLookup::Unhosted,
-    })
+    Arc::new(
+        move |target: &RepoTarget, _viewer: &knot_acl::Viewer| match target {
+            RepoTarget::OwnerPath(o, p)
+                if *o == owner && p.rkeys().any(|rkey| rkey.as_str() == "squid") =>
+            {
+                RepoLookup::Hosted(knot_acl::ReadGrant::internal(repo.clone()))
+            }
+            RepoTarget::Did(d) if *d == repo => {
+                RepoLookup::Hosted(knot_acl::ReadGrant::internal(d.clone()))
+            }
+            _ => RepoLookup::Unhosted,
+        },
+    )
 }
 
 fn build(layout: &Layout, handle_resolver: Option<Arc<dyn HandleResolver>>) -> axum::Router {
@@ -42,7 +46,7 @@ fn build(layout: &Layout, handle_resolver: Option<Arc<dyn HandleResolver>>) -> a
         handle_resolver,
         pack_slots: knot_resource::PackSlots::new(4),
         ..knot_pack::EdgeConfig::serving(
-            layout.clone(),
+            knot_acl::Repos::new(layout.clone()),
             repo_resolver(),
             Arc::new(knot_runtime::SystemClock),
         )
@@ -52,7 +56,12 @@ fn build(layout: &Layout, handle_resolver: Option<Arc<dyn HandleResolver>>) -> a
 
 async fn get(router: axum::Router, uri: &str) -> (StatusCode, Vec<u8>) {
     let response = router
-        .oneshot(Request::get(uri).body(Body::empty()).unwrap())
+        .oneshot(
+            Request::get(uri)
+                .extension(knot_pack::EarlyData::No)
+                .body(Body::empty())
+                .unwrap(),
+        )
         .await
         .unwrap();
     let status = response.status();
@@ -106,8 +115,8 @@ async fn a_handle_owner_is_not_found_when_unknown_or_unresolvable() {
     .await;
     assert_eq!(
         unknown,
-        StatusCode::NOT_FOUND,
-        "a handle the resolver rejects isn't found"
+        StatusCode::UNAUTHORIZED,
+        "a handle the resolver rejects answers like any repo an anonymous caller can't see"
     );
     let (no_resolver, _) = get(
         build(&layout, None),
@@ -116,7 +125,7 @@ async fn a_handle_owner_is_not_found_when_unknown_or_unresolvable() {
     .await;
     assert_eq!(
         no_resolver,
-        StatusCode::NOT_FOUND,
-        "a handle owner with no resolver configured isn't found"
+        StatusCode::UNAUTHORIZED,
+        "a handle owner with no resolver configured answers the same"
     );
 }

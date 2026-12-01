@@ -1,7 +1,13 @@
 import { didOf } from "#lib/api/syntax.ts";
 import { serviceDidForHost } from "#lib/auth/agent.ts";
 import type { Did } from "@atcute/lexicons/syntax";
-import { rpcServices, serviceAudience, type FixedService } from "#lib/auth/services.ts";
+import {
+	DEFAULT_POCKET_DID,
+	privateNotificationMethods,
+	rpcServices,
+	serviceAudience,
+	type FixedService
+} from "#lib/auth/services.ts";
 
 const scopes = [
 	"atproto",
@@ -32,11 +38,13 @@ const scopes = [
 	"repo:org.tangled.track.unspecced.milestone",
 	"rpc:com.atproto.repo.createRecord?aud=*",
 	"rpc:com.atproto.repo.deleteRecord?aud=*",
+	"rpc:com.atproto.repo.getRecord?aud=*",
 	"rpc:com.atproto.repo.putRecord?aud=*",
 	"rpc:com.atproto.repo.uploadBlob?aud=*",
 	"rpc:com.atproto.server.describeServer?aud=*",
 	"rpc:org.tangled.temp.server.redeemInviteCode?aud=*",
-	"rpc:org.tangled.temp.migrator.createTask?aud=*",
+	"rpc:org.tangled.temp.viewer.createSession?aud=*",
+	"rpc:org.tangled.temp.viewer.createToken?aud=*",
 	"rpc:org.tangled.secret.addSecret?aud=*",
 	"rpc:org.tangled.secret.listSecrets?aud=*",
 	"rpc:org.tangled.secret.removeSecret?aud=*",
@@ -48,6 +56,7 @@ const scopes = [
 	"rpc:org.tangled.webhook.updateWebhook?aud=*",
 	"rpc:org.tangled.ci.approvePipeline?aud=*",
 	"rpc:org.tangled.ci.cancelPipeline?aud=*",
+	"rpc:org.tangled.ci.declareRepo?aud=*",
 	"rpc:org.tangled.ci.retryPipeline?aud=*",
 	"rpc:org.tangled.event.notifyEvent?aud=*",
 	"rpc:farm.tranquil.delegation.authorize?aud=*",
@@ -55,11 +64,19 @@ const scopes = [
 	"rpc:farm.tranquil.delegation.listControlledAccounts?aud=*",
 	"rpc:org.tangled.repo.createRepo?aud=*",
 	"rpc:org.tangled.repo.deleteRepo?aud=*",
+	"rpc:org.tangled.repo.getImportStatus?aud=*",
+	"rpc:org.tangled.repo.mintLink?aud=*",
 	"rpc:org.tangled.repo.mintToken?aud=*",
 	"rpc:org.tangled.review.submitPatch?aud=*",
+	"rpc:org.tangled.space.listSpaces?aud=*",
+	"rpc:org.tangled.space.refreshLease?aud=*",
 	"rpc:org.tangled.git.setDefaultBranch?aud=*",
 	"rpc:org.tangled.git.receivePack?aud=*"
 ];
+
+const escapeAudience = (audience: string) => audience.replace(/[%#]/g, encodeURIComponent);
+
+const scopedRpc = (lxm: string, audience: string) => `rpc:${lxm}?aud=${escapeAudience(audience)}`;
 
 export const loginScopeFor = (dids: Partial<Record<FixedService, Did>>): string =>
 	[
@@ -67,18 +84,24 @@ export const loginScopeFor = (dids: Partial<Record<FixedService, Did>>): string 
 		...Object.entries(rpcServices).flatMap(([lxm, service]) => {
 			if (!service) return [];
 			const did = dids[service];
-			return did
-				? [
-						`rpc:${lxm}?aud=${serviceAudience(service, did).replace(/[%#]/g, encodeURIComponent)}`
-					]
-				: [];
+			return did ? [scopedRpc(lxm, serviceAudience(service, did))] : [];
 		})
 	].join(" ");
 
-export const loginScope = [
-	...scopes,
-	...Object.keys(rpcServices).map((lxm) => `rpc:${lxm}?aud=*`)
-].join(" ");
+export const fallbackLoginScope = (pocketServiceDid = DEFAULT_POCKET_DID): string =>
+	[
+		...scopes,
+		...Object.entries(rpcServices)
+			.filter(([lxm]) => !privateNotificationMethods.has(lxm))
+			.map(([lxm, service]) =>
+				scopedRpc(
+					lxm,
+					service === "pocket" ? serviceAudience(service, pocketServiceDid) : "*"
+				)
+			)
+	].join(" ");
+
+export const loginScope = fallbackLoginScope();
 
 // only org sessions request it, and the controller's grant decides whether they get it
 export const MANAGE_ACCOUNT_SCOPE = "account:*?action=manage";
@@ -96,18 +119,39 @@ export default {
 	scope: `${loginScope} ${MANAGE_ACCOUNT_SCOPE}`
 };
 
-const rpcAnyAudience = /^rpc:(.+)\?aud=\*$/;
+const rpcScope = /^rpc:([^?]+)\?aud=(.+)$/;
 
-export const loopbackScope = (() => {
-	const lxm: string[] = [];
+const groupedRpc = (methods: Iterable<string>, escapedAudience: string) =>
+	`rpc?${Array.from(methods, (nsid) => `lxm=${nsid}`).join("&")}&aud=${escapedAudience}`;
+
+export const loopbackScopeFor = (
+	pocketServiceDid = DEFAULT_POCKET_DID,
+	deliberiDid?: Did
+): string => {
+	const byAudience = new Map<string, string[]>();
 	const rest: string[] = [];
-	for (const scope of loginScope.split(" ")) {
-		const match = rpcAnyAudience.exec(scope);
-		if (match) lxm.push(match[1]);
-		else if (!scope.startsWith("repo:")) rest.push(scope);
+	for (const scope of fallbackLoginScope(pocketServiceDid).split(" ")) {
+		const match = rpcScope.exec(scope);
+		if (match) {
+			const [, lxm, audience] = match;
+			const methods = byAudience.get(audience);
+			if (methods) methods.push(lxm);
+			else byAudience.set(audience, [lxm]);
+		} else if (!scope.startsWith("repo:")) rest.push(scope);
 	}
-	return [...rest, "repo:*", `rpc?${lxm.map((nsid) => `lxm=${nsid}`).join("&")}&aud=*`].join(" ");
-})();
+	if (deliberiDid)
+		rest.push(
+			groupedRpc(
+				privateNotificationMethods,
+				escapeAudience(serviceAudience("deliberi", deliberiDid))
+			)
+		);
+	return [
+		...rest,
+		"repo:*",
+		...Array.from(byAudience, ([audience, methods]) => groupedRpc(methods, audience))
+	].join(" ");
+};
 
 const queryValue = (value: string) =>
 	value.replace(/[%&=+# ]/g, (char) => (char === " " ? "+" : encodeURIComponent(char)));

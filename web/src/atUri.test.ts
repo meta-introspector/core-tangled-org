@@ -38,7 +38,7 @@ const records: Record<string, object> = {
 
 const service = (recordResponse?: Response) =>
 	vi.fn<Fetch>(async (input, init) => {
-		const url = new URL(String(input));
+		const url = new URL(input instanceof Request ? input.url : String(input));
 		const params = Object.fromEntries(url.searchParams);
 		switch (url.pathname.slice("/xrpc/".length)) {
 			case miniDoc:
@@ -163,14 +163,12 @@ it.each([
 	const fetch = service(response);
 	await expect(request(uri(actor, star, "repo"), fetch)).rejects.toMatchObject({ status });
 	expect(deadline).toHaveBeenCalledWith(2_000);
-	expect(fetch).toHaveBeenCalledWith(
-		expect.anything(),
-		expect.objectContaining({
-			credentials: "omit",
-			redirect: "error",
-			signal: expect.any(AbortSignal)
-		})
-	);
+	const recordFetch = fetch.mock.calls.find(([input]) => input instanceof Request)?.[0];
+	expect(recordFetch).toMatchObject({
+		credentials: "omit",
+		redirect: "error",
+		signal: expect.any(AbortSignal)
+	});
 });
 
 it("leaves ordinary routes alone", () => {

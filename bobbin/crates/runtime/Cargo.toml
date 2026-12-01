@@ -5,7 +5,13 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
+[features]
+otlp = ["dep:opentelemetry", "dep:opentelemetry_sdk"]
+
 [dependencies]
+opentelemetry = { workspace = true, optional = true }
+opentelemetry_sdk = { workspace = true, optional = true }
+tracing = { workspace = true }
 ahash = { workspace = true }
 bytes = { workspace = true }
 futures = { workspace = true }

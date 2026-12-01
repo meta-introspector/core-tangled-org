@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { load } from "./+page";
+import { spindleReader, SpindleSignIn } from "#lib/api/spindle.ts";
 import type * as CiDefs from "#lib/api/lexicons/types/org/tangled/ci/defs.ts";
 import type { PipelineSummary } from "#lib/components/repo/types.ts";
 import type { Fetch } from "#lib/fetch.ts";
@@ -38,12 +39,19 @@ const jsonResponse = (body: unknown): Response =>
 	});
 
 // the load event boiled down to what the loader actually reads
+vi.mock("#lib/api/spindle.ts", async (importOriginal) => {
+	const mod = await importOriginal<typeof import("#lib/api/spindle.ts")>();
+	return { ...mod, spindleReader: vi.fn(mod.spindleReader) };
+});
+
 const makeEvent = ({
 	spindle = "spindle.tangled.sh",
-	search = ""
+	search = "",
+	isPrivate = false
 }: {
 	spindle?: string | null;
 	search?: string;
+	isPrivate?: boolean;
 } = {}) => {
 	const fetchMock = vi.fn<Fetch>();
 	return {
@@ -51,11 +59,14 @@ const makeEvent = ({
 		event: {
 			url: new URL(`http://web.test/tangled.org/core/pipelines${search}`),
 			fetch: fetchMock,
+			depends: vi.fn(),
 			parent: async () => ({
 				publicConfig: { bobbinUrl: "https://bobbin.test" },
 				repo: {
 					spindle: spindle ?? undefined,
 					repoDid: REPO_DID,
+					knot: "knot.tangled.sh",
+					private: isPrivate,
 					ownerHandle: "tangled.org",
 					name: "core"
 				}
@@ -72,6 +83,15 @@ const runLoad = async (event: never) => {
 };
 
 describe("pipelines load", () => {
+	it("leaves a private repo's pipelines to the browser instead of calling them unindexed", async () => {
+		const { event, fetchMock } = makeEvent({ isPrivate: true });
+		const data = await runLoad(event);
+		expect(fetchMock).not.toHaveBeenCalled();
+		expect(await data.spindleInBrowser).toBe(true);
+		expect(await data.spindleError).toBeNull();
+		expect(await data.pipelines).toEqual([]);
+	});
+
 	it("short-circuits without a spindle", async () => {
 		const { event, fetchMock } = makeEvent({ spindle: null });
 		const data = await runLoad(event);
@@ -157,6 +177,14 @@ describe("pipelines load", () => {
 		const data = await runLoad(event);
 		expect(await data.pipelines).toEqual([]);
 		expect(await data.spindleError).toBe("Could not reach spindle.tangled.sh");
+	});
+
+	it("asks a signed-out visitor to sign in instead of calling the spindle unreachable", async () => {
+		vi.mocked(spindleReader).mockRejectedValueOnce(new SpindleSignIn());
+		const { event } = makeEvent({ isPrivate: true });
+		const data = await runLoad(event);
+		expect(await data.spindleError).toBe("Sign in to see this repository's pipelines.");
+		expect(await data.spindleInBrowser).toBe(false);
 	});
 
 	it("says the spindle hasn't indexed the repo when it answers RepoNotFound", async () => {
@@ -282,7 +310,7 @@ describe("pipelines load", () => {
 		expect(data.page).toBe(2);
 		expect(await data.pageCount).toBe(2);
 
-		const url = new URL(fetchMock.mock.calls[0][0] as string);
+		const url = new URL(new Request(fetchMock.mock.calls[0][0]).url);
 		expect(url.searchParams.get("limit")).toBe("60");
 
 		const pipelines = await data.pipelines;
@@ -299,7 +327,7 @@ describe("pipelines load", () => {
 		expect(data.page).toBe(1);
 		expect(await data.pageCount).toBe(1);
 
-		const url = new URL(fetchMock.mock.calls[0][0] as string);
+		const url = new URL(new Request(fetchMock.mock.calls[0][0]).url);
 		expect(url.searchParams.get("limit")).toBe("30");
 	});
 

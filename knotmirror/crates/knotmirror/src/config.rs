@@ -1,4 +1,8 @@
-use std::{net::SocketAddr, path::PathBuf, str::FromStr as _};
+use std::{
+    net::SocketAddr,
+    path::{Path, PathBuf},
+    str::FromStr as _,
+};
 
 use anyhow::Context as _;
 use confique::Config;
@@ -21,6 +25,8 @@ pub struct MirrorConfig {
     pub identity: IdentityConfig,
     #[config(nested)]
     pub deliberi: DeliberiConfig,
+    #[config(nested)]
+    pub proxy: ProxyConfig,
 
     #[config(nested)]
     pub redis: RedisConfig,
@@ -96,6 +102,11 @@ pub struct RepoConfig {
     #[config(env = "KNOTMIRROR_SCAN_PATH")]
     pub scan_path: PathBuf,
 
+    /// where repos only some viewers may read are kept. it must not be inside `scan_path`
+    /// or contain it. unset means the mirror holds and serves no such repos
+    #[config(env = "KNOTMIRROR_PRIVATE_PATH")]
+    pub private_path: Option<PathBuf>,
+
     /// Largest blob getBlob will serve. gix cannot stream objects, so this bounds how much
     /// a single request reads into memory.
     #[config(env = "KNOTMIRROR_MAX_BLOB_BYTES", default = 26_214_400)]
@@ -134,6 +145,28 @@ pub struct DeliberiConfig {
     /// audience of the service auth sent to deliberi.
     #[config(env = "KNOTMIRROR_DELIBERI_DID")]
     pub did: Option<Did>,
+}
+
+#[derive(Debug, Config)]
+pub struct ProxyConfig {
+    /// services that reach private repos through the mirror. each has a `did`, the methods it
+    /// may call (`lxm`). instances register for notices with `org.tangled.space.registerNotify`.
+    ///
+    /// ```toml
+    /// { did = "did:web:bobbin.example", lxm = ["org.tangled.space.listSpaces"] }
+    /// ```
+    ///
+    /// the env var takes the same list as json. needs `service_auth.private_key`.
+    #[config(env = "KNOTMIRROR_PROXY_SERVICES", parse_env = parse_services, default = [])]
+    pub services: Vec<knotmirror_types::ProxiedService>,
+
+    /// this instance's https base url registered with knots and published in its did document
+    #[config(env = "KNOTMIRROR_PROXY_ENDPOINT")]
+    pub endpoint: Option<url::Url>,
+}
+
+fn parse_services(raw: &str) -> Result<Vec<knotmirror_types::ProxiedService>, serde_json::Error> {
+    serde_json::from_str(raw)
 }
 
 #[derive(Debug, Config)]
@@ -267,12 +300,85 @@ pub fn load(path: Option<&PathBuf>) -> anyhow::Result<MirrorConfig> {
     if let Some(p) = path {
         builder = builder.file(p);
     }
-    builder
+    let cfg: MirrorConfig = builder
         .file(SYSTEM_CONFIG_PATH)
         .load()
-        .context("load configuration")
+        .context("load configuration")?;
+    if let Some(private) = &cfg.repo.private_path {
+        ensure_disjoint(&cfg.repo.scan_path, private)?;
+    }
+    Ok(cfg)
+}
+
+/// public workers walk `scan_path`. a private root inside it would be served as public.
+/// a private root above it would let the public side reach the private repos
+fn ensure_disjoint(scan_path: &Path, private_path: &Path) -> anyhow::Result<()> {
+    let scan = resolve(scan_path).with_context(|| format!("resolve {}", scan_path.display()))?;
+    let private =
+        resolve(private_path).with_context(|| format!("resolve {}", private_path.display()))?;
+    if private.starts_with(&scan) || scan.starts_with(&private) {
+        anyhow::bail!(
+            "KNOTMIRROR_PRIVATE_PATH {} must not be inside or contain KNOTMIRROR_SCAN_PATH {}",
+            private_path.display(),
+            scan_path.display()
+        );
+    }
+    Ok(())
+}
+
+/// canonicalize fails on a missing path, which is why only the existing part gets resolved
+fn resolve(path: &Path) -> std::io::Result<PathBuf> {
+    let path = std::path::absolute(path)?;
+    let mut missing = Vec::new();
+    let mut existing = path.as_path();
+    loop {
+        match existing.canonicalize() {
+            Ok(mut resolved) => {
+                resolved.extend(missing.iter().rev());
+                return Ok(resolved);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                let (Some(parent), Some(name)) = (existing.parent(), existing.file_name()) else {
+                    return Err(e);
+                };
+                missing.push(name);
+                existing = parent;
+            }
+            Err(e) => return Err(e),
+        }
+    }
 }
 
 pub fn template() -> String {
     confique::toml::template::<MirrorConfig>(confique::toml::FormatOptions::default())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_private_root_must_sit_beside_the_scan_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let scan = dir.path().join("repos");
+        std::fs::create_dir(&scan).unwrap();
+
+        assert!(ensure_disjoint(&scan, &dir.path().join("private")).is_ok());
+        assert!(ensure_disjoint(&scan, &dir.path().join("repos-private")).is_ok());
+        assert!(ensure_disjoint(&scan, &scan.join("private")).is_err());
+        assert!(ensure_disjoint(&scan, &scan).is_err());
+        assert!(ensure_disjoint(&scan, dir.path()).is_err());
+    }
+
+    #[test]
+    fn a_symlink_does_not_hide_the_overlap() {
+        let dir = tempfile::tempdir().unwrap();
+        let scan = dir.path().join("repos");
+        std::fs::create_dir(&scan).unwrap();
+        let link = dir.path().join("link");
+        std::os::unix::fs::symlink(&scan, &link).unwrap();
+
+        assert!(ensure_disjoint(&scan, &link.join("private")).is_err());
+        assert!(ensure_disjoint(&link, &scan).is_err());
+    }
 }

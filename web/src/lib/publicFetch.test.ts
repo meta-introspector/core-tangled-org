@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import type { Fetch } from "#lib/fetch.ts";
 import {
 	fetchPublic,
 	isPublicHost,
@@ -69,11 +70,11 @@ describe("fetchPublic", () => {
 			.mockResolvedValueOnce(new Response("ok"));
 		const res = await fetchPublic(fetch, "https://pds.example.com/x", {}, prod);
 		expect(await res.text()).toBe("ok");
-		expect(fetch.mock.calls.map(([u]) => String(u))).toEqual([
+		expect(fetch.mock.calls.map(([request]) => request.url)).toEqual([
 			"https://pds.example.com/x",
 			"https://cdn.example.com/blob"
 		]);
-		expect(fetch.mock.calls[0][1]).toMatchObject({ redirect: "manual" });
+		expect(fetch.mock.calls[0][0]).toMatchObject({ redirect: "manual", credentials: "omit" });
 	});
 
 	it("refuses a redirect into the private network", async () => {
@@ -94,17 +95,18 @@ describe("fetchPublic", () => {
 
 describe("publicOnly", () => {
 	it("rejects private targets and forbids redirects for the rest", async () => {
-		const fetch = vi.fn(() => Promise.resolve(new Response("ok")));
+		const fetch = vi.fn<Fetch>(async () => new Response("ok"));
 		const guarded = publicOnly(fetch, prod);
 		await expect(guarded("http://10.0.0.5:9000/xrpc/x")).rejects.toBeInstanceOf(
 			UnsafeTargetError
 		);
 		await guarded("https://spindle.example.com/xrpc/x");
 		expect(fetch).toHaveBeenCalledTimes(1);
-		expect(fetch.mock.calls[0]).toEqual([
-			"https://spindle.example.com/xrpc/x",
-			{ redirect: "error" }
-		]);
+		expect(fetch.mock.calls[0][0]).toMatchObject({
+			url: "https://spindle.example.com/xrpc/x",
+			redirect: "error",
+			credentials: "omit"
+		});
 	});
 });
 

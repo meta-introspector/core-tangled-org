@@ -767,6 +767,29 @@ func (s *Spindle) dispatchScheduledPipeline(ctx context.Context, repo db.Repo, s
 	if scheduledRepo.RepoDid != repoDid {
 		return models.PipelineId(""), fmt.Errorf("scheduled repository snapshot is for %s, want %s", scheduledRepo.RepoDid, repoDid)
 	}
+	grant, err := s.repoAccess().ScheduleRun(ctx, repo.RepoDid, workflows, scheduledAt)
+	if err != nil {
+		return "", err
+	}
+	repo = grant.Repo()
+	if grant.Private() {
+		before := scheduledAt.UTC().Truncate(time.Minute).Add(-time.Minute)
+		entries, current, err := s.loadRepoSchedules(ctx, repo, before)
+		if err != nil {
+			return "", err
+		}
+		due := make(map[string]bool)
+		for _, entry := range entries {
+			if entry.schedule.Next(before).Equal(before.Add(time.Minute)) {
+				due[entry.name] = true
+			}
+		}
+		workflows = slices.DeleteFunc(slices.Clone(workflows), func(name string) bool { return !due[name] })
+		if len(workflows) == 0 {
+			return "", nil
+		}
+		scheduledRepo = current
+	}
 	if scheduledRepo.Branch == "" || scheduledRepo.SHA == "" {
 		return models.PipelineId(""), fmt.Errorf("scheduled repository snapshot for %s is incomplete", repoDid)
 	}
@@ -790,10 +813,10 @@ func (s *Spindle) dispatchScheduledPipeline(ctx context.Context, repo db.Repo, s
 			Sha:         scheduledRepo.SHA,
 		},
 	}
-	return s.runPipeline(
+	return s.runAuthorizedPipeline(
 		ctx,
+		grant,
 		models.PipelineId(tid.TID()),
-		repo.RepoDid,
 		&workflow.Compiler{Trigger: trigger},
 		s.knots.CloneURL(knotclient.Knot{Host: repo.Knot}, repo.RepoDid),
 		s.newRepoPath(repo.RepoDid),

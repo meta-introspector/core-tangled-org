@@ -13,6 +13,7 @@
 	interface Props {
 		knots: readonly string[] | Promise<readonly string[]>;
 		migratorUrl: string;
+		canBePrivate?: boolean;
 		delegationDid?: string;
 		fetcher?: Fetch;
 		method?: Snippet;
@@ -23,6 +24,7 @@
 	let {
 		knots,
 		migratorUrl,
+		canBePrivate = false,
 		delegationDid,
 		fetcher = fetch,
 		method,
@@ -32,6 +34,7 @@
 
 	const importer = createGitHubImporter({
 		knots: () => knots,
+		canBePrivate: () => canBePrivate,
 		migratorUrl: () => migratorUrl,
 		fetcher: () => fetcher,
 		delegationDid: () => delegationDid
@@ -90,6 +93,7 @@
 		account={importer.account}
 		authorized={importer.authorized}
 		repos={importer.repos}
+		{canBePrivate}
 		drafts={importer.drafts}
 		expanded={importer.expanded}
 		migratableCount={importer.migratable.length}

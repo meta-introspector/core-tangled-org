@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { hasPrivateRepos } from "#lib/featurePreviews.ts";
 	import { page } from "$app/state";
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import Bones from "#lib/components/ui/Bones.svelte";
@@ -19,15 +20,13 @@
 	const base = $derived(`/${data.repo.ownerHandle}/${data.repo.name}/settings`);
 	const items = $derived<SettingsNavItem[]>([
 		{ id: "general", label: "General", href: base, icon: SlidersHorizontal },
-		...(owner
+		...(owner && (!data.repo.private || hasPrivateRepos(data))
 			? [{ id: "access", label: "Access", href: `${base}/access`, icon: UsersRound }]
 			: []),
 		{ id: "pipelines", label: "Pipelines", href: `${base}/pipelines`, icon: Layers },
-		...(owner
-			? [
-					{ id: "hooks", label: "Hooks", href: `${base}/hooks`, icon: Webhook },
-					{ id: "sites", label: "Sites", href: `${base}/sites`, icon: Globe }
-				]
+		...(owner ? [{ id: "hooks", label: "Hooks", href: `${base}/hooks`, icon: Webhook }] : []),
+		...(owner && data.repo.private === false
+			? [{ id: "sites", label: "Sites", href: `${base}/sites`, icon: Globe }]
 			: [])
 	]);
 	const active = $derived(items.some((item) => item.id === segment) ? segment : "general");

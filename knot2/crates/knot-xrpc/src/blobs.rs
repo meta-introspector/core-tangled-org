@@ -1,28 +1,30 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
-use axum::body::Bytes;
+use axum::body::{Body, Bytes};
 use axum::extract::State;
 use axum::http::{HeaderName, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use http::HeaderMap;
 use ipld_core::ipld::Ipld;
 use jacquard_common::types::tid::Tid;
-use knot_git::{Layout, Repo};
-use knot_lfs::{ClaimedSize, LfsError, LfsOid, LfsStore, Pool, RootsDenied, UploadAdmission};
+use knot_acl::{ContributeGrant, ReadGrant, RepoLfs, RepoLfsWriter, Repos};
+use knot_git::Repo;
+use knot_lfs::{ClaimedSize, LfsError, LfsOid, Pool, RootsDenied};
 use knot_record::attachment::{
     Attachment, AttachmentMime, AttachmentSize, AttachmentTooBig, OCTET_STREAM, SNIFF_BYTES,
 };
 use knot_record::chain;
 use knot_runtime::{Clock, HttpTransport};
-use knot_types::{BlobCid, Decision, RecordAddress, RepoDid, Sha256Digest};
+use knot_types::{BlobCid, RecordAddress, RepoDid, Sha256Digest};
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::XrpcState;
 use crate::error::XrpcError;
+use crate::lfs::PermitBody;
 use crate::query::{Limit, Offset, Since, ValidatedQuery};
 use crate::run_blocking;
+use crate::{Method, XrpcState};
 
 pub(crate) const UPLOAD_BLOB_ROUTE: &str = "/xrpc/com.atproto.repo.uploadBlob";
 pub(crate) const GET_BLOB_ROUTE: &str = "/xrpc/com.atproto.sync.getBlob";
@@ -85,8 +87,8 @@ impl UploadedAttachment {
     }
 }
 
-fn sniffed_kind(store: &knot_lfs::DiskStore, repo: &RepoDid, oid: &LfsOid) -> Option<&'static str> {
-    let mut body = store.read(Pool::Attachments, repo, oid).ok()?;
+fn sniffed_kind(store: &RepoLfs, oid: &LfsOid) -> Option<&'static str> {
+    let mut body = store.read(Pool::Attachments, oid).ok()?;
     let mut prefix = Vec::new();
     let mut limited = std::io::Read::take(&mut body, SNIFF_BYTES as u64);
     std::io::Read::read_to_end(&mut limited, &mut prefix).ok()?;
@@ -102,53 +104,40 @@ pub(crate) async fn upload_blob<H: HttpTransport, C: Clock>(
     let repo = state.audience_repo(&headers).await?;
     let session = crate::social::session(&state, &headers, &method, repo).await?;
     let contributor = session.require_contribution("uploads")?;
-    store_upload(&state, contributor.session.repo.clone(), &headers, body).await
+    let store = state.lfs.store().open_for_contribution(&contributor.grant);
+    store_upload(&state, store, &headers, body).await
 }
 
 pub(crate) async fn store_upload<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
-    upload_repo: RepoDid,
+    store: RepoLfsWriter,
     headers: &HeaderMap,
     body: Bytes,
 ) -> Result<Response, XrpcError> {
-    let lfs = &state.lfs;
     let hint = headers
         .get(header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
         .unwrap_or("");
     let uploaded = UploadedAttachment::parse(&body, hint)?;
     let claimed = uploaded.claimed();
-    let permit = lfs
-        .handle
-        .admission
-        .admit(claimed)
-        .map_err(|error| match error {
-            LfsError::SizeLimitExceeded { declared, limit } => {
-                XrpcError::request_too_large(format!(
-                    "This knot's LFS object limit is {limit} bytes, and this attachment is \
+    let permit = store.admit(claimed).map_err(|error| match error {
+        LfsError::SizeLimitExceeded { declared, limit } => XrpcError::request_too_large(format!(
+            "This knot's LFS object limit is {limit} bytes, and this attachment is \
                      {declared}. Please try a smaller upload, thanks."
-                ))
-            }
-            LfsError::FreeSpaceDenied { free, floor } => XrpcError::named(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "BlobStoreFull",
-                format!(
-                    "The blob store's disk is down to {free} bytes, under the {floor}-byte \
+        )),
+        LfsError::FreeSpaceDenied { free, floor } => XrpcError::named(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "BlobStoreFull",
+            format!(
+                "The blob store's disk is down to {free} bytes, under the {floor}-byte \
                      floor. Please try again once there's room, thanks."
-                ),
             ),
-            other => XrpcError::internal(other.to_string()),
-        })?;
+        ),
+        other => XrpcError::internal(other.to_string()),
+    })?;
     let oid = uploaded.oid();
-    let stored = Arc::clone(&lfs.handle.store);
     run_blocking(move || {
-        let outcome = stored.put(
-            Pool::Attachments,
-            &upload_repo,
-            &oid,
-            claimed,
-            &mut &body[..],
-        );
+        let outcome = store.put(Pool::Attachments, &oid, claimed, &mut &body[..]);
         drop(permit);
         outcome.map_err(|error| XrpcError::internal(error.to_string()))
     })
@@ -167,28 +156,39 @@ pub(crate) struct GetBlobParams {
 
 pub(crate) async fn get_blob<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
+    headers: HeaderMap,
+    method: Method,
     ValidatedQuery(params): ValidatedQuery<GetBlobParams>,
 ) -> Result<Response, XrpcError> {
-    let found = crate::atproto::resolve(&state, &params.did)?;
-    let lfs = &state.lfs;
+    let found = crate::atproto::resolve_for_reader(&state, &params.did, &headers, &method).await?;
     let oid = LfsOid::from_digest(params.cid.digest());
-    let stored = Arc::clone(&lfs.handle.store);
-    let repo = found.did.clone();
-    let bytes = run_blocking(move || {
-        let read = stored
-            .read(Pool::Attachments, &repo, &oid)
-            .map_err(|error| match error {
-                LfsError::NotFound { .. } => blob_not_found(),
-                other => XrpcError::internal(other.to_string()),
-            })?;
-        let mut body = read;
-        let mut bytes = Vec::new();
-        std::io::Read::read_to_end(&mut body, &mut bytes)
-            .map_err(|error| XrpcError::internal(error.to_string()))?;
-        Ok::<_, XrpcError>(bytes)
+    let store = found
+        .grant
+        .as_ref()
+        .map(|grant| state.lfs.open(grant))
+        .ok_or_else(blob_not_found)?;
+    let (mime, size, path) = run_blocking(move || {
+        let (size, path) = store
+            .object_file(Pool::Attachments, &oid)
+            .map_err(|error| XrpcError::internal(error.to_string()))?
+            .ok_or_else(blob_not_found)?;
+        Ok::<_, XrpcError>((
+            sniffed_kind(&store, &oid).unwrap_or(OCTET_STREAM),
+            size,
+            path,
+        ))
     })
     .await?;
-    let mime = knot_record::attachment::sniffed(&bytes).unwrap_or(OCTET_STREAM);
+    let permit = state.lfs.download_permit().await.ok_or_else(|| {
+        XrpcError::overloaded("The server is shutting down, so please retry shortly.")
+    })?;
+    // sweep can delete the file while download_permit waits
+    let file = tokio::fs::File::open(path)
+        .await
+        .map_err(|error| match error.kind() {
+            std::io::ErrorKind::NotFound => blob_not_found(),
+            _ => XrpcError::internal(error.to_string()),
+        })?;
     Ok((
         StatusCode::OK,
         [
@@ -196,7 +196,7 @@ pub(crate) async fn get_blob<H: HttpTransport, C: Clock>(
                 header::CONTENT_TYPE,
                 HeaderValue::from_str(mime).expect("a sniffed mime is a header value"),
             ),
-            (header::CONTENT_LENGTH, HeaderValue::from(bytes.len())),
+            (header::CONTENT_LENGTH, HeaderValue::from(size.get())),
             (
                 HeaderName::from_static("x-content-type-options"),
                 HeaderValue::from_static("nosniff"),
@@ -206,7 +206,10 @@ pub(crate) async fn get_blob<H: HttpTransport, C: Clock>(
                 HeaderValue::from_static(BLOB_CSP),
             ),
         ],
-        bytes,
+        PermitBody::wrap(
+            Body::from_stream(tokio_util::io::ReaderStream::new(file)),
+            permit,
+        ),
     )
         .into_response())
 }
@@ -224,10 +227,12 @@ pub(crate) struct ListBlobsParams {
 
 pub(crate) async fn list_blobs<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
+    headers: HeaderMap,
+    method: Method,
     ValidatedQuery(params): ValidatedQuery<ListBlobsParams>,
 ) -> Result<Response, XrpcError> {
-    let found = crate::atproto::resolve(&state, &params.did)?;
-    let index = index_of(&state, &found.did).await?;
+    let found = crate::atproto::resolve_for_reader(&state, &params.did, &headers, &method).await?;
+    let index = index_of(&state, found).await?;
     match index.coverage {
         Coverage::Whole => (),
         Coverage::Short(shortness) => return Err(index_refused(shortness)),
@@ -525,6 +530,22 @@ impl BlobViews {
             }
         }
     }
+
+    pub(crate) fn evict(&self, repo: &RepoDid) {
+        self.cached
+            .lock()
+            .expect("blob view cache lock poisoned")
+            .remove(repo);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn holds(&self, repo: &RepoDid) -> bool {
+        self.cached
+            .lock()
+            .expect("blob view cache lock poisoned")
+            .contains_key(repo)
+    }
+
     pub fn live_roots(&self, git: &Repo, repo: &RepoDid) -> Result<HashSet<LfsOid>, RootsDenied> {
         let index = self
             .get(git, repo)
@@ -538,31 +559,32 @@ impl BlobViews {
 }
 
 pub struct RepoAttachments {
-    layout: Layout,
+    repos: Repos,
     views: Arc<BlobViews>,
 }
 
 impl RepoAttachments {
-    pub fn new(layout: Layout, views: Arc<BlobViews>) -> Self {
-        Self { layout, views }
+    pub fn new(repos: Repos, views: Arc<BlobViews>) -> Self {
+        Self { repos, views }
     }
 }
 
 impl knot_maintenance::AttachmentRoots for RepoAttachments {
     fn referenced(&self, repo: &RepoDid) -> Result<HashSet<LfsOid>, RootsDenied> {
-        let git = self.layout.open(repo).map_err(RootsDenied::Unopened)?;
+        let git = self
+            .repos
+            .open(&ReadGrant::internal(repo.clone()))
+            .map_err(RootsDenied::Unopened)?;
         self.views.live_roots(&git, repo)
     }
 }
 
 async fn index_of<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
-    repo: &RepoDid,
+    found: crate::atproto::AtprotoRepo,
 ) -> Result<Arc<AttachmentIndex>, XrpcError> {
-    let git = state.layout.open(repo)?;
-    let wanted = repo.clone();
     let state = Arc::clone(state);
-    run_blocking(move || state.blobs.get(&git, &wanted)).await
+    run_blocking(move || state.blobs.get(&found.repo, &found.did)).await
 }
 
 async fn admit_attachments<H: HttpTransport, C: Clock>(
@@ -574,15 +596,17 @@ async fn admit_attachments<H: HttpTransport, C: Clock>(
         return Ok(());
     }
     let lfs = &state.lfs;
-    let can_contribute = session.permission().contributes();
-    let store = Arc::clone(&lfs.handle.store);
-    let repo = session.repo.clone();
+    let contributing = ContributeGrant::of(session.grant(), session.permission());
+    let writer = contributing
+        .as_ref()
+        .map(|grant| lfs.store().open_for_contribution(grant));
+    let store = lfs.open(session.grant());
     let blobs = sent.to_vec();
     run_blocking(move || {
         blobs.iter().try_for_each(|blob| {
             let oid = LfsOid::from_digest(blob.cid().digest());
             let probed = store
-                .probe(Pool::Attachments, &repo, &oid)
+                .probe(Pool::Attachments, &oid)
                 .map_err(|error| XrpcError::internal(error.to_string()))?;
             match probed {
                 Some(size) if size.get() == blob.size().get() => (),
@@ -604,7 +628,7 @@ async fn admit_attachments<H: HttpTransport, C: Clock>(
                     )));
                 }
             }
-            match sniffed_kind(&store, &repo, &oid) {
+            match sniffed_kind(&store, &oid) {
                 Some(reads) if reads == blob.mime().as_str() => (),
                 Some(reads) => {
                     return Err(XrpcError::invalid_request(format!(
@@ -616,13 +640,10 @@ async fn admit_attachments<H: HttpTransport, C: Clock>(
                 }
                 None => (),
             }
-            match can_contribute {
-                Decision::Allow => {
-                    store
-                        .touch(Pool::Attachments, &repo, &oid)
-                        .map_err(|error| XrpcError::internal(error.to_string()))?;
-                }
-                Decision::Deny => (),
+            if let Some(writer) = &writer {
+                writer
+                    .touch(Pool::Attachments, &oid)
+                    .map_err(|error| XrpcError::internal(error.to_string()))?;
             }
             Ok(())
         })
@@ -651,14 +672,16 @@ pub(crate) async fn session_admitting_artifact<H: HttpTransport, C: Clock>(
 ) -> Result<crate::social::Session, XrpcError> {
     let session = crate::social::session(state, headers, method, repo).await?;
     let lfs = &state.lfs;
-    let can_contribute = session.permission().contributes();
-    let store = Arc::clone(&lfs.handle.store);
-    let repo = session.repo.clone();
+    let contributing = ContributeGrant::of(session.grant(), session.permission());
+    let writer = contributing
+        .as_ref()
+        .map(|grant| lfs.store().open_for_contribution(grant));
+    let store = lfs.open(session.grant());
     let blob = sent.clone();
     run_blocking(move || {
         let oid = LfsOid::from_digest(blob.cid().digest());
         let probed = store
-            .probe(Pool::Attachments, &repo, &oid)
+            .probe(Pool::Attachments, &oid)
             .map_err(|error| XrpcError::internal(error.to_string()))?;
         match probed {
             Some(size) if size.get() == blob.size() => (),
@@ -680,7 +703,7 @@ pub(crate) async fn session_admitting_artifact<H: HttpTransport, C: Clock>(
                 )));
             }
         }
-        match sniffed_kind(&store, &repo, &oid) {
+        match sniffed_kind(&store, &oid) {
             Some(reads) if reads == blob.mime() => (),
             Some(reads) => {
                 return Err(XrpcError::invalid_request(format!(
@@ -692,13 +715,10 @@ pub(crate) async fn session_admitting_artifact<H: HttpTransport, C: Clock>(
             }
             None => (),
         }
-        match can_contribute {
-            Decision::Allow => {
-                store
-                    .touch(Pool::Attachments, &repo, &oid)
-                    .map_err(|error| XrpcError::internal(error.to_string()))?;
-            }
-            Decision::Deny => (),
+        if let Some(writer) = &writer {
+            writer
+                .touch(Pool::Attachments, &oid)
+                .map_err(|error| XrpcError::internal(error.to_string()))?;
         }
         Ok(())
     })

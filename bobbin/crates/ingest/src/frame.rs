@@ -35,6 +35,13 @@ pub struct AccountFrame {
     pub status: Option<DefaultStr>,
 }
 
+impl AccountFrame {
+    /// deactivated and takendown accounts can come back but a deleted one can't
+    pub fn deleted(&self) -> bool {
+        !self.active && self.status.as_deref() == Some("deleted")
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FrameKind {
     Record,

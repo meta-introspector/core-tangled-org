@@ -7,6 +7,7 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp"
+	otellog "go.opentelemetry.io/otel/log"
 	"go.opentelemetry.io/otel/log/global"
 	sdklog "go.opentelemetry.io/otel/sdk/log"
 	"go.opentelemetry.io/otel/sdk/resource"
@@ -42,7 +43,7 @@ func InitLogging(ctx context.Context, cfg config.Logging) (slog.Handler, func(co
 
 	processor := sdklog.NewBatchProcessor(exporter)
 	provider := sdklog.NewLoggerProvider(
-		sdklog.WithProcessor(processor),
+		sdklog.WithProcessor(visibilityProcessor{processor}),
 		sdklog.WithResource(res),
 	)
 	global.SetLoggerProvider(provider)
@@ -57,4 +58,18 @@ func InitLogging(ctx context.Context, cfg config.Logging) (slog.Handler, func(co
 	}
 
 	return otelH, shutdown, nil
+}
+
+type visibilityProcessor struct{ sdklog.Processor }
+
+func (p visibilityProcessor) OnEmit(ctx context.Context, r *sdklog.Record) error {
+	tagged := false
+	r.WalkAttributes(func(a otellog.KeyValue) bool {
+		tagged = a.Key == VisibilityKey
+		return !tagged
+	})
+	if !tagged {
+		r.AddAttributes(otellog.String(VisibilityKey, string(VisibilityFromContext(ctx))))
+	}
+	return p.Processor.OnEmit(ctx, r)
 }

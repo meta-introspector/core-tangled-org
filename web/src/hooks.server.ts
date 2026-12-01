@@ -1,16 +1,21 @@
 import { isDid, isHandle } from "@atcute/lexicons/syntax";
+import errorTemplate from "./error.html?raw";
 import { building } from "$app/env";
 import { isHttpError, isRedirect, redirect, type RequestEvent } from "@sveltejs/kit";
 import type { Handle, HandleFetch, HandleServerError, ServerInit } from "@sveltejs/kit/hooks";
 import { Agent, Client, Pool, setGlobalDispatcher } from "undici";
 import { ClientResponseError, createBobbinClient } from "#lib/api/client.ts";
-import { errorMessage, httpStatusFor } from "#lib/api/load.ts";
+import { httpErrorBody } from "#lib/api/load.ts";
+import { resolveActor } from "#lib/api/actorIdentity.ts";
+import { profileIdentifier } from "#lib/api/identity.ts";
 import { FULL_HASH_RE } from "#lib/api/rawCommit.ts";
-import { resolveRepoByRepoDid } from "#lib/api/repo.ts";
 import { admit } from "#lib/server/admission.ts";
 import { signAvatarSrcs } from "#lib/server/avatar.ts";
-import { stampPage } from "#lib/server/page.ts";
+import { errorPage, stampPage } from "#lib/server/page.ts";
+import { startFeaturePreviews } from "#lib/server/featurePreviews.ts";
 import { getConfig, type WebConfig } from "#lib/server/config.ts";
+import { resolveRepoViewFromParams } from "#lib/server/repo.ts";
+import { VIEWER_HEADER, viewerToken } from "#lib/server/viewer.ts";
 import { startLookups } from "#lib/server/lookupEvents.ts";
 import {
 	recordUpstream,
@@ -21,6 +26,7 @@ import {
 } from "#lib/server/metrics.ts";
 import { setBlobUrl } from "#lib/markup/paths.ts";
 import { decodeOrEmpty } from "#lib/uri.ts";
+import { isPublicRequest } from "#lib/publicFetch.ts";
 
 // node's fetch hands back the body decoded but keeps these, which would make the
 // browser decode it again
@@ -54,22 +60,38 @@ const isPinnedCommitPath = (pathname: string): boolean => {
 	return FULL_HASH_RE.test(ref);
 };
 
-const withResponseHeaders = (res: Response, pathname: string): Response => {
-	const extra: [string, string][] = isPinnedCommitPath(pathname)
-		? [...SECURITY_HEADERS, ["x-robots-tag", "noindex, nofollow"]]
-		: SECURITY_HEADERS;
-	const missing = extra.filter(([name]) => !res.headers.has(name));
-	if (missing.length === 0) return res;
+const withHeaders = (res: Response, headers: [string, string][]): Response => {
+	if (headers.length === 0) return res;
 	try {
-		for (const [name, value] of missing) res.headers.set(name, value);
+		for (const [name, value] of headers) res.headers.set(name, value);
 		return res;
 	} catch {
 		// an upstream fetch's response handed back as is has immutable headers
 		const copy = new Response(res.body, res);
-		for (const [name, value] of missing) copy.headers.set(name, value);
+		for (const [name, value] of headers) copy.headers.set(name, value);
 		return copy;
 	}
 };
+
+const withResponseHeaders = (res: Response, pathname: string): Response => {
+	const extra: [string, string][] = isPinnedCommitPath(pathname)
+		? [...SECURITY_HEADERS, ["x-robots-tag", "noindex, nofollow"]]
+		: SECURITY_HEADERS;
+	return withHeaders(
+		res,
+		extra.filter(([name]) => !res.headers.has(name))
+	);
+};
+
+// a signed-in page may show private repos, some of them streamed in after the headers
+// went out. a route that set its own caching keeps it unless bobbin said it was personal
+const withViewerCaching = (res: Response, event: RequestEvent): Response =>
+	event.locals.bobbinNoStore || (viewerToken(event) !== null && !res.headers.has("cache-control"))
+		? withHeaders(res, [["cache-control", "private, no-store"]])
+		: res;
+
+const pageResponse = (res: Response, event: RequestEvent): Response =>
+	withResponseHeaders(withViewerCaching(res, event), event.url.pathname);
 
 const firstSegment = (url: URL) => /^\/([^/]*)(.*)$/.exec(url.pathname) ?? [];
 
@@ -87,16 +109,21 @@ const legacyRedirect = (url: URL): Response | undefined => {
 };
 
 // a repo did permalink goes to the repo's url with whatever path follows, even one no
-// route matches. thrown, so a client navigation's data request gets it as data
-const repoDidRedirect = async (event: RequestEvent) => {
+// route matches. data requests need kit's redirect, which already sends no-store
+const repoDidRedirect = async (event: RequestEvent): Promise<Response | undefined> => {
 	const [, first = "", rest = ""] = firstSegment(event.url);
 	// kit answers a malformed uri with a 400 once it routes, so don't throw before that
 	const did = decodeOrEmpty(first);
 	// git clones the permalink, that route sends it to the knot in one hop
 	if (!isDid(did) || event.route.id === "/[handle]/info/refs") return;
+	if (event.route.id === "/[handle]" && !event.isDataRequest) return;
 	const ctx = createBobbinClient({ serviceUrl: getConfig().bobbinUrl, fetch: event.fetch });
-	const repo = await resolveRepoByRepoDid(ctx, did);
-	if (repo) redirect(307, `/${repo.owner}/${repo.name}${rest}${event.url.search}`);
+	const resolved = await resolveActor(ctx, did).catch(() => null);
+	if (!resolved?.repo) return;
+	const owner = profileIdentifier(resolved.actor.handle, resolved.actor.did);
+	const location = `/${owner}/${resolved.repo.value.declaration.name}${rest}${event.url.search}`;
+	if (event.isDataRequest) redirect(307, location);
+	return new Response(null, { status: 307, headers: { location } });
 };
 
 // our own services get a few shared http/2 connections instead of one per call in flight.
@@ -142,6 +169,7 @@ export const init: ServerInit = () => {
 	setGlobalDispatcher(new Agent({ factory: upstreamPool(ours) }));
 	startLookups(config);
 	startMetrics(config);
+	startFeaturePreviews();
 };
 
 // a stalled upstream would hold the page and an instance's request slot until cloud run
@@ -177,12 +205,42 @@ const boundedFetch = async (
 	}
 };
 
+// only our own server says who the viewer is, never a header the browser sent
+const withViewer = (request: Request, token: string | null): Request => {
+	if (!token && !request.headers.has(VIEWER_HEADER)) return request;
+	const next = new Request(request);
+	next.headers.delete(VIEWER_HEADER);
+	if (token) next.headers.set(VIEWER_HEADER, token);
+	return next;
+};
+
+// kit's fetch hands every cookie the browser sent us to a subdomain, and api.tangled.org is
+// one. workerd ignores a request's credentials, so these skip kit's fetch instead
+const onSubdomain = (url: URL, page: URL) =>
+	url.hostname !== page.hostname && `.${url.hostname}`.endsWith(`.${page.hostname}`);
+
+const isBobbin = (url: URL) => url.origin === new URL(getConfig().bobbinUrl).origin;
+
 export const handleFetch: HandleFetch = async (input) => {
 	const startedAt = performance.now();
-	const host = upstreamHost(new URL(input.request.url), ours);
+	const url = new URL(input.request.url);
+	const host = upstreamHost(url, ours);
+	const toBobbin = isBobbin(url);
+	const publicOnly = isPublicRequest(input.request);
+	const token = toBobbin && !publicOnly ? viewerToken(input.event) : null;
+	const request = toBobbin || publicOnly ? withViewer(input.request, token) : input.request;
+	// a cross-origin spindle can use origin to decide whether to send cors headers
+	if (publicOnly && url.origin !== input.event.url.origin && !request.headers.has("origin"))
+		request.headers.set("origin", input.event.url.origin);
+	const fetch =
+		publicOnly || (toBobbin && onSubdomain(url, input.event.url))
+			? globalThis.fetch
+			: input.fetch;
 	let timedOut = false;
 	try {
-		const response = await boundedFetch(input, () => (timedOut = true));
+		const response = await boundedFetch({ ...input, request, fetch }, () => (timedOut = true));
+		if (toBobbin && /\b(no-store|private)\b/i.test(response.headers.get("cache-control") ?? ""))
+			input.event.locals.bobbinNoStore = true;
 		recordUpstream(host, "ok", response.status, startedAt);
 		return response;
 	} catch (error) {
@@ -199,7 +257,7 @@ export const handleError: HandleServerError = ({ kind, error, issues }) => {
 	if (kind !== "unknown") return;
 	console.error(error);
 	if (error instanceof ClientResponseError) {
-		return { status: httpStatusFor(error), message: errorMessage(error) };
+		return httpErrorBody(error);
 	}
 	if (error instanceof DOMException && error.name === "AbortError") {
 		return {
@@ -213,7 +271,9 @@ const serve: Handle = async ({ event, resolve }) => {
 	setBlobUrl(getConfig().blobUrl);
 	const legacy = legacyRedirect(event.url);
 	if (legacy) return legacy;
-	await repoDidRedirect(event);
+	// private repo redirects put the name in location and need no-store
+	const permalink = await repoDidRedirect(event);
+	if (permalink) return pageResponse(permalink, event);
 
 	// Keep bobbin off the public network. In Cloudflare this is a Worker
 	// service binding; the browser only ever sees the web origin.
@@ -222,7 +282,7 @@ const serve: Handle = async ({ event, resolve }) => {
 		if (bobbin) {
 			const upstream = new URL(event.request.url);
 			upstream.hostname = "bobbin.internal";
-			return bobbin.fetch(new Request(upstream, event.request));
+			return bobbin.fetch(withViewer(new Request(upstream, event.request), null));
 		}
 	}
 
@@ -240,6 +300,21 @@ const serve: Handle = async ({ event, resolve }) => {
 			);
 		}
 		console.warn("[hooks.server] no SITEMAP binding or SITEMAP_URL; sitemap request unhandled");
+	}
+
+	const route = event.route.id;
+	const repoSettings = "/[handle]/[repo]/settings";
+	// with ssr = false kit skips server loads for the html shell, but not for __data.json
+	if (!event.isDataRequest && (route === repoSettings || route?.startsWith(`${repoSettings}/`))) {
+		try {
+			await resolveRepoViewFromParams(event, getConfig(event.platform));
+		} catch (cause) {
+			if (!isHttpError(cause)) throw cause;
+			return pageResponse(
+				errorPage(errorTemplate, event.request, cause.status, cause.body),
+				event
+			);
+		}
 	}
 
 	const config = getConfig();
@@ -264,7 +339,7 @@ const serve: Handle = async ({ event, resolve }) => {
 			return name === "content-type" || name === "content-length";
 		}
 	});
-	return withResponseHeaders(response, event.url.pathname);
+	return pageResponse(response, event);
 };
 
 // counted to the response, not to the end of its body

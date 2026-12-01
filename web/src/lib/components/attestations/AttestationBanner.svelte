@@ -3,7 +3,7 @@
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import { missingPermissions } from "#lib/auth/scopes.ts";
 	import {
-		ATTESTATION_COLLECTION,
+		attestationPermissions,
 		dismissAttestations,
 		failedAttestations,
 		flushAttestations,
@@ -21,13 +21,7 @@
 
 	const ungranted = $derived(
 		auth?.agent
-			? missingPermissions(auth.agent.session.token.scope, [
-					{
-						resource: "repo",
-						collection: ATTESTATION_COLLECTION,
-						actions: ["create", "update"]
-					}
-				])
+			? missingPermissions(auth.agent.session.token.scope, attestationPermissions(pending))
 			: []
 	);
 

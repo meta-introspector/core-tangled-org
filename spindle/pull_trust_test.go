@@ -2,6 +2,7 @@ package spindle
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	"github.com/bluesky-social/indigo/atproto/syntax"
 
 	"tangled.org/core/api/org_tangled"
+	"tangled.org/core/spindle/internal/repoaccess"
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/spindle/pipeline"
 	"tangled.org/core/spindle/secrets"
@@ -104,12 +106,16 @@ func (e *trustEnv) run(t *testing.T, id models.PipelineId) runGrant {
 	t.Helper()
 	ctx := context.Background()
 	for {
-		job, err := e.n.s.db.DequeueJob(ctx, nil)
+		job, err := e.n.s.db.ClaimJob(ctx, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if job == nil {
 			t.Fatalf("pipeline %s has no queued job", id)
+		}
+		grant, err := e.n.s.startClaimedRun(ctx, job.Id)
+		if err != nil {
+			t.Fatal(err)
 		}
 		if job.PipelineId != id {
 			continue
@@ -117,7 +123,7 @@ func (e *trustEnv) run(t *testing.T, id models.PipelineId) runGrant {
 		e.eng.mu.Lock()
 		e.eng.ran, e.eng.grant = false, runGrant{}
 		e.eng.mu.Unlock()
-		e.n.s.runJob(ctx, job)
+		e.n.s.runJob(ctx, grant)
 		e.eng.mu.Lock()
 		defer e.eng.mu.Unlock()
 		if !e.eng.ran {
@@ -136,7 +142,7 @@ func (e *trustEnv) approve(t *testing.T, id models.PipelineId) {
 
 func (e *trustEnv) retry(t *testing.T, id models.PipelineId) models.PipelineId {
 	t.Helper()
-	retried, err := e.n.s.RetryPipeline(context.Background(), testOwner, testRepoDid, id, nil)
+	retried, err := e.n.s.retryPipeline(context.Background(), testOwner, testRepoDid, id, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,9 +244,13 @@ func TestStoredPullRunsStayUntrusted(t *testing.T) {
 	dave, action := testDave.String(), "opened"
 	pull := "at://" + testRepoDid.String() + "/" + org_tangled.TrackTicketNSID + "/" + otherPull
 	stored := func(id models.PipelineId, branch string, blocked bool) models.PipelineId {
+		actor := dave
+		if !blocked {
+			actor = testBob.String()
+		}
 		return e.enqueue(t, id, workflow.TriggerMetadata{
 			Kind:  string(workflow.TriggerKindPullRequest),
-			Actor: &dave,
+			Actor: &actor,
 			Repo:  e.triggerRepo(),
 			PullRequest: &workflow.PullRequestTriggerData{
 				Action: &action, Pull: &pull, SourceBranch: branch, SourceSha: e.head(t), TargetBranch: "main",
@@ -270,13 +280,21 @@ func TestPushAndManualRunsKeepTheirTrust(t *testing.T) {
 	}, e.triggerRepo(), false)
 	wantTrusted(t, "a push", e.run(t, push))
 
+	manualTrigger := workflow.TriggerMetadata{
+		Kind:   string(workflow.TriggerKindManual),
+		Actor:  &owner,
+		Repo:   e.triggerRepo(),
+		Manual: &workflow.ManualTriggerData{Sha: sha, Ref: &ref},
+	}
+	manual := e.enqueue(t, "3mtrustmanual", manualTrigger, e.triggerRepo(), false)
+	wantTrusted(t, "a manual run of the repo", e.run(t, manual))
+
 	fork := faultOtherRepoDid.String()
-	manual := e.enqueue(t, "3mtrustmanual", workflow.TriggerMetadata{
-		Kind:       string(workflow.TriggerKindManual),
-		Actor:      &owner,
-		Repo:       e.triggerRepo(),
-		Manual:     &workflow.ManualTriggerData{Sha: sha, Ref: &ref},
-		SourceRepo: &fork,
-	}, &workflow.TriggerRepo{RepoDid: &fork, Did: fork, Knot: "knot.test"}, false)
-	wantUntrusted(t, "a manual run of a fork", e.run(t, manual))
+	manualTrigger.SourceRepo = &fork
+	tpl := workflow.PipelineSpec{TriggerMetadata: &manualTrigger}
+	record := &models.PipelineRecord{ID: "grafted-source", RepoDID: testRepoDid.String()}
+	source := &workflow.TriggerRepo{RepoDid: &fork, Did: fork, Knot: "knot.test"}
+	if err := e.n.s.processPipeline(t.Context(), testRepoDid, tpl, record, source, false); !errors.Is(err, repoaccess.ErrRefused) {
+		t.Fatalf("unproven source: %v, want repository refusal", err)
+	}
 }

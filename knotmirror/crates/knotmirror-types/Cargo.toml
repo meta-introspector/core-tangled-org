@@ -6,11 +6,18 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+base64 = { workspace = true }
 bobbin-runtime = { workspace = true }
+hmac = "0.13"
 jacquard-common = { workspace = true }
 bobbin-knot-proxy = { workspace = true }
 url = { workspace = true }
 serde = { workspace = true }
+serde_json = { workspace = true }
+bs58 = { workspace = true }
+k256 = { workspace = true }
+service-jwt = { workspace = true }
+sha2 = { workspace = true }
 
 [lints]
 workspace = true

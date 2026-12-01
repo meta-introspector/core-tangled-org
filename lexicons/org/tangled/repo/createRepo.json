@@ -54,7 +54,16 @@
                 "org.tangled.repo.defs#sourceTangled",
                 "org.tangled.repo.defs#sourceExternal"
               ],
-              "description": "A source to clone from, populate this when forking or importing a repository."
+              "description": "A source to clone from. An external URL with credentials requires private: true and is not saved in the repository manifest."
+            },
+            "retryImport": {
+              "type": "boolean",
+              "description": "Retry a failed or partial import into an existing private repository with fresh credentials. Never creates a repository."
+            },
+            "private": {
+              "type": "boolean",
+              "description": "Only the owner and collaborators can see a private repository. Can be made public later, not private again.",
+              "default": false
             },
             "createdAt": {
               "type": "string",

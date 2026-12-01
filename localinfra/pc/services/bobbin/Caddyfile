@@ -1,8 +1,8 @@
 bobbin.tngl.boltless.dev {
 	tls internal
-	import cors 127.0.0.1:{$TNGL_BOBBIN_PORT}
+	reverse_proxy 127.0.0.1:{$TNGL_BOBBIN_PORT}
 }
 
 :8090 {
-	import cors 127.0.0.1:{$TNGL_BOBBIN_PORT}
+	reverse_proxy 127.0.0.1:{$TNGL_BOBBIN_PORT}
 }

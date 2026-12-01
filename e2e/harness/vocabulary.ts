@@ -35,6 +35,7 @@ export const refusedTicketId = record("org.tangled.track.ticket");
 export const commentId = record("org.tangled.feed.comment");
 export const subscriptionId = record("org.tangled.feed.subscription");
 export const attestationId = record("org.tangled.graph.attestation");
+export const artifactId = record("org.tangled.repo.artifact");
 
 // written to the account's own pds, not the knot
 export const profileId = record("org.tangled.actor.profile");
@@ -48,6 +49,7 @@ export const labelDefinitionId = record("org.tangled.label.definition");
 export interface Ctx {
 	actor: Account;
 	page: Page;
+	settle: () => Promise<void>;
 	repo: Repo;
 	upstream: Repo;
 	// output is git push's stderr, where the knot's remote: lines land
@@ -55,7 +57,7 @@ export interface Ctx {
 	get: (slot: Slot) => Written;
 	set: (slot: Slot, written: Written) => void;
 	adopt: (slot: Slot, written: Written) => void;
-	adoptRepo: (made: { did: Did; name: string }) => void;
+	adoptRepo: (made: { did: Did; name: string; private?: true }) => void;
 	owe: (label: string, chore: Chore) => void;
 }
 

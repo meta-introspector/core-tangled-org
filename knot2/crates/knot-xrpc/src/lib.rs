@@ -1,6 +1,6 @@
 mod atproto;
 mod blobs;
-mod blocklist;
+pub mod blocklist;
 mod body;
 mod branches;
 mod cob;
@@ -10,18 +10,23 @@ mod firehose;
 mod forks;
 pub mod foster;
 mod git;
+mod git_credentials;
+mod gitauth;
 pub mod grants;
 pub mod handover;
 pub mod imports;
 pub mod invite_codes;
 pub mod keep_sweep;
+mod leases;
 pub mod legacy_admin;
 mod lfs;
+pub mod links;
 mod locks;
 pub mod materialize;
 mod members;
 pub mod migrate;
 mod mint;
+pub mod notify;
 mod out;
 pub mod outbox;
 pub mod plc;
@@ -33,18 +38,21 @@ mod repos;
 mod reservations;
 mod service;
 mod social;
+mod space;
 
 #[cfg(test)]
 mod tests;
 
 pub use blobs::{BlobViews, RepoAttachments};
 pub use error::XrpcError;
-pub use firehose::{FirehoseEmit, persist_seq, replay_floor as firehose_floor};
+pub use firehose::{Feed, boot_floor as firehose_floor, feed_of, persist_seq};
+pub use gitauth::read_authenticator;
 pub use invite_codes::InviteCodes;
 pub use knot_pack::MaxWireBytes;
 pub use knot_resource::{
     Burst, GlobalInflight, LimitConfig, PerPeerInflight, PreAuthLimiter, RateLimit, RefillMicros,
 };
+pub use leases::{LEASES_REF, load_leases, persist_leases};
 pub use lfs::LfsWeb;
 pub use locks::CobLocks;
 pub use outbox::{Outbox, OutboxLimits};
@@ -68,17 +76,18 @@ use axum::middleware::{Next, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use http::request::Parts;
-use http::{HeaderMap, HeaderValue, StatusCode, header::AUTHORIZATION};
+use http::{HeaderMap, StatusCode, header::AUTHORIZATION};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::json;
 
-use knot_atproto::{Atproto, AtprotoError, ServiceJwt};
-
 use crate::legacy_admin::LegacyAdminSecret;
+use knot_acl::{
+    Admitted, IndexerRefused, Member, NamedSpindle, PushGrant, ReadGrant, Repos, Viewer,
+};
+use knot_atproto::{Atproto, AtprotoError, Authenticated, LinkedRead, ServiceJwt};
 use knot_events::{EventLog, SubscriberAdmission};
 pub use knot_git::ArchiveLimit;
-use knot_git::Layout;
 use knot_index::{Index, Resolved};
 use knot_maintenance::MaintenanceHandle;
 use knot_resource::Slots;
@@ -86,17 +95,18 @@ use knot_runtime::{Clock, Entropy, HttpTransport};
 use knot_secrets::SealedStore;
 use knot_storage::{RepoKv, RepoKvKey, StorageError};
 use knot_types::{
-    AccountDid, AdmissionPolicy, AppviewEndpoint, ClonePath, ContributionPolicy, KnotHostname,
-    KnotId, KnotServiceUrl, Nsid, OwnerDid, OwnerRef, RepoDid, UnixSeconds,
+    AccountDid, AdmissionPolicy, AppviewEndpoint, ClonePath, ContributionPolicy, Indexers,
+    KnotHostname, KnotId, KnotServiceUrl, Nsid, OwnerDid, OwnerRef, RepoDid, UnixSeconds,
 };
 
 use base64::Engine;
-use knot_pack::SocketPeer;
+use knot_pack::{PackError, SocketPeer};
 use knot_resource::{
     AdmitGuard, Rejection, SocialBudgetBytes, SocialCharge, SubjectKey, SubjectLimiter,
 };
 
 pub(crate) const PUSH_NSID: &str = "org.tangled.git.receivePack";
+pub(crate) const FETCH_NSID: &str = "org.tangled.git.uploadPack";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ReadBudget {
@@ -148,7 +158,7 @@ impl Default for ByteLimits {
             body: BodyLimit::new(64 * 1024),
             patch: PatchLimit::new(16 * 1024 * 1024),
             patch_decompressed: PatchDecompressedLimit::new(128 * 1024 * 1024),
-            response: ResponseLimit::new(5 * 1024 * 1024),
+            response: ResponseLimit::new(10 * 1024 * 1024),
             archive: ArchiveLimit::default(),
             fork_pack: ForkPackLimit::new(1024 * 1024 * 1024),
             import_pack: ImportPackLimit::new(256 * 1024 * 1024),
@@ -186,8 +196,9 @@ impl Default for Budgets {
 }
 
 pub struct XrpcState<H, C> {
-    pub layout: Layout,
+    pub repos: Repos,
     pub index: Arc<Index>,
+    pub social: knot_acl::Social,
     pub atproto: Arc<Atproto<H, C>>,
     pub secrets: Arc<SealedStore>,
     pub entropy: Arc<dyn Entropy>,
@@ -225,6 +236,8 @@ pub struct XrpcState<H, C> {
     pub firehose: Arc<EventLog<C>>,
     pub rkeys: RecordKeys,
     pub outbox: Arc<Outbox>,
+    pub indexers: Indexers,
+    pub notify: Arc<notify::NotifyQueue>,
 }
 
 pub fn knot_repo(knot_did: &KnotId) -> Result<RepoDid, knot_types::ParseError> {
@@ -238,25 +251,50 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
 
     pub(crate) fn repo_kv(
         &self,
-        repo: &RepoDid,
+        grant: &ReadGrant,
     ) -> Result<knot_git::SidecarKv, knot_git::GitError> {
-        self.layout.repo_path(repo).map(knot_git::SidecarKv::new)
+        self.repos.path(grant).map(knot_git::SidecarKv::new)
     }
 
     pub(crate) fn knot_authority(&self) -> &str {
         self.knot_service_url.authority()
     }
 
+    fn viewer_of(
+        &self,
+        proof: Authenticated,
+        method: &Nsid,
+        named: Option<&RepoDid>,
+    ) -> Result<Viewer, XrpcError> {
+        let proof = match spindle_reads(method) {
+            true => match NamedSpindle::admit(&self.index, named, proof) {
+                Resolved::Ready(Ok(spindle)) => return Ok(Viewer::repo_spindle(spindle)),
+                Resolved::Ready(Err(proof)) => proof,
+                Resolved::Warming => return Err(reads::warming_for("spindle")),
+            },
+            false => proof,
+        };
+        Admitted::of(proof, &self.index, &self.indexers, named, method)
+            .map(viewer_of_admitted)
+            .map_err(|_| indexer_refused(method))
+    }
+
+    fn refuse_indexer(&self, proof: Authenticated, method: &Nsid) -> Result<Member, XrpcError> {
+        Member::admit(proof, &self.indexers).map_err(|_| indexer_refused(method))
+    }
+
     pub(crate) async fn authenticate(
         &self,
         headers: &HeaderMap,
         method: &Method,
-    ) -> Result<AccountDid, XrpcError> {
+    ) -> Result<Member, XrpcError> {
         let token = bearer(headers)?;
-        self.atproto
+        let proof = self
+            .atproto
             .verify_service_jwt(&token, method.nsid())
             .await
-            .map_err(map_verify_error)
+            .map_err(map_verify_error)?;
+        self.refuse_indexer(proof, method.nsid())
     }
 
     pub(crate) async fn authenticate_for_repo(
@@ -264,27 +302,93 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
         headers: &HeaderMap,
         method: &Method,
         repo: &RepoDid,
-    ) -> Result<AccountDid, XrpcError> {
+    ) -> Result<Member, XrpcError> {
         let token = bearer(headers)?;
-        self.atproto
+        let proof = self
+            .atproto
             .verify_service_jwt_for_repo(&token, method.nsid(), repo)
             .await
-            .map_err(map_verify_error)
+            .map_err(map_verify_error)?;
+        Member::admit_for_repo(proof, &self.index, &self.indexers, repo).map_err(|refused| {
+            match refused {
+                IndexerRefused::Listed => indexer_refused(method.nsid()),
+                IndexerRefused::Unleased => reads::repo_not_found(),
+            }
+        })
     }
 
-    // a token that doesn't verify is a 401, not an anonymous read
-    pub(crate) async fn authenticate_optional_for_repo(
+    // a bad token errors instead of reading as anonymous so the caller knows it's broken
+    pub(crate) async fn reader(
         &self,
         headers: &HeaderMap,
         method: &Method,
         repo: &RepoDid,
-    ) -> Result<Option<AccountDid>, XrpcError> {
-        match headers.contains_key(AUTHORIZATION) {
-            true => self
-                .authenticate_for_repo(headers, method, repo)
-                .await
-                .map(Some),
-            false => Ok(None),
+    ) -> Result<Viewer, XrpcError> {
+        if !headers.contains_key(AUTHORIZATION) {
+            return Ok(self.linked_viewer(method, repo));
+        }
+        let proof = self.reader_proof(headers, method, repo).await?;
+        self.viewer_of(proof, method.nsid(), Some(repo))
+    }
+
+    pub(crate) async fn reader_proof(
+        &self,
+        headers: &HeaderMap,
+        method: &Method,
+        repo: &RepoDid,
+    ) -> Result<Authenticated, XrpcError> {
+        let token = bearer(headers)?;
+        let audience = knot_atproto::token_audience(&token)
+            .ok()
+            .filter(|aud| aud == repo);
+        self.verify_reusable(&token, method.nsid(), audience.as_ref())
+            .await
+    }
+
+    // rejected links read as anonymous because an error leaks private repos
+    fn linked_viewer(&self, method: &Method, repo: &RepoDid) -> Viewer {
+        method
+            .linked
+            .as_ref()
+            .filter(|linked| linked.repo == *repo)
+            .and_then(|linked| {
+                Member::admit_for_repo(linked.proof.clone(), &self.index, &self.indexers, repo).ok()
+            })
+            .map_or_else(Viewer::anonymous, Viewer::member)
+    }
+
+    // unlike authenticate_for_repo, lets a listed indexer in when it's allowed `reads`
+    pub(crate) async fn authenticate_reader_for_repo(
+        &self,
+        headers: &HeaderMap,
+        method: &Method,
+        repo: &RepoDid,
+        reads: &Nsid,
+    ) -> Result<(AccountDid, Viewer), XrpcError> {
+        let token = bearer(headers)?;
+        let proof = self
+            .atproto
+            .verify_service_jwt_for_repo(&token, method.nsid(), repo)
+            .await
+            .map_err(map_verify_error)?;
+        let actor = proof.did().clone();
+        admit_write(self, &actor)?;
+        let admitted = Admitted::of(proof, &self.index, &self.indexers, Some(repo), reads)
+            .map_err(|_| indexer_refused(reads))?;
+        Ok((actor, viewer_of_admitted(admitted)))
+    }
+
+    pub(crate) async fn authenticate_naming_repo(
+        &self,
+        headers: &HeaderMap,
+        method: &Method,
+        repo: &RepoDid,
+    ) -> Result<Member, XrpcError> {
+        let token = bearer(headers)?;
+        if knot_atproto::token_audience(&token).is_ok_and(|aud| aud == *repo) {
+            self.authenticate_for_repo(headers, method, repo).await
+        } else {
+            self.authenticate(headers, method).await
         }
     }
 
@@ -292,9 +396,9 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
         &self,
         headers: &HeaderMap,
         method: &Method,
-    ) -> Result<AccountDid, XrpcError> {
+    ) -> Result<Member, XrpcError> {
         let actor = self.authenticate(headers, method).await?;
-        admit_write(self, &actor)?;
+        admit_write(self, actor.did())?;
         Ok(actor)
     }
 
@@ -303,9 +407,9 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
         headers: &HeaderMap,
         method: &Method,
         repo: &RepoDid,
-    ) -> Result<AccountDid, XrpcError> {
+    ) -> Result<Member, XrpcError> {
         let actor = self.authenticate_for_repo(headers, method, repo).await?;
-        admit_write(self, &actor)?;
+        admit_write(self, actor.did())?;
         Ok(actor)
     }
 
@@ -340,20 +444,95 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
             .map_err(map_verify_error)
     }
 
-    pub(crate) async fn authenticate_push(
-        &self,
-        headers: &HeaderMap,
-    ) -> Result<AccountDid, XrpcError> {
-        let token = push_credential(headers)?;
+    pub(crate) async fn authenticate_push(&self, headers: &HeaderMap) -> Result<Member, XrpcError> {
+        let token = git_credential(headers)?;
         let method = Nsid::new_owned(PUSH_NSID).expect("Push NSID is always a valid NSID");
-        self.atproto
-            .verify_service_jwt_guarded(
-                &token,
+        let proof = self.verify_reusable(&token, &method, None).await?;
+        self.refuse_indexer(proof, &method)
+    }
+
+    pub(crate) fn path_target(&self, owner: &OwnerDid, path: &ClonePath) -> GitTarget {
+        GitTarget::Path(
+            self.index
+                .resolve_clone_path(owner, path)
+                .ready_or_default(),
+        )
+    }
+
+    pub(crate) async fn git_reader(
+        &self,
+        socket: SocketPeer,
+        headers: &HeaderMap,
+        target: &GitTarget,
+        kind: knot_pack::ReadKind,
+    ) -> Result<Viewer, XrpcError> {
+        if !headers.contains_key(AUTHORIZATION) {
+            return Ok(Viewer::anonymous());
+        }
+        let peer = self.proxy_trust.client_peer(headers, socket.ip());
+        let guard = admit_pre_auth(self, peer)?;
+        let token = git_credential(headers)?;
+        if service_jwt::Token::parse(token.as_str())
+            .is_ok_and(|token| token.header().typ == service_jwt::link::TYP)
+        {
+            let denied = || XrpcError::auth_required("invalid git read link");
+            if kind != knot_pack::ReadKind::Fetch {
+                return Err(denied());
+            }
+            let method = Nsid::new_owned(FETCH_NSID).expect("fetch NSID is valid");
+            let key = self.secrets.public_key(&self.knot_did)?;
+            let link = knot_atproto::verify_link(
+                &key,
+                knot_runtime::SignatureScheme::Secp256k1,
+                &service_jwt::link::Pinned::bearer(token.as_str()),
+                &self.knot_did,
                 &method,
-                knot_atproto::ReplayGuard::ReusableUntilExpiry,
+                self.now(),
             )
-            .await
-            .map_err(map_verify_error)
+            .filter(|link| target.repo() == Some(&link.repo))
+            .ok_or_else(denied)?;
+            guard.refund();
+            return self.viewer_of(link.proof, &method, target.repo());
+        }
+        // git sends the same token for fetch and push so a push token has to read too
+        let method = knot_atproto::token_method(&token)
+            .ok()
+            .flatten()
+            .filter(|lxm| [FETCH_NSID, PUSH_NSID].contains(&lxm.as_str()))
+            .and_then(|lxm| Nsid::new_owned(lxm).ok())
+            .ok_or_else(|| XrpcError::auth_required("a git credential is a fetch or push token"))?;
+        let audience = knot_atproto::token_audience(&token)
+            .ok()
+            .filter(|aud| target.pinned_audience().is_none_or(|repo| aud == repo));
+        let proof = self
+            .verify_reusable(&token, &method, audience.as_ref())
+            .await;
+        if proof.is_ok() {
+            guard.refund();
+        }
+        proof.and_then(|proof| self.viewer_of(proof, &method, target.repo()))
+    }
+
+    async fn verify_reusable(
+        &self,
+        token: &ServiceJwt,
+        method: &Nsid,
+        audience: Option<&RepoDid>,
+    ) -> Result<Authenticated, XrpcError> {
+        let replay = knot_atproto::ReplayGuard::ReusableUntilExpiry;
+        match audience {
+            Some(repo) => {
+                self.atproto
+                    .verify_service_jwt_for_repo_guarded(token, method, repo, replay)
+                    .await
+            }
+            None => {
+                self.atproto
+                    .verify_service_jwt_guarded(token, method, replay)
+                    .await
+            }
+        }
+        .map_err(map_verify_error)
     }
 }
 pub(crate) fn read_json_sidecar<T: DeserializeOwned>(
@@ -381,6 +560,67 @@ pub(crate) fn has(kv: &dyn RepoKv, key: RepoKvKey) -> bool {
     kv.get(key).is_ok_and(|value| value.is_some())
 }
 
+pub(crate) enum GitTarget {
+    Did(RepoDid),
+    // owner/path urls accept any audience because pinning one would let a prober map paths to dids
+    Path(Option<RepoDid>),
+}
+
+impl GitTarget {
+    fn repo(&self) -> Option<&RepoDid> {
+        match self {
+            GitTarget::Did(did) => Some(did),
+            GitTarget::Path(resolved) => resolved.as_ref(),
+        }
+    }
+
+    fn pinned_audience(&self) -> Option<&RepoDid> {
+        match self {
+            GitTarget::Did(did) => Some(did),
+            GitTarget::Path(_) => None,
+        }
+    }
+}
+
+// listed by name because a prefix match would let a new git write method reach spindles
+const SPINDLE_READS: &[&str] = &[
+    FETCH_NSID,
+    "com.atproto.repo.getRecord",
+    "com.atproto.repo.listRecords",
+    "com.atproto.sync.getRepoStatus",
+    "org.tangled.git.getArchive",
+    "org.tangled.git.getBlame",
+    "org.tangled.git.getBlob",
+    "org.tangled.git.getBranch",
+    "org.tangled.git.getDiff",
+    "org.tangled.git.getEntry",
+    "org.tangled.git.getTag",
+    "org.tangled.git.getTree",
+    "org.tangled.git.listBranches",
+    "org.tangled.git.listCommits",
+    "org.tangled.git.listLanguages",
+    "org.tangled.git.listRefs",
+    "org.tangled.git.listTags",
+    "org.tangled.repo.listRecordVersions",
+];
+
+fn spindle_reads(method: &Nsid) -> bool {
+    SPINDLE_READS.contains(&method.as_str())
+}
+
+fn viewer_of_admitted(admitted: Admitted) -> Viewer {
+    match admitted {
+        Admitted::Member(member) => Viewer::member(member),
+        Admitted::Indexer(indexer) => Viewer::listed_indexer(indexer),
+    }
+}
+
+pub(crate) fn indexer_refused(method: &Nsid) -> XrpcError {
+    XrpcError::auth_required(format!(
+        "method binding mismatch: token isn't allowed to call {method}"
+    ))
+}
+
 fn map_verify_error(error: AtprotoError) -> XrpcError {
     if error.is_transient() {
         XrpcError::upstream_unavailable(error.to_string())
@@ -389,16 +629,22 @@ fn map_verify_error(error: AtprotoError) -> XrpcError {
     }
 }
 
-pub(crate) struct Method(Nsid);
+pub(crate) struct Method {
+    nsid: Nsid,
+    linked: Option<LinkedRead>,
+}
 
 impl Method {
     fn nsid(&self) -> &Nsid {
-        &self.0
+        &self.nsid
     }
 
     #[cfg(test)]
     pub(crate) fn from_nsid(nsid: &str) -> Self {
-        Self(Nsid::new_owned(nsid).expect("Test route NSID parses"))
+        Self {
+            nsid: Nsid::new_owned(nsid).expect("Test route NSID parses"),
+            linked: None,
+        }
     }
 }
 
@@ -413,14 +659,24 @@ impl<S: Send + Sync> FromRequestParts<S> for Method {
             .as_str()
             .strip_prefix("/xrpc/")
             .ok_or_else(|| XrpcError::internal("XRPC route paths are prefixed with /xrpc/"))?;
-        Nsid::new_owned(nsid)
-            .map(Self)
-            .map_err(|_| XrpcError::internal("Route NSID is always a valid NSID"))
+        let nsid = Nsid::new_owned(nsid)
+            .map_err(|_| XrpcError::internal("Route NSID is always a valid NSID"))?;
+        Ok(Self {
+            nsid,
+            linked: parts.extensions.get::<LinkedRead>().cloned(),
+        })
     }
 }
 
 pub fn router<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) -> Router {
     Router::new()
+        .route(leases::REFRESH_ROUTE, post(leases::refresh_lease::<H, C>))
+        .route(
+            space::LIST_REPO_OPS_ROUTE,
+            get(space::list_repo_ops::<H, C>),
+        )
+        .route(space::LIST_SPACES_ROUTE, get(space::list_spaces::<H, C>))
+        .route(notify::REGISTER_ROUTE, post(notify::register::<H, C>))
         .route(
             invite_codes::REDEEM_ROUTE,
             post(invite_codes::redeem_invite_code::<H, C>),
@@ -448,9 +704,14 @@ pub fn router<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) -> Router
         .route(handover::CANCEL_ROUTE, post(handover::cancel::<H, C>))
         .route(repos::RESERVE_ROUTE, post(repos::reserve_key::<H, C>))
         .route(mint::MINT_TOKEN_ROUTE, post(mint::mint_token::<H, C>))
+        .route(mint::MINT_LINK_ROUTE, post(mint::mint_link::<H, C>))
         .route(
             service::RECEIVE_PACK_ROUTE,
             post(service::receive_pack::<H, C>),
+        )
+        .route(
+            service::UPLOAD_PACK_ROUTE,
+            post(service::upload_pack::<H, C>),
         )
         .route(
             branches::DELETE_ROUTE,
@@ -531,6 +792,10 @@ pub fn router<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) -> Router
         )
         .route(blobs::GET_BLOB_ROUTE, get(blobs::get_blob::<H, C>))
         .route(blobs::LIST_BLOBS_ROUTE, get(blobs::list_blobs::<H, C>))
+        .layer(from_fn_with_state(
+            Arc::clone(&state),
+            links::redeem::<H, C>,
+        ))
         .layer(DefaultBodyLimit::max(state.byte_limits.body.get()))
         .layer(from_fn_with_state(
             Arc::clone(&state),
@@ -539,8 +804,491 @@ pub fn router<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) -> Router
         .merge(lfs::routes::<H, C>())
         .merge(receive::routes::<H, C>())
         .route(service::HEALTH_ROUTE, get(service::health::<H, C>))
+        .layer(axum::middleware::from_fn(no_store_credentials))
         .with_state(state)
 }
+
+async fn no_store_credentials(request: Request, next: Next) -> Response {
+    let credentialed = request.headers().contains_key(AUTHORIZATION);
+    let mut response = next.run(request).await;
+    if credentialed {
+        response.headers_mut().insert(
+            http::header::CACHE_CONTROL,
+            http::HeaderValue::from_static("no-store"),
+        );
+    }
+    response
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RouteKind {
+    Read,
+    Write,
+    Git,
+    Lfs,
+    Ws,
+    // everyone gets the same answer here so no repo can leak through it
+    Open,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct RouteSpec {
+    pub method: &'static str,
+    pub path: &'static str,
+    pub lxm: Option<&'static str>,
+    pub kind: RouteKind,
+}
+
+const fn route(
+    method: &'static str,
+    path: &'static str,
+    lxm: Option<&'static str>,
+    kind: RouteKind,
+) -> RouteSpec {
+    RouteSpec {
+        method,
+        path,
+        lxm,
+        kind,
+    }
+}
+
+use RouteKind::{Git, Lfs, Open, Read, Write, Ws};
+
+pub fn indexer_may_call(method: &str) -> bool {
+    method != PUSH_NSID
+        && ROUTES.iter().any(|route| {
+            let read =
+                matches!(route.kind, Read | Git | Lfs) || route.path == space::LIST_SPACES_ROUTE;
+            read && route.lxm == Some(method)
+        })
+}
+
+// `just check-routes-enumerated` fails if a route in knot-xrpc or knot-pack is missing here
+pub const ROUTES: &[RouteSpec] = &[
+    route(
+        "GET",
+        "/xrpc/org.tangled.git.getTree",
+        Some("org.tangled.git.getTree"),
+        Read,
+    ),
+    route(
+        "GET",
+        "/xrpc/org.tangled.git.listCommits",
+        Some("org.tangled.git.listCommits"),
+        Read,
+    ),
+    route(
+        "GET",
+        "/xrpc/org.tangled.git.listBranches",
+        Some("org.tangled.git.listBranches"),
+        Read,
+    ),
+    route(
+        "GET",
+        "/xrpc/org.tangled.git.getBranch",
+        Some("org.tangled.git.getBranch"),
+        Read,
+    ),
+    route(
+        "GET",
+        "/xrpc/org.tangled.git.listTags",
+        Some("org.tangled.git.listTags"),
+        Read,
+    ),
+    route(
+        "GET",
+        "/xrpc/org.tangled.git.getTag",
+        Some("org.tangled.git.getTag"),
+        Read,
+    ),
+    route(
+        "GET",
+        "/xrpc/org.tangled.git.getBlob",
+        Some("org.tangled.git.getBlob"),
+        Read,
+    ),
+    route(
+        "GET",
+        "/xrpc/org.tangled.git.getEntry",
+        Some("org.tangled.git.getEntry"),
+        Read,
+    ),
+    route(
+        "GET",
+        "/xrpc/org.tangled.git.getBlame",
+        Some("org.tangled.git.getBlame"),
+        Read,
+    ),
+    route(
+        "GET",
+        "/xrpc/org.tangled.git.getDiff",
+        Some("org.tangled.git.getDiff"),
+        Read,
+    ),
+    route(
+        "GET",
+        "/xrpc/org.tangled.git.getArchive",
+        Some("org.tangled.git.getArchive"),
+        Read,
+    ),
+    route(
+        "GET",
+        "/xrpc/org.tangled.git.listLanguages",
+        Some("org.tangled.git.listLanguages"),
+        Read,
+    ),
+    route(
+        "GET",
+        "/xrpc/org.tangled.git.listRefs",
+        Some("org.tangled.git.listRefs"),
+        Read,
+    ),
+    route(
+        "GET",
+        "/xrpc/com.atproto.sync.getRepo",
+        Some("com.atproto.sync.getRepo"),
+        Read,
+    ),
+    route(
+        "GET",
+        "/xrpc/com.atproto.sync.getLatestCommit",
+        Some("com.atproto.sync.getLatestCommit"),
+        Read,
+    ),
+    route(
+        "GET",
+        "/xrpc/com.atproto.sync.getRecord",
+        Some("com.atproto.sync.getRecord"),
+        Read,
+    ),
+    route(
+        "GET",
+        "/xrpc/com.atproto.sync.getBlocks",
+        Some("com.atproto.sync.getBlocks"),
+        Read,
+    ),
+    route(
+        "GET",
+        "/xrpc/com.atproto.sync.getRepoStatus",
+        Some("com.atproto.sync.getRepoStatus"),
+        Read,
+    ),
+    route(
+        "GET",
+        "/xrpc/com.atproto.repo.getRecord",
+        Some("com.atproto.repo.getRecord"),
+        Read,
+    ),
+    route(
+        "GET",
+        "/xrpc/com.atproto.repo.listRecords",
+        Some("com.atproto.repo.listRecords"),
+        Read,
+    ),
+    route(
+        "GET",
+        "/xrpc/com.atproto.repo.describeRepo",
+        Some("com.atproto.repo.describeRepo"),
+        Read,
+    ),
+    route(
+        "GET",
+        "/xrpc/com.atproto.sync.getBlob",
+        Some("com.atproto.sync.getBlob"),
+        Read,
+    ),
+    route(
+        "GET",
+        "/xrpc/com.atproto.sync.listBlobs",
+        Some("com.atproto.sync.listBlobs"),
+        Read,
+    ),
+    route(
+        "GET",
+        "/xrpc/org.tangled.repo.listRecordVersions",
+        Some("org.tangled.repo.listRecordVersions"),
+        Read,
+    ),
+    route(
+        "GET",
+        "/xrpc/org.tangled.space.listRepoOps",
+        Some("org.tangled.space.listRepoOps"),
+        Read,
+    ),
+    route(
+        "GET",
+        "/xrpc/org.tangled.repo.getImportStatus",
+        Some("org.tangled.repo.getImportStatus"),
+        Read,
+    ),
+    route(
+        "POST",
+        "/xrpc/org.tangled.space.refreshLease",
+        Some("org.tangled.space.refreshLease"),
+        Write,
+    ),
+    route(
+        "POST",
+        "/xrpc/com.atproto.repo.createRecord",
+        Some("com.atproto.repo.createRecord"),
+        Write,
+    ),
+    route(
+        "POST",
+        "/xrpc/com.atproto.repo.putRecord",
+        Some("com.atproto.repo.putRecord"),
+        Write,
+    ),
+    route(
+        "POST",
+        "/xrpc/com.atproto.repo.deleteRecord",
+        Some("com.atproto.repo.deleteRecord"),
+        Write,
+    ),
+    route(
+        "POST",
+        "/xrpc/org.tangled.repo.createRepo",
+        Some("org.tangled.repo.createRepo"),
+        Write,
+    ),
+    route(
+        "POST",
+        "/xrpc/org.tangled.repo.deleteRepo",
+        Some("org.tangled.repo.deleteRepo"),
+        Write,
+    ),
+    route(
+        "POST",
+        "/xrpc/org.tangled.repo.reserveKey",
+        Some("org.tangled.repo.reserveKey"),
+        Write,
+    ),
+    route(
+        "POST",
+        "/xrpc/org.tangled.repo.mintToken",
+        Some("org.tangled.repo.mintToken"),
+        Write,
+    ),
+    route(
+        "POST",
+        "/xrpc/org.tangled.repo.mintLink",
+        Some("org.tangled.repo.mintLink"),
+        Write,
+    ),
+    route(
+        "POST",
+        "/xrpc/org.tangled.git.receivePack",
+        Some("org.tangled.git.receivePack"),
+        Write,
+    ),
+    route(
+        "POST",
+        "/xrpc/org.tangled.git.deleteBranch",
+        Some("org.tangled.git.deleteBranch"),
+        Write,
+    ),
+    route(
+        "POST",
+        "/xrpc/org.tangled.git.setDefaultBranch",
+        Some("org.tangled.git.setDefaultBranch"),
+        Write,
+    ),
+    route(
+        "POST",
+        "/xrpc/org.tangled.review.submitPatch",
+        Some("org.tangled.review.submitPatch"),
+        Write,
+    ),
+    route(
+        "POST",
+        "/xrpc/com.atproto.repo.uploadBlob",
+        Some("com.atproto.repo.uploadBlob"),
+        Write,
+    ),
+    route(
+        "GET",
+        "/xrpc/com.atproto.sync.subscribeRepos",
+        Some("com.atproto.sync.subscribeRepos"),
+        Ws,
+    ),
+    route(
+        "GET",
+        "/{did}/info/refs",
+        Some("org.tangled.git.uploadPack"),
+        Git,
+    ),
+    route(
+        "POST",
+        "/{did}/git-upload-pack",
+        Some("org.tangled.git.uploadPack"),
+        Git,
+    ),
+    route(
+        "POST",
+        "/{did}/git-upload-archive",
+        Some("org.tangled.git.uploadPack"),
+        Git,
+    ),
+    route(
+        "POST",
+        "/{did}/git-receive-pack",
+        Some("org.tangled.git.receivePack"),
+        Git,
+    ),
+    route(
+        "GET",
+        "/{did}/{name}/info/refs",
+        Some("org.tangled.git.uploadPack"),
+        Git,
+    ),
+    route(
+        "POST",
+        "/{did}/{name}/git-upload-pack",
+        Some("org.tangled.git.uploadPack"),
+        Git,
+    ),
+    route(
+        "POST",
+        "/{did}/{name}/git-upload-archive",
+        Some("org.tangled.git.uploadPack"),
+        Git,
+    ),
+    route(
+        "POST",
+        "/{did}/{name}/git-receive-pack",
+        Some("org.tangled.git.receivePack"),
+        Git,
+    ),
+    route(
+        "POST",
+        "/{did}/info/lfs/objects/batch",
+        Some("org.tangled.git.uploadPack"),
+        Lfs,
+    ),
+    route(
+        "GET",
+        "/{did}/info/lfs/objects/{oid}",
+        Some("org.tangled.git.uploadPack"),
+        Lfs,
+    ),
+    route(
+        "PUT",
+        "/{did}/info/lfs/objects/{oid}",
+        Some("org.tangled.git.receivePack"),
+        Lfs,
+    ),
+    route(
+        "POST",
+        "/{did}/{name}/info/lfs/objects/batch",
+        Some("org.tangled.git.uploadPack"),
+        Lfs,
+    ),
+    route(
+        "GET",
+        "/{did}/{name}/info/lfs/objects/{oid}",
+        Some("org.tangled.git.uploadPack"),
+        Lfs,
+    ),
+    route(
+        "PUT",
+        "/{did}/{name}/info/lfs/objects/{oid}",
+        Some("org.tangled.git.receivePack"),
+        Lfs,
+    ),
+    route(
+        "GET",
+        "/xrpc/com.atproto.sync.listRepos",
+        Some("com.atproto.sync.listRepos"),
+        Open,
+    ),
+    route(
+        "GET",
+        "/xrpc/com.atproto.server.describeServer",
+        Some("com.atproto.server.describeServer"),
+        Open,
+    ),
+    route(
+        "GET",
+        "/xrpc/com.atproto.identity.resolveHandle",
+        Some("com.atproto.identity.resolveHandle"),
+        Open,
+    ),
+    route(
+        "GET",
+        "/xrpc/org.tangled.knot.describeKnot",
+        Some("org.tangled.knot.describeKnot"),
+        Open,
+    ),
+    route(
+        "GET",
+        "/xrpc/org.tangled.space.listSpaces",
+        Some("org.tangled.space.listSpaces"),
+        Open,
+    ),
+    route(
+        "POST",
+        "/xrpc/org.tangled.space.registerNotify",
+        Some("org.tangled.space.registerNotify"),
+        Open,
+    ),
+    route(
+        "POST",
+        "/xrpc/org.tangled.temp.server.redeemInviteCode",
+        Some("org.tangled.temp.server.redeemInviteCode"),
+        Open,
+    ),
+    route(
+        "POST",
+        "/xrpc/org.tangled.git.uploadPack",
+        Some("org.tangled.git.uploadPack"),
+        Open,
+    ),
+    route("GET", "/xrpc/_health", None, Open),
+    route(
+        "POST",
+        "/xrpc/org.tangled.temp.server.createInviteCode",
+        None,
+        Open,
+    ),
+    route(
+        "POST",
+        "/xrpc/org.tangled.temp.server.repairHandover",
+        None,
+        Open,
+    ),
+    route(
+        "POST",
+        "/xrpc/org.tangled.temp.server.handoverRepo",
+        Some("org.tangled.temp.server.handoverRepo"),
+        Open,
+    ),
+    route(
+        "POST",
+        "/xrpc/org.tangled.temp.server.cancelHandover",
+        Some("org.tangled.temp.server.cancelHandover"),
+        Open,
+    ),
+    route("POST", "/xrpc/org.tangled.temp.server.seedRepo", None, Open),
+    route(
+        "POST",
+        "/xrpc/org.tangled.temp.server.uploadBlob",
+        None,
+        Open,
+    ),
+    route(
+        "POST",
+        "/xrpc/org.tangled.temp.server.reMintShadow",
+        None,
+        Open,
+    ),
+    route(
+        "POST",
+        "/xrpc/org.tangled.temp.server.ackHandover",
+        None,
+        Open,
+    ),
+];
 
 pub(crate) async fn enforce_pre_auth_limit<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
@@ -612,7 +1360,7 @@ pub fn admit_social(budget: SocialBudgetBytes, charge: SocialCharge) -> Result<(
     ))
 }
 
-pub(crate) const BASIC_CHALLENGE: HeaderValue = HeaderValue::from_static("Basic realm=\"knot\"");
+pub(crate) use knot_pack::BASIC_CHALLENGE;
 
 fn strip_bearer(value: &str) -> Option<&str> {
     let (scheme, rest) = value.split_once(' ')?;
@@ -673,11 +1421,11 @@ fn strip_basic(value: &str) -> Option<String> {
         .filter(|password| !password.is_empty())
 }
 
-fn push_credential(headers: &HeaderMap) -> Result<ServiceJwt, XrpcError> {
+fn git_credential(headers: &HeaderMap) -> Result<ServiceJwt, XrpcError> {
     let value = headers
         .get(AUTHORIZATION)
         .and_then(|value| value.to_str().ok())
-        .ok_or_else(|| XrpcError::auth_required("Missing authorization header"))?;
+        .ok_or_else(|| XrpcError::auth_required(PackError::Unauthorized.to_string()))?;
     strip_bearer(value)
         .map(str::trim)
         .map(str::to_string)
@@ -718,25 +1466,26 @@ pub(crate) async fn current_member<H: HttpTransport, C: Clock>(
 pub(crate) async fn authorize_push<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     actor: &AccountDid,
-    repo: &RepoDid,
+    read: &ReadGrant,
     denied: &str,
-) -> Result<(), XrpcError> {
-    project_collaborators(state, repo).await?;
-    let consent = state.index.collaboration_consent(repo, actor);
-    let acl = knot_acl::KnotAcl::new(&state.admins, state.admission, &state.index);
-    if knot_acl::can_push(&acl, &consent).is_allowed() {
-        Ok(())
-    } else {
-        Err(XrpcError::forbidden(denied))
+) -> Result<PushGrant, XrpcError> {
+    // an unreadable list only stops whoever needs it, and owners go on without it
+    if let Err(error) = project_collaborators(state, read.repo()).await
+        && !knot_acl::owns(&state.index, read.repo(), actor)
+    {
+        return Err(error);
     }
+    let acl = knot_acl::KnotAcl::new(&state.admins, state.admission, &state.index);
+    knot_acl::push_grant(&acl, &state.index, read, actor)
+        .ok_or_else(|| XrpcError::forbidden(denied))
 }
 
 pub(crate) async fn authorize_settings<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     actor: &AccountDid,
-    repo: &RepoDid,
+    grant: &ReadGrant,
 ) -> Result<(), XrpcError> {
-    social::settings_authority(social::permission(state, actor, repo).await?)
+    social::settings_authority(social::permission(state, actor, grant).await?)
 }
 
 pub(crate) async fn authorize_create<H: HttpTransport, C: Clock>(
@@ -756,19 +1505,21 @@ pub(crate) async fn authorize_create<H: HttpTransport, C: Clock>(
     }
 }
 
-pub(crate) async fn authenticate_and_authorize_push<H: HttpTransport, C: Clock>(
+// auth goes before the repo lookup so private and missing repos look the same
+pub(crate) async fn authenticate_pusher<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     socket: SocketPeer,
     headers: &HeaderMap,
-    repo: &RepoDid,
-    denied: &str,
-) -> Result<AccountDid, XrpcError> {
+) -> Result<(AccountDid, Viewer), XrpcError> {
     let peer = state.proxy_trust.client_peer(headers, socket.ip());
     let guard = admit_pre_auth(state, peer)?;
-    let actor = state.authenticate_push(headers).await?;
+    let proof = state.authenticate_push(headers).await?;
     guard.refund();
-    authorize_push(state, &actor, repo, denied).await?;
-    Ok(actor)
+    Ok(actor_and_viewer(proof))
+}
+
+pub(crate) fn actor_and_viewer(member: Member) -> (AccountDid, Viewer) {
+    (member.did().clone(), Viewer::member(member))
 }
 
 pub(crate) async fn run_blocking<T, F>(task: F) -> Result<T, XrpcError>
@@ -810,6 +1561,11 @@ impl RepoDidSegment {
     pub(crate) fn as_str(&self) -> &str {
         &self.0
     }
+
+    pub(crate) fn repo_did(&self) -> Option<RepoDid> {
+        let trimmed = self.0.strip_suffix(".git").unwrap_or(&self.0);
+        RepoDid::new(trimmed).ok()
+    }
 }
 
 #[derive(serde::Deserialize)]
@@ -821,12 +1577,17 @@ pub(crate) struct RepoPathParams {
 pub(crate) fn resolve_repo_did<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     segment: &RepoDidSegment,
-) -> Result<RepoDid, XrpcError> {
-    let raw = segment.as_str();
-    let trimmed = raw.strip_suffix(".git").unwrap_or(raw);
-    let did = RepoDid::new(trimmed).map_err(|_| XrpcError::not_found("Repository not found"))?;
-    match state.index.owner_of(&did) {
-        Resolved::Ready(Some(_)) => Ok(did),
+    viewer: &Viewer,
+) -> Result<ReadGrant, XrpcError> {
+    let did = segment
+        .repo_did()
+        .ok_or_else(|| XrpcError::not_found("Repository not found"))?;
+    git_grant(knot_acl::read_grant(&state.index, did, viewer))
+}
+
+fn git_grant(resolved: Resolved<Option<ReadGrant>>) -> Result<ReadGrant, XrpcError> {
+    match resolved {
+        Resolved::Ready(Some(grant)) => Ok(grant),
         Resolved::Ready(None) => Err(XrpcError::not_found("Repository not found")),
         Resolved::Warming => Err(crate::reads::warming()),
     }
@@ -836,15 +1597,17 @@ pub(crate) async fn resolve_repo_named<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     owner: &OwnerSegment,
     name: &RepoNameSegment,
-) -> Result<RepoDid, XrpcError> {
+    viewer: &Viewer,
+) -> Result<ReadGrant, XrpcError> {
     let owner = resolve_owner_segment(state, owner).await?;
     let path = ClonePath::parse(name.as_str())
         .ok_or_else(|| XrpcError::not_found("Repository not found"))?;
-    match state.index.resolve_clone_path(&owner, &path) {
-        Resolved::Ready(Some(did)) => Ok(did),
-        Resolved::Ready(None) => Err(XrpcError::not_found("Repository not found")),
-        Resolved::Warming => Err(crate::reads::warming()),
-    }
+    git_grant(knot_acl::read_grant_by_path(
+        &state.index,
+        &owner,
+        &path,
+        viewer,
+    ))
 }
 
 async fn resolve_owner_segment<H: HttpTransport, C: Clock>(
@@ -865,7 +1628,7 @@ async fn resolve_owner_segment<H: HttpTransport, C: Clock>(
 
 #[cfg(test)]
 mod credential_tests {
-    use super::push_credential;
+    use super::git_credential;
     use base64::Engine;
     use http::{HeaderMap, HeaderValue, header::AUTHORIZATION};
 
@@ -885,13 +1648,13 @@ mod credential_tests {
     #[test]
     fn a_bearer_token_is_taken_verbatim() {
         assert_eq!(
-            push_credential(&with("Bearer jwt.abc.def"))
+            git_credential(&with("Bearer jwt.abc.def"))
                 .unwrap()
                 .as_str(),
             "jwt.abc.def"
         );
         assert_eq!(
-            push_credential(&with("bearer   jwt.abc.def"))
+            git_credential(&with("bearer   jwt.abc.def"))
                 .unwrap()
                 .as_str(),
             "jwt.abc.def"
@@ -901,7 +1664,7 @@ mod credential_tests {
     #[test]
     fn a_basic_credential_yields_the_password_after_the_first_colon() {
         assert_eq!(
-            push_credential(&with(&basic("x-tangled-token:jwt.abc.def")))
+            git_credential(&with(&basic("x-tangled-token:jwt.abc.def")))
                 .unwrap()
                 .as_str(),
             "jwt.abc.def",
@@ -911,11 +1674,11 @@ mod credential_tests {
 
     #[test]
     fn malformed_or_empty_credentials_are_rejected() {
-        assert!(push_credential(&HeaderMap::new()).is_err());
-        assert!(push_credential(&with("Bearer    ")).is_err());
-        assert!(push_credential(&with(&basic("x-tangled-token:"))).is_err());
-        assert!(push_credential(&with(&basic("no-colon"))).is_err());
-        assert!(push_credential(&with("Basic !!!not-base64")).is_err());
-        assert!(push_credential(&with("Digest whatever")).is_err());
+        assert!(git_credential(&HeaderMap::new()).is_err());
+        assert!(git_credential(&with("Bearer    ")).is_err());
+        assert!(git_credential(&with(&basic("x-tangled-token:"))).is_err());
+        assert!(git_credential(&with(&basic("no-colon"))).is_err());
+        assert!(git_credential(&with("Basic !!!not-base64")).is_err());
+        assert!(git_credential(&with("Digest whatever")).is_err());
     }
 }

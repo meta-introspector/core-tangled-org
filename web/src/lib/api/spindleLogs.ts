@@ -73,9 +73,12 @@ export const subscribePipelineLogs = (
 	repo: string,
 	pipeline: string,
 	workflows: string[],
-	handlers: LogStreamHandlers
+	handlers: LogStreamHandlers,
+	// a subprotocol, because browsers can't set websocket headers and urls get logged
+	token?: string
 ): (() => void) => {
-	const socket = new WebSocket(pipelineLogsUrl(host, repo, pipeline, workflows));
+	const url = pipelineLogsUrl(host, repo, pipeline, workflows);
+	const socket = token ? new WebSocket(url, ["tangled.token", token]) : new WebSocket(url);
 	socket.binaryType = "arraybuffer";
 	let live = true;
 

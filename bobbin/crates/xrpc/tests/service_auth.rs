@@ -155,7 +155,7 @@ async fn a_token_minted_for_another_method_is_refused_on_every_route() {
         let (status, body) = call(app(&plc, &signer).await, route, &token).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED, "{route}: {body}");
         assert!(
-            body.contains("lxm") && body.contains(route),
+            body.contains("method binding") && body.contains(route),
             "{route}: {body}"
         );
         assert_eq!(resolutions(&plc).await, 0, "{route}: {body}");

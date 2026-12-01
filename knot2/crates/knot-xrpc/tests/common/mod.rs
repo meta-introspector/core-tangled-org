@@ -37,7 +37,7 @@ pub async fn serve_local_plc(world: &World) -> std::net::SocketAddr {
                 let endpoint = endpoint.clone();
                 async move {
                     let did = Did::new_owned(did).expect("the plc request path is a DID");
-                    let doc = did_doc(&did, &multikey, &endpoint, None);
+                    let doc = did_doc(&did, &multikey, Some(&endpoint), None, &[]);
                     let mut headers = axum::http::HeaderMap::new();
                     headers.insert(
                         axum::http::header::CONTENT_TYPE,
@@ -87,35 +87,41 @@ pub async fn serve_bob_pds(
     .await
 }
 
-pub fn pack_edge(world: &World) -> Router {
-    let resolver: Arc<dyn knot_pack::RepoResolver> = {
-        let index = Arc::clone(&world.state.index);
-        Arc::new(move |target: &knot_pack::RepoTarget| match target {
-            knot_pack::RepoTarget::Did(did) => {
-                knot_pack::RepoLookup::from_resolved(index.owner_of(did), |_| did.clone())
-            }
-            knot_pack::RepoTarget::OwnerPath(owner, path) => knot_pack::RepoLookup::from_resolved(
-                index.resolve_clone_path(owner, path),
-                |found| found,
-            ),
-        })
-    };
+pub fn git_router(world: &World) -> Router {
+    let resolver = knot_pack::index_resolver(Arc::clone(&world.state.index));
     let (write, advertisement) = knot_pack::edge_routes(knot_pack::EdgeConfig {
         receive: Some(knot_xrpc::receive_advertiser(Arc::clone(&world.state))),
+        authenticator: Some(knot_xrpc::read_authenticator(Arc::clone(&world.state))),
         ..knot_pack::EdgeConfig::serving(
-            world.layout.clone(),
+            knot_acl::Repos::new(world.layout.clone()),
             resolver,
             Arc::new(knot_runtime::SystemClock),
         )
     });
-    advertisement
-        .into_router()
-        .merge(write)
+    write
+        .merge(advertisement.into_router())
         .merge(world.router.clone())
+        .layer(axum::middleware::from_fn(tag_full_handshake))
 }
 
 pub async fn serve_pushes(world: &World) -> std::net::SocketAddr {
-    serve_router(pack_edge(world)).await
+    serve_router(git_router(world)).await
+}
+
+pub fn tag_early<B>(mut request: http::Request<B>) -> http::Request<B> {
+    request.extensions_mut().insert(knot_pack::EarlyData::Yes);
+    request
+}
+
+// tests have no tls edge so untagged requests count as full handshakes
+async fn tag_full_handshake(
+    mut request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    if request.extensions().get::<knot_pack::EarlyData>().is_none() {
+        request.extensions_mut().insert(knot_pack::EarlyData::No);
+    }
+    next.run(request).await
 }
 
 pub async fn http_push(
@@ -185,27 +191,25 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use axum::Router;
 use axum::body::{Body, Bytes, to_bytes};
 use base64::Engine;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use http::{HeaderMap, Request, StatusCode, header};
-use k256::ecdsa::signature::Signer;
-use k256::ecdsa::{Signature, SigningKey};
+use k256::ecdsa::SigningKey;
 use tower::ServiceExt;
 
 use knot_atproto::Atproto;
 use knot_cob::{ChangePayload, CobHome, CobStore, Evaluate};
 use knot_cobs::{
     BlocklistChange, BlocklistCob, CollaboratorsChange, CollaboratorsCob, Grant, MembersChange,
-    MembersCob, Policy, Registration, RegistryChange, Removal, RepoRegistryCob, register_repo,
-    set_repo_policy,
+    MembersCob, Policy, Registration, RegistryChange, Removal, RepoRegistryCob, Spindle,
+    register_repo, set_repo_policy, set_repo_spindle,
 };
 use knot_git::{Layout, Repo};
-use knot_index::Index;
+use knot_index::{Index, Resolved};
 use knot_runtime::{
     FakeHttp, HttpRequest, HttpResponse, ManualClock, NetworkError, OsEntropy, UnixMicros,
 };
 use knot_secrets::{MasterKey, SealedStore};
 use knot_types::{
-    AccountDid, ActorId, AtUri, ContributionPolicy, Did, DidRkey, KnotHostname, KnotId,
+    AccountDid, ActorId, AtUri, ContributionPolicy, Did, DidRkey, Indexers, KnotHostname, KnotId,
     KnotServiceUrl, Nsid, ObjectFormat, Oid, OwnerDid, RecordAddress, RecordCid, RecordCollection,
     RecordRkey, RepoDid, RepoName, RepoRkey, ServiceDid, UnixSeconds,
 };
@@ -237,6 +241,60 @@ fn owner_did() -> OwnerDid {
 
 pub fn nsid(name: &str) -> Nsid {
     Nsid::new_owned(name).expect("the xrpc method is an NSID")
+}
+
+pub fn declared(did: &str, lxm: &[&str]) -> knot_types::Indexer {
+    let lxm = lxm.iter().map(|method| nsid(method)).collect();
+    knot_types::Indexer::new(knot_types::ServiceDid::new(did).unwrap(), lxm).unwrap()
+}
+
+pub fn bobbin() -> AccountDid {
+    AccountDid::new("did:web:bobbin.example").unwrap()
+}
+
+pub fn stranger() -> AccountDid {
+    AccountDid::new("did:plc:urchin").unwrap()
+}
+
+pub fn squid() -> AccountDid {
+    AccountDid::new("did:plc:squid").unwrap()
+}
+
+pub fn kelp() -> AccountDid {
+    AccountDid::new("did:plc:kelp").unwrap()
+}
+
+pub fn fencer() -> AccountDid {
+    AccountDid::new("did:plc:fencer").unwrap()
+}
+
+pub fn ghost() -> RepoDid {
+    RepoDid::new("did:plc:ghostfixture").unwrap()
+}
+
+pub fn world_declaring(lxm: &[&str]) -> World {
+    let bobbin = declared(bobbin().as_str(), lxm);
+    World::declaring(Indexers::new(vec![bobbin]).unwrap())
+}
+
+pub fn bearer_headers(method: &Nsid, actor: &AccountDid, audience: &ServiceDid) -> HeaderMap {
+    bearer_headers_at(method, actor, audience, UnixSeconds::new(1_000))
+}
+
+pub fn bearer_headers_at(
+    method: &Nsid,
+    actor: &AccountDid,
+    audience: &ServiceDid,
+    now: UnixSeconds,
+) -> HeaderMap {
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        header::AUTHORIZATION,
+        format!("Bearer {}", service_jwt_at(method, actor, audience, now))
+            .parse()
+            .unwrap(),
+    );
+    headers
 }
 
 pub fn fixture_collection() -> RecordCollection {
@@ -408,17 +466,60 @@ pub fn fixture_record(created_at: UnixSeconds) -> knot_types::RecordBody {
 
 pub type Responder = Box<dyn Fn(&HttpRequest) -> Result<HttpResponse, NetworkError> + Send + Sync>;
 
+pub struct Sent {
+    pub url: url::Url,
+    pub authorization: Option<String>,
+    pub body: serde_json::Value,
+}
+
+type Published = std::collections::HashMap<Did, Vec<(String, String)>>;
+
+type WriteReplies = std::collections::VecDeque<(StatusCode, Option<&'static str>)>;
+
 pub struct World {
     _dir: tempfile::TempDir,
     // keeps the import runner's shutdown sender alive for as long as the world is
     _shutdown: tokio::sync::watch::Sender<bool>,
     pub layout: Layout,
     pub lfs_dir: std::path::PathBuf,
+    // the raw store so tests can seed and age objects without going through handlers
+    pub lfs: Arc<knot_lfs::DiskStore>,
     pub router: Router,
     pub state: Arc<XrpcState<FakeHttp<Responder>, Arc<ManualClock>>>,
     clock: Arc<ManualClock>,
     plc_pds: Arc<std::sync::Mutex<std::collections::HashMap<Did, KnotServiceUrl>>>,
     plc_knots: Arc<std::sync::Mutex<std::collections::HashMap<Did, String>>>,
+    services: Arc<std::sync::Mutex<Published>>,
+    down: Arc<std::sync::Mutex<BTreeSet<String>>>,
+    notify_tokens: Arc<std::sync::Mutex<std::collections::HashMap<String, String>>>,
+    write_replies: Arc<std::sync::Mutex<WriteReplies>>,
+    held: Arc<Held>,
+    sent: Arc<std::sync::Mutex<Vec<Sent>>>,
+    limits: LimitConfig,
+}
+
+#[derive(Default)]
+struct Held {
+    hosts: std::sync::Mutex<(BTreeSet<String>, usize)>,
+    changed: std::sync::Condvar,
+}
+
+// held posts park worker threads and hang tokio shutdown if a panic skips release
+pub struct HeldHost {
+    held: Arc<Held>,
+    host: String,
+}
+
+impl Drop for HeldHost {
+    fn drop(&mut self) {
+        let mut hosts = self
+            .held
+            .hosts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        hosts.0.remove(&self.host);
+        self.held.changed.notify_all();
+    }
 }
 
 struct WorldSetup {
@@ -428,6 +529,8 @@ struct WorldSetup {
     git_http: Option<Arc<dyn knot_runtime::HttpTransport>>,
     liar: Option<knot_xrpc::foster::LiarHydrant>,
     proxy_trust: knot_types::ProxyTrust,
+    indexers: Indexers,
+    warmed: bool,
 }
 
 impl Default for WorldSetup {
@@ -439,11 +542,88 @@ impl Default for WorldSetup {
             git_http: None,
             liar: None,
             proxy_trust: knot_types::ProxyTrust::default(),
+            indexers: Indexers::default(),
+            warmed: true,
         }
     }
 }
 
 impl World {
+    pub fn publish_service(&self, did: &Did, id: &str, endpoint: &str) {
+        self.services
+            .lock()
+            .unwrap()
+            .entry(did.clone())
+            .or_default()
+            .push((id.to_string(), endpoint.to_string()));
+    }
+
+    pub async fn register_notify(&self, did: &Did, host: &str) {
+        const REGISTER: &str = "org.tangled.space.registerNotify";
+        let token = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode([5; 32]);
+        self.notify_token(host, &token);
+        let actor = AccountDid::new(did.as_str()).unwrap();
+        let headers = bearer_headers_at(
+            &nsid(REGISTER),
+            &actor,
+            &knot_service_did(),
+            self.state.now(),
+        );
+        let body = serde_json::json!({"endpoint": format!("https://{host}"), "token": token});
+        let (status, answer) = post_raw(self, &format!("/xrpc/{REGISTER}"), headers, body).await;
+        assert_eq!(status, StatusCode::OK, "register {host}: {answer:?}");
+        let output: serde_json::Value = serde_json::from_slice(&answer).unwrap();
+        assert_eq!(output, serde_json::json!({"created": true}));
+        self.sent
+            .lock()
+            .unwrap()
+            .retain(|sent| sent.url.path() != "/xrpc/org.tangled.space.confirmNotify");
+    }
+
+    pub fn reply_to_writes(
+        &self,
+        replies: impl IntoIterator<Item = (StatusCode, Option<&'static str>)>,
+    ) {
+        self.write_replies.lock().unwrap().extend(replies);
+    }
+
+    pub fn notify_token(&self, host: &str, token: &str) {
+        self.notify_tokens
+            .lock()
+            .unwrap()
+            .insert(host.to_owned(), token.to_owned());
+    }
+
+    pub fn set_host_down(&self, host: &str, down: bool) {
+        let mut hosts = self.down.lock().unwrap();
+        if down {
+            hosts.insert(host.to_string());
+        } else {
+            hosts.remove(host);
+        }
+    }
+
+    pub fn hold_host(&self, host: &str) -> HeldHost {
+        self.held.hosts.lock().unwrap().0.insert(host.to_string());
+        HeldHost {
+            held: Arc::clone(&self.held),
+            host: host.to_string(),
+        }
+    }
+
+    pub async fn waiting_on_held(&self, count: usize) {
+        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            while self.held.hosts.lock().unwrap().1 < count {
+                tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+            }
+        })
+        .await
+        .expect("a post reaches the held host");
+    }
+
+    pub fn sent(&self) -> Vec<Sent> {
+        std::mem::take(&mut *self.sent.lock().unwrap())
+    }
     pub fn publish_plc_pds(&self, did: &Did, pds: &KnotServiceUrl) {
         self.plc_pds
             .lock()
@@ -456,6 +636,50 @@ impl World {
             .lock()
             .unwrap()
             .insert(Did::new_owned(did).unwrap(), knot.to_string());
+    }
+
+    pub async fn restarted(self) -> Self {
+        self.reboot(true).await
+    }
+
+    pub async fn restarted_while_warming(self) -> Self {
+        self.reboot(false).await
+    }
+
+    async fn reboot(self, warmed: bool) -> Self {
+        let stopped = tokio_util::sync::CancellationToken::new();
+        stopped.cancel();
+        knot_xrpc::notify::run_sweeper(Arc::clone(&self.state), stopped).await;
+        knot_xrpc::persist_leases(
+            &self.state.index,
+            &self.state.repos,
+            &self.state.knot_did,
+            self.state.now(),
+        );
+        let setup = WorldSetup {
+            admins: self.state.admins.clone(),
+            indexers: self.state.indexers.clone(),
+            warmed,
+            ..WorldSetup::default()
+        };
+        let now = knot_runtime::Clock::now_unix_micros(&*self.clock);
+        let services = self.services.lock().unwrap().clone();
+        let limits = self.limits;
+        let dir = {
+            let old = self;
+            let World { _dir, .. } = old;
+            _dir
+        };
+        let world = Self::assemble(
+            true,
+            ByteLimits::default(),
+            ObjectFormat::SHA1,
+            limits,
+            setup,
+            Some((dir, now)),
+        );
+        *world.services.lock().unwrap() = services;
+        world
     }
 
     pub fn advance(&self, delta: std::time::Duration) {
@@ -481,6 +705,15 @@ impl World {
 
     pub fn warming() -> Self {
         Self::build(false, ByteLimits::default(), ObjectFormat::SHA1)
+    }
+
+    pub fn warming_unmetered() -> Self {
+        Self::build_with_limits(
+            false,
+            ByteLimits::default(),
+            ObjectFormat::SHA1,
+            LimitConfig::unmetered(),
+        )
     }
 
     pub fn with_response_limit(response: ResponseLimit) -> Self {
@@ -512,6 +745,7 @@ impl World {
             ObjectFormat::SHA1,
             LimitConfig::default(),
             setup,
+            None,
         )
     }
 
@@ -524,6 +758,14 @@ impl World {
 
     pub fn fostering(secret: &str) -> Self {
         Self::tailored(WorldSetup {
+            legacy_admin_secret: knot_xrpc::legacy_admin::LegacyAdminSecret::new(secret).ok(),
+            ..WorldSetup::default()
+        })
+    }
+
+    pub fn fostering_administered_by(secret: &str, admin: AccountDid) -> Self {
+        Self::tailored(WorldSetup {
+            admins: BTreeSet::from([admin]),
             legacy_admin_secret: knot_xrpc::legacy_admin::LegacyAdminSecret::new(secret).ok(),
             ..WorldSetup::default()
         })
@@ -582,6 +824,45 @@ impl World {
         })
     }
 
+    pub fn declaring(indexers: Indexers) -> Self {
+        Self::tailored(WorldSetup {
+            indexers,
+            ..WorldSetup::default()
+        })
+    }
+
+    pub fn declaring_with_operator(indexers: Indexers) -> Self {
+        Self::tailored(WorldSetup {
+            admins: BTreeSet::from([fencer()]),
+            indexers,
+            ..WorldSetup::default()
+        })
+    }
+
+    pub fn declaring_administered(indexers: Indexers) -> Self {
+        Self::tailored(WorldSetup {
+            admins: BTreeSet::from([owner()]),
+            indexers,
+            ..WorldSetup::default()
+        })
+    }
+
+    // the pre-auth limiter would shed racing requests
+    pub fn declaring_unmetered(indexers: Indexers) -> Self {
+        Self::assemble(
+            true,
+            ByteLimits::default(),
+            ObjectFormat::SHA1,
+            LimitConfig::unmetered(),
+            WorldSetup {
+                admins: BTreeSet::from([owner()]),
+                indexers,
+                ..WorldSetup::default()
+            },
+            None,
+        )
+    }
+
     fn build(rebuilt: bool, byte_limits: ByteLimits, object_format: ObjectFormat) -> Self {
         Self::build_with_limits(rebuilt, byte_limits, object_format, LimitConfig::default())
     }
@@ -598,6 +879,7 @@ impl World {
             object_format,
             limits,
             WorldSetup::default(),
+            None,
         )
     }
 
@@ -607,6 +889,7 @@ impl World {
         object_format: ObjectFormat,
         limits: LimitConfig,
         setup: WorldSetup,
+        reuse: Option<(tempfile::TempDir, UnixMicros)>,
     ) -> Self {
         let WorldSetup {
             admins,
@@ -615,8 +898,12 @@ impl World {
             git_http,
             liar,
             proxy_trust,
+            indexers,
+            warmed,
         } = setup;
-        let dir = tempfile::tempdir().unwrap();
+        let restarting = reuse.is_some();
+        let (dir, started) =
+            reuse.unwrap_or_else(|| (tempfile::tempdir().unwrap(), UnixMicros::new(1_000_000_000)));
         let scan_path = dir.path().join("repos");
         std::fs::create_dir_all(&scan_path).unwrap();
         let knot = KnotId::new(format!("did:web:{KNOT_HOST}")).unwrap();
@@ -626,17 +913,110 @@ impl World {
             .unwrap();
         layout.bootstrap_meta(&knot).unwrap();
         let meta_path = layout.meta_path(&knot).unwrap();
-        let index = Arc::new(Index::new(meta_path.clone(), layout.clone()));
+        let (index, social) = Index::new(meta_path.clone(), layout.clone()).split_social();
+        let index = Arc::new(index);
         if rebuilt {
             index.rebuild().unwrap();
+        }
+        if restarting {
+            if warmed {
+                index.warm_collaborators();
+            }
+            let now = UnixSeconds::new((started.get() / 1_000_000) as i64);
+            knot_xrpc::load_leases(&index, &knot_acl::Repos::new(layout.clone()), &knot, now);
         }
 
         let plc_pds = Arc::new(std::sync::Mutex::new(std::collections::HashMap::new()));
         let plc_knots = Arc::new(std::sync::Mutex::new(std::collections::HashMap::new()));
         let pds_of = Arc::clone(&plc_pds);
         let knots_of = Arc::clone(&plc_knots);
+        let services = Arc::new(std::sync::Mutex::new(Published::new()));
+        let services_of = Arc::clone(&services);
+        let down = Arc::new(std::sync::Mutex::new(BTreeSet::new()));
+        let down_of = Arc::clone(&down);
+        let notify_tokens = Arc::new(std::sync::Mutex::new(std::collections::HashMap::<
+            String,
+            String,
+        >::new()));
+        let tokens = Arc::clone(&notify_tokens);
+        let held = Arc::new(Held::default());
+        let held_of = Arc::clone(&held);
+        let sent = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let sent_of = Arc::clone(&sent);
+        let write_replies = Arc::new(std::sync::Mutex::new(std::collections::VecDeque::<(
+            StatusCode,
+            Option<&'static str>,
+        )>::new()));
+        let replies = Arc::clone(&write_replies);
         let responder: Responder = Box::new(move |request| {
             let host = request.url.host_str().unwrap_or_default();
+            if request.method == http::Method::POST {
+                if down_of.lock().unwrap().contains(host) {
+                    return Err(NetworkError::Connect(format!("{host} is down")));
+                }
+                let mut hosts = held_of.hosts.lock().unwrap();
+                if hosts.0.contains(host) {
+                    hosts.1 += 1;
+                    while hosts.0.contains(host) {
+                        hosts = held_of.changed.wait(hosts).unwrap();
+                    }
+                }
+                drop(hosts);
+            }
+            if request.method == http::Method::POST
+                || request.url.path() == "/xrpc/com.atproto.repo.getRecord"
+            {
+                sent_of.lock().unwrap().push(Sent {
+                    url: request.url.clone(),
+                    authorization: request
+                        .headers
+                        .get(header::AUTHORIZATION)
+                        .and_then(|value| value.to_str().ok())
+                        .map(str::to_string),
+                    body: request
+                        .body
+                        .as_ref()
+                        .and_then(|body| serde_json::from_slice(body).ok())
+                        .unwrap_or_default(),
+                });
+            }
+            if request.url.path() == "/xrpc/org.tangled.space.notifyWrite"
+                && let Some((status, retry_after)) = replies.lock().unwrap().pop_front()
+            {
+                let mut headers = http::HeaderMap::new();
+                if let Some(retry_after) = retry_after {
+                    headers.insert(
+                        header::RETRY_AFTER,
+                        http::HeaderValue::from_static(retry_after),
+                    );
+                }
+                return Ok(HttpResponse {
+                    status,
+                    headers,
+                    body: bytes::Bytes::from_static(b"{}"),
+                });
+            }
+            if request.url.path() == "/xrpc/org.tangled.space.confirmNotify" {
+                let body: serde_json::Value =
+                    serde_json::from_slice(request.body.as_ref().unwrap()).unwrap();
+                let accepted = tokens
+                    .lock()
+                    .unwrap()
+                    .get(host)
+                    .is_some_and(|token| body["token"] == token.as_str());
+                let challenge = if accepted {
+                    body["challenge"].clone()
+                } else {
+                    serde_json::json!("the wrong challenge")
+                };
+                return Ok(HttpResponse {
+                    status: StatusCode::OK,
+                    headers: http::HeaderMap::new(),
+                    body: serde_json::to_vec(&serde_json::json!({"challenge": challenge}))
+                        .unwrap()
+                        .into(),
+                });
+            }
             let did = match host {
                 "plc.directory" => Some(request.url.path().trim_start_matches('/').to_string()),
                 host if request.url.path().ends_with("/.well-known/did.json") => {
@@ -650,13 +1030,21 @@ impl World {
                     let knot = knots_of.lock().unwrap().get(&did).cloned();
                     did_doc_at(
                         &did,
-                        &pds_of
+                        // did:web dids here are services and services have no pds
+                        pds_of
                             .lock()
                             .unwrap()
                             .get(&did)
                             .cloned()
-                            .unwrap_or_else(default_pds),
+                            .or_else(|| (!did.as_str().starts_with("did:web:")).then(default_pds))
+                            .as_ref(),
                         knot.as_deref(),
+                        &services_of
+                            .lock()
+                            .unwrap()
+                            .get(&did)
+                            .cloned()
+                            .unwrap_or_default(),
                     )
                 }
                 None => Bytes::new(),
@@ -667,7 +1055,7 @@ impl World {
                 body,
             })
         });
-        let clock = Arc::new(ManualClock::new(UnixMicros::new(1_000_000_000)));
+        let clock = Arc::new(ManualClock::new(started));
         let atproto = Arc::new(Atproto::new(
             FakeHttp::new(responder),
             Arc::clone(&clock),
@@ -686,20 +1074,20 @@ impl World {
         secrets.ensure(&knot).unwrap();
 
         let lfs_store = dir.path().join("lfs");
-        let lfs = {
+        let lfs_handle = {
             std::fs::create_dir_all(&lfs_store).unwrap();
-            knot_xrpc::LfsWeb::new(
-                knot_lfs::LfsHandle::open(
-                    knot_lfs::LfsStorePath::new(&lfs_store),
-                    knot_lfs::LfsSize::new(64 * 1024 * 1024),
-                    knot_lfs::FreeSpaceFloor::new(0),
-                )
-                .unwrap(),
-                8,
+            knot_lfs::LfsHandle::open(
+                knot_lfs::LfsStorePath::new(&lfs_store),
+                knot_lfs::LfsSize::new(64 * 1024 * 1024),
+                knot_lfs::FreeSpaceFloor::new(0),
             )
+            .unwrap()
         };
+        let raw_lfs = Arc::clone(&lfs_handle.store);
+        let lfs = knot_xrpc::LfsWeb::new(knot_acl::Lfs::new(lfs_handle), 8);
 
         let (imports, import_jobs) = knot_xrpc::imports::ImportQueue::channel();
+        let (notify, notices) = knot_xrpc::notify::NotifyQueue::channel();
         let shutdown = tokio::sync::watch::channel(false);
         let fostering = legacy_admin_secret.is_some();
         let firehose = Arc::new(knot_events::EventLog::new(
@@ -713,8 +1101,9 @@ impl World {
         let state = Arc::new(XrpcState {
             imports,
             handover_sessions: Arc::new(knot_xrpc::handover::HandoverSessions::default()),
-            layout: layout.clone(),
+            repos: knot_acl::Repos::new(layout.clone()),
             index,
+            social: knot_acl::Social::new(social),
             atproto,
             secrets,
             entropy: Arc::new(OsEntropy),
@@ -769,11 +1158,18 @@ impl World {
             firehose,
             rkeys: Default::default(),
             outbox,
+            indexers,
+            notify,
         });
         // the runner lives like it does in the server, so wakes from tests are processed
         tokio::spawn(knot_xrpc::imports::run(
             Arc::clone(&state),
             import_jobs,
+            shutdown.1.clone(),
+        ));
+        tokio::spawn(knot_xrpc::notify::run(
+            Arc::clone(&state),
+            notices,
             shutdown.1,
         ));
         let did_document = knot_atproto::knot_did_document(
@@ -802,30 +1198,232 @@ impl World {
             _shutdown: shutdown.0,
             layout,
             lfs_dir: lfs_store,
+            lfs: raw_lfs,
             router,
             state,
             clock,
             plc_pds,
             plc_knots,
+            services,
+            down,
+            notify_tokens,
+            write_replies,
+            held,
+            sent,
+            limits,
         }
     }
 
+    pub fn fixture_repo(&self, name: &str, visibility: knot_types::Visibility) -> RepoDid {
+        let did = RepoDid::new(format!("did:plc:{name}fixture")).unwrap();
+        self.layout.create(&did).unwrap();
+        self.register_as(
+            &did,
+            &RepoName::new(name).unwrap(),
+            &RepoRkey::new(name).unwrap(),
+            visibility,
+        );
+        self.state.index.ensure_collaborators(&did).unwrap();
+        did
+    }
+
+    // the records createRepo writes, minus the chain
+    pub fn list_indexers(&self, repo: &RepoDid, indexers: &Indexers) {
+        self.list_indexers_as(repo, indexers, &owner(), &[]);
+    }
+
+    pub fn list_indexers_as(
+        &self,
+        repo: &RepoDid,
+        indexers: &Indexers,
+        editor: &AccountDid,
+        blocked: &[knot_types::ServiceDid],
+    ) {
+        self.write_indexer_lists_as(repo, indexers, editor, blocked);
+        self.state.index.refresh_indexers(repo).unwrap();
+    }
+
+    pub fn write_indexer_lists_as(
+        &self,
+        repo: &RepoDid,
+        indexers: &Indexers,
+        editor: &AccountDid,
+        blocked: &[knot_types::ServiceDid],
+    ) {
+        use knot_cobs::{IndexerAllow, IndexerBlocks};
+        use knot_record::indexers::{
+            AllowRecord, BLOCKS_RKEY, BlocksRecord, allow_collection, allow_rkey, blocks_collection,
+        };
+
+        let at = UnixSeconds::new(1_000);
+        let blocks = BlocksRecord::new(blocked.to_vec(), at, owner())
+            .unwrap()
+            .body()
+            .unwrap();
+        self.open_social_record(
+            repo,
+            RecordAddress::new(blocks_collection(), RecordRkey::new(BLOCKS_RKEY).unwrap()),
+            blocks,
+            IndexerBlocks,
+            &owner(),
+            1,
+        );
+        for (number, indexer) in indexers.iter().enumerate() {
+            let body = AllowRecord::new(indexer, at, editor.clone())
+                .unwrap()
+                .body()
+                .unwrap();
+            let address =
+                RecordAddress::new(allow_collection(), allow_rkey(indexer.did()).unwrap());
+            self.open_social_record(repo, address, body, IndexerAllow, editor, number as u32 + 1);
+        }
+    }
+
+    // opens the manifest the way createRepo does, which lets a publish go through the real route
+    pub fn open_manifest(
+        &self,
+        repo: &RepoDid,
+        name: &str,
+        visibility: knot_types::Visibility,
+    ) -> String {
+        use knot_record::manifest::{
+            MANIFEST_RKEY, ManifestMeta, ManifestRecord, manifest_collection,
+        };
+
+        let meta = ManifestMeta {
+            visibility: Some(visibility),
+            ..ManifestMeta::default()
+        };
+        let body = ManifestRecord::new(
+            owner_did(),
+            RepoName::new(name).unwrap(),
+            meta,
+            UnixSeconds::new(1_000),
+            owner(),
+        )
+        .unwrap()
+        .body()
+        .unwrap();
+        let address = RecordAddress::new(
+            manifest_collection(),
+            RecordRkey::new(MANIFEST_RKEY).unwrap(),
+        );
+        let version = body.cid().to_string();
+        self.open_social_record(repo, address, body, knot_cobs::Manifest, &owner(), 1);
+        version
+    }
+
+    fn open_social_record<B: knot_cobs::SocialBody>(
+        &self,
+        repo: &RepoDid,
+        address: RecordAddress,
+        body: knot_types::RecordBody,
+        marker: B,
+        author: &AccountDid,
+        number: u32,
+    ) {
+        use knot_cobs::{Creation, SocialChange, SocialCob};
+        use knot_types::{Blocked, ContributionPermission, RepoRole, SubjectNumber};
+
+        let at = UnixSeconds::new(1_000);
+        let git = Repo::open(self.layout.repo_path(repo).unwrap()).unwrap();
+        let signer = self.state.secrets.signer(&self.state.knot_did).unwrap();
+        let change = SocialChange::Open {
+            creation: Creation {
+                address,
+                author: author.clone(),
+                number: SubjectNumber::new(number).unwrap(),
+                parent: None,
+                created_at: at,
+                produces: body.cid(),
+            },
+            body: marker,
+        };
+        let cx = knot_cob::WriteContext::new(
+            author,
+            repo,
+            ContributionPermission::new(
+                Blocked::No,
+                RepoRole::Owner,
+                knot_types::ContributionPolicy::Collaborators,
+            ),
+        );
+        let approved = knot_cob::Approved::signed_by(
+            &cx,
+            knot_cob::Materialized {
+                change,
+                record: knot_cob::Record::version(body),
+            },
+        )
+        .unwrap();
+        CobStore::new(&git)
+            .create_approved::<SocialCob<B>>(&CobHome::from(repo), &approved, &signer, at)
+            .unwrap();
+    }
+
+    pub fn list_default_indexers(&self, repo: &RepoDid) {
+        self.list_indexers(repo, &self.state.indexers.clone());
+    }
+
     pub fn register(&self, did: &RepoDid, name: &RepoName, rkey: &RepoRkey) {
+        self.register_as(did, name, rkey, knot_types::Visibility::default());
+    }
+
+    pub fn register_as(
+        &self,
+        did: &RepoDid,
+        name: &RepoName,
+        rkey: &RepoRkey,
+        visibility: knot_types::Visibility,
+    ) {
+        self.write_registration(did, name, rkey, visibility);
+        self.state.index.refresh_registry().unwrap();
+    }
+
+    pub fn register_for(
+        &self,
+        owner: &OwnerDid,
+        did: &RepoDid,
+        name: &RepoName,
+        visibility: knot_types::Visibility,
+    ) {
+        let rkey = RepoRkey::from_repo_name(name).unwrap();
+        self.write_registration_for(owner, did, name, &rkey, visibility);
+        self.state.index.refresh_registry().unwrap();
+    }
+
+    pub fn write_registration(
+        &self,
+        did: &RepoDid,
+        name: &RepoName,
+        rkey: &RepoRkey,
+        visibility: knot_types::Visibility,
+    ) {
+        self.write_registration_for(&owner_did(), did, name, rkey, visibility);
+    }
+
+    fn write_registration_for(
+        &self,
+        owner: &OwnerDid,
+        did: &RepoDid,
+        name: &RepoName,
+        rkey: &RepoRkey,
+        visibility: knot_types::Visibility,
+    ) {
         let meta = Repo::open(&self.state.meta_path).unwrap();
         let store = CobStore::new(&meta);
         let home = CobHome::from(&self.state.knot_did);
         let signer = self.state.secrets.signer(&self.state.knot_did).unwrap();
-        let registration = Registration {
-            owner: owner_did(),
-            rkey: rkey.clone(),
-            name: name.clone(),
-            repo: did.clone(),
-            created_at: UnixSeconds::new(1_000),
-            policy: self.state.contribution_policy,
-            fostered: false,
-
-            retired_at: None,
-        };
+        let registration = Registration::new(
+            owner.clone(),
+            rkey.clone(),
+            name.clone(),
+            did.clone(),
+            UnixSeconds::new(1_000),
+            self.state.contribution_policy,
+            visibility,
+            None,
+        );
         match store.list::<RepoRegistryCob>().unwrap().as_slice() {
             [] => {
                 store
@@ -850,6 +1448,29 @@ impl World {
             }
             many => panic!("{} registry objects", many.len()),
         }
+    }
+
+    pub fn make_public(&self, did: &RepoDid) {
+        let meta = Repo::open(&self.state.meta_path).unwrap();
+        let store = CobStore::new(&meta);
+        let home = CobHome::from(&self.state.knot_did);
+        let signer = self.state.secrets.signer(&self.state.knot_did).unwrap();
+        let objects = store.list::<RepoRegistryCob>().unwrap();
+        let [object] = objects.as_slice() else {
+            panic!("publishing needs exactly one registry object");
+        };
+        knot_cobs::publish_repo(
+            &store,
+            &home,
+            *object,
+            knot_cobs::Publish {
+                owner: owner_did(),
+                repo: did.clone(),
+            },
+            &signer,
+            UnixSeconds::new(1_000),
+        )
+        .unwrap();
         self.state.index.refresh_registry().unwrap();
     }
 
@@ -872,6 +1493,7 @@ impl World {
                     },
                     &signer,
                     UnixSeconds::new(1_000),
+                    None,
                 )
                 .unwrap();
             }
@@ -893,9 +1515,16 @@ impl World {
         );
     }
 
+    // like the knot's ban, it takes them off every repo's collaborators too
     pub fn ban(&self, subject: &AccountDid, at: UnixSeconds) {
         self.on_meta::<BlocklistCob>(BlocklistChange::Add(grant(subject, &owner(), at)), at);
         self.state.index.refresh_blocklist().unwrap();
+        for repo in self.state.index.hosted_repos() {
+            self.state.index.ensure_collaborators(&repo).unwrap();
+            if self.state.index.effective_collaborator(&repo, subject) == Resolved::Ready(true) {
+                self.remove_collaborator(&repo, subject, at);
+            }
+        }
     }
 
     pub fn add_collaborator(
@@ -961,7 +1590,8 @@ impl World {
                 .spawn(move || {
                     let git = Repo::open(&path).unwrap();
                     let signer = self.state.secrets.signer(&self.state.knot_did).unwrap();
-                    let mut emit = knot_xrpc::FirehoseEmit::new(&self.state.firehose, did, now);
+                    let feed = knot_xrpc::feed_of(&self.state, did);
+                    let mut emit = feed.emit(did, now);
                     let runtime = tokio::runtime::Builder::new_current_thread()
                         .enable_all()
                         .build()
@@ -973,7 +1603,7 @@ impl World {
                             std::slice::from_ref(&fixture_collection()),
                             &knot_record::chain::in_tree(records),
                             &signer,
-                            &mut emit,
+                            &mut *emit,
                             now,
                         ))
                         .unwrap();
@@ -1019,18 +1649,37 @@ fn actor_key() -> SigningKey {
     SigningKey::from_bytes(&[9u8; 32].into()).unwrap()
 }
 
+fn pds_service(pds: Option<&KnotServiceUrl>) -> Vec<serde_json::Value> {
+    pds.map(|pds| {
+        serde_json::json!({
+            "id": "#atproto_pds",
+            "type": "AtprotoPersonalDataServer",
+            "serviceEndpoint": pds.as_str()
+        })
+    })
+    .into_iter()
+    .collect()
+}
+
 fn did_doc(
     did: &Did,
     multikey: &ActorId,
-    endpoint: &KnotServiceUrl,
+    pds: Option<&KnotServiceUrl>,
     knot: Option<&str>,
+    extra: &[(String, String)],
 ) -> serde_json::Value {
-    let mut services = vec![serde_json::json!({"id": "#atproto_pds",
-        "type": "AtprotoPersonalDataServer", "serviceEndpoint": endpoint.as_str()})];
+    let mut services = pds_service(pds);
     if let Some(knot) = knot {
         services.push(serde_json::json!({"id": "#tangled_knot",
             "type": "TangledKnot", "serviceEndpoint": knot}));
     }
+    services.extend(extra.iter().map(|(id, endpoint)| {
+        let kind = match id.as_str() {
+            "#tangled_spindle" => "TangledSpindle",
+            _ => "TangledIndexer",
+        };
+        serde_json::json!({ "id": id, "type": kind, "serviceEndpoint": endpoint })
+    }));
     serde_json::json!({
         "id": did.as_str(),
         "alsoKnownAs": [],
@@ -1044,14 +1693,19 @@ fn did_doc(
     })
 }
 
-fn did_doc_at(did: &Did, endpoint: &KnotServiceUrl, knot: Option<&str>) -> Bytes {
+fn did_doc_at(
+    did: &Did,
+    pds: Option<&KnotServiceUrl>,
+    knot: Option<&str>,
+    extra: &[(String, String)],
+) -> Bytes {
     let sec1 = actor_key()
         .verifying_key()
         .to_encoded_point(true)
         .as_bytes()
         .to_vec();
     let multikey = ActorId::new(knot_types::crypto::multikey(0xe7, &sec1)).unwrap();
-    let doc = did_doc(did, &multikey, endpoint, knot);
+    let doc = did_doc(did, &multikey, pds, knot, extra);
     Bytes::from(serde_json::to_vec(&doc).unwrap())
 }
 
@@ -1066,23 +1720,26 @@ pub fn service_jwt(method: &Nsid, actor: &AccountDid) -> String {
 }
 
 pub fn service_jwt_for(method: &Nsid, actor: &AccountDid, audience: &ServiceDid) -> String {
+    service_jwt_at(method, actor, audience, UnixSeconds::new(1_000))
+}
+
+// the fixed tokens expire a second after the world starts so tests that move the clock need these
+pub fn service_jwt_at(
+    method: &Nsid,
+    actor: &AccountDid,
+    audience: &ServiceDid,
+    now: UnixSeconds,
+) -> String {
     let nonce = JTI.fetch_add(1, Ordering::SeqCst);
-    let header = URL_SAFE_NO_PAD.encode(br#"{"alg":"ES256K","typ":"JWT"}"#);
     let claims = serde_json::json!({
         "iss": actor.as_str(),
         "aud": audience.as_str(),
-        "exp": 1_001,
-        "iat": 999,
+        "exp": now.get() + 1,
+        "iat": now.get() - 1,
         "jti": format!("nonce-{nonce}"),
         "lxm": method.as_str(),
     });
-    let payload = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&claims).unwrap());
-    let signing_input = format!("{header}.{payload}");
-    let signature: Signature = actor_key().sign(signing_input.as_bytes());
-    format!(
-        "{signing_input}.{}",
-        URL_SAFE_NO_PAD.encode(signature.to_bytes())
-    )
+    service_jwt::sign(&actor_key(), "JWT", &claims)
 }
 
 async fn oneshot_json(world: &World, request: Request<Body>) -> (StatusCode, serde_json::Value) {
@@ -1126,8 +1783,9 @@ pub fn enable_chain(world: &World, did: &RepoDid) {
     let now = UnixSeconds::new(1_000);
     let git = Repo::open(world.layout.repo_path(did).unwrap()).unwrap();
     let signer = world.state.secrets.signer(&world.state.knot_did).unwrap();
-    let mut emit = knot_xrpc::FirehoseEmit::new(&world.state.firehose, did, now);
-    let chain = knot_record::chain::initialize(&git, did, &signer, &mut emit, now);
+    let feed = knot_xrpc::feed_of(&world.state, did);
+    let mut emit = feed.emit(did, now);
+    let chain = knot_record::chain::initialize(&git, did, &signer, &mut *emit, now);
     futures::executor::block_on(chain).unwrap();
     emit.finish().unwrap();
 }
@@ -1136,8 +1794,9 @@ pub fn repo_did_document(world: &World, did: &RepoDid) -> serde_json::Value {
     did_doc(
         &Did::new_owned(did.as_str()).unwrap(),
         &knot_multikey(world),
-        &world.state.knot_service_url,
+        Some(&world.state.knot_service_url),
         None,
+        &[],
     )
 }
 
@@ -1244,6 +1903,61 @@ fn init_args(object_format: ObjectFormat) -> Vec<&'static str> {
         true => vec!["init", "-q", "--object-format=sha256", "-b", "main"],
         false => vec!["init", "-q", "-b", "main"],
     }
+}
+
+pub fn committed_repo(
+    world: &World,
+    name: &str,
+    visibility: knot_types::Visibility,
+) -> (RepoDid, tempfile::TempDir, String) {
+    let did = world.fixture_repo(name, visibility);
+    let work = tempfile::tempdir().unwrap();
+    sh_git(work.path(), &["init", "-q", "-b", "main"]);
+    commit_file(
+        work.path(),
+        "README.md",
+        name.as_bytes(),
+        "first",
+        "2026-06-01T12:30:00+02:00",
+    );
+    let bare = world.layout.repo_path(&did).unwrap();
+    sh_git(work.path(), &["push", "-q", bare.to_str().unwrap(), "main"]);
+    sh_git(&bare, &["symbolic-ref", "HEAD", "refs/heads/main"]);
+    let head = sh_git(work.path(), &["rev-parse", "HEAD"])
+        .trim()
+        .to_string();
+    (did, work, head)
+}
+
+pub fn name_spindle(world: &World, repo: &RepoDid, spindle: Option<&AccountDid>) {
+    name_spindle_of(world, &owner(), repo, spindle)
+}
+
+pub fn name_spindle_of(
+    world: &World,
+    owner: &AccountDid,
+    repo: &RepoDid,
+    spindle: Option<&AccountDid>,
+) {
+    let meta = Repo::open(&world.state.meta_path).unwrap();
+    let store = CobStore::new(&meta);
+    let object = store.list::<RepoRegistryCob>().unwrap()[0];
+    let signer = world.state.secrets.signer(&world.state.knot_did).unwrap();
+    set_repo_spindle(
+        &store,
+        &CobHome::from(&world.state.knot_did),
+        object,
+        Spindle {
+            owner: OwnerDid::from(owner.clone()),
+            repo: repo.clone(),
+            spindle: spindle.map(|did| ServiceDid::new(did.as_str()).unwrap()),
+        },
+        &signer,
+        UnixSeconds::new(1_000),
+        None,
+    )
+    .unwrap();
+    world.state.index.refresh_registry().unwrap();
 }
 
 pub fn empty_repo(world: &World, name: &RepoName) -> (RepoDid, String, tempfile::TempDir) {
@@ -1356,6 +2070,14 @@ pub fn seeded_feature_branch(world: &World, name: &RepoName) -> (RepoDid, Oid, O
     (did, tip("main"), tip("feature"))
 }
 
+pub async fn oneshot(router: &Router, request: Request<Body>) -> (StatusCode, HeaderMap, Bytes) {
+    let response = router.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let headers = response.headers().clone();
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    (status, headers, body)
+}
+
 pub async fn get_with_headers(
     world: &World,
     path_and_query: &str,
@@ -1367,11 +2089,89 @@ pub async fn get_with_headers(
         .body(Body::empty())
         .unwrap();
     request.headers_mut().extend(headers);
-    let response = world.router.clone().oneshot(request).await.unwrap();
-    let status = response.status();
-    let response_headers = response.headers().clone();
-    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
-    (status, response_headers, body)
+    oneshot(&world.router, request).await
+}
+
+pub fn request(
+    method: &str,
+    uri: &str,
+    auth: Option<&str>,
+    content_type: Option<&str>,
+    body: impl Into<Body>,
+) -> Request<Body> {
+    let mut builder = Request::builder().method(method).uri(uri);
+    if let Some(auth) = auth {
+        builder = builder.header(header::AUTHORIZATION, auth);
+    }
+    if let Some(content_type) = content_type {
+        builder = builder.header(header::CONTENT_TYPE, content_type);
+    }
+    builder.body(body.into()).unwrap()
+}
+
+pub type Answer = (StatusCode, Vec<(String, String)>, String);
+
+pub const NO_DATE: &[&str] = &["date"];
+pub const NO_DATE_OR_LENGTH: &[&str] = &["date", "content-length"];
+
+// swaps blank out what mentions the repo, which lets a hidden repo's answer be compared
+// with a missing one
+pub fn answer_of(
+    status: StatusCode,
+    headers: &HeaderMap,
+    body: &[u8],
+    swaps: &[(&str, &str)],
+    skip: &[&str],
+) -> Answer {
+    let scrub = |text: &str| {
+        swaps
+            .iter()
+            .fold(text.to_string(), |text, (from, to)| text.replace(from, to))
+    };
+    let mut headers: Vec<(String, String)> = headers
+        .iter()
+        .filter(|(name, _)| !skip.contains(&name.as_str()))
+        .map(|(name, value)| {
+            let value = String::from_utf8_lossy(value.as_bytes());
+            (name.to_string(), scrub(&value))
+        })
+        .collect();
+    headers.sort();
+    let body = String::from_utf8(body.to_vec()).unwrap_or_else(|_| format!("<binary {body:02x?}>"));
+    (status, headers, scrub(&body))
+}
+
+pub async fn answer_from(
+    router: &Router,
+    request: Request<Body>,
+    swaps: &[(&str, &str)],
+    skip: &[&str],
+) -> Answer {
+    let (status, headers, body) = oneshot(router, request).await;
+    answer_of(status, &headers, &body, swaps, skip)
+}
+
+pub async fn get_answer(
+    world: &World,
+    path_and_query: &str,
+    headers: HeaderMap,
+    did: &RepoDid,
+    skip: &[&str],
+) -> Answer {
+    let (status, headers, body) = get_with_headers(world, path_and_query, headers).await;
+    answer_of(status, &headers, &body, &[(did.as_str(), "<repo>")], skip)
+}
+
+// the answer for the hidden repo has to be the one a missing repo gets, and it is handed back for further checks
+pub async fn asked_as_missing<T: PartialEq + std::fmt::Debug>(
+    hidden: &RepoDid,
+    ask: impl AsyncFn(&RepoDid) -> T,
+    what: &str,
+) -> T {
+    let private = ask(hidden).await;
+    let missing = ask(&ghost()).await;
+    assert_eq!(private, missing, "{what} vs a missing repo");
+    private
 }
 
 pub async fn get(world: &World, path_and_query: &str) -> (StatusCode, HeaderMap, Bytes) {

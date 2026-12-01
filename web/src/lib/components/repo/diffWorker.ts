@@ -19,6 +19,7 @@ export interface DiffStreamRequest {
 	body?: ReadableStream<Uint8Array>;
 	/** fallback for browsers that will not transfer a stream */
 	url?: string;
+	credentials?: RequestCredentials;
 }
 
 export interface DiffCancelRequest {
@@ -65,7 +66,7 @@ const streamPatch = async (request: DiffStreamRequest): Promise<void> => {
 		request.body ??
 		(await (async () => {
 			if (!request.url) throw new Error("patch stream has neither body nor url");
-			const response = await fetch(request.url);
+			const response = await fetch(request.url, { credentials: request.credentials });
 			if (!response.ok || !response.body) throw new Error(`patch ${response.status}`);
 			return response.body;
 		})());

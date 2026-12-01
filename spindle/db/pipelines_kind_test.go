@@ -40,7 +40,7 @@ func medianRareKindQuery(t *testing.T, d *DB) time.Duration {
 	var took []time.Duration
 	for range 9 {
 		start := time.Now()
-		records, _, total, err := d.QueryPipelines(context.Background(), "did:plc:history", nil, "", []string{"manual"}, 30)
+		records, _, total, err := d.QueryPipelines(context.Background(), "did:plc:history", nil, "", []string{"manual"}, 30, true)
 		took = append(took, time.Since(start))
 		if err != nil || len(records) != 0 || total != 0 {
 			t.Fatalf("query = %d records, total %d, %v, want none", len(records), total, err)

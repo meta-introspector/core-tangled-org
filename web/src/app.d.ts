@@ -3,7 +3,16 @@ import type { DiffFold } from "#lib/components/repo/diffFold.ts";
 
 declare global {
 	namespace App {
+		interface Error {
+			code?: "SpaceUpdating";
+		}
+
+		interface PageState {
+			spindleDeclarationError?: { repoDid: string; message: string };
+		}
+
 		interface PageData {
+			featurePreviews?: readonly string[];
 			// per-page og overrides; the repo layout merges these over its
 			// repo-level defaults and renders the one <Meta>
 			meta?: {
@@ -33,6 +42,10 @@ declare global {
 			};
 			diffStyle?: DiffStyle;
 			diffFold?: DiffFold;
+		}
+
+		interface Locals {
+			bobbinNoStore?: boolean;
 		}
 
 		interface Platform {

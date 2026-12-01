@@ -39,7 +39,7 @@
 	import type { Snippet } from "svelte";
 	import type { Attachment } from "svelte/attachments";
 	import type { Moderation } from "#lib/api/moderationLabels.ts";
-	import type { KnotOrigin } from "#lib/api/syntax.ts";
+	import type { Home } from "#lib/api/cob.ts";
 	import TriangleAlert from "$icon/triangle-alert";
 	import ModerationNotice from "#lib/components/moderation/ModerationNotice.svelte";
 	import {
@@ -74,7 +74,7 @@
 		reactions?: ReactionGroup[];
 		subjectUri: string;
 		subjectCid?: string;
-		knot?: KnotOrigin;
+		target: Home;
 		onreactionschange?: (next: ReactionGroup[]) => void;
 		editor?: Snippet;
 		actions?: Snippet;
@@ -96,7 +96,7 @@
 		reactions = [],
 		subjectUri,
 		subjectCid,
-		knot,
+		target,
 		onreactionschange,
 		editor,
 		actions
@@ -188,7 +188,7 @@
 					{reactions}
 					{subjectUri}
 					{subjectCid}
-					{knot}
+					{target}
 					onchange={onreactionschange}
 					class={classes.reactions()}
 				/>

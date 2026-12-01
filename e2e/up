@@ -78,6 +78,7 @@ if [ "$stack" = pc ]; then
 			esac
 		done
 		export TNGL_PROFILES
+		export TNGL_E2E="${TNGL_E2E:-1}"
 		# not -D, linux port forwarders and slirp die with the foreground process
 		# own session, so a caller killing its process group doesn't take the stack down
 		own_session() {

@@ -19,10 +19,22 @@ export const serviceAudience = (service: FixedService, did: Did): AtprotoAudienc
 	return `${did}#${serviceNames[service]}` as AtprotoAudience;
 };
 
+// held back from atproto-proxy and aud=* scopes because they read or change private notices
+export const privateNotificationMethods: ReadonlySet<string> = new Set([
+	"org.tangled.temp.notification.getUnreadCount",
+	"org.tangled.temp.notification.listNotifications",
+	"org.tangled.temp.notification.markAllRead",
+	"org.tangled.temp.notification.markEntityRead",
+	"org.tangled.temp.notification.updateSeen"
+]);
+
 export const rpcServices: Readonly<Partial<Record<string, FixedService>>> = {
 	"com.atproto.moderation.createReport": "moderation",
 	"com.bad-example.pocket.getPreferences": "pocket",
 	"com.bad-example.pocket.putPreferences": "pocket",
+	"com.bad-example.pocket.getRecord": "pocket",
+	"com.bad-example.pocket.putRecord": "pocket",
+	"com.bad-example.pocket.deleteRecord": "pocket",
 	"org.tangled.temp.account.addEmail": "deliberi",
 	"org.tangled.temp.account.deleteEmail": "deliberi",
 	"org.tangled.temp.account.dismissNewsletter": "deliberi",
@@ -37,6 +49,7 @@ export const rpcServices: Readonly<Partial<Record<string, FixedService>>> = {
 	"org.tangled.temp.notification.markEntityRead": "deliberi",
 	"org.tangled.temp.notification.updatePreferences": "deliberi",
 	"org.tangled.temp.notification.updateSeen": "deliberi",
+	"org.tangled.temp.migrator.createTask": "migrator",
 	"org.tangled.temp.migrator.describeSource": "migrator",
 	"org.tangled.temp.migrator.getTask": "migrator",
 	"org.tangled.temp.migrator.listTasks": "migrator",

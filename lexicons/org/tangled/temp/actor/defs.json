@@ -58,6 +58,20 @@
         }
       }
     },
+    "privateKnotsPref": {
+      "type": "object",
+      "description": "Knot hosts where the account can access a private repo. Hosts only, never repo names.",
+      "required": ["items"],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "ref",
+            "ref": "#savedService"
+          }
+        }
+      }
+    },
     "recentsPref": {
       "type": "object",
       "required": ["items"],

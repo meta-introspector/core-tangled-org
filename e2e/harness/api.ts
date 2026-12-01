@@ -11,6 +11,7 @@ import {
 	retry429,
 	selfUri,
 	stamp,
+	until,
 	xrpc,
 	type Written
 } from "./net";
@@ -69,6 +70,13 @@ export const serviceDo = async (
 		token: await tokenFor(who, aud, nsid),
 		json
 	});
+
+export const knotReadAs = (
+	who: Account,
+	repo: string,
+	nsid: string,
+	params: Record<string, string>
+) => serviceDo(who, config.knotUrl, repo, nsid, { params });
 
 export const spindleGet = (who: Account, nsid: string, params: Record<string, string>) =>
 	serviceDo(who, config.spindleUrl, config.spindleDid, nsid, { params });
@@ -246,61 +254,152 @@ export const accounts = {
 	}
 };
 
+const DECLARATION = "org.tangled.repo.declaration";
+
 // the knot answers ok for a repo it doesn't know, so a half-made one is safe to delete
 const deleteKnotRepo = (who: Account, repo: { did: string }) =>
 	serviceCall(who, config.knotDid, "org.tangled.repo.deleteRepo", { repo: repo.did });
 
-// the knot refuses to delete a repo while its declaration is still on the owner's pds, so that goes first
-const removeRepo = async (who: Account, repo: { did: string; name: string }) => {
-	await pdsCall(who, "com.atproto.repo.deleteRecord", {
-		collection: "org.tangled.repo.declaration",
-		rkey: repo.name
+const pocketDo = async (
+	who: Account,
+	method: "putRecord" | "deleteRecord",
+	name: string,
+	record?: Declaration
+) =>
+	serviceDo(who, config.bobbinUrl, config.pocketServiceDid, `com.bad-example.pocket.${method}`, {
+		json: { collection: DECLARATION, rkey: name.toLowerCase(), record }
 	});
+
+export const pocketRecord = (who: Account, collection: string, rkey: string) =>
+	serviceDo(who, config.bobbinUrl, config.pocketServiceDid, "com.bad-example.pocket.getRecord", {
+		params: { collection, rkey }
+	});
+
+// pocket can't resolve a new account's did doc for a moment
+const declareInPocket = (who: Account, name: string, record: Declaration) =>
+	until(`pocket should take the declaration of ${name}`, 15_000, async () => {
+		const reply = await pocketDo(who, "putRecord", name, record);
+		return [reply.status === 200, `it answered ${reply.status} ${JSON.stringify(reply.body)}`];
+	});
+
+// delete the pds declaration first because the knot returns 409 while it exists
+const removeRepo = async (who: Account, repo: { did: string; name: string; private?: true }) => {
+	if (!repo.private)
+		await pdsCall(who, "com.atproto.repo.deleteRecord", {
+			collection: DECLARATION,
+			rkey: repo.name
+		});
 	await deleteKnotRepo(who, repo);
+	if (repo.private) ok("pocket deleteRecord", await pocketDo(who, "deleteRecord", repo.name));
+};
+
+const createOnKnot = (
+	who: Account,
+	repoName: string,
+	createdAt: string,
+	options: RepoOptions & { private?: true }
+) =>
+	serviceCall(who, config.knotDid, "org.tangled.repo.createRepo", {
+		name: repoName,
+		createdAt,
+		...(options.spindle ? { spindle: options.spindle } : {}),
+		...(options.private ? { private: true } : {}),
+		...(options.forkOf
+			? { source: { $type: "org.tangled.repo.defs#sourceTangled", did: options.forkOf } }
+			: {}),
+		...(options.importFrom
+			? { source: { $type: "org.tangled.repo.defs#sourceExternal", uri: options.importFrom } }
+			: {})
+	});
+
+const rollingBack = (who: Account, repo: { did: string }) => async (cause: unknown) => {
+	await deleteKnotRepo(who, repo).catch(() => {});
+	throw cause;
 };
 
 export const repos = {
 	create: async (who: Account, repoName: string, options: RepoOptions = {}) => {
 		const createdAt = new Date().toISOString();
-		const made = await serviceCall(who, config.knotDid, "org.tangled.repo.createRepo", {
-			name: repoName,
-			createdAt,
-			...(options.spindle ? { spindle: options.spindle } : {}),
-			...(options.forkOf
-				? { source: { $type: "org.tangled.repo.defs#sourceTangled", did: options.forkOf } }
-				: {}),
-			...(options.importFrom
-				? {
-						source: {
-							$type: "org.tangled.repo.defs#sourceExternal",
-							uri: options.importFrom
-						}
-					}
-				: {})
-		});
+		const made = await createOnKnot(who, repoName, createdAt, options);
 		const declaration = await pdsCall(who, "com.atproto.repo.createRecord", {
-			collection: "org.tangled.repo.declaration",
+			collection: DECLARATION,
 			rkey: repoName,
 			record: {
-				$type: "org.tangled.repo.declaration",
+				$type: DECLARATION,
 				repo: made.did,
 				createdAt
 			} satisfies Declaration
-		}).catch(async (cause) => {
-			// the caller never gets this repo, so nothing else would remove the knot's half
-			await deleteKnotRepo(who, { did: made.did }).catch(() => {});
-			throw cause;
-		});
+		}).catch(rollingBack(who, made));
 		return {
 			did: made.did as Did,
 			name: repoName,
 			declaration: { uri: declaration.uri as string, cid: declaration.cid as string }
 		};
 	},
+	createPrivate: async (who: Account, repoName: string, options: RepoOptions = {}) => {
+		const createdAt = new Date().toISOString();
+		const made = await createOnKnot(who, repoName, createdAt, { ...options, private: true });
+		await declareInPocket(who, repoName, {
+			$type: DECLARATION,
+			repo: made.did,
+			createdAt
+		}).catch(rollingBack(who, made));
+		return { did: made.did as Did, name: repoName, private: true as const };
+	},
+	createUnclaimed: async (who: Account, repoName: string, options: RepoOptions = {}) => {
+		const made = await createOnKnot(who, repoName, new Date().toISOString(), {
+			...options,
+			private: true
+		});
+		return { did: made.did as Did, name: repoName, private: true as const };
+	},
+	declare: (who: Account, repo: { did: Did; name: string }) =>
+		declareInPocket(who, repo.name, {
+			$type: DECLARATION,
+			repo: repo.did,
+			createdAt: new Date().toISOString()
+		}),
+	declaration: (who: Account, name: string) => pocketRecord(who, DECLARATION, name.toLowerCase()),
 	remove: removeRepo
 };
 
 const TICKET = "org.tangled.track.ticket";
+const COLLABORATOR = "org.tangled.graph.collaborator";
+const BLOCKS = "org.tangled.space.indexer.blocks";
+export const indexers = {
+	block: async (who: Account, repo: string, blocked: string[]) => {
+		const current = ok(
+			"knot getRecord",
+			await knotReadAs(who, repo, "com.atproto.repo.getRecord", {
+				repo,
+				collection: BLOCKS,
+				rkey: "self"
+			})
+		);
+		return knotCall(who, repo, "com.atproto.repo.putRecord", {
+			collection: BLOCKS,
+			rkey: "self",
+			swapRecord: current.cid,
+			record: { $type: BLOCKS, indexers: blocked }
+		});
+	},
+	refreshLease: (who: Account, repo: string) =>
+		knotCall(who, repo, "org.tangled.space.refreshLease", {})
+};
+
+export const collaborators = {
+	add: (who: Account, repo: string, subject: Account) =>
+		knotCall(who, repo, "com.atproto.repo.createRecord", {
+			collection: COLLABORATOR,
+			rkey: subject.did,
+			record: { $type: COLLABORATOR, createdAt: new Date().toISOString() }
+		}),
+	remove: (who: Account, repo: string, subject: Account) =>
+		knotCall(who, repo, "com.atproto.repo.deleteRecord", {
+			collection: COLLABORATOR,
+			rkey: subject.did
+		})
+};
 
 // the sites worker keeps claims and site configs itself, behind service auth
 const sitesDo = async (
@@ -392,10 +491,15 @@ export const ticketRecord = (title: string, more: Partial<Ticket> = {}) =>
 	}) satisfies Ticket;
 
 export const tickets = {
-	open: async (who: Account, repo: string, title: string): Promise<Written> => {
+	open: async (
+		who: Account,
+		repo: string,
+		title: string,
+		more: Partial<Ticket> = {}
+	): Promise<Written> => {
 		const made = await knotCall(who, repo, "com.atproto.repo.createRecord", {
 			collection: TICKET,
-			record: ticketRecord(title)
+			record: ticketRecord(title, more)
 		});
 		return { uri: made.uri, cid: made.cid };
 	},

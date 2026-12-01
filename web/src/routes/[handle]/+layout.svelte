@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { hasPrivateRepos } from "#lib/featurePreviews.ts";
 	import { goto } from "$app/navigation";
 	import { isRedirect } from "@sveltejs/kit";
 	import { page } from "$app/state";
@@ -8,6 +9,7 @@
 	import type { ProfileRecord } from "#lib/api/records.ts";
 	import Error from "#lib/components/ui/Error.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
+	import RepoPublicationRecovery from "#lib/components/settings/RepoPublicationRecovery.svelte";
 	import ProfileShell from "#lib/components/profile/ProfileShell.svelte";
 	import Meta from "#lib/components/seo/Meta.svelte";
 	import { profileCard } from "#lib/seo/og.ts";
@@ -140,6 +142,13 @@
 					</div>
 				{/if}
 			{/snippet}
+			{#if hasPrivateRepos(data)}
+				<RepoPublicationRecovery
+					ownerDid={(await identity).did}
+					bobbinUrl={data.publicConfig.bobbinUrl}
+					delegationDid={data.publicConfig.delegationDid}
+				/>
+			{/if}
 			<ProfileShell
 				{identity}
 				{profile}

@@ -1,7 +1,6 @@
 use super::*;
 use axum::{body::Body, http::Request};
-use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use k256::ecdsa::{Signature, signature::Signer};
+use base64::Engine as _;
 use tower::ServiceExt;
 use wiremock::{
     Mock, MockServer, ResponseTemplate,
@@ -69,16 +68,29 @@ async fn setup_with_peers(peers: &[&MockServer]) -> (App, MockServer) {
 }
 
 fn token(app: &App, aud: &str, lxm: &str, exp: u64, key: Option<&SigningKey>) -> String {
-    let payload = json!({"iss": ACTOR, "aud": aud, "lxm": lxm, "iat": now(), "exp": exp, "jti": format!("test-{lxm}")});
-    let input = format!(
-        "{}.{}",
-        URL_SAFE_NO_PAD.encode(br#"{"alg":"ES256K","typ":"JWT"}"#),
-        URL_SAFE_NO_PAD.encode(serde_json::to_vec(&payload).unwrap())
-    );
-    let signature: Signature = key
-        .unwrap_or(&app.config.signing_key)
-        .sign(input.as_bytes());
-    format!("{input}.{}", URL_SAFE_NO_PAD.encode(signature.to_bytes()))
+    token_issued(app, aud, lxm, exp.saturating_sub(60).min(now()), exp, key)
+}
+
+fn token_issued(
+    app: &App,
+    aud: &str,
+    lxm: &str,
+    iat: u64,
+    exp: u64,
+    key: Option<&SigningKey>,
+) -> String {
+    let jti = format!("test-{lxm}-{iat}-{exp}");
+    let claims = service_jwt::Claims {
+        iss: ACTOR,
+        aud,
+        sub: None,
+        lxm: Some(lxm),
+        iat,
+        exp,
+        jti: Some(&jti),
+    };
+    let key = key.unwrap_or(&app.config.signing_key);
+    service_jwt::mint(key, &claims, &service_jwt::Bound::default())
 }
 
 const ROUTE: &str = "/xrpc/org.tangled.delegation.createAccount";
@@ -89,9 +101,14 @@ async fn request(app: App, token: Option<&str>) -> Response {
 }
 
 async fn request_at(route: &str, app: App, token: Option<&str>) -> Response {
+    let authorization = token.map(|token| format!("Bearer {token}"));
+    request_with(route, app, authorization.as_deref()).await
+}
+
+async fn request_with(route: &str, app: App, authorization: Option<&str>) -> Response {
     let mut request = Request::post(route).header("content-type", "application/json");
-    if let Some(token) = token {
-        request = request.header("authorization", format!("Bearer {token}"));
+    if let Some(authorization) = authorization {
+        request = request.header("authorization", authorization);
     }
     router(app)
         .oneshot(
@@ -138,7 +155,7 @@ async fn rejects_missing_wrong_audience_expired_wrong_method_and_bad_signature()
             now() + 60,
             None,
         )),
-        Some(token(&app, GATE, CREATE, now() - 1, None)),
+        Some(token(&app, GATE, CREATE, now() - 100, None)),
         Some(token(&app, GATE, RESOLVE, now() + 60, None)),
         Some(token(&app, GATE, CREATE, now() + 60, Some(&bad_key))),
     ];
@@ -186,6 +203,84 @@ async fn requires_an_email_not_the_did_fallback_and_rejects_replay() {
             .count(),
         1
     );
+}
+
+#[tokio::test]
+async fn the_resolver_token_is_the_gates_own_and_never_repeats() {
+    let (app, server) = setup().await;
+    email(&server, vec!["person@example.com"]).await;
+    assert!(app.gate.check(ACTOR).await.is_ok());
+    assert!(app.gate.check(ACTOR).await.is_ok());
+    let tokens: Vec<_> = server
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .filter(|r| r.method == "POST")
+        .map(|r| {
+            let header = r.headers.get("authorization").unwrap().to_str().unwrap();
+            service_jwt::Token::parse(header.strip_prefix("Bearer ").unwrap()).unwrap()
+        })
+        .collect();
+    assert_eq!(tokens.len(), 2);
+    let key = app
+        .config
+        .signing_key
+        .verifying_key()
+        .to_encoded_point(true);
+    let public = jacquard_common::service_auth::PublicKey::from_k256_bytes(key.as_bytes()).unwrap();
+    for token in &tokens {
+        token.verify(&public).unwrap();
+        let claims = token.unverified();
+        assert_eq!(token.header().typ, "JWT");
+        assert_eq!(claims.iss, GATE);
+        assert_eq!(claims.aud, "did:web:deliberi.example");
+        assert_eq!(claims.lxm.as_deref(), Some(RESOLVE));
+        assert_eq!(claims.exp - claims.iat, 60);
+    }
+    assert_ne!(tokens[0].unverified().jti, tokens[1].unverified().jti);
+    assert!(tokens[0].unverified().jti.is_some());
+}
+
+#[tokio::test]
+async fn a_token_is_refused_for_the_time_it_claims() {
+    let (app, server) = setup().await;
+    email(&server, vec![ACTOR]).await;
+    let (now, key) = (now(), None);
+    let refused = [
+        token_issued(&app, GATE, CREATE, now + 3_600, now + 3_660, key),
+        token_issued(&app, GATE, CREATE, now, now + 301, key),
+    ];
+    for jwt in refused {
+        let response = request(app.clone(), Some(&jwt)).await;
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+    let jwt = token_issued(&app, GATE, CREATE, now, now + 300, key);
+    let response = request(app, Some(&jwt)).await;
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn a_token_lives_on_for_the_skew_and_is_remembered_that_long() {
+    let (app, server) = setup().await;
+    email(&server, vec![ACTOR]).await;
+    let jwt = token_issued(&app, GATE, CREATE, now() - 90, now() - 30, None);
+    let response = request(app.clone(), Some(&jwt)).await;
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    let response = request(app.clone(), Some(&jwt)).await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    let jwt = token_issued(&app, GATE, CREATE, now() - 200, now() - 90, None);
+    let response = request(app, Some(&jwt)).await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn the_bearer_scheme_is_read_in_any_case() {
+    let (app, server) = setup().await;
+    email(&server, vec![ACTOR]).await;
+    let jwt = token(&app, GATE, CREATE, now() + 60, None);
+    let response = request_with(ROUTE, app, Some(&format!("bearer {jwt}"))).await;
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
 }
 
 #[tokio::test]
@@ -238,11 +333,19 @@ async fn upstream_client_errors_pass_through_and_server_errors_fail_closed() {
 #[tokio::test]
 async fn rejects_missing_nonce() {
     let (app, _) = setup().await;
-    let claims: ServiceAuthClaims = serde_json::from_value(json!({
-        "iss": ACTOR, "aud": GATE, "iat": now(), "exp": now() + 60, "lxm": CREATE, "jti": null
-    }))
-    .unwrap();
-    assert!(app.verify_claims(&claims).await.is_err());
+    let claims = service_jwt::Claims {
+        iss: ACTOR,
+        aud: GATE,
+        sub: None,
+        lxm: Some(CREATE),
+        iat: now(),
+        exp: now() + 60,
+        jti: None,
+    };
+    let key = &app.config.signing_key;
+    let token = service_jwt::mint(key, &claims, &service_jwt::Bound::default());
+    let token = service_jwt::Token::parse(&token).unwrap();
+    assert!(app.verify_claims(&token, None).await.is_err());
 }
 
 #[tokio::test]

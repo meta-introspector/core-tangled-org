@@ -4,6 +4,7 @@ import * as v from "@atcute/lexicons/validations";
 import { ClientResponseError, createBobbinClient } from "#lib/api/client.ts";
 import { fileResultSchema } from "#lib/api/lexicons/types/org/tangled/temp/search/searchCode.ts";
 import { searchCode } from "#lib/api/search.ts";
+import metadata from "#lib/oauth-client-metadata.ts";
 import type { Fetch } from "#lib/fetch.ts";
 
 const NSID = "org.tangled.temp.search.searchCode";
@@ -22,7 +23,11 @@ const makeAgent = (token = "jwt-1") => {
 	const handle = vi
 		.fn<(pathname: string, init: RequestInit) => Promise<Response>>()
 		.mockImplementation(() => Promise.resolve(jsonResponse({ token })));
-	return { agent: { handle, sub: "did:plc:tester" } as unknown as OAuthUserAgent, handle };
+	const session = { token: { scope: metadata.scope } };
+	return {
+		agent: { handle, sub: "did:plc:tester", session } as unknown as OAuthUserAgent,
+		handle
+	};
 };
 
 const mintedParams = (handle: Mock): URLSearchParams =>

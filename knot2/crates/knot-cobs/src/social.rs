@@ -47,6 +47,8 @@ pub enum Opening {
     Ownership,
     Triage,
     Collaboration,
+    // owner and collaborators add, only the owner changes or removes
+    Allowlist,
 }
 
 impl Opening {
@@ -59,7 +61,7 @@ impl Opening {
             Self::Ownership => Decision::allow_if(
                 permission.blocked() == Blocked::No && matches!(permission.role(), RepoRole::Owner),
             ),
-            Self::Triage | Self::Collaboration => Decision::allow_if(
+            Self::Triage | Self::Collaboration | Self::Allowlist => Decision::allow_if(
                 permission.blocked() == Blocked::No
                     && matches!(permission.role(), RepoRole::Owner | RepoRole::Collaborator),
             ),
@@ -72,7 +74,7 @@ impl Opening {
                 (own && permission.contributes().is_allowed())
                     || permission.moderates().is_allowed()
             }
-            Self::Ownership => Self::Ownership.decide(permission).is_allowed(),
+            Self::Ownership | Self::Allowlist => Self::Ownership.decide(permission).is_allowed(),
             Self::Collaboration => Self::Collaboration.decide(permission).is_allowed(),
             Self::Triage => false,
         }
@@ -84,7 +86,7 @@ impl Opening {
             Self::Reaction | Self::Moderation | Self::Triage => {
                 own || permission.moderates().is_allowed()
             }
-            Self::Ownership => Self::Ownership.decide(permission).is_allowed(),
+            Self::Ownership | Self::Allowlist => Self::Ownership.decide(permission).is_allowed(),
             Self::Collaboration => Self::Collaboration.decide(permission).is_allowed(),
         }
     }
@@ -95,6 +97,7 @@ pub trait SocialBody:
 {
     const COLLECTION: &'static str;
     const OPENING: Opening;
+    const RESERVES_ERASED_KEY: bool = true;
     fn from_stored(body: &RecordBody) -> Result<Self, String>;
 }
 
@@ -279,11 +282,13 @@ macro_rules! social_cob {
         cob = $cob:ident,
         collection = $collection:expr,
         opening = $opening:expr,
+        $(reserves_erased_key = $reserves_erased_key:expr,)?
         stored = $stored:path $(,)?
     ) => {
         impl $crate::SocialBody for $body {
             const COLLECTION: &'static str = $collection;
             const OPENING: $crate::Opening = $opening;
+            $(const RESERVES_ERASED_KEY: bool = $reserves_erased_key;)?
 
             fn from_stored(body: &knot_types::RecordBody) -> Result<Self, String> {
                 $stored(body)
@@ -1017,6 +1022,38 @@ mod tests {
             let permission = knot_types::ContributionPermission::new(blocked, role, policy);
             assert_eq!(opening.decide(permission), expected, "{why}");
         });
+    }
+
+    #[test]
+    fn an_allowlist_takes_a_collaborators_entry_but_only_the_owner_changes_it() {
+        let live = replayed(&[opened(2, 1)]);
+        let owner = permission(RepoRole::Owner, Blocked::No);
+        let collaborator = permission(RepoRole::Collaborator, Blocked::No);
+        assert!(Opening::Allowlist.decide(collaborator).is_allowed());
+        assert!(
+            !Opening::Allowlist
+                .decide(permission(RepoRole::Stranger, Blocked::No))
+                .is_allowed()
+        );
+        assert_eq!(
+            decide(
+                Opening::Allowlist,
+                &live,
+                2,
+                collaborator,
+                &edited(2, 1, 2, 2)
+            ),
+            Append::Deny,
+            "the collaborator who added an entry can't update it"
+        );
+        assert_eq!(
+            decide(Opening::Allowlist, &live, 1, owner, &edited(1, 1, 2, 2)),
+            Append::Allow
+        );
+        assert_eq!(
+            decide(Opening::Allowlist, &live, 2, collaborator, &erased(2, 1, 2)),
+            Append::Deny
+        );
     }
 
     #[test]

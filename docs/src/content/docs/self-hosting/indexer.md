@@ -24,6 +24,7 @@ Configure it with environment variables:
 | `BOBBIN_MIRROR_URL` | Your knotmirror. Without it, repository pages have no code. |
 | `BOBBIN_BIND` | Address to listen on. Defaults to `127.0.0.1:8090`. |
 | `BOBBIN_CORS_ORIGINS` | Origins of the web apps that call the index, for example `https://tangled.example.com`. |
+| `BOBBIN_VIEWER_ORIGINS` | Exact origins of your web app, comma separated. Pages on these origins can show a signed-in visitor their private repositories. |
 | `BOBBIN_TRUSTED_PROXIES` | IPs or CIDRs of your reverse proxy, so knots rate-limit per visitor. |
 
 Every other setting is optional. `bobbin config-template` prints all of them

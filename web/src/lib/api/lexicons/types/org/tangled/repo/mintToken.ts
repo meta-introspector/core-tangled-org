@@ -12,7 +12,7 @@ const _mainSchema = /*#__PURE__*/ v.procedure("org.tangled.repo.mintToken", {
        */
       aud: /*#__PURE__*/ v.didString(),
       /**
-       * Unix seconds. Must be in the future, and at most 60s after mint time.
+       * Unix seconds. Must be in the future; the knot caps it at 60s after mint time.
        */
       exp: /*#__PURE__*/ v.integer(),
       /**

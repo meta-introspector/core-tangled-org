@@ -9,6 +9,7 @@ export interface LogStreamTarget {
 	pipeline: string;
 	workflow: string;
 	settled: () => boolean;
+	token?: () => Promise<string | undefined>;
 }
 
 const RETRY_DELAYS = [1_000, 2_000, 4_000];
@@ -27,52 +28,73 @@ export class LogStream {
 	#retry: number | undefined;
 	#attempt = 0;
 	#dirty = false;
+	#destroyed = false;
 
 	constructor(target: LogStreamTarget) {
 		this.#target = target;
 	}
 
 	open(): void {
-		const { host, repo, pipeline, workflow, settled } = this.#target;
+		void this.#connect();
+	}
+
+	async #connect(): Promise<void> {
+		const { host, repo, pipeline, workflow, settled, token } = this.#target;
+		let offered: string | undefined;
+		try {
+			offered = await token?.();
+		} catch {
+			this.status = "dropped";
+			return;
+		}
+		if (this.#destroyed) return;
 		const resume = this.#applied;
 		let replayed = 0;
-		this.#close = subscribePipelineLogs(host, repo, pipeline, [workflow], {
-			onFrame: (frame) => {
-				if (frame.kind === "error") {
-					this.error = frame.message || frame.error;
+		this.#close = subscribePipelineLogs(
+			host,
+			repo,
+			pipeline,
+			[workflow],
+			{
+				onFrame: (frame) => {
+					if (frame.kind === "error") {
+						this.error = frame.message || frame.error;
+						if (this.status === "connecting") this.status = "streaming";
+						return;
+					}
+					// ignore frames for other workflows
+					const name =
+						frame.kind === "control" ? frame.control.workflow : frame.data.workflow;
+					if (name !== workflow) return;
+					replayed += 1;
+					if (replayed < resume) return;
 					if (this.status === "connecting") this.status = "streaming";
-					return;
+					if (replayed === resume) return;
+					this.#applied += 1;
+					this.#attempt = 0;
+					this.#dirty = this.#accumulator.push(frame) || this.#dirty;
+					this.#schedule();
+				},
+				onClose: (code) => {
+					this.#close = null;
+					this.#render();
+					if (code === 1000 || this.error !== null || settled()) {
+						this.status = "done";
+						return;
+					}
+					if (this.#attempt >= RETRY_DELAYS.length) {
+						this.status = "dropped";
+						return;
+					}
+					this.#reconnect();
 				}
-				// ignore frames for other workflows
-				const name =
-					frame.kind === "control" ? frame.control.workflow : frame.data.workflow;
-				if (name !== workflow) return;
-				replayed += 1;
-				if (replayed < resume) return;
-				if (this.status === "connecting") this.status = "streaming";
-				if (replayed === resume) return;
-				this.#applied += 1;
-				this.#attempt = 0;
-				this.#dirty = this.#accumulator.push(frame) || this.#dirty;
-				this.#schedule();
 			},
-			onClose: (code) => {
-				this.#close = null;
-				this.#render();
-				if (code === 1000 || this.error !== null || settled()) {
-					this.status = "done";
-					return;
-				}
-				if (this.#attempt >= RETRY_DELAYS.length) {
-					this.status = "dropped";
-					return;
-				}
-				this.#reconnect();
-			}
-		});
+			offered
+		);
 	}
 
 	destroy(): void {
+		this.#destroyed = true;
 		this.#close?.();
 		this.#close = null;
 		clearTimeout(this.#retry);

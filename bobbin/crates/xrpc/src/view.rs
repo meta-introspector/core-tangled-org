@@ -1,4 +1,4 @@
-use bobbin_edge_index::{EdgeStore, TicketStateKind};
+use bobbin_edge_index::TicketStateKind;
 use bobbin_types::{
     edges::{REPO_SOURCE_EDGE_KIND, TICKET_ISSUE_KIND, TICKET_PULL_KIND},
     ids::{EdgeKey, SubjectRef, nsid_static},
@@ -23,7 +23,7 @@ use jacquard_common::{
 };
 use tracing::error;
 
-use crate::{AppState, XrpcError, fetch};
+use crate::{AppState, Edges, XrpcError, fetch};
 
 pub(crate) async fn build_profile_basic(
     state: &AppState,
@@ -75,7 +75,7 @@ pub(crate) async fn build_profile_detailed(
         .build()
 }
 
-fn build_actor_viewer_state(edges: &EdgeStore, viewer: &Did, subject: &Did) -> actor::ViewerState {
+fn build_actor_viewer_state(edges: &Edges, viewer: &Did, subject: &Did) -> actor::ViewerState {
     let following = edges.viewer_source(
         &EdgeKey::new(
             nsid_static(FollowRecord::NSID),
@@ -110,11 +110,10 @@ pub(crate) fn refs_uri(repo_did: &Did) -> AtUri<DefaultStr> {
 pub(crate) async fn build_repo_view_basic(
     state: &AppState,
     viewer: Option<&Did>,
-    verified: Option<&Did>,
     did: &Did,
 ) -> Result<repo::RepoViewBasic, XrpcError> {
     let (_, repo) =
-        fetch::<ManifestRecord, Manifest<DefaultStr>>(state, verified, &manifest_uri(did)).await?;
+        fetch::<ManifestRecord, Manifest<DefaultStr>>(state, &manifest_uri(did)).await?;
     build_repo_view_basic_from_record(state, viewer, &repo, did.clone()).await
 }
 
@@ -129,10 +128,12 @@ pub(crate) async fn build_repo_view_basic_from_record(
     let subject = SubjectRef::Did(repo_did.clone());
     let star_key = EdgeKey::new(nsid_static(StarRecord::NSID), subject.clone());
     let star_count = state.edges.count(&star_key) as i64;
+    let private_forks = crate::private_forks_of(state, &subject).len() as i64;
     let fork_count = state.edges.count(&EdgeKey::new(
         nsid_static(REPO_SOURCE_EDGE_KIND),
         subject.clone(),
-    )) as i64;
+    )) as i64
+        + private_forks;
     let open_count = |kind| {
         state
             .edges
@@ -153,6 +154,9 @@ pub(crate) async fn build_repo_view_basic_from_record(
         .languages
         .primary(&repo_did)
         .map(|language| language.name);
+    let verified = state.edges.viewer();
+    let private = state.private.permits(&repo_did, verified.as_ref());
+    let syncing = state.private.syncing(&repo_did, verified.as_ref());
     Ok(repo::RepoViewBasic::new()
         .did(repo_did)
         .owner(owner)
@@ -164,6 +168,8 @@ pub(crate) async fn build_repo_view_basic_from_record(
         .open_issue_count(open_issue_count)
         .open_pull_count(open_pull_count)
         .maybe_primary_language(primary_language)
+        .maybe_private(private.then_some(true))
+        .maybe_syncing(syncing.then_some(true))
         .viewer(viewer)
         .build())
 }

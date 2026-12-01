@@ -105,7 +105,10 @@ type ResolveCell = Arc<OnceCell<Result<MiniDoc, IdentityResolveError>>>;
 
 #[derive(Clone)]
 enum IdentityState {
-    Cached(Arc<MiniDoc>),
+    Cached {
+        doc: Arc<MiniDoc>,
+        resolved: bool,
+    },
     Inactive {
         handle: Option<Handle<DefaultStr>>,
     },
@@ -118,14 +121,24 @@ enum IdentityState {
 impl IdentityState {
     fn doc(&self) -> Option<&MiniDoc> {
         match self {
-            Self::Cached(doc) => Some(doc.as_ref()),
+            Self::Cached { doc, .. } => Some(doc.as_ref()),
             Self::Inactive { .. } | Self::Revalidating { .. } => None,
+        }
+    }
+
+    fn resolved_doc(&self) -> Option<&MiniDoc> {
+        match self {
+            Self::Cached {
+                doc,
+                resolved: true,
+            } => Some(doc.as_ref()),
+            _ => None,
         }
     }
 
     fn handle(&self) -> Option<&Handle<DefaultStr>> {
         match self {
-            Self::Cached(doc) => Some(&doc.handle),
+            Self::Cached { doc, .. } => Some(&doc.handle),
             Self::Inactive { handle } | Self::Revalidating { handle, .. } => handle.as_ref(),
         }
     }
@@ -176,7 +189,7 @@ struct IdentityResolverStats {
 
 #[derive(Clone)]
 struct KnotEntry {
-    knot: Option<String>,
+    identity: crate::hydrant::KnotIdentity,
     expires: Option<Instant>,
 }
 
@@ -262,7 +275,7 @@ impl IdentityResolver {
     pub fn warm(&self, did: &Did<DefaultStr>) {
         if !matches!(
             self.by_did.get_sync(did).as_deref(),
-            Some(IdentityState::Cached(_))
+            Some(IdentityState::Cached { .. })
         ) {
             self.enqueue(did);
         }
@@ -282,6 +295,20 @@ impl IdentityResolver {
         &self,
         did: &Did<DefaultStr>,
     ) -> Result<Option<String>, HydrantError> {
+        Ok(self
+            .knot_identity(did)
+            .await?
+            .and_then(|identity| identity.host))
+    }
+
+    pub async fn is_repo_did(&self, did: &Did<DefaultStr>) -> Option<bool> {
+        Some(self.knot_identity(did).await.ok()??.is_repo)
+    }
+
+    async fn knot_identity(
+        &self,
+        did: &Did<DefaultStr>,
+    ) -> Result<Option<crate::hydrant::KnotIdentity>, HydrantError> {
         let now = self.clock.as_ref().map(|clock| clock.now_instant());
         let cached = self.knots.read_sync(did, |_, entry| entry.clone());
         if let Some(entry) = cached
@@ -290,24 +317,24 @@ impl IdentityResolver {
                 .zip(now)
                 .is_none_or(|(expires, now)| now < expires)
         {
-            return Ok(entry.knot);
+            return Ok(Some(entry.identity));
         }
         let Some(hydrant) = &self.hydrant else {
             return Ok(None);
         };
-        let knot = hydrant
-            .repo_knot(did)
+        let identity = hydrant
+            .knot_identity(did)
             .await
             .inspect_err(|error| debug!(did = did.as_str(), %error, "knot lookup failed"))?;
         let expires = now.map(|now| now + KNOT_TTL);
         self.knots.upsert_sync(
             did.clone(),
             KnotEntry {
-                knot: knot.clone(),
+                identity: identity.clone(),
                 expires,
             },
         );
-        Ok(knot)
+        Ok(Some(identity))
     }
 
     fn enqueue(&self, did: &Did<DefaultStr>) {
@@ -431,13 +458,13 @@ impl IdentityResolver {
             match state {
                 Some(IdentityState::Inactive { .. }) => true,
                 Some(IdentityState::Revalidating { .. }) => true,
-                Some(IdentityState::Cached(doc)) => {
+                Some(IdentityState::Cached { doc, .. }) => {
                     let incomplete = doc.pds.is_none();
-                    self.observe_doc_locked(observed);
+                    self.cache_doc_locked(observed, false);
                     incomplete
                 }
                 None => {
-                    self.observe_doc_locked(observed);
+                    self.cache_doc_locked(observed, false);
                     false
                 }
             }
@@ -447,24 +474,36 @@ impl IdentityResolver {
         }
     }
 
-    fn observe_doc_locked(&self, doc: MiniDoc) {
+    fn cache_doc_locked(&self, doc: MiniDoc, mut resolved: bool) {
         let (did, handle) = (doc.did.clone(), doc.handle.clone());
         let mut previous_handle = None;
         match self.by_did.entry_sync(did.clone()) {
             MapEntry::Occupied(mut occupied) => {
                 previous_handle = occupied.get().handle().cloned();
-                let merged = match occupied.get().doc() {
-                    Some(previous) => MiniDoc {
-                        pds: doc.pds.or_else(|| previous.pds.clone()),
-                        signing_key: doc.signing_key.or_else(|| previous.signing_key.clone()),
-                        ..doc
-                    },
-                    None => doc,
+                let doc = match occupied.get() {
+                    IdentityState::Cached {
+                        doc: previous,
+                        resolved: was_resolved,
+                    } => {
+                        resolved |= *was_resolved;
+                        MiniDoc {
+                            pds: doc.pds.or_else(|| previous.pds.clone()),
+                            signing_key: doc.signing_key.or_else(|| previous.signing_key.clone()),
+                            ..doc
+                        }
+                    }
+                    _ => doc,
                 };
-                occupied.insert(IdentityState::Cached(Arc::new(merged)));
+                occupied.insert(IdentityState::Cached {
+                    doc: Arc::new(doc),
+                    resolved,
+                });
             }
             MapEntry::Vacant(vacant) => {
-                vacant.insert_entry(IdentityState::Cached(Arc::new(doc)));
+                vacant.insert_entry(IdentityState::Cached {
+                    doc: Arc::new(doc),
+                    resolved,
+                });
             }
         }
         self.remove_by_handle_if_owned(&did, previous_handle.as_ref());
@@ -522,6 +561,10 @@ impl IdentityResolver {
     }
 
     fn insert_by_handle(&self, did: Did<DefaultStr>, handle: Handle<DefaultStr>) {
+        // every did without a handle shares handle.invalid, which can't point back to one
+        if handle.as_str() == "handle.invalid" {
+            return;
+        }
         if let Some(displaced_did) = self
             .by_handle
             .upsert_sync(handle.clone(), did.clone())
@@ -548,12 +591,13 @@ impl IdentityResolver {
     fn cached(
         &self,
         identifier: &AtIdentifier<DefaultStr>,
+        select_doc: fn(&IdentityState) -> Option<&MiniDoc>,
     ) -> Result<Option<MiniDoc>, IdentityResolveError> {
         match identifier {
             AtIdentifier::Did(did) => Ok(self
                 .by_did
                 .get_sync(did)
-                .and_then(|state| state.get().doc().cloned())),
+                .and_then(|state| select_doc(state.get()).cloned())),
             AtIdentifier::Handle(handle) => {
                 let Some(did) = self
                     .by_handle
@@ -564,10 +608,7 @@ impl IdentityResolver {
                 };
                 let state = self.by_did.get_sync(&did).map(|state| state.get().clone());
                 match state.as_ref() {
-                    Some(IdentityState::Cached(doc)) if doc.handle == *handle => {
-                        Ok(Some(doc.as_ref().clone()))
-                    }
-                    Some(state) if state.handle() == Some(handle) => Ok(None),
+                    Some(state) if state.handle() == Some(handle) => Ok(select_doc(state).cloned()),
                     _ => {
                         self.remove_by_handle_if_owned(&did, Some(handle));
                         Ok(None)
@@ -580,8 +621,9 @@ impl IdentityResolver {
     fn get_cached(
         &self,
         identifier: &AtIdentifier<DefaultStr>,
+        select_doc: fn(&IdentityState) -> Option<&MiniDoc>,
     ) -> Result<Option<MiniDoc>, IdentityResolveError> {
-        let result = self.cached(identifier);
+        let result = self.cached(identifier, select_doc);
         match &result {
             Ok(Some(_)) | Err(_) => self.stats.hits.fetch_add(1, Ordering::Relaxed),
             Ok(None) => self.stats.misses.fetch_add(1, Ordering::Relaxed),
@@ -613,7 +655,7 @@ impl IdentityResolver {
 
     /// reads the cache without waiting, a miss queues a background warm
     pub fn get_by_did(&self, did: &Did<DefaultStr>) -> Result<MiniDoc, IdentityResolveError> {
-        match self.get_cached(&AtIdentifier::Did(did.clone()))? {
+        match self.get_cached(&AtIdentifier::Did(did.clone()), IdentityState::doc)? {
             Some(doc) => Ok(doc),
             None => {
                 self.warm(did);
@@ -627,7 +669,7 @@ impl IdentityResolver {
         &self,
         identifier: &AtIdentifier<DefaultStr>,
     ) -> Result<MiniDoc, IdentityResolveError> {
-        if let Some(doc) = self.get_cached(identifier)? {
+        if let Some(doc) = self.get_cached(identifier, IdentityState::resolved_doc)? {
             return Ok(doc);
         }
         match identifier {
@@ -741,11 +783,14 @@ impl IdentityResolver {
                 .map(|state| state.get().clone());
             match state {
                 Some(IdentityState::Inactive { .. } | IdentityState::Revalidating { .. }) => {}
-                Some(IdentityState::Cached(current)) if !overwrite_cached => {
-                    return Ok(current.as_ref().clone());
+                Some(IdentityState::Cached {
+                    doc,
+                    resolved: true,
+                }) if !overwrite_cached => {
+                    return Ok(doc.as_ref().clone());
                 }
-                Some(IdentityState::Cached(_)) | None => {
-                    self.observe_doc_locked(doc.clone());
+                Some(IdentityState::Cached { .. }) | None => {
+                    self.cache_doc_locked(doc.clone(), true);
                     return Ok(doc);
                 }
             }
@@ -760,7 +805,7 @@ impl IdentityResolver {
             .expect("identity mutation mutex poisoned");
         match self.by_did.entry_sync(did.clone()) {
             MapEntry::Occupied(mut occupied) => match occupied.get() {
-                IdentityState::Cached(doc) => Revalidation::Cached(doc.as_ref().clone()),
+                IdentityState::Cached { doc, .. } => Revalidation::Cached(doc.as_ref().clone()),
                 IdentityState::Inactive { .. } if self.cooling_down(did) => {
                     Revalidation::Suppressed
                 }
@@ -815,7 +860,7 @@ impl IdentityResolver {
             Some(IdentityState::Revalidating { handle, cell }) if Arc::ptr_eq(&cell, owner) => {
                 handle
             }
-            Some(IdentityState::Cached(doc)) => return Ok(doc.as_ref().clone()),
+            Some(IdentityState::Cached { doc, .. }) => return Ok(doc.as_ref().clone()),
             Some(IdentityState::Inactive { .. } | IdentityState::Revalidating { .. }) | None => {
                 return Err(IdentityResolveError::NotFound);
             }
@@ -833,7 +878,7 @@ impl IdentityResolver {
             }
             Ok(doc) => {
                 self.cooldown.remove_sync(did);
-                self.observe_doc_locked(doc.clone());
+                self.cache_doc_locked(doc.clone(), true);
                 Ok(doc)
             }
             Err(error) => {
@@ -855,6 +900,8 @@ mod tests {
     use url::Url;
     use wiremock::matchers::{method, path, query_param};
     use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    const SIGNING_KEY: &str = "zQ3shSiLsnqpyQ4SfDTT1D8qzFEoeYT8rSDXW6o8pVY7VcRBJ";
 
     fn hasher() -> RuntimeHasher {
         RuntimeHasher::from_seeds(1, 2, 3, 4)
@@ -884,7 +931,7 @@ mod tests {
 
         assert!(
             resolver
-                .cached(&AtIdentifier::Handle(handle("ptr.pet")))
+                .cached(&AtIdentifier::Handle(handle("ptr.pet")), IdentityState::doc)
                 .unwrap()
                 .is_none()
         );
@@ -903,10 +950,30 @@ mod tests {
         resolver.observe(first, handle("first.example.com"));
 
         let cached = resolver
-            .cached(&AtIdentifier::Handle(shared))
+            .cached(&AtIdentifier::Handle(shared), IdentityState::doc)
             .unwrap()
             .unwrap();
         assert_eq!(cached.did, second);
+    }
+
+    #[test]
+    fn dids_without_a_handle_dont_evict_each_other() {
+        let resolver = resolver();
+        let (repo, account) = (did("did:plc:reef"), did("did:plc:gone"));
+        resolver.observe(repo.clone(), handle("handle.invalid"));
+        resolver.observe(account.clone(), handle("handle.invalid"));
+
+        assert_eq!(resolver.get_by_did(&repo).unwrap().did, repo);
+        assert_eq!(resolver.get_by_did(&account).unwrap().did, account);
+        assert!(
+            resolver
+                .cached(
+                    &AtIdentifier::Handle(handle("handle.invalid")),
+                    IdentityState::doc
+                )
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[test]
@@ -921,7 +988,7 @@ mod tests {
 
         assert!(
             resolver
-                .cached(&AtIdentifier::Handle(stale.clone()))
+                .cached(&AtIdentifier::Handle(stale.clone()), IdentityState::doc)
                 .unwrap()
                 .is_none()
         );
@@ -931,16 +998,15 @@ mod tests {
     // the codec mapping is ours, a wrong code re-encodes to a different key
     #[test]
     fn signing_key_survives_a_json_round_trip() {
-        let encoded = "zQ3shSiLsnqpyQ4SfDTT1D8qzFEoeYT8rSDXW6o8pVY7VcRBJ";
         let doc = MiniDoc {
             did: did("did:plc:dawn"),
             handle: handle("ptr.pet"),
             pds: Some(Url::parse("https://gaze.systems/").unwrap()),
-            signing_key: Some(PublicKey::decode_owned(encoded).unwrap()),
+            signing_key: Some(PublicKey::decode_owned(SIGNING_KEY).unwrap()),
         };
 
         let json = serde_json::to_value(&doc).unwrap();
-        assert_eq!(json["signing_key"], serde_json::json!(encoded));
+        assert_eq!(json["signing_key"], serde_json::json!(SIGNING_KEY));
         assert_eq!(json["pds"], serde_json::json!("https://gaze.systems/"));
         assert_eq!(serde_json::from_value::<MiniDoc>(json).unwrap(), doc);
     }
@@ -968,7 +1034,7 @@ mod tests {
         resolver.observe(identity.clone(), handle.clone());
 
         let found = resolver
-            .cached(&AtIdentifier::Handle(handle.clone()))
+            .cached(&AtIdentifier::Handle(handle.clone()), IdentityState::doc)
             .unwrap()
             .unwrap();
         assert_eq!(found.did, identity);
@@ -982,28 +1048,40 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn resolve_serves_a_hydrant_observed_entry_from_cache() {
+    async fn resolve_fills_a_hydrant_observed_entry_and_caches_the_result() {
         let server = MockServer::start().await;
+        let full: MiniDoc = serde_json::from_value(serde_json::json!({
+            "did": "did:plc:dawn",
+            "handle": "ptr.pet",
+            "pds": "https://pds.example.com",
+            "signing_key": SIGNING_KEY,
+        }))
+        .unwrap();
         Mock::given(method("GET"))
             .and(path("/xrpc/blue.microcosm.identity.resolveMiniDoc"))
-            .respond_with(ResponseTemplate::new(500))
-            .expect(0)
+            .and(query_param("identifier", full.did.as_ref()))
+            .respond_with(ResponseTemplate::new(200).set_body_json(&full))
+            .expect(1)
             .mount(&server)
             .await;
-        let client =
-            SlingshotClient::with_default_http(Url::parse(&server.uri()).unwrap()).unwrap();
-        let resolver =
-            IdentityResolver::with_slingshot(client, Arc::new(SystemClock::new()), hasher());
-        let identity = did("did:plc:dawn");
-        resolver.observe(identity.clone(), handle("ptr.pet"));
+        let resolver = hydrant_backed(&server);
+        resolver.observe(full.did.clone(), full.handle.clone());
 
-        let doc = resolver
-            .resolve_minidoc(&AtIdentifier::Did(identity))
-            .await
-            .unwrap();
-        assert_eq!(doc.handle, handle("ptr.pet"));
-        assert_eq!(doc.pds, None);
+        assert_eq!(resolver.get_by_did(&full.did).unwrap().handle, full.handle);
+        assert_eq!(resolver.stats().warm_queued, 0);
         assert_eq!(resolver.stats().upstream_requests, 0);
+
+        let by_did = AtIdentifier::Did(full.did.clone());
+        let by_handle = AtIdentifier::Handle(full.handle.clone());
+        let (first, second) = tokio::join!(
+            resolver.resolve_minidoc(&by_did),
+            resolver.resolve_minidoc(&by_did)
+        );
+        assert_eq!(first.unwrap(), full);
+        assert_eq!(second.unwrap(), full);
+        assert_eq!(resolver.resolve_minidoc(&by_did).await.unwrap(), full);
+        assert_eq!(resolver.resolve_minidoc(&by_handle).await.unwrap(), full);
+        assert_eq!(resolver.stats().upstream_requests, 1);
     }
 
     #[test]
@@ -1032,7 +1110,7 @@ mod tests {
         );
         assert!(
             resolver
-                .cached(&AtIdentifier::Handle(handle("ptr.pet")))
+                .cached(&AtIdentifier::Handle(handle("ptr.pet")), IdentityState::doc)
                 .unwrap()
                 .is_none()
         );
@@ -1480,7 +1558,10 @@ mod tests {
         assert!(resolver.by_handle.get_sync(&old_handle).is_none());
         assert_eq!(
             resolver
-                .cached(&AtIdentifier::Handle(handle("new.example.com")))
+                .cached(
+                    &AtIdentifier::Handle(handle("new.example.com")),
+                    IdentityState::doc
+                )
                 .unwrap()
                 .unwrap()
                 .handle,
@@ -1674,7 +1755,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_cold_resolve_asks_hydrant_once_each_and_a_cached_one_not_at_all() {
+    async fn an_upstream_doc_without_a_signing_key_is_still_cached() {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
             .and(path("/xrpc/blue.microcosm.identity.resolveMiniDoc"))
@@ -1697,13 +1778,17 @@ mod tests {
             .await;
 
         let resolver = hydrant_backed(&server);
-        let identifier = AtIdentifier::Did(did("did:plc:gone"));
-        for _ in 0..2 {
-            assert_eq!(
-                resolver.resolve_minidoc(&identifier).await.unwrap().handle,
-                handle("gone.example.com")
-            );
-        }
+        let identity = did("did:plc:gone");
+        let identifier = AtIdentifier::Did(identity.clone());
+        let doc = resolver.resolve_minidoc(&identifier).await.unwrap();
+        assert_eq!(doc.handle, handle("gone.example.com"));
+        assert!(doc.signing_key.is_none());
+
+        resolver.observe(identity, doc.handle.clone());
+        assert_eq!(resolver.resolve_minidoc(&identifier).await.unwrap(), doc);
+        let by_handle = AtIdentifier::Handle(doc.handle.clone());
+        assert_eq!(resolver.resolve_minidoc(&by_handle).await.unwrap(), doc);
+        assert_eq!(resolver.stats().upstream_requests, 1);
     }
 
     #[tokio::test]
@@ -1843,7 +1928,7 @@ mod tests {
             let doc = resolver.get_by_did(did).expect("did must resolve");
             assert_eq!(&doc.handle, handle);
             let by_handle = resolver
-                .cached(&AtIdentifier::Handle(handle.clone()))
+                .cached(&AtIdentifier::Handle(handle.clone()), IdentityState::doc)
                 .expect("cache lookup must succeed")
                 .expect("handle must resolve");
             assert_eq!(&by_handle.did, did);
@@ -1852,7 +1937,7 @@ mod tests {
             {
                 assert!(
                     resolver
-                        .cached(&AtIdentifier::Handle(prev.clone()))
+                        .cached(&AtIdentifier::Handle(prev.clone()), IdentityState::doc)
                         .expect("cache lookup must succeed")
                         .is_none()
                 );
@@ -1877,7 +1962,7 @@ mod tests {
             if let Some(prev) = previous_handle {
                 assert!(
                     resolver
-                        .cached(&AtIdentifier::Handle(prev.clone()))
+                        .cached(&AtIdentifier::Handle(prev.clone()), IdentityState::doc)
                         .expect("cache lookup must succeed")
                         .is_none()
                 );

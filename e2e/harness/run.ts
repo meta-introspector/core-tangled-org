@@ -178,7 +178,7 @@ export class Run implements Ctx {
 		this.people.oweMembership(this.actor);
 	}
 
-	adoptRepo(made: { did: Did; name: string }) {
+	adoptRepo(made: { did: Did; name: string; private?: true }) {
 		const owner = this.actor;
 		this.tidy.add(`repo ${made.name}`, { kind: "repo", owner, made });
 		this.repo = repoAt(owner, { ...made, defaultBranch: "main" });
@@ -190,6 +190,10 @@ export class Run implements Ctx {
 
 	expectNoWrite(slot: Slot) {
 		return this.tabs.expectNoWrite(this.actor, slot);
+	}
+
+	sentTo(host: string) {
+		return this.tabs.sentTo(host);
 	}
 
 	get = (slot: Slot) => {

@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
 	import Download from "$icon/download";
-	import Lock from "$icon/lock";
 	import Fuse from "fuse.js";
 	import type { GitHubAccount, GitHubRepo } from "#lib/github.ts";
 	import type { Draft } from "#lib/components/import/gitHubImportState.svelte.ts";
@@ -18,6 +17,7 @@
 		account: GitHubAccount | null;
 		authorized?: boolean;
 		repos: GitHubRepo[];
+		canBePrivate: boolean;
 		drafts: Record<number, Draft>;
 		expanded: Set<number>;
 		migratableCount: number;
@@ -35,6 +35,7 @@
 		account,
 		authorized = false,
 		repos,
+		canBePrivate,
 		drafts,
 		expanded,
 		migratableCount,
@@ -75,31 +76,28 @@
 		}
 	};
 
-	const privateCount = $derived(
-		repos.filter(
-			(repo) =>
-				repo.private &&
-				drafts[repo.id]?.selected &&
-				isMigratable(drafts[repo.id]?.migration)
-		).length
-	);
-
 	const stepDisabled = $derived(isRepoSelectGated({ account, authorized, disabled }));
+	const editsPending = $derived(
+		repos.some((repo) => drafts[repo.id]?.selected && expanded.has(repo.id))
+	);
 	const migrateDisabled = $derived(
-		isMigrateDisabled({
-			account,
-			authorized,
-			migratableCount,
-			knotCount: knotOptions.length,
-			disabled
-		})
+		editsPending ||
+			isMigrateDisabled({
+				account,
+				authorized,
+				migratableCount,
+				knotCount: knotOptions.length,
+				disabled
+			})
 	);
 </script>
 
 <FormStep
 	step={number}
 	title="Choose repositories"
-	description="Pick the repositories to migrate. Edit one to change its name, description, or knot."
+	description={canBePrivate
+		? "Pick the repositories to migrate. Edit one to change its name, description, knot, or visibility. Private GitHub repositories are imported as private."
+		: "Pick the repositories to migrate. Edit one to change its name, description, or knot."}
 	disabled={stepDisabled}
 >
 	{#if account}
@@ -127,9 +125,11 @@
 				{@const draft = drafts[repo.id]}
 				<RepoRow
 					{repo}
+					{canBePrivate}
 					name={draft.name}
 					description={draft.description}
 					knot={draft.knot}
+					visibility={draft.visibility}
 					knots={knotOptions}
 					disabled={stepDisabled || !isMigratable(draft.migration)}
 					editing={expanded.has(repo.id)}
@@ -155,19 +155,12 @@
 			>.
 		</p>
 	{/if}
-	{#if privateCount > 0}
-		<p
-			class="mt-md flex items-center justify-end gap-xs typography-paragraph-small text-foreground-muted"
-		>
-			<Lock class="size-3.5 shrink-0" aria-hidden="true" />
-			{plural(
-				privateCount,
-				"1 private repository will be public on Tangled, and anyone can read it.",
-				`${privateCount} private repositories will be public on Tangled, and anyone can read them.`
-			)}
-		</p>
-	{/if}
-	<div class="mt-md flex justify-end">
+	<div class="mt-md flex flex-wrap items-center justify-end gap-sm">
+		{#if editsPending}
+			<p class="typography-paragraph-small text-foreground-muted">
+				Save repository edits before migrating.
+			</p>
+		{/if}
 		<Button
 			variant="primary"
 			icon={Download}

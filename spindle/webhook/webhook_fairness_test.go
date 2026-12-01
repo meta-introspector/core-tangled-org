@@ -2,7 +2,6 @@ package webhook
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -14,9 +13,9 @@ func TestHungTargetDoesNotStarveOtherTargets(t *testing.T) {
 	database := newTestDB(t)
 
 	const healthy = 5
-	arrived := make(chan string, healthy)
+	arrived := make(chan struct{}, healthy)
 	fast := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		arrived <- r.URL.Path
+		arrived <- struct{}{}
 	}))
 	t.Cleanup(fast.Close)
 
@@ -38,14 +37,16 @@ func TestHungTargetDoesNotStarveOtherTargets(t *testing.T) {
 	})
 	t.Cleanup(func() { close(stop) })
 
-	// more than the queue holds, all to a host that never answers
-	for i := range 300 {
-		s.dispatch(hookJob(context.Background(), fmt.Sprintf("%s/hung%d", hung.URL, i)))
-	}
 	// webhook queues are per hostname, and localhost gets a different one from 127.0.0.1
+	_, slowHook := addPushHook(t, database, "slow", hung.URL)
 	otherHost := strings.Replace(fast.URL, "127.0.0.1", "localhost", 1)
-	for i := range healthy {
-		s.dispatch(hookJob(context.Background(), fmt.Sprintf("%s/ok%d", otherHost, i)))
+	_, fastHook := addPushHook(t, database, "fast", otherHost)
+	// more than the queue holds, all to a host that never answers
+	for range 300 {
+		s.dispatch(*slowHook, hookJob(t.Context()))
+	}
+	for range healthy {
+		s.dispatch(*fastHook, hookJob(t.Context()))
 	}
 
 	timeout := time.After(5 * time.Second)

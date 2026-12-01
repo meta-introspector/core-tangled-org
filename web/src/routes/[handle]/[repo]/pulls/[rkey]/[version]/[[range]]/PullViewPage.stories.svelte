@@ -132,6 +132,16 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 
 	const data = pageData();
 
+	const privateData = (() => {
+		const pushable = pageData({ viewerCanPush: true }) as unknown as { page: Promise<object> };
+		const secret = { ...repo, private: true };
+		return {
+			...pushable,
+			repo: secret,
+			page: pushable.page.then((loaded) => ({ ...loaded, repo: secret }))
+		} as unknown as PullViewRouteData;
+	})();
+
 	const asAuthor = { accounts: [pullAuthor] };
 	const asReviewer = { accounts: [pullCollaborator] };
 
@@ -393,6 +403,19 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 		await userEvent.keyboard("{Escape}");
 		await expect(canvas.queryByRole("button", { name: "Close" })).toBeNull();
 		await expect(canvas.queryByRole("button", { name: "Resubmit" })).toBeNull();
+	}}
+/>
+
+<Story
+	name="Private repo"
+	args={{ data: privateData }}
+	parameters={{ auth: asReviewer }}
+	play={async ({ canvas }) => {
+		await userEvent.click(
+			await canvas.findByRole("button", { name: "More actions for this pull request" })
+		);
+		await canvas.findAllByRole("menuitem");
+		await expect(canvas.queryAllByTestId("toggleSubscription")).toEqual([]);
 	}}
 />
 

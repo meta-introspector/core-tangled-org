@@ -8,13 +8,11 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"tangled.org/core/idresolver"
-	"tangled.org/core/notifier"
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/models"
@@ -232,7 +230,7 @@ func TestIDTokenMinterWithholdsAnUnsignableRun(t *testing.T) {
 	job := oidcTestPushJob("")
 	job.Tpl.TriggerMetadata.Push.Ref = "refs/heads/" + strings.Repeat("nested/", 80) + "main"
 
-	minter := s.idTokenMinter(job, true)
+	minter := s.idTokenMinter(job, true, s.l)
 	if minter == nil {
 		t.Fatal("a trusted in-repo run with an unsignable ref should still try to mint")
 	}
@@ -278,36 +276,35 @@ func (e *recordingEngine) RunStep(_ context.Context, wid models.WorkflowId, w *m
 }
 
 func TestRunJobCarriesTheDeclaredAudienceToTheEngine(t *testing.T) {
-	dbDir := t.TempDir()
 	ctx := context.Background()
-	d, err := db.Make(ctx, filepath.Join(dbDir, "spindle.db"))
+	s := publicWorkerSpindle(t)
+	stored, err := s.db.GetRepoByDid(testRepoDid)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { d.Close() })
-
-	logDir := t.TempDir()
-	cfg := &config.Config{}
-	cfg.Server.LogDir = logDir
-
+	s.knots = agreeingKnot(s, *stored)
+	s.metrics = observability.NewMetrics()
 	rec := &recordingEngine{}
-	s := &Spindle{
-		l:       slog.New(slog.NewTextHandler(io.Discard, nil)),
-		metrics: observability.NewMetrics(),
-		db:      d,
-		n:       &notifier.Notifier{},
-		cfg:     cfg,
-		engs:    map[string]models.Engine{"record": rec},
-	}
-
-	sourceDid := "did:plc:elsewhere"
+	s.engs["record"] = rec
 	audience := oidcTestAudience
 	job := oidcTestPushJob("")
-	job.SourceRepo = &workflow.TriggerRepo{RepoDid: &sourceDid, Did: sourceDid, Knot: "knot.test"}
+	repo := testRepoDid.String()
+	job.Tpl.TriggerMetadata.Repo.RepoDid = &repo
 	job.Tpl.Workflows[0].Engine = "record"
 	job.Tpl.Workflows[0].Audience = &audience
-
-	s.runJob(ctx, job)
+	record := &models.PipelineRecord{ID: "declared-audience", RepoDID: repo}
+	if err := s.processPipeline(ctx, testRepoDid, job.Tpl, record, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	claim, err := s.db.ClaimJob(ctx, nil)
+	if err != nil || claim == nil {
+		t.Fatalf("claim job: got %v, %v", claim, err)
+	}
+	grant, err := s.startClaimedRun(ctx, claim.Id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.runJob(ctx, grant)
 
 	if got := rec.seen["test"]; got != audience {
 		t.Fatalf("engine saw audience %q, want the workflow record's %q", got, audience)
@@ -318,7 +315,7 @@ func TestRunJobCarriesTheDeclaredAudienceToTheEngine(t *testing.T) {
 // as an empty token so the trust-gate assertions read the same either way.
 func mintFrom(t *testing.T, s *Spindle, job *db.JobRow, trusted bool) (string, error) {
 	t.Helper()
-	minter := s.idTokenMinter(job, trusted)
+	minter := s.idTokenMinter(job, trusted, s.l)
 	if minter == nil {
 		return "", nil
 	}

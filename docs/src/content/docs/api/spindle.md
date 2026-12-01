@@ -21,6 +21,59 @@ Errors:
 - `PipelineNotFound`: Pipeline not found
 - `PipelineNotBlocked`: Pipeline has no workflow waiting for approval
 
+## org.tangled.ci.cancelPipeline
+
+`POST`. Cancel running pipeline or specific workflows
+
+Input:
+
+- `repo` (string, did, required): git repository DID
+- `pipeline` (string, required): Spindle-local pipeline id
+- `workflows` (array of string): Workflow names to filter. When not provided, entire pipeline will be canceled.
+
+Errors:
+
+- `InvalidRequest`: Invalid request parameters
+- `RepoNotFound`: Repository not found
+- `PipelineNotFound`: Pipeline not found in this repository
+
+## org.tangled.ci.declareRepo
+
+`POST`. Register a private repo with its spindle to enable CI. Service auth from the repo owner.
+
+Input:
+
+- `repo` (string, did, required)
+
+Errors:
+
+- `RepoNotFound`: No such repo, this spindle can't read it, or caller isn't the owner
+- `OtherSpindle`: The manifest names another spindle
+
+## org.tangled.ci.getPipeline
+
+`GET`.
+
+Params:
+
+- `repo` (string, did, required): Repository DID
+- `pipeline` (string, required): Spindle-local pipeline id
+
+Output:
+
+- `id` (string, record-key, required): Spindle-local pipeline id
+- `repo` (string, did, required): Repository DID
+- `trigger` (`org.tangled.event.push` or `org.tangled.event.pullRequest` or `org.tangled.ci.trigger.manual` or `org.tangled.ci.trigger.schedule`, required): Trigger event that triggered this pipeline.
+- `commit` (string, required): Commit Id this pipeline is running on
+- `sourceRepo` (string, did): Repository DID that the commit was checked out from, if different from repo (e.g. a fork for a fork-based pull request)
+- `createdAt` (string, datetime)
+- `workflows` (array of `workflowRun`, required): Triggered workflows
+
+Errors:
+
+- `PipelineNotFound`: Pipeline not found
+- `InvalidRequest`: Invalid request parameters
+
 ## org.tangled.ci.getWorkflowDefinition
 
 `GET`.
@@ -32,7 +85,7 @@ Params:
 
 Output:
 
-- `workflow` (`org.tangled.ci.workflow`, required)
+- `workflow` (`org.tangled.ci.defs#workflow`, required)
 
 Errors:
 
@@ -51,13 +104,36 @@ Params:
 
 Output:
 
-- `workflows` (array of `org.tangled.ci.workflow`, required)
+- `workflows` (array of `org.tangled.ci.defs#workflow`, required)
 
 Errors:
 
 - `InvalidRequest`: Invalid request parameters
 - `RepoNotFound`: Repository not found
 - `RefNotFound`: No branch or tag of the repository has this name
+
+## org.tangled.ci.queryPipelines
+
+`GET`. Query pipelines in a git repository
+
+Params:
+
+- `repo` (string, did, required): DID of the repository
+- `commits` (array of string): Filter pipelines by commit ids.
+- `triggers` (array of string): Filter pipelines by trigger kind. When provided, pipelines matching any listed kind are returned; when omitted, every kind is returned.
+- `limit` (integer, default `50`, 1 to 250): Maximum number of pipelines to return
+- `cursor` (string): Pagination cursor
+
+Output:
+
+- `cursor` (string)
+- `total` (integer, required): Number of matching pipelines
+- `pipelines` (array of `org.tangled.ci.defs#pipeline`, required)
+
+Errors:
+
+- `InvalidRequest`: Invalid request parameters
+- `RepoNotFound`: Repository not found
 
 ## org.tangled.ci.retryPipeline
 
@@ -78,6 +154,26 @@ Errors:
 - `PipelineNotFound`: Pipeline not found
 - `PipelineNotRetryable`: Pipeline is still blocked or has no stored spec to rerun
 
+## org.tangled.ci.subscribePipelineLogs
+
+WebSocket. Pipeline logs stream
+
+Params:
+
+- `repo` (string, did, required): Repository DID
+- `pipeline` (string, required): Pipeline ID
+- `workflows` (array of string): filter logs by specific workflows
+
+Messages:
+
+- `control` or `data`
+
+Errors:
+
+- `PipelineNotFound`: Pipeline not found
+- `WorkflowNotFound`: Workflow not found
+- `InvalidRequest`: Invalid request parameters
+
 ## org.tangled.event.notifyEvent
 
 `POST`. notify an event from external source
@@ -89,8 +185,7 @@ Input:
 
 Output:
 
-- `pipeline` (string): Spindle-local id of the scheduled pipeline
-- `message` (string): Text returned by the server for this push, like how to follow a started CI.
+- `ci` (`ciOutput`)
 
 Errors:
 
@@ -143,6 +238,18 @@ Errors:
 - `InvalidRequest`: Invalid request parameters
 - `RepoNotFound`: Repository not found
 - `SecretNotFound`: The requested secret does not exist.
+
+## org.tangled.spindle.describeSpindle
+
+`GET`.
+
+Output:
+
+- `did` (string, did, required)
+- `version` (string, required)
+- `capabilities` (array of string): Protocol capability tokens this spindle implements. Spindle that omit this field are treated as legacy.
+- `links` (`links`): URLs of service policy documents.
+- `contact` (`contact`): Contact information
 
 ## org.tangled.webhook.createWebhook
 

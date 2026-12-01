@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/models"
@@ -21,12 +20,6 @@ func (x *Xrpc) handleOrgTangledCiApprovePipeline(w http.ResponseWriter, r *http.
 		writeRepoRequestError(w, e)
 	}
 
-	actorDid, ok := r.Context().Value(ActorDid).(syntax.DID)
-	if !ok {
-		fail(xrpcerr.MissingActorDidError)
-		return
-	}
-
 	var input org_tangled.CiApprovePipeline_Input
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 		fail(invalidRequest(err))
@@ -37,28 +30,19 @@ func (x *Xrpc) handleOrgTangledCiApprovePipeline(w http.ResponseWriter, r *http.
 		return
 	}
 
-	repoDid, xerr, ok := x.resolveOwnedRepo(r, input.Repo)
+	grant, ok := x.pushGrant(w, r, input.Repo, org_tangled.CiApprovePipelineNSID)
 	if !ok {
-		fail(xerr)
 		return
 	}
-	pipelineId := models.PipelineId(input.Pipeline)
-	// the actor is only authorized against input.Repo, so the pipeline has to belong to it
-	p, err := x.Db.GetPipeline(r.Context(), pipelineId)
+	pipelineID := models.PipelineId(input.Pipeline)
+	err := x.Access.Approve(r.Context(), grant, pipelineID)
+	if writeRepoAccessError(w, err) {
+		return
+	}
 	if errors.Is(err, sql.ErrNoRows) {
-		writeError(w, xrpcerr.NewXrpcError(xrpcerr.WithTag("PipelineNotFound"), xrpcerr.WithError(err)), http.StatusNotFound)
+		writeError(w, pipelineNotFound(err), http.StatusNotFound)
 		return
 	}
-	if err != nil {
-		fail(xrpcerr.GenericError(fmt.Errorf("failed to get pipeline: %w", err)))
-		return
-	}
-	if p.RepoDID != repoDid.String() {
-		fail(xrpcerr.AccessControlError(actorDid.String()))
-		return
-	}
-
-	err = x.Trigger.ApprovePipeline(r.Context(), repoDid, pipelineId)
 	switch {
 	case errors.Is(err, db.ErrNotBlocked):
 		writeError(w, xrpcerr.NewXrpcError(xrpcerr.WithTag("PipelineNotBlocked"), xrpcerr.WithError(err)), http.StatusBadRequest)
@@ -73,6 +57,5 @@ func (x *Xrpc) handleOrgTangledCiApprovePipeline(w http.ResponseWriter, r *http.
 		fail(xrpcerr.GenericError(fmt.Errorf("failed to approve pipeline: %w", err)))
 		return
 	}
-	l.InfoContext(r.Context(), "pipeline approved", "pipeline", pipelineId, "actor", actorDid)
 	w.WriteHeader(http.StatusOK)
 }

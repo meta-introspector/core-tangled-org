@@ -2,7 +2,8 @@
 	import Globe from "$icon/globe";
 	import Pencil from "$icon/pencil";
 	import Trash2 from "$icon/trash-2";
-	import { didOf, type KnotOrigin } from "#lib/api/syntax.ts";
+	import type { Home } from "#lib/api/cob.ts";
+	import { didOf } from "#lib/api/syntax.ts";
 	import type { MarkdownMention } from "#lib/api/markupMentions.ts";
 	import type { Blob } from "@atcute/lexicons/interfaces";
 	import { uploadPending, type PendingImage } from "#lib/api/markupBlobs.ts";
@@ -21,7 +22,6 @@
 	import Separator from "#lib/components/ui/Separator.svelte";
 	import ConfirmModal from "#lib/components/ui/ConfirmModal.svelte";
 	import ReportItems from "#lib/components/moderation/ReportItems.svelte";
-	import { createReporting } from "#lib/components/moderation/reporting.svelte.ts";
 	import type { MarkupContext } from "#lib/markup/index.ts";
 	import Markup from "#lib/components/ui/Markup.svelte";
 	import PullReviewCommentEditor from "#lib/components/repo/pulls/PullReviewCommentEditor.svelte";
@@ -35,7 +35,8 @@
 		// interdiff use change-id pins
 		preferChangeId?: boolean;
 		reactions?: ReactionGroup[];
-		knot?: KnotOrigin;
+		target: Home;
+		privateRepo: boolean;
 		markup: MarkupContext;
 		onedit: (edited: CommentView, blobs: Blob[]) => Promise<void>;
 		ondelete: (comment: CommentView) => Promise<void>;
@@ -51,7 +52,8 @@
 		active = false,
 		preferChangeId = false,
 		reactions,
-		knot,
+		target,
+		privateRepo,
 		markup,
 		onedit,
 		ondelete,
@@ -60,7 +62,6 @@
 
 	const auth = getAuth();
 	const currentUser = $derived(auth?.currentUser ?? null);
-	const reporting = createReporting();
 	// the comment lives in the repo's account, so its images do too
 	const owner = $derived(didOf(didFromUri(comment.uri)));
 
@@ -167,7 +168,7 @@
 					<ReactionPicker
 						subjectUri={comment.uri}
 						subjectCid={comment.cid}
-						{knot}
+						{target}
 						{groups}
 						onchange={setGroups}
 						dropdownOrigin="tr"
@@ -202,10 +203,9 @@
 					>
 						Copy AT URI
 					</DropdownItem>
-					{#if reporting.canReport(comment.authorDid)}
-						<Separator />
-					{/if}
 					<ReportItems
+						separate
+						subjectPrivate={privateRepo}
 						subjectUri={comment.uri}
 						subjectCid={comment.cid}
 						subjectNoun="comment"
@@ -243,7 +243,7 @@
 			reactions={groups}
 			subjectUri={comment.uri}
 			subjectCid={comment.cid}
-			{knot}
+			{target}
 			onchange={setGroups}
 			class="mt-2xs"
 		/>

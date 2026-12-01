@@ -1,6 +1,6 @@
 import { ClientResponseError, ok } from "@atcute/client";
 import type { Datetime } from "@atcute/lexicons/syntax";
-import type { BobbinContext } from "#lib/api/client.ts";
+import { PRIVATE_KNOTS_PREF, RECENTS_PREF, type BobbinContext } from "#lib/api/client.ts";
 import { mainSchema as getPreferencesSchema } from "#lib/api/lexicons/types/com/bad-example/pocket/getPreferences.ts";
 import { mainSchema as putPreferencesSchema } from "#lib/api/lexicons/types/com/bad-example/pocket/putPreferences.ts";
 import type { RecentsPref } from "#lib/api/lexicons/types/org/tangled/temp/actor/defs.ts";
@@ -13,6 +13,7 @@ export type ServiceKind = "knots" | "spindles";
 export interface Preferences {
 	knots: string[];
 	spindles: string[];
+	privateKnots: string[];
 }
 
 export const hostOf = (input: string): string =>
@@ -39,17 +40,21 @@ const itemsOf = (hosts: string[]) => hosts.map((host) => ({ id: host, value: hos
 
 const valuesOf = (
 	stored: StoredPreferences,
-	type: typeof KNOT_PREF | typeof SPINDLE_PREF
+	type: typeof KNOT_PREF | typeof SPINDLE_PREF | typeof PRIVATE_KNOTS_PREF
 ): string[] =>
 	stored.flatMap((pref) =>
-		pref.$type === type && (pref.$type === KNOT_PREF || pref.$type === SPINDLE_PREF)
+		pref.$type === type &&
+		(pref.$type === KNOT_PREF ||
+			pref.$type === SPINDLE_PREF ||
+			pref.$type === PRIVATE_KNOTS_PREF)
 			? pref.items.map((item) => item.value)
 			: []
 	);
 
 const servicesOf = (stored: StoredPreferences): Preferences => ({
 	knots: valuesOf(stored, KNOT_PREF),
-	spindles: valuesOf(stored, SPINDLE_PREF)
+	spindles: valuesOf(stored, SPINDLE_PREF),
+	privateKnots: valuesOf(stored, PRIVATE_KNOTS_PREF)
 });
 
 // throws on failure so callers never mistake a failed read for an empty list
@@ -110,6 +115,22 @@ export const editSavedServices = async (
 	return servicesOf(saved)[kind];
 };
 
+export const editPrivateKnots = async (
+	ctx: BobbinContext,
+	{ add, remove }: { add: string[]; remove: string[] }
+): Promise<string[]> => {
+	const saved = await editStored(ctx, [PRIVATE_KNOTS_PREF], (stored) => {
+		const current = valuesOf(stored, PRIVATE_KNOTS_PREF);
+		const next = [
+			...current.filter((host) => !remove.includes(host)),
+			...add.filter((host) => !current.includes(host))
+		];
+		if (samePrefs(next, current)) return null;
+		return next.length > 0 ? [{ $type: PRIVATE_KNOTS_PREF, items: itemsOf(next) }] : [];
+	});
+	return valuesOf(saved, PRIVATE_KNOTS_PREF);
+};
+
 const ONBOARDING_PREF = "org.tangled.temp.actor.defs#onboardingPref";
 
 export interface OnboardingState {
@@ -159,8 +180,6 @@ export const dismissOnboardingNudge = (ctx: BobbinContext) =>
 	editOnboarding(ctx, (current, now) =>
 		current && !current.nudgeDismissedAt ? { ...current, nudgeDismissedAt: now } : current
 	);
-
-const RECENTS_PREF = "org.tangled.temp.actor.defs#recentsPref";
 
 export type RecentPref = RecentsPref["items"][number];
 

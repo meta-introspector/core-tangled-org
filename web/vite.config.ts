@@ -5,7 +5,7 @@ import { vitePreprocess } from "@sveltejs/vite-plugin-svelte";
 import tailwindcss from "@tailwindcss/vite";
 import Icons from "unplugin-icons/vite";
 import { defineConfig } from "vitest/config";
-import oauthMetadata, { loopbackClientId, loopbackScope } from "./src/lib/oauth-client-metadata.ts";
+import oauthMetadata from "./src/lib/oauth-client-metadata.ts";
 import { testids } from "./scripts/testids.ts";
 import path from "node:path";
 import { storybookTest } from "@storybook/addon-vitest/vitest-plugin";
@@ -39,8 +39,6 @@ const allowedHosts = [
 		.filter(Boolean) ?? [])
 ];
 const devRedirectUri = `http://127.0.0.1:${devPort}/oauth/callback`;
-const devScope = process.env.VITE_OAUTH_SCOPE ?? loopbackScope;
-const devClientId = loopbackClientId(devRedirectUri, devScope);
 const useCloudflareAdapter = process.env.SVELTE_ADAPTER === "cloudflare";
 const injectTestIds = process.env.E2E_TESTIDS === "true";
 const wranglerConfig = process.env.WRANGLER_CONFIG ?? "wrangler.dev.jsonc";
@@ -55,15 +53,14 @@ export default defineConfig({
 					define: {
 						"import.meta.env.VITE_OAUTH_CLIENT_ID": JSON.stringify(
 							process.env.VITE_OAUTH_CLIENT_ID ??
-								(serve ? devClientId : oauthMetadata.client_id)
+								(serve ? undefined : oauthMetadata.client_id)
 						),
 						"import.meta.env.VITE_OAUTH_REDIRECT_URI": JSON.stringify(
 							process.env.VITE_OAUTH_REDIRECT_URI ??
 								(serve ? devRedirectUri : oauthMetadata.redirect_uris[0])
 						),
 						"import.meta.env.VITE_OAUTH_SCOPE": JSON.stringify(
-							process.env.VITE_OAUTH_SCOPE ??
-								(serve && !process.env.VITE_OAUTH_CLIENT_ID ? devScope : undefined)
+							process.env.VITE_OAUTH_SCOPE
 						)
 					}
 				};
@@ -108,7 +105,10 @@ export default defineConfig({
 	],
 	resolve: {
 		alias: {
-			"$icon/": "~icons/lucide/"
+			"$icon/": "~icons/lucide/",
+			...(useCloudflareAdapter
+				? {}
+				: { "cloudflare:workers": path.join(dirname, "src/lib/server/noWorker.ts") })
 		}
 	},
 	worker: { format: "es" },
@@ -147,6 +147,7 @@ export default defineConfig({
 			},
 			{
 				extends: "./vite.config.ts",
+				optimizeDeps: { include: ["fast-check"] },
 				test: {
 					name: "client",
 					include: ["src/**/*.svelte.{test,spec}.{js,ts}"],

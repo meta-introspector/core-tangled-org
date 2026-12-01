@@ -266,8 +266,8 @@ SPDX-License-Identifier: LicenseRef-Tangled-Brand
 						stacked
 					/>
 					<p class="cmp-lead">
-						The importer copies your repositories, including private ones, and you keep
-						working with the same Git remotes.
+						The importer copies your repositories. You can keep working with the same
+						Git remotes.
 					</p>
 					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- external docs -->
 					<a href="{DOCS}/migrating-from-github/" class="cmp-arrow-link">

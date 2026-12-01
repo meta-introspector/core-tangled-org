@@ -26,7 +26,11 @@ type RepoCreateRepo_Input struct {
 	Did *string `json:"did,omitempty" cborgen:"did,omitempty"`
 	// name: Name of the repository.
 	Name string `json:"name" cborgen:"name"`
-	// source: A source to clone from, populate this when forking or importing a repository.
+	// private: Only the owner and collaborators can see a private repository. Can be made public later, not private again.
+	Private *bool `json:"private,omitempty" cborgen:"private,omitempty"`
+	// retryImport: Retry a failed or partial import into an existing private repository with fresh credentials. Never creates a repository.
+	RetryImport *bool `json:"retryImport,omitempty" cborgen:"retryImport,omitempty"`
+	// source: A source to clone from. An external URL with credentials requires private: true and is not saved in the repository manifest.
 	Source  *RepoCreateRepo_Input_Source `json:"source,omitempty" cborgen:"source,omitempty"`
 	Spindle *string                      `json:"spindle,omitempty" cborgen:"spindle,omitempty"`
 	// topics: Topics related to the repo
@@ -35,7 +39,7 @@ type RepoCreateRepo_Input struct {
 	Website *string `json:"website,omitempty" cborgen:"website,omitempty"`
 }
 
-// A source to clone from, populate this when forking or importing a repository.
+// A source to clone from. An external URL with credentials requires private: true and is not saved in the repository manifest.
 type RepoCreateRepo_Input_Source struct {
 	RepoDefs_SourceTangled  *RepoDefs_SourceTangled
 	RepoDefs_SourceExternal *RepoDefs_SourceExternal

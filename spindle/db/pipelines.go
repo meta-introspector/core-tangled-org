@@ -12,12 +12,23 @@ import (
 	"tangled.org/core/spindle/models"
 )
 
-func (d *DB) QueryPipelines(ctx context.Context, repoDID string, commits []string, cursor string, kinds []string, limit int) ([]*models.PipelineRecord, string, int64, error) {
+func (d *DB) QueryPipelines(ctx context.Context, repoDID string, commits []string, cursor string, kinds []string, limit int, includePrivate bool) ([]*models.PipelineRecord, string, int64, error) {
+	return d.queryPipelines(ctx, repoDID, commits, cursor, kinds, limit, includePrivate, false)
+}
+
+func (d *DB) QueryRepoPipelines(ctx context.Context, repoDID string, commits []string, cursor string, kinds []string, limit int, includePrivate, includeUnproven bool) ([]*models.PipelineRecord, string, int64, error) {
+	return d.queryPipelines(ctx, repoDID, commits, cursor, kinds, limit, includePrivate, !includeUnproven)
+}
+
+func (d *DB) queryPipelines(ctx context.Context, repoDID string, commits []string, cursor string, kinds []string, limit int, includePrivate, sourceProof bool) ([]*models.PipelineRecord, string, int64, error) {
 	if limit <= 0 {
 		limit = 30
 	}
 
 	filters := []orm.Filter{orm.FilterEq("repo_did", repoDID)}
+	if !includePrivate {
+		filters = append(filters, orm.FilterEq("private_run", false))
+	}
 	if len(commits) > 0 {
 		filters = append(filters, orm.FilterIn("commit_sha", commits))
 	}
@@ -31,9 +42,11 @@ func (d *DB) QueryPipelines(ctx context.Context, repoDID string, commits []strin
 		conditions = append(conditions, filter.Condition())
 		args = append(args, filter.Arg()...)
 	}
+	if sourceProof {
+		conditions = append(conditions, provedPipelineSources)
+	}
 	whereClause := " where " + strings.Join(conditions, " and ")
 
-	// later pages skip the count since the cursor carries the total
 	var total int64
 	counted := false
 	cursorID, hasCursor := int64(0), false
@@ -41,7 +54,9 @@ func (d *DB) QueryPipelines(ctx context.Context, repoDID string, commits []strin
 		idText, totalText, _ := strings.Cut(cursor, ":")
 		if value, err := strconv.ParseInt(idText, 10, 64); err == nil {
 			cursorID, hasCursor = value, true
-			if carried, err := strconv.ParseInt(totalText, 10, 64); err == nil {
+			totalText, proven := strings.CutSuffix(totalText, ":proven")
+			totalText, public := strings.CutSuffix(totalText, ":public")
+			if carried, err := strconv.ParseInt(totalText, 10, 64); err == nil && public != includePrivate && proven == sourceProof {
 				total, counted = carried, true
 			}
 		}
@@ -60,7 +75,7 @@ func (d *DB) QueryPipelines(ctx context.Context, repoDID string, commits []strin
 	args = append(args, limit)
 
 	rows, err := d.QueryContext(ctx,
-		`select id, payload from pipelines`+whereClause+` order by id desc limit ?`, args...)
+		`select id, payload, private_run from pipelines`+whereClause+` order by id desc limit ?`, args...)
 	if err != nil {
 		return nil, "", 0, err
 	}
@@ -72,12 +87,12 @@ func (d *DB) QueryPipelines(ctx context.Context, repoDID string, commits []strin
 	for rows.Next() {
 		var id int64
 		var payload string
-		if err := rows.Scan(&id, &payload); err != nil {
+		var record models.PipelineRecord
+		if err := rows.Scan(&id, &payload, &record.PrivateRun); err != nil {
 			return nil, "", 0, err
 		}
 		lastID = id
 		scanned++
-		var record models.PipelineRecord
 		if json.Unmarshal([]byte(payload), &record) != nil {
 			continue
 		}
@@ -93,19 +108,55 @@ func (d *DB) QueryPipelines(ctx context.Context, repoDID string, commits []strin
 	nextCursor := ""
 	if scanned == limit {
 		nextCursor = strconv.FormatInt(lastID, 10) + ":" + strconv.FormatInt(total, 10)
+		if !includePrivate {
+			nextCursor += ":public"
+		}
+		if sourceProof {
+			nextCursor += ":proven"
+		}
 	}
 	return records, nextCursor, total, nil
 }
 
 func (d *DB) GetPipeline(ctx context.Context, id models.PipelineId) (*models.PipelineRecord, error) {
+	return d.GetVisiblePipeline(ctx, id, true)
+}
+
+func (d *DB) GetVisiblePipeline(ctx context.Context, id models.PipelineId, includePrivate bool) (*models.PipelineRecord, error) {
+	return d.visiblePipeline(ctx, d.QueryRowContext(ctx, `select payload, private_run from pipelines where pipeline_id = ? and (? or private_run = 0)`, id, includePrivate))
+}
+
+func (d *DB) GetRepoPipeline(ctx context.Context, repo string, id models.PipelineId, includePrivate, includeUnproven bool) (*models.PipelineRecord, error) {
+	query := `select payload, private_run from pipelines where repo_did = ? and pipeline_id = ? and (? or private_run = 0)`
+	if !includeUnproven {
+		query += ` and ` + provedPipelineSources
+	}
+	return d.visiblePipeline(ctx, d.QueryRowContext(ctx, query, repo, id, includePrivate))
+}
+
+const pipelineSourceDIDs = `
+    select json_extract(case when json_valid(payload) then payload end, '$.sourceRepo') as did
+    union all select json_extract(case when json_valid(payload) then payload end, '$.trigger.manual.sourceRepo')
+    union all select json_extract(case when json_valid(payload) then payload end, '$.trigger.pullRequest.sourceRepo')
+    union all select json_extract(case when json_valid(source_repo) then source_repo end, '$.repoDid')`
+
+const distinctPipelineSources = `from (` + pipelineSourceDIDs + `) as sources
+    where sources.did <> '' and sources.did <> pipelines.repo_did`
+
+const provedPipelineSources = `(not unproven_source or (
+    json_valid(payload) and (source_repo is null or json_valid(source_repo)) and not exists (
+        select 1 ` + distinctPipelineSources + `
+          and (exists(select 1 from ever_private_repos where repo_did = sources.did)
+               or not exists(select 1 from repos where repo_did = sources.did and confirmed_public = 1))
+    )
+))`
+
+func (d *DB) visiblePipeline(ctx context.Context, row *sql.Row) (*models.PipelineRecord, error) {
+	var record models.PipelineRecord
 	var payload string
-	if err := d.QueryRowContext(ctx,
-		`select payload from pipelines where pipeline_id = ?`, id,
-	).Scan(&payload); err != nil {
+	if err := row.Scan(&payload, &record.PrivateRun); err != nil {
 		return nil, err
 	}
-
-	var record models.PipelineRecord
 	if err := json.Unmarshal([]byte(payload), &record); err != nil {
 		return nil, err
 	}
@@ -113,6 +164,12 @@ func (d *DB) GetPipeline(ctx context.Context, id models.PipelineId) (*models.Pip
 		return nil, err
 	}
 	return &record, nil
+}
+
+func (d *DB) PipelineRunPrivate(ctx context.Context, id models.PipelineId) (bool, error) {
+	var private bool
+	err := d.QueryRowContext(ctx, `select private_run from pipelines where pipeline_id = ?`, id).Scan(&private)
+	return private, err
 }
 
 func (d *DB) CreatePipeline(record *models.PipelineRecord) error {
@@ -128,11 +185,47 @@ func insertPipeline(q DBTX, record *models.PipelineRecord, spec, sourceRepo, pat
 	if push := record.Trigger.Push; push != nil {
 		ref, oldSha = &push.Ref, &push.OldCommit
 	}
+	unprovenSource, err := pipelineHasUnprovenSource(q, record, sourceRepo)
+	if err != nil {
+		return err
+	}
 	_, err = q.Exec(
-		`insert into pipelines (pipeline_id, repo_did, commit_sha, kind, payload, ref, old_sha, spec, source_repo, patch_uri) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		record.ID, record.RepoDID, record.Commit, record.Trigger.Kind, string(payload), ref, oldSha, spec, sourceRepo, patchURI,
+		`insert into pipelines (pipeline_id, repo_did, commit_sha, kind, payload, ref, old_sha, spec, source_repo, patch_uri, private_run, unproven_source)
+         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? or exists (select 1 from private_repos where repo_did = ?), ?)`,
+		record.ID, record.RepoDID, record.Commit, record.Trigger.Kind, string(payload), ref, oldSha, spec, sourceRepo, patchURI, record.PrivateRun, record.RepoDID, unprovenSource,
 	)
 	return err
+}
+
+func pipelineHasUnprovenSource(q DBTX, record *models.PipelineRecord, sourceRepo any) (bool, error) {
+	sources := []*string{record.SourceRepo}
+	if t := record.Trigger.Manual; t != nil {
+		sources = append(sources, t.SourceRepo)
+	}
+	if t := record.Trigger.PullRequest; t != nil {
+		sources = append(sources, t.SourceRepo)
+	}
+	if value, ok := sourceRepo.(string); ok {
+		var source struct {
+			RepoDid *string `json:"repoDid"`
+		}
+		if err := json.Unmarshal([]byte(value), &source); err != nil {
+			return false, err
+		}
+		sources = append(sources, source.RepoDid)
+	}
+	for _, did := range sources {
+		if did == nil || *did == "" || *did == record.RepoDID {
+			continue
+		}
+		var public bool
+		err := q.QueryRow(`select exists(select 1 from repos where repo_did = ?1 and confirmed_public = 1)
+            and not exists(select 1 from ever_private_repos where repo_did = ?1)`, *did).Scan(&public)
+		if err != nil || !public {
+			return true, err
+		}
+	}
+	return false, nil
 }
 
 // a replayed notify lands here so the pipeline doesn't run twice

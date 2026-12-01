@@ -12,6 +12,7 @@ knotmirror-git = { workspace = true }
 knotmirror-types = { workspace = true }
 knot-git = { workspace = true }
 knot-resource = { workspace = true }
+tangled-axum = { workspace = true }
 
 gix = { workspace = true }
 gix-hash = { workspace = true }
@@ -20,11 +21,16 @@ gix-object = { workspace = true }
 gix-pack = { workspace = true }
 gix-protocol = { workspace = true }
 gix-transport = { workspace = true, features = ["http-client-reqwest-rust-tls"] }
+chrono = { workspace = true }
+futures = { workspace = true }
 jacquard-common = { workspace = true }
 jacquard-identity = { workspace = true }
 metrics = { workspace = true }
 reqwest = { workspace = true }
 scc = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tempfile = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 tokio-util = { workspace = true }
@@ -32,8 +38,19 @@ tracing = { workspace = true }
 url = { workspace = true }
 
 [dev-dependencies]
+axum = { workspace = true }
+base64 = { workspace = true }
+bs58 = { workspace = true }
+jacquard-axum = { workspace = true }
+k256 = { workspace = true }
+knotmirror-xrpc = { workspace = true }
+service-jwt = { workspace = true }
+# the insecure feature is for tests talking to a knot over plain http. don't put it in normal deps
+gix-transport = { workspace = true, features = ["http-client-insecure-credentials"] }
+knotmirror-db = { workspace = true, features = ["test-support"] }
+proptest = { workspace = true }
 sqlx = { workspace = true }
-tempfile = { workspace = true }
+tower = { workspace = true }
 
 [lints]
 workspace = true

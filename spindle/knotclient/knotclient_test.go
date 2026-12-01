@@ -2,17 +2,23 @@ package knotclient
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
+	"github.com/bluesky-social/indigo/atproto/atcrypto"
 	"github.com/bluesky-social/indigo/atproto/identity"
 	"github.com/bluesky-social/indigo/atproto/syntax"
+	"tangled.org/core/gitutil"
+	"tangled.org/core/xrpc/serviceauth"
 )
 
 const testRepo = syntax.DID("did:plc:repo")
@@ -202,6 +208,128 @@ func TestListRecordKeysErrorsPastTheCapInsteadOfReturningAPartialList(t *testing
 	}
 }
 
+func TestASignedClientAddressesEveryKnotReadToTheRepo(t *testing.T) {
+	var mu sync.Mutex
+	auth := map[string]string{}
+	c, k := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		auth[r.URL.Path] = r.Header.Get("Authorization")
+		mu.Unlock()
+		w.WriteHeader(http.StatusBadRequest)
+		fmt.Fprint(w, `{"error":"RecordNotFound"}`)
+	}), nil)
+	key, err := atcrypto.GeneratePrivateKeyP256()
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := serviceauth.NewSigner("did:web:spindle.test", key.Multibase())
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.SignedBy(signer)
+
+	ctx := context.Background()
+	const collection = syntax.NSID("org.tangled.repo.manifest")
+	_ = c.GetRecord(ctx, k, testRepo, collection, ManifestRkey, nil)
+	_, _ = c.ListRecordKeys(ctx, k, testRepo, collection)
+	_, _ = c.RepoDeleted(ctx, k, testRepo)
+	_, _ = c.ListRecordVersions(ctx, k, testRepo, collection, ManifestRkey)
+	_, _ = c.Git(k, testRepo).Caps(ctx)
+
+	for path, lxm := range map[string]string{
+		"/xrpc/com.atproto.repo.getRecord":          "com.atproto.repo.getRecord",
+		"/xrpc/com.atproto.repo.listRecords":        "com.atproto.repo.listRecords",
+		"/xrpc/com.atproto.sync.getRepoStatus":      "com.atproto.sync.getRepoStatus",
+		"/xrpc/org.tangled.repo.listRecordVersions": "org.tangled.repo.listRecordVersions",
+		"/" + testRepo.String() + "/info/refs":      "org.tangled.git.uploadPack",
+	} {
+		claims := bearerClaims(t, auth[path])
+		if claims.Iss != "did:web:spindle.test" || claims.Aud != testRepo.String() || claims.Lxm != lxm {
+			t.Errorf("%s token = %+v, want spindle's, for the repo and %s", path, claims, lxm)
+		}
+	}
+
+	clear(auth)
+	_ = c.PdsRecord(ctx, Pds{Host: k.Host, Scheme: "http"}, testRepo, collection, ManifestRkey, nil)
+	if got := auth["/xrpc/com.atproto.repo.getRecord"]; got != "" {
+		t.Errorf("a pds read sent %q, want no knot token on it", got)
+	}
+}
+
+func TestSignGitGivesGitTheRepoToken(t *testing.T) {
+	key, err := atcrypto.GeneratePrivateKeyP256()
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := serviceauth.NewSigner("did:web:spindle.test", key.Multibase())
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := New(nil, nil, false).SignedBy(signer)
+	cloneURL := c.CloneURL(Knot{Host: "knot.test"}, testRepo)
+
+	env := gitutil.Command(c.SignGit(context.Background(), cloneURL), "version").Env
+	key0 := "GIT_CONFIG_KEY_0=http." + cloneURL + ".extraHeader"
+	i := slices.Index(env, key0)
+	if i < 0 || !strings.HasPrefix(env[i+1], "GIT_CONFIG_VALUE_0=Authorization: ") {
+		t.Fatalf("env = %v, want a header for %s", env, cloneURL)
+	}
+	header, _ := strings.CutPrefix(env[i+1], "GIT_CONFIG_VALUE_0=Authorization: ")
+	if got := bearerClaims(t, header); got.Aud != testRepo.String() || got.Lxm != "org.tangled.git.uploadPack" {
+		t.Errorf("token = %+v, want one for the repo's uploadPack", got)
+	}
+
+	local := gitutil.Command(c.SignGit(context.Background(), "/srv/repos/source"), "version").Env
+	if slices.ContainsFunc(local, func(v string) bool { return strings.HasPrefix(v, "GIT_CONFIG_") }) {
+		t.Errorf("a local path got git config %v, want none", local)
+	}
+}
+
+type claims struct {
+	Iss, Aud, Lxm string
+}
+
+func bearerClaims(t *testing.T, header string) claims {
+	t.Helper()
+	token, ok := strings.CutPrefix(header, "Bearer ")
+	parts := strings.Split(token, ".")
+	if !ok || len(parts) != 3 {
+		t.Errorf("authorization = %q, want a bearer jwt", header)
+		return claims{}
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c claims
+	if err := json.Unmarshal(payload, &c); err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func TestARedirectDropsTheKnotToken(t *testing.T) {
+	var got string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/elsewhere" {
+			got = r.Header.Get("Authorization")
+			return
+		}
+		http.Redirect(w, r, "/elsewhere", http.StatusFound)
+	}))
+	t.Cleanup(srv.Close)
+	req, _ := http.NewRequest(http.MethodGet, srv.URL, nil)
+	req.Header.Set("Authorization", "Bearer token")
+	resp, err := HTTPClient(true).Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if got != "" {
+		t.Errorf("the redirect target got %q, want no token", got)
+	}
+}
+
 func TestKnotSchemeBeatsDevFlag(t *testing.T) {
 	k := Knot{Host: "knot.test", Scheme: "https"}
 	if got := New(nil, nil, true).CloneURL(k, testRepo); got != "https://knot.test/did:plc:repo" {
@@ -248,5 +376,20 @@ func TestCloneURL(t *testing.T) {
 		if got := New(nil, nil, c.dev).CloneURL(Knot{Host: c.host}, testRepo); got != c.want {
 			t.Errorf("%s dev=%v: clone url = %q, want %q", c.host, c.dev, got, c.want)
 		}
+	}
+}
+
+func TestAuthorityKnotDoesNotPurgeOnHealthyResolution(t *testing.T) {
+	dir := identity.NewMockDirectory()
+	dir.Insert(identity.Identity{DID: testRepo, Services: map[string]identity.ServiceEndpoint{"tangled_knot": {Type: "TangledKnot", URL: "https://knot.test"}}})
+	counted := &purgeCounter{Directory: dir}
+	c := New(counted, nil, false)
+	for range 3 {
+		if _, err := c.AuthorityKnot(context.Background(), testRepo); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if counted.purged != 0 {
+		t.Fatalf("healthy lookups purged %d documents", counted.purged)
 	}
 }

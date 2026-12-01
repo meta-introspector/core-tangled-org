@@ -9,6 +9,14 @@ use std::time::Duration;
 use thiserror::Error;
 use tracing::{debug, warn};
 
+mod notify;
+mod private;
+#[cfg(feature = "test-support")]
+pub mod test_support;
+
+pub use notify::{NotifyRegistration, NotifySave};
+pub use private::PrivateRepoRow;
+
 #[derive(Debug, Error)]
 pub enum DbError {
     #[error("query failed: {0}")]

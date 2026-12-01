@@ -16,6 +16,7 @@
 		ownerHandle: "alice.tngl.sh",
 		description: "A representative pinned repository description.",
 		createdAt: "2026-08-19T12:00:00Z",
+		private: false,
 		language: index % 2 === 0 ? "Rust" : "TypeScript",
 		stars: 10 + index
 	}));

@@ -94,14 +94,17 @@ goes deeper.
 
 A repo is accepted when its `org.tangled.repo.manifest` record's
 `spindle` field equals this spindle's `did:web` (derived from
-`SPINDLE_SERVER_HOSTNAME`), its owner's `org.tangled.repo.declaration`
-names it back, its owner is admitted (an admin, on the allow-list, or
-anyone when `SPINDLE_SERVER_ADMISSION=open`), and neither it nor its
-owner is banned. Spindle then
-sparse-clones `.tangled/workflows` from the knot over HTTPS. Changing
-the field to another spindle, or the manifest going missing, stops
-serving the repo but keeps its secrets and history. Only a repo its
-knot reports as deleted is wiped, secrets included.
+`SPINDLE_SERVER_HOSTNAME`), its owner is admitted (an admin, on the
+allow-list, or anyone when `SPINDLE_SERVER_ADMISSION=open`), neither it
+nor its owner is banned, and ownership is confirmed: for a public repo,
+its owner's `org.tangled.repo.declaration` names it back; for a private
+repo (which has no PDS declaration), the owner declares it to the
+spindle with `org.tangled.ci.declareRepo`. Spindle then sparse-clones
+`.tangled/workflows` from the knot over HTTPS. Changing the field to
+another spindle, or the manifest going missing, stops serving the repo
+(and drops a private repo's declaration) but keeps its secrets and
+history. Only a repo its knot reports as deleted is wiped, secrets
+included.
 
 Triggers are push, pull requests, manual runs
 (`org.tangled.ci.triggerPipeline`) and cron schedules. A pull request
@@ -143,7 +146,10 @@ There are two separate caches:
 - **Nix cache:** a read proxy fans out to `SPINDLE_NIX_CACHE_READ_URLS`
   plus the workflow's `substituters`, and built paths are uploaded to
   `SPINDLE_NIX_CACHE_UPLOAD_URL`. Guests reach both through host proxies
-  over vsock. Untrusted runs get no upload proxy. The upload cache is
+  over vsock. Untrusted runs get no upload proxy; private repositories
+  still use their per-repo Attic cache (`SPINDLE_NIX_CACHE_ATTIC_URL`),
+  and only uploading to the shared `SPINDLE_NIX_CACHE_UPLOAD_URL` needs
+  `SPINDLE_NIX_CACHE_SHARE_PRIVATE_BUILDS`. The upload cache is
   shared by every repository on the spindle, so it is only safe when
   every admitted owner is trusted. `SPINDLE_NIX_CACHE_REQUIRE_SIGNED_UPLOADS`
   accepts only uploads signed by `SPINDLE_NIX_CACHE_TRUSTED_PUBLIC_KEYS`,

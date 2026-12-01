@@ -10,6 +10,7 @@
 		ownerHandle: "tangled.org",
 		description: "The knot server, appview, and everything that makes tangled tick.",
 		createdAt: "2025-06-01T10:30:00Z",
+		private: false,
 		language: "Go",
 		stars: 42,
 		forks: 7,
@@ -29,6 +30,26 @@
 		await expect(canvas.getByText("42")).toBeVisible();
 		await userEvent.click(button);
 		await waitFor(() => expect(canvas.getByText("43")).toBeVisible());
+	};
+
+	const offersNoStar = async ({
+		canvas
+	}: Pick<StoryContext<Record<string, unknown>>, "canvas">) => {
+		await canvas.findByText(`${repo.ownerHandle}/${repo.name}`);
+		await expect(canvas.queryByRole("button", { name: "Star" })).toBeNull();
+	};
+
+	const marksPrivate = async ({
+		canvas
+	}: Pick<StoryContext<Record<string, unknown>>, "canvas">) => {
+		await expect(await canvas.findByText("Private repository")).toBeInTheDocument();
+	};
+
+	const marksNothing = async ({
+		canvas
+	}: Pick<StoryContext<Record<string, unknown>>, "canvas">) => {
+		await canvas.findByText(`${repo.ownerHandle}/${repo.name}`);
+		await expect(canvas.queryByText("Private repository")).toBeNull();
 	};
 
 	const { Story } = defineMeta({
@@ -52,7 +73,8 @@
 	});
 </script>
 
-<Story name="Default" />
+<Story name="Default" play={marksNothing} />
+<Story name="Private" args={{ repo: { ...repo, private: true } }} play={marksPrivate} />
 <Story name="No owner" args={{ showOwner: false }} />
 <Story name="Plain (timeline)" args={{ border: false, background: false }} />
 
@@ -63,6 +85,17 @@
 >
 	{#snippet template(args)}
 		<RepoCard {...args} starButton uniformHeight />
+	{/snippet}
+</Story>
+
+<Story
+	name="Private, with star button"
+	args={{ repo: { ...repo, private: true } }}
+	parameters={{ auth: true }}
+	play={offersNoStar}
+>
+	{#snippet template(args)}
+		<RepoCard {...args} starButton />
 	{/snippet}
 </Story>
 

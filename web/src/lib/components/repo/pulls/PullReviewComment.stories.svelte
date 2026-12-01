@@ -1,4 +1,5 @@
 <script module lang="ts">
+	import { PDS } from "#lib/api/cob.ts";
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import ReviewComment from "#lib/components/repo/pulls/PullReviewComment.svelte";
 	import { sampleComments, sampleMarkup } from "#fixtures/comments.ts";
@@ -12,7 +13,13 @@
 
 	const { erin, grace } = sampleComments;
 
-	const stale = { markup: sampleMarkup, onedit: async () => {}, ondelete: async () => {} };
+	const stale = {
+		markup: sampleMarkup,
+		target: PDS,
+		privateRepo: false,
+		onedit: async () => {},
+		ondelete: async () => {}
+	};
 
 	const thumbed = { ...erin, reactions: [thumbsUp] };
 
@@ -35,7 +42,8 @@
 			active: false,
 			markup: sampleMarkup,
 			onedit: async () => {},
-			ondelete: async () => {}
+			ondelete: async () => {},
+			target: PDS
 		}
 	});
 </script>

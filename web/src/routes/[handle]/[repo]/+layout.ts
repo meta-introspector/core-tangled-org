@@ -1,5 +1,8 @@
 import { browser } from "$app/env";
 import { stream } from "#lib/api/load.ts";
+import { isDid } from "@atcute/lexicons/syntax";
+import { createBobbinClient } from "#lib/api/client.ts";
+import { repoSyncing } from "#lib/api/repo.ts";
 import { getRepoView } from "#lib/api/repoView.ts";
 import type { LayoutLoad } from "./$types";
 
@@ -13,12 +16,23 @@ export const load: LayoutLoad = async (event) => {
 		seen.add(data);
 		return data;
 	}
-	const { publicConfig } = await event.parent();
-	const counts = Promise.resolve(data.repo)
-		.then(({ ownerDid, name }) =>
-			getRepoView(publicConfig.bobbinUrl, event.fetch, { owner: ownerDid, name })
+	const { publicConfig, auth } = await event.parent();
+	const repo = Promise.resolve(data.repo);
+	const viewer = auth && isDid(auth.did) ? auth.did : undefined;
+	const counts = repo
+		.then(({ ownerDid, name, private: isPrivate }) =>
+			getRepoView(publicConfig.bobbinUrl, event.fetch, {
+				owner: ownerDid,
+				name,
+				...(isPrivate && { viewer })
+			})
 		)
 		.then((view) => ("redirect" in view ? data.counts : view.counts))
 		.catch(() => data.counts);
-	return { ...data, counts: stream(counts) };
+	const ctx = createBobbinClient({ serviceUrl: publicConfig.bobbinUrl, fetch: event.fetch });
+	return {
+		...data,
+		counts: stream(counts),
+		syncing: stream(repo.then((resolved) => repoSyncing(ctx, resolved, viewer)))
+	};
 };

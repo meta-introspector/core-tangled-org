@@ -1,10 +1,13 @@
 package mill
 
 import (
+	"context"
+	"log/slog"
 	"sync"
 	"time"
 
 	"tangled.org/core/spindle/models"
+	"tangled.org/core/spindle/observability"
 	"tangled.org/core/spindle/quota"
 
 	millv1 "tangled.org/core/spindle/mill/proto/gen"
@@ -48,12 +51,18 @@ type RemoteLease struct {
 	cacheNamespace string
 	wid            models.WorkflowId // job this lease carries, set once placed
 	// identity comes from the mill's pipeline record
-	ownerDID string
-	repoDID  string
+	ownerDID   string
+	repoDID    string
+	visibility observability.Visibility
 	// keep the winning resources if quota waiting causes a re-bid
 	resources                  quota.Resources
 	millRecordsTerminalMetrics bool
 	runBudget                  time.Duration
+	// only a commit sets this, so a lease restored after a restart never gets a clone token
+	clonesOwnRepo  bool
+	checkAuthority func(context.Context) error
+	mintCloneToken func(context.Context) (string, error)
+	debugGrants    map[[32]byte]func(context.Context) (time.Time, error)
 	// restored after a mill restart. no RunStep waits on it, so terminals
 	// and death are authored directly. set before publication, never mutated
 	orphaned     bool
@@ -227,4 +236,12 @@ func (s *millSlot) Release() {
 		return
 	}
 	s.once.Do(func() { s.fleet.releaseSlot(s) })
+}
+
+func (lease *RemoteLease) telemetryVisibility() observability.Visibility {
+	return observability.ParseVisibility(string(lease.visibility))
+}
+
+func (m *Mill) leaseLogger(lease *RemoteLease) *slog.Logger {
+	return m.l.With(observability.VisibilityKey, lease.telemetryVisibility())
 }

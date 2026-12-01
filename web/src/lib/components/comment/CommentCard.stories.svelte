@@ -1,4 +1,5 @@
 <script module lang="ts">
+	import { PDS } from "#lib/api/cob.ts";
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, userEvent, waitFor, within } from "storybook/test";
 	import CommentCard from "#lib/components/comment/CommentCard.svelte";
@@ -79,7 +80,9 @@
 			thread: soloThread,
 			subjectUri: sampleSubjectUri,
 			subjectCid: sampleSubjectCid,
-			markup: sampleMarkup
+			markup: sampleMarkup,
+			target: PDS,
+			privateRepo: false
 		}
 	});
 </script>
@@ -182,6 +185,20 @@
 />
 
 <Story
+	name="Private comment without a knot"
+	args={{ thread: sampleThread, privateRepo: true }}
+	parameters={{ auth: true, ...moderationPage }}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(
+			canvas.getByRole("button", { name: /more actions for frank\.tngl\.sh's reply/i })
+		);
+		await expect(canvas.findByRole("menuitem", { name: "Copy AT URI" })).resolves.toBeDefined();
+		expect(canvas.queryByRole("menuitem", { name: /report/i })).toBeNull();
+	}}
+/>
+
+<Story
 	name="Editing with several accounts"
 	args={{ thread: myThread }}
 	parameters={{ auth: { accounts: 2 } }}
@@ -277,6 +294,8 @@
 		subjectUri={sampleSubjectUri}
 		subjectCid={sampleSubjectCid}
 		markup={sampleMarkup}
+		target={PDS}
+		privateRepo={false}
 	/>
 	<button onclick={() => (read = { self: { ...thumbed }, replies: [] })}>Re-read</button>
 </Story>
@@ -292,6 +311,8 @@
 		subjectUri={sampleSubjectUri}
 		subjectCid={sampleSubjectCid}
 		markup={sampleMarkup}
+		target={PDS}
+		privateRepo={false}
 	/>
 	<button onclick={() => (readBare = { ...soloThread, self: { ...soloThread.self } })}
 		>Re-read</button

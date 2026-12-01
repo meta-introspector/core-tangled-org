@@ -6,8 +6,9 @@
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import { deleteRepoLabel, type LabelView } from "#lib/api/labels.ts";
 	import { setRepositoryPinned } from "#lib/api/pinning.ts";
+	import { ifPublic } from "#lib/api/public.ts";
 	import { loadProfile } from "#lib/api/profileSettings.ts";
-	import { knotFor } from "#lib/api/repo.ts";
+	import { cobTarget } from "#lib/api/repo.ts";
 	import type { RecordView, RepoRecord } from "#lib/api/records.ts";
 	import { deleteRepo, editManifest, setDefaultBranch } from "#lib/api/repoSettings.ts";
 	import { agentActingAs } from "#lib/api/actAs.ts";
@@ -24,6 +25,7 @@
 	import Select from "#lib/components/ui/Select.svelte";
 	import Toggle from "#lib/components/ui/Toggle.svelte";
 	import Separator from "#lib/components/ui/Separator.svelte";
+	import PublishRepo from "#lib/components/settings/PublishRepo.svelte";
 	import SettingsBlock from "#lib/components/settings/SettingsBlock.svelte";
 	import SettingsEmpty from "#lib/components/settings/SettingsEmpty.svelte";
 	import SettingsHeader from "#lib/components/settings/SettingsHeader.svelte";
@@ -44,9 +46,21 @@
 		owner: boolean;
 		bobbinUrl: string;
 		actAs?: Did | null;
+		privateReposPreview?: boolean;
+		delegationDid: string;
 	}
 
-	let { repo, record, branches, labels, owner, bobbinUrl, actAs }: Props = $props();
+	let {
+		repo,
+		record,
+		branches,
+		labels,
+		owner,
+		bobbinUrl,
+		actAs,
+		privateReposPreview,
+		delegationDid
+	}: Props = $props();
 
 	const auth = getAuth();
 	const base = $derived(`/${repo.ownerHandle}/${repo.name}/settings`);
@@ -84,6 +98,7 @@
 	const branchDirty = $derived(form.defaultBranch !== saved.defaultBranch);
 
 	const pinKey = $derived(repo.repoDid ?? repo.uri);
+	const pin = $derived(ifPublic({ key: pinKey, private: repo.private }));
 	const ownerProfile = createLoad(() =>
 		loadProfile(createBobbinClient({ serviceUrl: bobbinUrl }), repo.ownerDid)
 	);
@@ -118,12 +133,12 @@
 					form.defaultBranch
 				);
 			}
-			if (pinDirty && pinDraft !== null) {
+			if (pin && pinDirty && pinDraft !== null) {
 				const record = await setRepositoryPinned(
 					createBobbinClient({ serviceUrl: bobbinUrl }),
 					agent,
 					repo.ownerDid as Did,
-					pinKey,
+					pin,
 					pinDraft
 				);
 				ownerProfile.update(() => record);
@@ -144,7 +159,7 @@
 		const agent = await agentActingAs(auth.agent, actAs);
 		if (!agent) return;
 		try {
-			await deleteRepoLabel(agent, knotFor(repo.knot), bobbinUrl, label.uri);
+			await deleteRepoLabel(agent, cobTarget(repo), bobbinUrl, label.uri);
 		} finally {
 			await refreshAll();
 		}
@@ -206,21 +221,24 @@
 						class="w-full sm:w-80"
 					/>
 				</SettingsRow>
-				<SettingsRow
-					title="Pin to profile"
-					description="Show this repository in the pinned repositories on @{repo.ownerHandle}."
-					stack
-				>
-					<div class="flex flex-col items-end gap-xs">
-						<Toggle
-							checked={pinDraft ?? pinned}
-							disabled={(!ownerProfile.data && ownerProfile.loading) || save.loading}
-							aria-label="Pin to profile"
-							onchange={(event) => (pinDraft = event.currentTarget.checked)}
-						/>
-						<ErrorAlert label={ownerProfile.error} />
-					</div>
-				</SettingsRow>
+				{#if pin}
+					<SettingsRow
+						title="Pin to profile"
+						description="Show this repository in the pinned repositories on @{repo.ownerHandle}."
+						stack
+					>
+						<div class="flex flex-col items-end gap-xs">
+							<Toggle
+								checked={pinDraft ?? pinned}
+								disabled={(!ownerProfile.data && ownerProfile.loading) ||
+									save.loading}
+								aria-label="Pin to profile"
+								onchange={(event) => (pinDraft = event.currentTarget.checked)}
+							/>
+							<ErrorAlert label={ownerProfile.error} />
+						</div>
+					</SettingsRow>
+				{/if}
 			</SettingsList>
 		{/if}
 
@@ -296,6 +314,9 @@
 		<Separator />
 
 		<SettingsSection name="danger" title="Danger zone" headingGap="4">
+			{#if privateReposPreview && repo.private}
+				<PublishRepo {repo} {bobbinUrl} {delegationDid} />
+			{/if}
 			<SettingsRow title="Rename">
 				<Button icon={Pencil} href={path(`${base}/rename`)}>Rename repository</Button>
 			</SettingsRow>

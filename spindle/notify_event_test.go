@@ -11,12 +11,14 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/gitutil"
 	"tangled.org/core/knotfeed"
+	"tangled.org/core/spindle/internal/repoaccess"
 	"tangled.org/core/spindle/models"
 	pipelinecodec "tangled.org/core/spindle/pipeline"
 	"tangled.org/core/spindle/webhook"
@@ -57,7 +59,8 @@ type hookEnv struct {
 func newHookEnv(t *testing.T) *hookEnv {
 	t.Helper()
 	env := newEnsureEnv(t)
-	env.s.wh = webhook.New(env.s.db, true, pauseGate(env.s.db, &env.s.cfg.Server))
+	env.s.cfg.Server.Dev = true
+	env.s.wh = env.s.newWebhooks()
 	env.serve("repo")
 	if env.ensure(t) == nil {
 		t.Fatal("fixture repo not served")
@@ -529,5 +532,132 @@ func TestOverBudgetPushIsLoggedWithItsFileCount(t *testing.T) {
 		if !strings.Contains(logged.String(), want) {
 			t.Errorf("log %q lacks %q", logged.String(), want)
 		}
+	}
+}
+
+func TestPrivateWebhookRetryStopsWhenRepoSwitchesSpindles(t *testing.T) {
+	e := newEnsureEnv(t)
+	e.privateManifest(e.spindleDid())
+	ctx := context.Background()
+	declareRunFixture(t, e.s, testOwner)
+	repo, err := e.s.db.GetRepoByDid(testRepoDid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	arrived, release := make(chan struct{}), make(chan struct{})
+	var calls atomic.Int32
+	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) == 1 {
+			close(arrived)
+			<-release
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}
+	}))
+	defer receiver.Close()
+	hook := &models.Webhook{RepoDid: testRepoDid, Url: receiver.URL, Active: true, Events: []string{"push"}}
+	if added, err := e.s.db.AddWebhook(ctx, hook, 0, 0); err != nil || !added {
+		t.Fatalf("adding webhook: %v, %v", added, err)
+	}
+	e.s.cfg.Server.Dev = true
+	svc := e.s.newWebhooks()
+	svc.FirePush(ctx, repo, testOwner.String(), "refs/heads/main", testHexOld, testHexNew)
+	select {
+	case <-arrived:
+	case <-time.After(5 * time.Second):
+		close(release)
+		t.Fatal("authorized webhook did not reach the receiver")
+	}
+	e.privateManifest("did:web:someone.else")
+	close(release)
+	svc.Close(ctx)
+	if n := calls.Load(); n != 1 {
+		t.Fatalf("receiver got %d requests, want only the pre-revocation attempt", n)
+	}
+}
+
+func TestPublishedRepoCanReadNewPublicWebhookDeliveries(t *testing.T) {
+	e := newEnsureEnv(t)
+	e.privateManifest(e.spindleDid())
+	e.declarePrivateFixture(t)
+	e.serve("secret")
+	repo := e.ensure(t)
+	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {}))
+	defer receiver.Close()
+	ctx := t.Context()
+	hook := &models.Webhook{RepoDid: testRepoDid, Url: receiver.URL, Active: true, Events: []string{"push"}}
+	if ok, err := e.s.db.AddWebhook(ctx, hook, 0, 0); err != nil || !ok {
+		t.Fatalf("adding webhook: %v, %v", ok, err)
+	}
+	a := e.s.repoAccess()
+	e.s.cfg.Server.Dev = true
+	svc := e.s.newWebhooks()
+	svc.FirePush(ctx, repo, testOwner.String(), "refs/heads/main", testHexOld, testHexNew)
+	svc.Close(ctx)
+	const method = org_tangled.WebhookListWebhookDeliveriesNSID
+	tok, err := fixtureServiceToken(ctx, e.s, testOwner, method)
+	if err != nil {
+		t.Fatal(err)
+	}
+	grant, err := a.Settings(ctx, testRepoDid, repoaccess.VerifiedPrincipal(tok), method)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := a.WebhookDeliveries(grant, []int64{hook.Id}, 20)
+	if err != nil || len(got) != 1 || !got[0].Success {
+		t.Fatalf("new public deliveries: %+v, %v", got, err)
+	}
+}
+
+func TestManualWebhookRetryStopsWhenRequesterLosesAccess(t *testing.T) {
+	e := newEnsureEnv(t)
+	e.privateManifest(e.spindleDid())
+	e.grant(testBob)
+	e.declarePrivateFixture(t)
+	ctx := t.Context()
+	started, release := make(chan struct{}), make(chan struct{})
+	var sends atomic.Int32
+	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if sends.Add(1) == 1 {
+			close(started)
+			<-release
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}
+	}))
+	defer receiver.Close()
+	hook := &models.Webhook{RepoDid: testRepoDid, Url: receiver.URL, Active: true, Events: []string{"push"}}
+	if ok, err := e.s.db.AddWebhook(ctx, hook, 0, 0); err != nil || !ok {
+		t.Fatalf("adding webhook: %v, %v", ok, err)
+	}
+	old := &models.WebhookDelivery{WebhookId: hook.Id, Event: "push", DeliveryId: "prior", Url: receiver.URL, RequestBody: "{}", PrivateCapture: ptr(true)}
+	if err := e.s.db.AddWebhookDelivery(old); err != nil {
+		t.Fatal(err)
+	}
+	a := e.s.repoAccess()
+	e.s.cfg.Server.Dev = true
+	svc := e.s.newWebhooks()
+	a = a.WithOperations(repoaccess.Operations{Redeliver: svc.RedeliverAuthorized})
+	const method = org_tangled.WebhookRetryWebhookDeliveryNSID
+	tok, err := fixtureServiceToken(ctx, e.s, testBob, method)
+	if err != nil {
+		t.Fatal(err)
+	}
+	grant, err := a.Settings(ctx, testRepoDid, repoaccess.VerifiedPrincipal(tok), method)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.RetryDelivery(ctx, grant, hook.Id, old.DeliveryId); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		close(release)
+		t.Fatal("authorized retry did not start")
+	}
+	e.revoke(testBob)
+	close(release)
+	svc.Close(ctx)
+	if got := sends.Load(); got != 1 {
+		t.Fatalf("sent %d times; want only the attempt before removal", got)
 	}
 }

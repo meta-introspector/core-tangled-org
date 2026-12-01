@@ -8,7 +8,7 @@ const REPO_DID = "did:plc:j5hmlfdrwkvtxm7cjmu7j2is";
 const OWNER_DID = "did:plc:wshs7t2adsemcrrd4snkeqli";
 
 const mocks = vi.hoisted(() => ({
-	resolveRepoByName: vi.fn(),
+	resolveActor: vi.fn(),
 	getRepoByRepoDid: vi.fn()
 }));
 vi.mock("#lib/server/config.ts", () => ({
@@ -19,16 +19,18 @@ vi.mock("#lib/server/config.ts", () => ({
 		posthogEnv: "test"
 	})
 }));
-vi.mock("#lib/api/identity.ts", () => ({
-	resolveMiniDoc: async () => ({ did: OWNER_DID, handle: "tangled.org" })
-}));
-vi.mock("#lib/api/repo.ts", () => ({ resolveRepoByName: mocks.resolveRepoByName }));
+vi.mock("#lib/api/actorIdentity.ts", () => ({ resolveActor: mocks.resolveActor }));
 vi.mock("#lib/api/records.ts", () => ({ getRepoByRepoDid: mocks.getRepoByRepoDid }));
 
-const repoView = (knot?: string) => ({
+const repoView = (knot?: string, visibility?: string) => ({
 	uri: `at://${REPO_DID}/org.tangled.repo.manifest/self`,
 	knot,
-	value: { declaration: { owner: OWNER_DID, name: "core" } }
+	value: { visibility, declaration: { owner: OWNER_DID, name: "core" } }
+});
+
+const resolved = (repo?: ReturnType<typeof repoView>) => ({
+	actor: { did: OWNER_DID, handle: "tangled.org" },
+	repo
 });
 
 const event = <P>(params: P, path: string) => ({
@@ -46,7 +48,7 @@ const statusOf = (promise: Promise<unknown>) =>
 const captured = vi.fn<Fetch>();
 
 beforeEach(() => {
-	mocks.resolveRepoByName.mockReset().mockResolvedValue(repoView("knot1.tangled.sh"));
+	mocks.resolveActor.mockReset().mockResolvedValue(resolved(repoView("knot1.tangled.sh")));
 	mocks.getRepoByRepoDid.mockReset().mockResolvedValue(repoView("knot1.tangled.sh"));
 	captured.mockReset().mockResolvedValue(new Response("{}"));
 	vi.stubGlobal("fetch", captured);
@@ -91,6 +93,28 @@ describe("clone tracking", () => {
 		]);
 	});
 
+	it.each(["private", "unknown"])("does not count a %s repo's clone", async (visibility) => {
+		mocks.resolveActor.mockResolvedValue(resolved(repoView("knot1.tangled.sh", visibility)));
+		mocks.getRepoByRepoDid.mockResolvedValue(repoView("knot1.tangled.sh", visibility));
+		const search = "?service=git-upload-pack";
+		const byName = redirectToKnot("info/refs");
+		const byDid = redirectRepoDidToKnot("info/refs");
+		expect(
+			(
+				await byName(
+					event(
+						{ handle: "tangled.org", repo: "core" },
+						`/tangled.org/core/info/refs${search}`
+					)
+				)
+			).status
+		).toBe(307);
+		expect(
+			(await byDid(event({ handle: REPO_DID }, `/${REPO_DID}/info/refs${search}`))).status
+		).toBe(307);
+		expect(sentEvents()).toEqual([]);
+	});
+
 	it.each([
 		["a push", "info/refs", "?service=git-receive-pack"],
 		["the pack itself", "git-upload-pack", ""],
@@ -123,11 +147,11 @@ describe("redirectToKnot", () => {
 		await redirectToKnot("info/refs")(
 			event({ handle: "tangled.org", repo: "core.git" }, "/tangled.org/core.git/info/refs")
 		);
-		expect(mocks.resolveRepoByName).toHaveBeenCalledWith(expect.anything(), OWNER_DID, "core");
+		expect(mocks.resolveActor).toHaveBeenCalledWith(expect.anything(), "tangled.org", "core");
 	});
 
 	it("follows a did:web knot to its host", async () => {
-		mocks.resolveRepoByName.mockResolvedValue(repoView("did:web:knot.example.com"));
+		mocks.resolveActor.mockResolvedValue(resolved(repoView("did:web:knot.example.com")));
 		const res = await redirectToKnot("info/refs")(
 			event({ handle: "tangled.org", repo: "core" }, "/tangled.org/core/info/refs")
 		);
@@ -138,7 +162,7 @@ describe("redirectToKnot", () => {
 		["the repo does not exist", null],
 		["the repo has no knot", repoView()]
 	])("answers 404 when %s", async (_, view) => {
-		mocks.resolveRepoByName.mockResolvedValue(view);
+		mocks.resolveActor.mockResolvedValue(resolved(view ?? undefined));
 		const handler = redirectToKnot("info/refs");
 		await expect(
 			statusOf(

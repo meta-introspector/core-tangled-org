@@ -1,9 +1,10 @@
 import { isDid, type Handle } from "@atcute/lexicons/syntax";
 import { ClientResponseError, type BobbinContext, type XrpcRequestInit } from "#lib/api/client.ts";
 import type { LineStat } from "#lib/api/diff.ts";
-import { REPO_OWNER_DOCS } from "#lib/api/descriptors.ts";
-import { enrich, handleOf, target, type Sidecar } from "#lib/api/enrich.ts";
-import { buildUrl, hostForKnot, toResponseError } from "#lib/api/_request.ts";
+import { REPO_OWNER_DOCS, REPO_VIEW } from "#lib/api/descriptors.ts";
+import { enrich, handleOf, repoViewOf, target, type Sidecar } from "#lib/api/enrich.ts";
+import { hostForKnot, knotQuery, type KnotQueryInit } from "#lib/api/_request.ts";
+import type { CobTarget } from "#lib/api/cob.ts";
 import { didOf, knotOf, nsidOf, type Did, type KnotOrigin } from "#lib/api/syntax.ts";
 import {
 	getRepoByName,
@@ -17,12 +18,10 @@ import type { $output as ImportStatusOutput } from "#lib/api/lexicons/types/org/
 import { httpStatusFor } from "#lib/api/load.ts";
 import { profileIdentifier } from "#lib/api/profileIdentifier.ts";
 import { didFromUri } from "#lib/api/uri.ts";
-import { didTag, lookups } from "#lib/api/lookupCache.ts";
 import type { RepoTreeEntry } from "#lib/api/knotmirror.ts";
 import type * as ListBranches from "#lib/api/lexicons/types/org/tangled/temp/git/listBranches.ts";
 import type * as ListTags from "#lib/api/lexicons/types/org/tangled/temp/git/listTags.ts";
 import { toArtifactSummary, type ArtifactSummary } from "#lib/api/artifact.ts";
-import type { Fetch } from "#lib/fetch.ts";
 
 export interface GitSignature {
 	Name: string;
@@ -45,6 +44,11 @@ export const knotFor = (knot: string): KnotOrigin => {
 	return knotOf(hostForKnot(knot));
 };
 
+export const cobTarget = (repo: { knot: string; private: boolean }): CobTarget => ({
+	knot: knotFor(repo.knot),
+	private: repo.private
+});
+
 export const resolveRepoKnot = async (
 	ctx: BobbinContext,
 	repoDid: Did,
@@ -55,7 +59,7 @@ export const resolveRepoKnot = async (
 };
 
 // a repo bobbin has never indexed is a miss, not an error
-const fetchRepoByName = async (
+export const fetchRepoByName = async (
 	ctx: BobbinContext,
 	ownerDid: string,
 	name: string,
@@ -69,19 +73,26 @@ const fetchRepoByName = async (
 	}
 };
 
-// a miss isn't kept. a repo created a moment later has to show up
-export const resolveRepoByName = (
+export const repoSyncing = async (
 	ctx: BobbinContext,
-	ownerDid: string,
-	name: string,
+	repo: { repoDid?: string; private: boolean },
+	viewerDid: string | undefined,
 	init?: XrpcRequestInit
-): Promise<RepoView | null> =>
-	lookups.lookup(
-		`repo:${ctx.serviceUrl}:${ownerDid}:${name.toLowerCase()}`,
-		[didTag(ownerDid)],
-		() => fetchRepoByName(ctx, ownerDid, name, init),
-		(view) => (view ? [didTag(didFromUri(view.uri))] : undefined)
-	);
+): Promise<boolean> => {
+	if (!repo.private || !repo.repoDid || !viewerDid) return false;
+	const page = await enrich<RecordList<RepoRecord>>(
+		ctx,
+		{
+			xrpc: "org.tangled.repo.getReposByRepoDids",
+			params: { dids: [repo.repoDid] },
+			enrich: [target(REPO_VIEW, ["items[].uri"])],
+			viewer: viewerDid
+		},
+		init
+	).catch(() => null);
+	const uri = page?.output.items?.[0]?.uri;
+	return page ? repoViewOf(page.data, uri, REPO_VIEW)?.syncing === true : false;
+};
 
 // bulk did -> `owner/name` for pipeline runs that came from a fork. repos that
 // resolve to nothing are left out, the card falls back to the bare branch
@@ -375,25 +386,19 @@ export interface ImportState {
 
 const IMPORT_STATUS_NSID = nsidOf("org.tangled.repo.getImportStatus");
 
-export interface ImportStateInit {
-	fetch?: Fetch;
-	signal?: AbortSignal;
-}
-
 // not bobbin, its mirror lags behind an import that is still running
 export const importState = async (
-	repo: { knot: string; repoDid?: string },
-	{ fetch = globalThis.fetch, signal }: ImportStateInit = {}
+	repo: { knot: string; repoDid?: string; private?: boolean },
+	{ agent, ...init }: KnotQueryInit = {}
 ): Promise<ImportState | null> => {
 	if (!repo.repoDid) return null;
-	const repoDid = didOf(repo.repoDid);
-	const knot = knotFor(repo.knot);
-	const response = await fetch(
-		buildUrl(`https://${knot}`, IMPORT_STATUS_NSID, { repo: repoDid }),
-		{ headers: { accept: "application/json" }, signal }
+	const { status } = await knotQuery<ImportStatusOutput>(
+		knotFor(repo.knot),
+		didOf(repo.repoDid),
+		IMPORT_STATUS_NSID,
+		{},
+		{ ...init, agent: repo.private ? agent : undefined }
 	);
-	if (!response.ok) throw await toResponseError(response);
-	const { status } = (await response.json()) as ImportStatusOutput;
 	switch (status) {
 		case "fetching":
 			return { content: "fetching" };

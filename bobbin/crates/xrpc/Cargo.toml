@@ -22,16 +22,18 @@ bobbin-space-sync = { workspace = true }
 jacquard-axum = { workspace = true }
 jacquard-common = { workspace = true }
 jacquard-identity = { workspace = true }
+tangled-axum = { workspace = true }
 
 axum = { workspace = true }
+base64 = { workspace = true }
 chrono = { workspace = true }
 futures = { workspace = true }
 http = { workspace = true }
 quick_cache = { workspace = true }
 scc = { workspace = true }
+service-jwt = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-tangled-axum = { workspace = true }
 thiserror = { workspace = true }
 tower = { workspace = true }
 tower-http = { workspace = true, features = ["cors", "trace"] }
@@ -42,11 +44,16 @@ tokio = { workspace = true, features = ["time"] }
 reqwest = { workspace = true }
 
 [dev-dependencies]
+bobbin-runtime = { workspace = true, features = ["otlp"] }
+opentelemetry = { workspace = true }
+opentelemetry-appender-tracing = { workspace = true }
+opentelemetry_sdk = { workspace = true, features = ["testing"] }
+tracing-subscriber = { workspace = true }
 bobbin-ingest = { workspace = true }
 bobbin-testkit = { workspace = true }
+leak-testkit = { workspace = true }
+proptest = { workspace = true }
 tokio-util = { workspace = true }
-base64 = { workspace = true }
-bobbin-runtime = { workspace = true }
 http = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }
 bytes = { workspace = true }

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { type MarkupContext } from "#lib/markup/index.ts";
-	import type { KnotOrigin } from "#lib/api/syntax.ts";
+	import type { Home } from "#lib/api/cob.ts";
 	import CommentCard from "#lib/components/comment/CommentCard.svelte";
 	import type { CommentThread, ThreadInput } from "#lib/components/comment/comments.ts";
 	import { revealComment } from "#lib/components/comment/reveal.ts";
@@ -10,14 +10,24 @@
 		subjectUri: string;
 		subjectCid?: string;
 		markup: MarkupContext;
-		knot?: KnotOrigin;
+		target: Home;
+		privateRepo: boolean;
 		onsubmitted?: (submitted: ThreadInput) => void;
 		onedited?: (edited: ThreadInput) => void;
 		ondeleted?: (uri: string) => void;
 	}
 
-	let { threads, subjectUri, subjectCid, markup, knot, onsubmitted, onedited, ondeleted }: Props =
-		$props();
+	let {
+		threads,
+		subjectUri,
+		subjectCid,
+		markup,
+		target,
+		privateRepo,
+		onsubmitted,
+		onedited,
+		ondeleted
+	}: Props = $props();
 </script>
 
 {#if threads.length}
@@ -29,7 +39,8 @@
 					{subjectUri}
 					{subjectCid}
 					{markup}
-					{knot}
+					{target}
+					{privateRepo}
 					{onsubmitted}
 					{onedited}
 					{ondeleted}

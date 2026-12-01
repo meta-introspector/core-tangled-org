@@ -10,7 +10,6 @@
 	import WorkflowSteps from "#lib/components/repo/pipelines/WorkflowSteps.svelte";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Card from "#lib/components/ui/Card.svelte";
-	import Separator from "#lib/components/ui/Separator.svelte";
 	import Modal from "#lib/components/ui/Modal.svelte";
 	import {
 		errorDetails,
@@ -125,13 +124,6 @@
 					<PipelineCommit {ownerHandle} {repoName} {pipeline} />
 				</div>
 				{#if !listOpen}
-					<span
-						class="shrink-0 text-foreground-subtle max-sm:hidden"
-						aria-hidden="true"
-						in:fade={nameFade}
-					>
-						<Separator variant="dot" />
-					</span>
 					<span
 						class="min-w-0 truncate font-medium text-foreground-default max-sm:hidden"
 						title={workflow.name}

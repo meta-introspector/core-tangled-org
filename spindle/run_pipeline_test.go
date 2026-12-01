@@ -27,12 +27,17 @@ func TestRunPipelineAnswersNoIdForAPipelineItFailedToEnqueue(t *testing.T) {
 	}
 	t.Cleanup(func() { d.Close() })
 	const repoDid = syntax.DID("did:plc:runpipeline")
-	if err := d.AddRepo(db.Repo{Knot: "knot.example.com", Owner: "did:plc:owner", Rkey: "repo", RepoDid: repoDid}); err != nil {
+	repo := db.Repo{Knot: "knot.example.com", Owner: "did:plc:owner", Rkey: "repo", RepoDid: repoDid}
+	if err := d.AddRepo(repo); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.ConfirmPublicRepo(repo); err != nil {
 		t.Fatal(err)
 	}
 	cfg := &config.Config{}
 	cfg.Server.Admission = config.AdmissionOpen
 	s := &Spindle{db: d, cfg: cfg, l: slog.New(slog.NewTextHandler(io.Discard, nil)), rootCtx: context.Background()}
+	s.knots = agreeingKnot(s, repo)
 
 	repoStr := repoDid.String()
 	trigger := workflow.TriggerMetadata{

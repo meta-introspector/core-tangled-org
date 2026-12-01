@@ -90,7 +90,7 @@
 		{:else if hooks.loading}
 			<Bones capture={settingsSettingspanelContentSkeletonFixture} />
 		{:else if hooks.error}
-			<SettingsEmpty message="Couldn't reach {repo.spindle}" />
+			<Button onclick={hooks.run}>Try again</Button>
 		{:else if (hooks.data ?? []).length === 0}
 			<SettingsEmpty message="No webhooks yet" />
 		{:else}

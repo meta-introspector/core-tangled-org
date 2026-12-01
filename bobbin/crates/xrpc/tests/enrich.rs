@@ -559,7 +559,7 @@ async fn viewer_aggregation_uses_explicit_viewer_param() {
 
     // the viewer already starred this repo, for the checks below
     let subject = SubjectRef::Did(repo_did.clone());
-    h.state.edges.add(Edge {
+    h.state.edges.unchecked_for_seeding().add(Edge {
         kind: nsid("org.tangled.feed.star"),
         subject,
         source: at("at://did:plc:nel/org.tangled.feed.star/r99"),
@@ -814,6 +814,7 @@ async fn hydrates_repo_views_by_repo_did() {
         view["viewer"]["star"],
         json!("at://did:plc:b/org.tangled.feed.star/s1")
     );
+    assert!(view.get("private").is_none(), "{view}");
 }
 
 #[tokio::test]

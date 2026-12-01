@@ -1,30 +1,52 @@
 mod coverage;
 mod error;
+mod generation;
+mod indexer_lists;
 mod intern;
+mod leases;
 mod projections;
+mod readers;
 mod social;
+mod social_index;
+
+#[cfg(test)]
+extern crate self as knot_index;
+#[cfg(test)]
+#[path = "../tests/common/mod.rs"]
+mod common;
+#[cfg(test)]
+mod schedules;
 
 pub use coverage::{Coverage, Resolved};
 pub use error::IndexError;
+pub use generation::{GrantGeneration, IndexGeneration};
+pub use leases::{CoveredPairs, LeaseBounds, LeaseRecord, LeaseTtl};
+pub use projections::PublicRepo;
 pub use social::{SocialEntry, SocialEntryState, SocialGuard, SocialResidencyBytes};
+pub use social_index::{SocialIndex, SocialView};
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use knot_cob::{ChangePayload, CobStore, Evaluate};
 pub use knot_cobs::Entry;
-use knot_cobs::{BlocklistCob, CollaboratorsCob, MembersCob, RepoRef, RepoRegistryCob};
+use knot_cobs::{BlocklistCob, MembersCob, RepoRef, RepoRegistryCob};
 use knot_git::{Layout, Repo};
-use knot_resource::StructureBytes;
 use knot_types::{
-    AccountDid, ClonePath, CobId, OfferedKey, OwnerDid, RecordAddress, RecordCollection, RepoDid,
-    RepoPolicy, RepoRkey, SubjectNumber, TypeName, UnixSeconds,
+    AccountDid, ClonePath, Indexer, Indexers, OfferedKey, OwnerDid, RepoDid, RepoPolicy, RepoRkey,
+    ServiceDid, UnixSeconds, Visibility,
 };
 use tokio::sync::watch;
 
+use generation::Generations;
+use indexer_lists::IndexerLists;
 use intern::{Interner, RepoKey};
-use projections::{CollaboratorsProjection, GrantSetProjection, KeyProjection, RegistryProjection};
+use leases::ReadLeases;
+use projections::{
+    CollaboratorsProjection, GrantSetProjection, KeyProjection, RegistryProjection, Touched,
+};
+use readers::Readers;
 
 pub struct Answer<'a, S> {
     scope: S,
@@ -71,8 +93,23 @@ impl<'a> CollaborationConsent<'a> {
     }
 }
 
-knot_types::scalar_newtype! {
-    pub struct IndexGeneration(u64);
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Changed {
+    Members,
+    Blocklist,
+    Registry,
+    Collaborators,
+    Social,
+}
+
+pub(crate) fn changed(generations: &Generations, what: Changed) {
+    // no catch-all because every new change should decide which generation it bumps
+    match what {
+        Changed::Members | Changed::Blocklist | Changed::Registry | Changed::Collaborators => {
+            generations.bump_grant()
+        }
+        Changed::Social => generations.bump_index(),
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -325,7 +362,7 @@ pub struct MemberWork {
 }
 
 pub struct KeyWork {
-    pub generation: IndexGeneration,
+    pub generation: GrantGeneration,
     pub tracked: usize,
     pub hosted: HostedCoverage,
     pub pushers: Pushers,
@@ -347,6 +384,25 @@ fn sorted(mut subjects: Vec<AccountDid>) -> Vec<AccountDid> {
     subjects
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct IndexConfig {
+    pub key_budget: KeyBudget,
+    pub social_residency: SocialResidencyBytes,
+    pub lease_ttl: LeaseTtl,
+    pub lease_bounds: LeaseBounds,
+}
+
+impl Default for IndexConfig {
+    fn default() -> Self {
+        Self {
+            key_budget: KeyBudget::DEFAULT,
+            social_residency: SocialResidencyBytes::DEFAULT,
+            lease_ttl: LeaseTtl::DEFAULT,
+            lease_bounds: LeaseBounds::DEFAULT,
+        }
+    }
+}
+
 pub struct Index {
     meta_path: PathBuf,
     layout: Layout,
@@ -355,23 +411,24 @@ pub struct Index {
     blocklist: GrantSetProjection<BlocklistCob>,
     collaborators: CollaboratorsProjection,
     registry: RegistryProjection,
-    social: social::SocialProjection,
+    pending_spindles: scc::HashSet<RepoKey>,
+    social: Arc<social::SocialProjection>,
     keys: KeyProjection,
+    leases: ReadLeases,
+    lease_ttl: LeaseTtl,
+    lease_bounds: LeaseBounds,
+    indexer_lists: IndexerLists,
+    readers: Readers,
     unreadable: scc::HashSet<RepoKey>,
-    generation: AtomicU64,
-    generations: watch::Sender<IndexGeneration>,
+    generations: Arc<Generations>,
 }
 
 impl Index {
     pub fn new(meta_path: impl Into<PathBuf>, layout: Layout) -> Self {
-        Self::with_key_budget(meta_path, layout, KeyBudget::DEFAULT)
+        Self::with_config(meta_path, layout, IndexConfig::default())
     }
 
-    pub fn with_key_budget(
-        meta_path: impl Into<PathBuf>,
-        layout: Layout,
-        budget: KeyBudget,
-    ) -> Self {
+    pub fn with_config(meta_path: impl Into<PathBuf>, layout: Layout, config: IndexConfig) -> Self {
         Self {
             meta_path: meta_path.into(),
             layout,
@@ -380,30 +437,44 @@ impl Index {
             blocklist: GrantSetProjection::new(),
             collaborators: CollaboratorsProjection::new(),
             registry: RegistryProjection::new(),
-            social: social::SocialProjection::new(SocialResidencyBytes::DEFAULT),
-            keys: KeyProjection::new(budget),
+            pending_spindles: scc::HashSet::new(),
+            social: Arc::new(social::SocialProjection::new(config.social_residency)),
+            keys: KeyProjection::new(config.key_budget),
+            leases: ReadLeases::new(config.lease_ttl.get().max(config.lease_bounds.max.get())),
+            lease_ttl: config.lease_ttl,
+            lease_bounds: config.lease_bounds,
+            indexer_lists: IndexerLists::new(),
+            readers: Readers::new(),
             unreadable: scc::HashSet::new(),
-            generation: AtomicU64::new(0),
-            generations: watch::Sender::new(IndexGeneration::new(0)),
+            generations: Arc::new(Generations::new()),
         }
     }
 
-    pub fn with_social_residency(mut self, residency: SocialResidencyBytes) -> Self {
-        self.social = social::SocialProjection::new(residency);
-        self
+    // takes self so nothing holding an `Arc<Index>` can split off the social half
+    pub fn split_social(self) -> (Self, SocialIndex) {
+        let social = SocialIndex::new(
+            self.interner.clone(),
+            self.layout.clone(),
+            Arc::clone(&self.social),
+            Arc::clone(&self.generations),
+        );
+        (self, social)
     }
 
     pub fn generation(&self) -> IndexGeneration {
-        IndexGeneration(self.generation.load(Ordering::Acquire))
+        self.generations.index.get()
     }
 
     pub fn generations(&self) -> watch::Receiver<IndexGeneration> {
-        self.generations.subscribe()
+        self.generations.index.changes()
     }
 
-    fn bump_generation(&self) {
-        self.generation.fetch_add(1, Ordering::Release);
-        self.generations.send_replace(self.generation());
+    pub fn grant_generation(&self) -> GrantGeneration {
+        self.generations.grant.get()
+    }
+
+    pub fn grant_generations(&self) -> watch::Receiver<GrantGeneration> {
+        self.generations.grant.changes()
     }
 
     pub fn rebuild(&self) -> Result<(), IndexError> {
@@ -430,13 +501,26 @@ impl Index {
             .count()
     }
 
+    pub fn retry_unreadable(&self) -> usize {
+        let mut flagged = Vec::new();
+        self.unreadable.iter_sync(|repo| {
+            flagged.push(*repo);
+            true
+        });
+        flagged
+            .into_iter()
+            .map(|repo| self.interner.resolve_repo(repo))
+            .filter(|repo| self.refresh_collaborators(repo).is_err())
+            .count()
+    }
+
     fn unreadable_repo(&self, repo: &RepoDid) -> bool {
         self.interner
             .repo(repo)
             .is_some_and(|repo| self.unreadable.contains_sync(&repo))
     }
 
-    fn sole_cob<E: Evaluate>(store: &CobStore) -> Result<Option<CobId>, IndexError> {
+    fn sole_cob<E: Evaluate>(store: &CobStore) -> Result<Option<knot_types::CobId>, IndexError> {
         match store.list::<E>()?.as_slice() {
             [] => Ok(None),
             [object] => Ok(Some(*object)),
@@ -454,7 +538,7 @@ impl Index {
             None => self.members.reset(),
             Some(object) => self.members.refresh(&self.interner, &store, object)?,
         }
-        self.bump_generation();
+        changed(&self.generations, Changed::Members);
         Ok(())
     }
 
@@ -465,7 +549,7 @@ impl Index {
             None => self.blocklist.reset(),
             Some(object) => self.blocklist.refresh(&self.interner, &store, object)?,
         }
-        self.bump_generation();
+        changed(&self.generations, Changed::Blocklist);
         Ok(())
     }
 
@@ -477,18 +561,33 @@ impl Index {
     fn registry_refresh(&self) -> Result<(), IndexError> {
         let meta = Repo::open(&self.meta_path)?;
         let store = CobStore::new(&meta);
-        let evacuated = match Self::sole_cob::<RepoRegistryCob>(&store)? {
+        let turn = match Self::sole_cob::<RepoRegistryCob>(&store)? {
             None => self.registry.reset(&self.interner),
             Some(object) => self.registry.refresh(&self.interner, &store, object)?,
         };
-        evacuated.iter().for_each(|repo| {
+        turn.evacuated.iter().for_each(|repo| {
             if let Some(key) = self.interner.repo(repo) {
                 self.collaborators.drop_repo(key);
                 self.social.drop_repo(key);
+                let ticket = self.indexer_lists.ticket();
+                self.indexer_lists.set(&self.interner, key, ticket, None);
+                self.leases.drop_repo(key);
+                self.readers.drop_repo(key);
                 self.unreadable.remove_sync(&key);
+                self.pending_spindles.remove_sync(&key);
             }
         });
-        self.bump_generation();
+        match turn.touched {
+            Touched::Everything => {
+                let known = self.readers.known_repos();
+                let gone = known.into_iter().map(|key| self.interner.resolve_repo(key));
+                let private = self.registry.private_repos(&self.interner);
+                gone.chain(private)
+                    .for_each(|repo| self.sync_readers(&repo));
+            }
+            Touched::Repos(repos) => repos.iter().for_each(|repo| self.sync_readers(repo)),
+        }
+        changed(&self.generations, Changed::Registry);
         Ok(())
     }
 
@@ -501,13 +600,216 @@ impl Index {
 
     pub fn refresh_collaborators(&self, repo: &RepoDid) -> Result<(), IndexError> {
         let repo_key = self.interner.intern_repo(repo);
-        self.materialize_collaborators(repo, repo_key)
-            .inspect(|()| {
+        #[cfg(test)]
+        schedules::checkpoint(schedules::Point::BeforeCollaboratorsRead);
+        let materialized = self.materialize_collaborators(repo, repo_key);
+        // refresh_indexers still has to run if collaborators fail, which and_then would skip
+        let materialized = materialized.and(self.refresh_indexers(repo));
+        match &materialized {
+            Ok(()) => {
                 self.unreadable.remove_sync(&repo_key);
+            }
+            Err(_) => self.flag_unreadable(repo, repo_key),
+        }
+        self.sync_readers(repo);
+        materialized
+    }
+
+    fn sync_readers(&self, repo: &RepoDid) {
+        let repo_key = self.interner.intern_repo(repo);
+        self.readers.sync(repo_key, || {
+            self.private_readers(repo).map(|readers| {
+                readers
+                    .into_iter()
+                    .flatten()
+                    .map(|did| self.interner.intern_account(&did))
+                    .collect()
             })
-            .inspect_err(|_| {
-                let _ = self.unreadable.insert_sync(repo_key);
+        });
+    }
+
+    // unreadable means unknown, never the last list, because that one could still include
+    // a removed indexer
+    pub fn refresh_indexers(&self, repo: &RepoDid) -> Result<(), IndexError> {
+        let repo_key = self.interner.intern_repo(repo);
+        let ticket = self.indexer_lists.ticket();
+        let hosted = self.hosts(repo);
+        #[cfg(test)]
+        schedules::checkpoint(schedules::Point::BeforeListRead);
+        let read = self
+            .layout
+            .open(repo)
+            .map_err(IndexError::from)
+            .and_then(|git| indexer_lists::read_indexers(&git));
+        let (listed, result) = match read {
+            Ok(listed) => (Some(listed), Ok(())),
+            Err(error) => {
+                self.flag_unreadable(repo, repo_key);
+                (None, Err(error))
+            }
+        };
+        #[cfg(test)]
+        schedules::checkpoint(schedules::Point::BeforeListPublish);
+        if hosted {
+            self.indexer_lists
+                .set(&self.interner, repo_key, ticket, listed);
+        }
+        result
+    }
+
+    // flag first, then check, because evacuation drops the record before it clears the flag
+    fn flag_unreadable(&self, repo: &RepoDid, repo_key: RepoKey) {
+        let _ = self.unreadable.insert_sync(repo_key);
+        if !self.hosts(repo) {
+            let _ = self.unreadable.remove_sync(&repo_key);
+        }
+    }
+
+    // warming counts as hosted, only `Ready(None)` means the repo left
+    fn hosts(&self, repo: &RepoDid) -> bool {
+        self.visibility_of(repo) != Resolved::Ready(None)
+    }
+
+    // the indexers that count: allowed, not blocked, and added by someone who still has access
+    pub fn indexers_of(&self, repo: &RepoDid) -> Resolved<Indexers> {
+        let Some(lists) = self
+            .interner
+            .repo(repo)
+            .and_then(|key| self.indexer_lists.get(key))
+        else {
+            return Resolved::Warming;
+        };
+        let mut counting = Vec::new();
+        for entry in lists
+            .entries()
+            .iter()
+            .filter(|entry| !lists.blocked().contains(entry.indexer.did()))
+        {
+            match self.can_access(repo, &entry.editor) {
+                Resolved::Ready(true) => counting.push(entry.indexer.clone()),
+                Resolved::Ready(false) => {}
+                Resolved::Warming => return Resolved::Warming,
+            }
+        }
+        Resolved::Ready(Indexers::new(counting).expect("allow entries are one per indexer"))
+    }
+
+    // every allow entry, including blocked ones and ones whose editor lost access
+    pub fn indexer_entries(&self, repo: &RepoDid) -> Resolved<Vec<Indexer>> {
+        self.indexer_entries_matching(repo, |_| true)
+    }
+
+    pub fn indexer_entries_by(
+        &self,
+        repo: &RepoDid,
+        editor: &AccountDid,
+    ) -> Resolved<Vec<Indexer>> {
+        self.indexer_entries_matching(repo, |entry| &entry.editor == editor)
+    }
+
+    fn indexer_entries_matching(
+        &self,
+        repo: &RepoDid,
+        keep: impl Fn(&indexer_lists::Entry) -> bool,
+    ) -> Resolved<Vec<Indexer>> {
+        self.interner
+            .repo(repo)
+            .and_then(|key| self.indexer_lists.get(key))
+            .map_or(Resolved::Warming, |lists| {
+                Resolved::Ready(
+                    lists
+                        .entries()
+                        .iter()
+                        .filter(|entry| keep(entry))
+                        .map(|entry| entry.indexer.clone())
+                        .collect(),
+                )
             })
+    }
+
+    pub fn blocked_indexers(&self, repo: &RepoDid) -> Resolved<Vec<ServiceDid>> {
+        self.interner
+            .repo(repo)
+            .and_then(|key| self.indexer_lists.get(key))
+            .map_or(Resolved::Warming, |lists| {
+                Resolved::Ready(lists.blocked().to_vec())
+            })
+    }
+
+    fn unblocked_entry(
+        &self,
+        repo: &RepoDid,
+        did: &AccountDid,
+    ) -> Resolved<Option<indexer_lists::Entry>> {
+        self.interner
+            .repo(repo)
+            .and_then(|key| self.indexer_lists.unblocked_entry(key, did))
+            .map_or(Resolved::Warming, Resolved::Ready)
+    }
+
+    // the allow entry nobody blocked, whether or not its editor still has access
+    pub fn indexer_entry(&self, repo: &RepoDid, did: &AccountDid) -> Resolved<Option<Indexer>> {
+        self.unblocked_entry(repo, did)
+            .map(|entry| entry.map(|entry| entry.indexer))
+    }
+
+    pub fn indexer_on(&self, repo: &RepoDid, did: &AccountDid) -> Resolved<Option<Indexer>> {
+        match self.unblocked_entry(repo, did) {
+            Resolved::Ready(Some(entry)) => self
+                .can_access(repo, &entry.editor)
+                .map(|access| access.then_some(entry.indexer)),
+            Resolved::Ready(None) => Resolved::Ready(None),
+            Resolved::Warming => Resolved::Warming,
+        }
+    }
+
+    pub fn indexer_lists_ready(&self) -> bool {
+        self.registry.coverage() != Coverage::Warming
+            && self
+                .hosted_repos()
+                .iter()
+                .all(|repo| match self.visibility_of(repo) {
+                    Resolved::Ready(Some(Visibility::Private)) => self
+                        .interner
+                        .repo(repo)
+                        .is_some_and(|key| self.indexer_lists.contains(key)),
+                    Resolved::Ready(_) => true,
+                    Resolved::Warming => false,
+                })
+    }
+
+    pub fn repos_listing(&self, did: &AccountDid) -> Vec<RepoDid> {
+        let mut repos: Vec<RepoDid> = self
+            .interner
+            .account(did)
+            .map(|key| self.indexer_lists.repos_listing(key))
+            .unwrap_or_default()
+            .into_iter()
+            .map(|repo| self.interner.resolve_repo(repo))
+            .collect();
+        repos.sort();
+        repos
+    }
+
+    // None means the repo isn't private
+    fn private_readers(&self, repo: &RepoDid) -> Resolved<Option<Vec<AccountDid>>> {
+        match self.visibility_of(repo) {
+            Resolved::Warming => return Resolved::Warming,
+            Resolved::Ready(Some(Visibility::Private)) => {}
+            Resolved::Ready(_) => return Resolved::Ready(None),
+        }
+        let (Resolved::Ready(owner), Resolved::Ready(collaborators)) =
+            (self.owner_of(repo), self.effective_collaborators(repo))
+        else {
+            return Resolved::Warming;
+        };
+        Resolved::Ready(Some(
+            owner
+                .map(AccountDid::from)
+                .into_iter()
+                .chain(collaborators)
+                .collect(),
+        ))
     }
 
     fn materialize_collaborators(
@@ -516,148 +818,14 @@ impl Index {
         repo_key: RepoKey,
     ) -> Result<(), IndexError> {
         let git = self.layout.open(repo)?;
-        let store = CobStore::new(&git);
-        match Self::sole_cob::<CollaboratorsCob>(&store)? {
-            None => self.collaborators.mark_repo_empty(repo_key),
-            Some(object) => {
-                self.collaborators
-                    .refresh_repo(&self.interner, &store, repo_key, object)?
-            }
-        }
-        self.bump_generation();
+        #[cfg(test)]
+        schedules::checkpoint(schedules::Point::BeforeRosterRefresh);
+        self.collaborators
+            .refresh_repo(&self.interner, &CobStore::new(&git), repo_key, || {
+                self.hosts(repo)
+            })?;
+        changed(&self.generations, Changed::Collaborators);
         Ok(())
-    }
-
-    pub fn ensure_social(&self, repo: &RepoDid) -> Result<(), IndexError> {
-        if self.social.is_materialized(&self.interner, repo) {
-            return Ok(());
-        }
-        let git = self.layout.open(repo)?;
-        let store = CobStore::new(&git);
-        let repo_key = self.interner.intern_repo(repo);
-        if self.social.ensure_repo(&self.interner, &store, repo_key)? {
-            self.bump_generation();
-        }
-        Ok(())
-    }
-
-    pub fn guard_social(&self, repo: &RepoDid) -> Result<SocialGuard<'_>, IndexError> {
-        let guard = self.social.guard(self.interner.intern_repo(repo));
-        self.ensure_social(repo).map(|()| guard)
-    }
-
-    pub fn refresh_social(&self, repo: &RepoDid) -> Result<(), IndexError> {
-        let git = self.layout.open(repo)?;
-        let store = CobStore::new(&git);
-        let repo_key = self.interner.intern_repo(repo);
-        self.social
-            .refresh_repo(&self.interner, &store, repo_key)
-            .inspect(|()| self.bump_generation())
-    }
-
-    pub fn refresh_social_object(
-        &self,
-        repo: &RepoDid,
-        type_name: &TypeName,
-        object: CobId,
-    ) -> Result<(), IndexError> {
-        let git = self.layout.open(repo)?;
-        let store = CobStore::new(&git);
-        let repo_key = self.interner.intern_repo(repo);
-        self.social
-            .refresh_object(&self.interner, &store, repo_key, type_name, object)
-            .inspect(|()| self.bump_generation())
-    }
-
-    pub fn social_object_at(
-        &self,
-        repo: &RepoDid,
-        address: &RecordAddress,
-    ) -> Resolved<Option<CobId>> {
-        self.social.object_at(&self.interner, repo, address)
-    }
-
-    pub fn social_address_of(
-        &self,
-        repo: &RepoDid,
-        object: CobId,
-    ) -> Resolved<Option<RecordAddress>> {
-        self.social.address_of(&self.interner, repo, object)
-    }
-
-    pub fn social_of_kind(
-        &self,
-        repo: &RepoDid,
-        collection: &RecordCollection,
-    ) -> Resolved<Vec<CobId>> {
-        self.social.of_kind(&self.interner, repo, collection)
-    }
-
-    pub fn social_children_of(
-        &self,
-        repo: &RepoDid,
-        parent: &RecordAddress,
-    ) -> Resolved<Vec<CobId>> {
-        self.social.children_of(&self.interner, repo, parent)
-    }
-
-    pub fn social_latest_child(
-        &self,
-        repo: &RepoDid,
-        parent: &RecordAddress,
-        collection: &RecordCollection,
-    ) -> Resolved<Option<RecordAddress>> {
-        self.social
-            .latest_child(&self.interner, repo, parent, collection)
-    }
-
-    pub fn social_live_reaction(
-        &self,
-        repo: &RepoDid,
-        subject: &RecordAddress,
-        actor: &AccountDid,
-        kind: knot_cobs::ReactionKind,
-    ) -> Resolved<Option<CobId>> {
-        self.social
-            .reaction_of(&self.interner, repo, subject, actor, kind)
-    }
-
-    pub fn social_labels_of(
-        &self,
-        repo: &RepoDid,
-        subject: &RecordAddress,
-    ) -> Resolved<Vec<knot_types::LabelKey>> {
-        self.social.labels_of(&self.interner, repo, subject)
-    }
-
-    pub fn social_entries(&self, repo: &RepoDid) -> Resolved<Vec<SocialEntry>> {
-        self.social.entries(&self.interner, repo)
-    }
-
-    pub fn next_subject_number(
-        &self,
-        repo: &RepoDid,
-        collection: &RecordCollection,
-    ) -> Resolved<Option<SubjectNumber>> {
-        self.social
-            .highest_number(&self.interner, repo, collection)
-            .map(social::next_number)
-    }
-
-    pub fn social_structure(&self, repo: &RepoDid) -> Resolved<StructureBytes> {
-        self.social.structure(&self.interner, repo)
-    }
-
-    pub fn social_serving_bytes(&self, repo: &RepoDid) -> Resolved<StructureBytes> {
-        self.social.serving_bytes(&self.interner, repo)
-    }
-
-    pub fn social_serving_bytes_of(
-        &self,
-        repo: &RepoDid,
-        object: CobId,
-    ) -> Resolved<Option<StructureBytes>> {
-        self.social.serving_bytes_of(&self.interner, repo, object)
     }
 
     pub fn effective_member(&self, did: &AccountDid) -> Resolved<bool> {
@@ -718,6 +886,34 @@ impl Index {
         self.collaborators.subjects(&self.interner, repo)
     }
 
+    // the owner or a collaborator. a ban doesn't come into it because banning someone takes
+    // them off every repo's collaborators
+    pub fn can_access(&self, repo: &RepoDid, did: &AccountDid) -> Resolved<bool> {
+        let owns = self
+            .owner_of(repo)
+            .map(|owner| owner.is_some_and(|owner| owner.is(did)));
+        match (owns, self.effective_collaborator(repo, did)) {
+            (Resolved::Ready(true), _) | (_, Resolved::Ready(true)) => Resolved::Ready(true),
+            (Resolved::Ready(false), Resolved::Ready(false)) => Resolved::Ready(false),
+            _ => Resolved::Warming,
+        }
+    }
+
+    pub fn with_access(&self, repo: &RepoDid) -> Resolved<Vec<AccountDid>> {
+        let (Resolved::Ready(owner), Resolved::Ready(collaborators)) =
+            (self.owner_of(repo), self.effective_collaborators(repo))
+        else {
+            return Resolved::Warming;
+        };
+        Resolved::Ready(
+            owner
+                .map(AccountDid::from)
+                .into_iter()
+                .chain(collaborators)
+                .collect(),
+        )
+    }
+
     pub fn resolve_repo(&self, owner: &OwnerDid, rkey: &RepoRkey) -> Resolved<Option<RepoDid>> {
         self.registry.resolve(&self.interner, owner, rkey)
     }
@@ -729,6 +925,10 @@ impl Index {
     ) -> Resolved<Option<RepoDid>> {
         self.registry
             .resolve_clone_path(&self.interner, owner, path)
+    }
+
+    pub fn was_deleted(&self, repo: &RepoDid) -> Resolved<bool> {
+        self.registry.was_deleted(&self.interner, repo)
     }
 
     pub fn owner_of(&self, repo: &RepoDid) -> Resolved<Option<OwnerDid>> {
@@ -758,6 +958,194 @@ impl Index {
 
     pub fn native_repos(&self) -> Vec<RepoDid> {
         self.registry.native_repos(&self.interner)
+    }
+
+    pub fn visibility_of(&self, repo: &RepoDid) -> Resolved<Option<Visibility>> {
+        self.registry.visibility_of(&self.interner, repo)
+    }
+
+    pub fn public_repo(&self, repo: &RepoDid) -> Resolved<Option<PublicRepo>> {
+        self.registry.public_repo(&self.interner, repo)
+    }
+
+    pub fn public_repos(&self) -> Resolved<Vec<PublicRepo>> {
+        self.registry.public_repos(&self.interner)
+    }
+
+    pub fn spindle_of(&self, repo: &RepoDid) -> Resolved<Option<ServiceDid>> {
+        let key = self.interner.repo(repo);
+        if key.is_some_and(|key| self.pending_spindles.contains_sync(&key)) {
+            return Resolved::Warming;
+        }
+        self.registry.spindle_of(key)
+    }
+
+    /// skips the pending spindle gate, so the stored row shows while warming
+    pub fn registry_spindle_of(&self, repo: &RepoDid) -> Resolved<Option<ServiceDid>> {
+        self.registry.spindle_of(self.interner.repo(repo))
+    }
+
+    pub fn defer_boot_spindles(&self) {
+        for repo in self.hosted_repos() {
+            let _ = self
+                .pending_spindles
+                .insert_sync(self.interner.intern_repo(&repo));
+        }
+    }
+
+    pub fn pending_spindles(&self) -> Vec<RepoDid> {
+        let mut pending = Vec::new();
+        self.pending_spindles.iter_sync(|key| {
+            pending.push(self.interner.resolve_repo(*key));
+            true
+        });
+        pending
+    }
+
+    pub fn finish_spindle_backfill(&self, repo: &RepoDid) {
+        if let Some(key) = self.interner.repo(repo) {
+            self.pending_spindles.remove_sync(&key);
+        }
+    }
+
+    pub fn lease_bounds(&self) -> LeaseBounds {
+        self.lease_bounds
+    }
+
+    fn expiry_after(&self, renewed_at: UnixSeconds, indexer: &Indexer) -> UnixSeconds {
+        let ttl = indexer.ttl().unwrap_or(self.lease_ttl.get());
+        renewed_at.saturating_add_secs(whole_secs(ttl))
+    }
+
+    pub fn refresh_lease(
+        &self,
+        repo: &RepoDid,
+        indexer: &ServiceDid,
+        now: UnixSeconds,
+    ) -> Option<UnixSeconds> {
+        // a block or going public drops leases after publishing, so check and grant can't split
+        self.indexer_lists.unchanged(|| {
+            let Resolved::Ready(Some(entry)) = self.indexer_on(repo, &AccountDid::from(indexer))
+            else {
+                return None;
+            };
+            #[cfg(test)]
+            schedules::checkpoint(schedules::Point::BeforeLeaseRecord);
+            let renewed_at = self.leases.refresh(self.pair(repo, indexer), now);
+            Some(self.expiry_after(renewed_at, &entry))
+        })
+    }
+
+    pub fn drop_lease(&self, repo: &RepoDid, indexer: &ServiceDid) -> bool {
+        self.leases.drop_pair(self.pair(repo, indexer))
+    }
+
+    pub fn drop_repo_leases(&self, repo: &RepoDid) {
+        if let Some(key) = self.interner.repo(repo) {
+            self.leases.drop_repo(key);
+        }
+    }
+
+    pub fn lease_expiry(
+        &self,
+        repo: &RepoDid,
+        indexer: &ServiceDid,
+        now: UnixSeconds,
+    ) -> Option<UnixSeconds> {
+        let Resolved::Ready(Some(entry)) = self.indexer_on(repo, &AccountDid::from(indexer)) else {
+            return None;
+        };
+        let (repo_key, indexer_key) = (
+            self.interner.repo(repo)?,
+            self.interner.account(&indexer.into())?,
+        );
+        let renewed_at = self.leases.renewed_at((repo_key, indexer_key))?;
+        Some(self.expiry_after(renewed_at, &entry)).filter(|expiry| *expiry > now)
+    }
+
+    pub fn covered_pairs(&self, now: UnixSeconds) -> Resolved<CoveredPairs> {
+        if self.registry.coverage() == Coverage::Warming {
+            return Resolved::Warming;
+        }
+        let mut live = Vec::new();
+        let mut unknown = Vec::new();
+        for ((repo, indexer), renewed_at) in self.leases.held() {
+            let repo = self.interner.resolve_repo(repo);
+            let indexer = self.interner.resolve_account(indexer);
+            if self.visibility_of(&repo) != Resolved::Ready(Some(Visibility::Private)) {
+                continue;
+            }
+            match self.indexer_on(&repo, &indexer) {
+                Resolved::Ready(Some(entry)) => {
+                    let expiry = self.expiry_after(renewed_at, &entry);
+                    if expiry > now {
+                        live.push((repo, indexer.into(), expiry));
+                    }
+                }
+                Resolved::Ready(None) => {}
+                Resolved::Warming if self.unreadable_repo(&repo) => {
+                    unknown.push((repo, indexer.into()));
+                }
+                Resolved::Warming => return Resolved::Warming,
+            }
+        }
+        live.sort();
+        unknown.sort();
+        Resolved::Ready(CoveredPairs { live, unknown })
+    }
+
+    pub fn leases_of(&self, indexer: &ServiceDid, now: UnixSeconds) -> Vec<(RepoDid, UnixSeconds)> {
+        self.repos_listing(&indexer.into())
+            .into_iter()
+            .filter_map(|repo| {
+                let expiry = self.lease_expiry(&repo, indexer, now)?;
+                Some((repo, expiry))
+            })
+            .collect()
+    }
+
+    pub fn private_repos_of(&self, account: &AccountDid) -> Resolved<Vec<RepoDid>> {
+        if self.registry.coverage() == Coverage::Warming {
+            return Resolved::Warming;
+        }
+        // skip unreadable repos or one bad repo would stall every private listing
+        let unloaded = self.readers.unknown_repos().into_iter();
+        if unloaded
+            .map(|key| self.interner.resolve_repo(key))
+            .any(|repo| !self.unreadable_repo(&repo))
+        {
+            return Resolved::Warming;
+        }
+        let mut repos: Vec<RepoDid> = self
+            .interner
+            .account(account)
+            .map(|key| self.readers.repos_of(key))
+            .unwrap_or_default()
+            .into_iter()
+            .map(|repo| self.interner.resolve_repo(repo))
+            .collect();
+        repos.sort();
+        Resolved::Ready(repos)
+    }
+
+    fn pair(&self, repo: &RepoDid, indexer: &ServiceDid) -> leases::Pair {
+        (
+            self.interner.intern_repo(repo),
+            self.interner.intern_account(&indexer.into()),
+        )
+    }
+
+    pub fn load_leases(&self, records: Vec<LeaseRecord>, now: UnixSeconds) {
+        self.leases.load(&self.interner, records, now);
+    }
+
+    // None means nothing to write but an empty vec still has to overwrite the blob
+    pub fn take_unsaved_leases(&self, now: UnixSeconds) -> Option<Vec<LeaseRecord>> {
+        self.leases.take_unsaved(&self.interner, now)
+    }
+
+    pub fn mark_leases_unsaved(&self) {
+        self.leases.mark_unsaved();
     }
 
     pub fn owner_of_key(&self, key: &OfferedKey, now: UnixSeconds) -> Resolved<Option<AccountDid>> {
@@ -834,7 +1222,7 @@ impl Index {
             blocklist: self.blocklist.coverage(),
             collaborators: self.collaborators.coverage(),
             registry: self.registry.coverage(),
-            keys: self.keys.coverage(self.generation()),
+            keys: self.keys.coverage(self.grant_generation()),
         }
     }
 }
@@ -843,11 +1231,15 @@ pub struct KeySet<'a>(&'a Index);
 
 impl KeySet<'_> {
     pub fn coverage(&self) -> Coverage {
-        self.0.keys.coverage(self.0.generation())
+        self.0.keys.coverage(self.0.grant_generation())
     }
 
-    pub fn mark_ready(&self, generation: IndexGeneration) {
-        self.0.keys.mark_ready(generation);
+    pub fn claim_ready(&self, work: &KeyWork, now: UnixSeconds) -> bool {
+        let settled = work.hosted == HostedCoverage::Whole && self.all_live(&work.pushers, now);
+        if settled {
+            self.0.keys.mark_ready(work.generation);
+        }
+        settled
     }
 
     pub fn mark_warming(&self) {
@@ -899,7 +1291,7 @@ impl KeySet<'_> {
 
     pub fn work(&self, now: UnixSeconds, interval: SweepInterval) -> Resolved<KeyWork> {
         let index = self.0;
-        let generation = index.generation();
+        let generation = index.grant_generation();
         let Resolved::Ready(granted) = index.push_grants() else {
             return Resolved::Warming;
         };
@@ -951,7 +1343,7 @@ impl KeySet<'_> {
         })
     }
 
-    pub fn all_live(&self, pushers: &Pushers, now: UnixSeconds) -> bool {
+    fn all_live(&self, pushers: &Pushers, now: UnixSeconds) -> bool {
         self.0
             .keys
             .all_live(&self.0.interner, pushers.as_slice(), now)

@@ -32,7 +32,7 @@ pub const MAX_COMMIT_BLOCKS_BYTES: usize = 2_000_000;
 pub trait Emit {
     fn rev(&mut self, prev: Option<&Tid>) -> Tid;
     fn frame(&self, chunk: &CommitChunk) -> Option<Bytes>;
-    fn committed(&mut self, frame: Option<Bytes>);
+    fn committed(&mut self, chunk: &CommitChunk, frame: Option<Bytes>);
 }
 
 impl Emit for Ticker {
@@ -44,7 +44,7 @@ impl Emit for Ticker {
         None
     }
 
-    fn committed(&mut self, _frame: Option<Bytes>) {}
+    fn committed(&mut self, _chunk: &CommitChunk, _frame: Option<Bytes>) {}
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -438,7 +438,7 @@ fn commit_blob(repo: &Repo, git_oid: Oid) -> Result<Commit<String>, ChainError> 
     Commit::<String>::from_cbor(&bytes).map_err(ChainError::from)
 }
 
-fn raw_commit_bytes(repo: &Repo, git_oid: Oid) -> Result<Vec<u8>, ChainError> {
+pub fn raw_commit_bytes(repo: &Repo, git_oid: Oid) -> Result<Vec<u8>, ChainError> {
     Ok(Vec::from(
         blob_in(repo.git(), &tree_of(repo, git_oid)?, COMMIT_BLOB)?
             .ok_or_else(|| ChainError::Malformed("chain commit is missing its commit blob".into()))?
@@ -484,7 +484,7 @@ pub async fn initialize(
         Some(blocks_tree),
         frame.clone(),
     )?;
-    emit.committed(frame);
+    emit.committed(&chunk, frame);
     Ok(chunk)
 }
 
@@ -626,13 +626,16 @@ pub async fn settle(
 pub enum RecordOp {
     Create { record: RecordBody },
     Update { record: RecordBody, from: RecordCid },
+    Reaffirm { record: RecordBody },
     Delete { from: RecordCid },
 }
 
 impl RecordOp {
     fn record(&self) -> Option<&RecordBody> {
         match self {
-            Self::Create { record } | Self::Update { record, .. } => Some(record),
+            Self::Create { record } | Self::Update { record, .. } | Self::Reaffirm { record } => {
+                Some(record)
+            }
             Self::Delete { .. } => None,
         }
     }
@@ -652,6 +655,20 @@ fn write_op(
     op: &RecordOp,
     current: Option<Cid>,
 ) -> Result<Option<VerifiedWriteOp>, ChainError> {
+    let from = match op {
+        RecordOp::Create { .. } => None,
+        RecordOp::Update { from, .. } | RecordOp::Delete { from } => Some(*from),
+        RecordOp::Reaffirm { record } => Some(record.cid()),
+    };
+    if let Some((claimed, current)) = from.zip(current)
+        && claimed.cid() != current
+    {
+        return Err(ChainError::RecordMoved {
+            uri: address.at_uri(repo),
+            current: adopt(address, current)?,
+            claimed,
+        });
+    }
     match (op, current) {
         (RecordOp::Create { record }, None) => Ok(Some(VerifiedWriteOp::Create {
             key: key.as_str().into(),
@@ -661,28 +678,21 @@ fn write_op(
             uri: address.at_uri(repo),
             current: adopt(address, current)?,
         }),
-        (RecordOp::Update { .. } | RecordOp::Delete { .. }, None) => {
+        (RecordOp::Update { .. } | RecordOp::Reaffirm { .. } | RecordOp::Delete { .. }, None) => {
             Err(ChainError::RecordAbsent {
                 uri: address.at_uri(repo),
-            })
-        }
-        (RecordOp::Update { from, .. } | RecordOp::Delete { from }, Some(current))
-            if from.cid() != current =>
-        {
-            Err(ChainError::RecordMoved {
-                uri: address.at_uri(repo),
-                current: adopt(address, current)?,
-                claimed: *from,
             })
         }
         (RecordOp::Update { record, .. }, Some(current)) if record.cid().cid() == current => {
             Ok(None)
         }
-        (RecordOp::Update { record, .. }, Some(current)) => Ok(Some(VerifiedWriteOp::Update {
-            key: key.as_str().into(),
-            cid: record.cid().cid(),
-            prev: current,
-        })),
+        (RecordOp::Update { record, .. } | RecordOp::Reaffirm { record }, Some(current)) => {
+            Ok(Some(VerifiedWriteOp::Update {
+                key: key.as_str().into(),
+                cid: record.cid().cid(),
+                prev: current,
+            }))
+        }
         (RecordOp::Delete { .. }, Some(current)) => Ok(Some(VerifiedWriteOp::Delete {
             key: key.as_str().into(),
             prev: current,
@@ -924,7 +934,7 @@ fn write_chunk<S>(plan: &mut Plan<'_, S>, chunk: &CommitChunk) -> Result<(), Cha
     )?;
     plan.parent = Some(written);
     plan.blocks_tree = Some(grown);
-    plan.emit.committed(frame);
+    plan.emit.committed(chunk, frame);
     Ok(())
 }
 
@@ -938,6 +948,11 @@ async fn draft_chunk<S: BlockStore + Sync + 'static>(
         crate::proof::covering_blocks(&plan.tree, &applied.tree, &applied.diff).await?;
     for op in ops {
         let (key, cid) = match op {
+            VerifiedWriteOp::Update { key, cid, prev } if cid == prev => {
+                // the diff omits unchanged leaves, but a cold verifier still needs the path
+                applied.tree.blocks_for_path(key, &mut blocks).await?;
+                (key, cid)
+            }
             VerifiedWriteOp::Create { key, cid } | VerifiedWriteOp::Update { key, cid, .. } => {
                 (key, cid)
             }
@@ -1737,7 +1752,7 @@ mod tests {
             Some(Bytes::from(chunk.rev.to_string()))
         }
 
-        fn committed(&mut self, frame: Option<Bytes>) {
+        fn committed(&mut self, _chunk: &CommitChunk, frame: Option<Bytes>) {
             self.frames.push(frame);
         }
     }
@@ -1979,7 +1994,7 @@ mod tests {
             ))
         }
 
-        fn committed(&mut self, _frame: Option<Bytes>) {}
+        fn committed(&mut self, _chunk: &CommitChunk, _frame: Option<Bytes>) {}
     }
 
     #[tokio::test]
@@ -2228,7 +2243,7 @@ mod tests {
             None
         }
 
-        fn committed(&mut self, _frame: Option<Bytes>) {}
+        fn committed(&mut self, _chunk: &CommitChunk, _frame: Option<Bytes>) {}
     }
 
     fn faces(chunks: &[CommitChunk]) -> Vec<(CommitChunk, OpMap)> {

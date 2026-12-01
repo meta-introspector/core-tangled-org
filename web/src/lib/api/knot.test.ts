@@ -26,7 +26,7 @@ describe("knotCapabilities", () => {
 		vi.stubGlobal(
 			"fetch",
 			vi.fn(async (input: RequestInfo | URL) => {
-				urls.push(String(input));
+				urls.push(input instanceof Request ? input.url : String(input));
 				return knotPage(["knot-social-writes"]);
 			})
 		);
@@ -102,7 +102,7 @@ describe("readTarget", () => {
 		vi.stubGlobal(
 			"fetch",
 			vi.fn(async (input: RequestInfo | URL) => {
-				urls.push(String(input));
+				urls.push(input instanceof Request ? input.url : String(input));
 				return knotPage(["knot-acl"]);
 			})
 		);
@@ -134,7 +134,7 @@ describe("readTarget", () => {
 		vi.stubGlobal(
 			"fetch",
 			vi.fn(async (input: RequestInfo | URL) => {
-				urls.push(String(input));
+				urls.push(input instanceof Request ? input.url : String(input));
 				return knotPage(capabilities);
 			})
 		);

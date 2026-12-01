@@ -24,8 +24,8 @@ use knot_runtime::{
 };
 use knot_secrets::{MasterKey, SealedStore};
 use knot_types::{
-    AccountDid, AdmissionPolicy, AuthorName, Email, KnotHostname, KnotId, KnotServiceUrl, Oid,
-    OwnerDid, RecordRkey, RefName, RepoDid, RepoName, RepoRkey, UnixSeconds,
+    AccountDid, AdmissionPolicy, AuthorName, Email, Indexers, KnotHostname, KnotId, KnotServiceUrl,
+    Oid, OwnerDid, RecordRkey, RefName, RepoDid, RepoName, RepoRkey, UnixSeconds,
 };
 use knot_xrpc::{
     BlobReadBudget, BodyLimit, Budgets, ByteLimits, CobLocks, GlobalInflight, GlobalQuota,
@@ -42,9 +42,12 @@ use crate::workload::Rng;
 const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 const KNOT_HOST: &str = "knot.nel.pet";
 const ADMIN_HOST: &str = "admin.nel.pet";
+const OPERATOR_SEED: u64 = 2;
 const STRANGER_SEED_BASE: u64 = 1_000;
+const INDEXER_SEED_BASE: u64 = 2_000;
 const PDS_ENDPOINT: &str = "https://pds.nel.pet";
-const START_MICROS: u64 = 1_000_000_000;
+pub(crate) const START_MICROS: u64 = 1_000_000_000;
+const CANARY_FLOOR_MICROS: u64 = 4_000_000_000_000_000;
 const NO_REFLOG_EXPIRY_FLOOR_SECS: i64 = i64::MAX / 4;
 const NO_PRUNE_EXPIRY_GRACE_SECS: u64 = (i64::MAX / 4) as u64;
 const MAINTAIN_ATTEMPTS: usize = 4;
@@ -149,16 +152,19 @@ pub(crate) struct Harness {
     router: Router,
     boot_state: Arc<XrpcState<FakeHttp<Responder>, Arc<ManualClock>>>,
     pub admin: Actor,
+    pub operator: Option<Actor>,
     pub strangers: Vec<Actor>,
+    pub indexers: Vec<Actor>,
     pub subjects: Vec<AccountDid>,
     pub seed_repo: RepoDid,
     pub social: Mutex<HashMap<RepoDid, SocialProgress>>,
     options: knot_maintenance::Options,
     maintain_lock: Mutex<()>,
+    socket: tokio::sync::OnceCell<std::net::SocketAddr>,
 }
 
 impl Harness {
-    pub(crate) fn build(seed: u64, stranger_pool: usize) -> Self {
+    pub(crate) fn build(seed: u64, stranger_pool: usize, private: bool) -> Self {
         let dir = tempfile::tempdir().expect("sim tempdir");
         let knot = knot_host().knot_did();
         let layout = Layout::new(dir.path().join("repos"))
@@ -180,19 +186,29 @@ impl Harness {
         let knot_service_url = knot_host().service_url();
 
         let admin = actor(ADMIN_HOST, 1);
+        let operator = private.then(|| actor(crate::private::OPERATOR_HOST, OPERATOR_SEED));
         let strangers: Vec<Actor> = (0..stranger_pool)
             .map(|index| {
                 let host = format!("stranger{index}.nel.pet");
                 actor(&host, STRANGER_SEED_BASE + index as u64)
             })
             .collect();
+        let indexers: Vec<Actor> = match private {
+            true => crate::private::INDEXER_HOSTS
+                .iter()
+                .enumerate()
+                .map(|(index, host)| actor(host, INDEXER_SEED_BASE + index as u64))
+                .collect(),
+            false => Vec::new(),
+        };
         let subjects: Vec<AccountDid> = subject_dids().into();
 
         let seed_repo = RepoDid::new("did:plc:squid").expect("seed repo did");
         seed_on_disk(&layout, &seed_repo);
         register_seed_repo(&meta_path, &knot, &secrets, &admin.did, &seed_repo);
 
-        let index = Arc::new(Index::new(meta_path.clone(), layout.clone()));
+        let (index, social) = Index::new(meta_path.clone(), layout.clone()).split_social();
+        let index = Arc::new(index);
         index.rebuild().expect("rebuild index");
         index.warm_collaborators();
 
@@ -200,17 +216,19 @@ impl Harness {
             let lfs_dir = dir.path().join("lfs");
             std::fs::create_dir_all(&lfs_dir).expect("sim lfs dir");
             knot_xrpc::LfsWeb::new(
-                knot_lfs::LfsHandle::open(
-                    knot_lfs::LfsStorePath::new(&lfs_dir),
-                    knot_lfs::LfsSize::new(64 * 1024 * 1024),
-                    knot_lfs::FreeSpaceFloor::new(0),
-                )
-                .expect("sim lfs store"),
+                knot_acl::Lfs::new(
+                    knot_lfs::LfsHandle::open(
+                        knot_lfs::LfsStorePath::new(&lfs_dir),
+                        knot_lfs::LfsSize::new(64 * 1024 * 1024),
+                        knot_lfs::FreeSpaceFloor::new(0),
+                    )
+                    .expect("sim lfs store"),
+                ),
                 8,
             )
         };
         let clock = Arc::new(ManualClock::new(UnixMicros::new(START_MICROS)));
-        let pubkeys = pubkey_map(&admin, &strangers);
+        let pubkeys = pubkey_map(&admin, operator.iter().chain(&strangers).chain(&indexers));
         let faults = Arc::new(Faults::default());
         let plc = Url::parse("https://plc.directory/").expect("plc url");
         let responder = build_responder(
@@ -222,13 +240,17 @@ impl Harness {
         );
         let knot_aud = knot.clone();
         let did_document = knot_did_document(&knot, &knot_pubkey, &knot_service_url);
+        let admins = std::iter::once(admin.did.clone())
+            .chain(operator.iter().map(|actor| actor.did.clone()))
+            .collect();
         let (router, boot_state) = assemble_router(StateParts {
             layout: layout.clone(),
             index: Arc::clone(&index),
+            social: knot_acl::Social::new(social),
             responder,
             secrets,
             entropy: entropy as Arc<dyn Entropy>,
-            admins: BTreeSet::from([admin.did.clone()]),
+            admins,
             admission: AdmissionPolicy::Closed,
             knot: knot.clone(),
             knot_hostname: knot_host(),
@@ -239,6 +261,7 @@ impl Harness {
             lfs,
             plc,
             did_document,
+            indexers: crate::private::declared_indexers(&indexers),
         });
         let options = maintenance_options();
 
@@ -252,12 +275,15 @@ impl Harness {
             router,
             boot_state,
             admin,
+            operator,
             strangers,
+            indexers,
             subjects,
             seed_repo,
             social: Mutex::new(HashMap::new()),
             options,
             maintain_lock: Mutex::new(()),
+            socket: tokio::sync::OnceCell::new(),
         }
     }
 
@@ -302,7 +328,8 @@ impl Harness {
         let knot_pubkey = secrets.ensure(&knot)?;
         let knot_service_url = hostname.service_url();
 
-        let index = Arc::new(Index::new(meta_path.clone(), layout.clone()));
+        let (index, social) = Index::new(meta_path.clone(), layout.clone()).split_social();
+        let index = Arc::new(index);
         index.rebuild()?;
         index.warm_collaborators();
 
@@ -351,18 +378,18 @@ impl Harness {
         let faults = Arc::new(Faults::default());
         let responder = build_responder(
             Arc::clone(&faults),
-            pubkey_map(&admin, &strangers),
+            pubkey_map(&admin, strangers.iter()),
             did_overrides,
             plc.clone(),
             plc_signer().public_key(),
         );
         let entropy = Arc::new(SeededEntropy::new(seed ^ 0x5eed_0050));
         let lfs = knot_xrpc::LfsWeb::new(
-            knot_lfs::LfsHandle::open(
+            knot_acl::Lfs::new(knot_lfs::LfsHandle::open(
                 knot_lfs::LfsStorePath::new(root.join("lfs")),
                 knot_lfs::LfsSize::new(64 * 1024 * 1024),
                 knot_lfs::FreeSpaceFloor::new(0),
-            )?,
+            )?),
             8,
         );
         let knot_aud = knot.clone();
@@ -370,6 +397,7 @@ impl Harness {
         let (router, boot_state) = assemble_router(StateParts {
             layout: layout.clone(),
             index: Arc::clone(&index),
+            social: knot_acl::Social::new(social),
             responder,
             secrets,
             entropy: entropy as Arc<dyn Entropy>,
@@ -384,6 +412,7 @@ impl Harness {
             lfs,
             plc,
             did_document,
+            indexers: Indexers::default(),
         });
 
         let social: Mutex<HashMap<RepoDid, SocialProgress>> = Mutex::new(
@@ -410,12 +439,15 @@ impl Harness {
             router,
             boot_state,
             admin,
+            operator: None,
             strangers,
+            indexers: Vec::new(),
             subjects,
             seed_repo,
             social,
             options: maintenance_options(),
             maintain_lock: Mutex::new(()),
+            socket: tokio::sync::OnceCell::new(),
         };
         Ok((harness, RealActors { owner_repos, seed }))
     }
@@ -431,6 +463,34 @@ impl Harness {
 
     pub(crate) fn router(&self) -> Router {
         self.router.clone()
+    }
+
+    pub(crate) async fn socket_addr(&self) -> std::net::SocketAddr {
+        *self
+            .socket
+            .get_or_init(|| async {
+                let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+                    .await
+                    .expect("bind the sim socket");
+                let addr = listener.local_addr().expect("sim socket address");
+                let router = self.router();
+                tokio::spawn(async move {
+                    let _ = axum::serve(
+                        listener,
+                        router.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+                    )
+                    .await;
+                });
+                addr
+            })
+            .await
+    }
+
+    // this comes after every frame the stream can replay so seeing it means the replay is done
+    pub(crate) fn publish_canary(&self, tag: &[u8]) {
+        let log = &self.boot_state.firehose;
+        log.raise_floor(UnixMicros::new(CANARY_FLOOR_MICROS));
+        log.reserve().fulfill_frame(Bytes::copy_from_slice(tag));
     }
 
     pub(crate) fn now_seconds(&self) -> UnixSeconds {
@@ -488,6 +548,18 @@ impl Harness {
             repos.sort();
             repos
         };
+        let private = repo_list
+            .iter()
+            .filter(|repo| {
+                self.index.visibility_of(repo)
+                    == Resolved::Ready(Some(knot_types::Visibility::Private))
+            })
+            .cloned()
+            .collect();
+        let covered = match self.index.covered_pairs(self.now_seconds()) {
+            Resolved::Ready(covered) => covered.live,
+            Resolved::Warming => Vec::new(),
+        };
         Snapshot {
             round,
             clock_micros: self.clock.now_unix_micros(),
@@ -495,6 +567,8 @@ impl Harness {
             blocked: subjects(self.index.blocked()),
             repos: repo_list,
             collaborators,
+            private,
+            covered,
         }
     }
 }
@@ -507,13 +581,12 @@ fn actor(host: &str, seed: u64) -> Actor {
     }
 }
 
-fn pubkey_map(admin: &Actor, strangers: &[Actor]) -> HashMap<KnotHostname, PublicKeyBytes> {
+fn pubkey_map<'a>(
+    admin: &Actor,
+    others: impl Iterator<Item = &'a Actor>,
+) -> HashMap<KnotHostname, PublicKeyBytes> {
     std::iter::once((admin.host.clone(), admin.signer.public_key()))
-        .chain(
-            strangers
-                .iter()
-                .map(|actor| (actor.host.clone(), actor.signer.public_key())),
-        )
+        .chain(others.map(|actor| (actor.host.clone(), actor.signer.public_key())))
         .collect()
 }
 
@@ -726,17 +799,16 @@ fn register_seed_repo(
     store
         .create(
             &CobHome::from(knot),
-            &RegistryChange::Register(Registration {
-                owner: OwnerDid::from(owner.clone()),
-                rkey: RepoRkey::new("anemone").expect("rkey"),
-                name: RepoName::new("anemone").expect("name"),
-                repo: repo.clone(),
-                created_at: UnixSeconds::new(1),
-                policy: knot_types::ContributionPolicy::default(),
-                fostered: false,
-
-                retired_at: None,
-            }),
+            &RegistryChange::Register(Registration::new(
+                OwnerDid::from(owner.clone()),
+                RepoRkey::new("anemone").expect("rkey"),
+                RepoName::new("anemone").expect("name"),
+                repo.clone(),
+                UnixSeconds::new(1),
+                knot_types::ContributionPolicy::default(),
+                knot_types::Visibility::default(),
+                None,
+            )),
             &signer,
             UnixSeconds::new(1),
         )
@@ -773,6 +845,7 @@ fn maintenance_options() -> knot_maintenance::Options {
 struct StateParts {
     layout: Layout,
     index: Arc<Index>,
+    social: knot_acl::Social,
     responder: Responder,
     secrets: Arc<SealedStore>,
     entropy: Arc<dyn Entropy>,
@@ -787,6 +860,7 @@ struct StateParts {
     lfs: knot_xrpc::LfsWeb,
     plc: Url,
     did_document: serde_json::Value,
+    indexers: Indexers,
 }
 
 type FakeState = Arc<XrpcState<FakeHttp<Responder>, Arc<ManualClock>>>;
@@ -795,6 +869,7 @@ fn assemble_router(parts: StateParts) -> (Router, FakeState) {
     let StateParts {
         layout,
         index,
+        social,
         responder,
         secrets,
         entropy,
@@ -809,6 +884,7 @@ fn assemble_router(parts: StateParts) -> (Router, FakeState) {
         lfs,
         plc,
         did_document,
+        indexers,
     } = parts;
     let atproto = Arc::new(Atproto::new(
         FakeHttp::new(responder),
@@ -820,8 +896,9 @@ fn assemble_router(parts: StateParts) -> (Router, FakeState) {
     let state = Arc::new(XrpcState {
         imports: knot_xrpc::imports::ImportQueue::channel().0,
         handover_sessions: Arc::new(knot_xrpc::handover::HandoverSessions::default()),
-        layout: layout.clone(),
+        repos: knot_acl::Repos::new(layout.clone()),
         index: Arc::clone(&index),
+        social,
         atproto,
         secrets,
         entropy,
@@ -892,26 +969,21 @@ fn assemble_router(parts: StateParts) -> (Router, FakeState) {
         catalog: Arc::new(knot_messages::Catalog::defaults()),
         rkeys: Default::default(),
         outbox,
+        indexers,
+        notify: knot_xrpc::notify::NotifyQueue::channel().0,
     });
-    let resolver: Arc<dyn knot_pack::RepoResolver> = {
-        let index = Arc::clone(&index);
-        Arc::new(move |target: &knot_pack::RepoTarget| match target {
-            knot_pack::RepoTarget::Did(did) => match index.owner_of(did) {
-                Resolved::Ready(Some(_)) => knot_pack::RepoLookup::Hosted(did.clone()),
-                Resolved::Ready(None) => knot_pack::RepoLookup::Unhosted,
-                Resolved::Warming => knot_pack::RepoLookup::Unavailable,
-            },
-            knot_pack::RepoTarget::OwnerPath(owner, path) => {
-                match index.resolve_clone_path(owner, path) {
-                    Resolved::Ready(Some(found)) => knot_pack::RepoLookup::Hosted(found),
-                    Resolved::Ready(None) => knot_pack::RepoLookup::Unhosted,
-                    Resolved::Warming => knot_pack::RepoLookup::Unavailable,
-                }
-            }
-        })
-    };
+    let resolver = knot_pack::index_resolver(Arc::clone(&index));
+    let (pack_write, pack_adv) = knot_pack::edge_routes(knot_pack::EdgeConfig {
+        authenticator: Some(knot_xrpc::read_authenticator(Arc::clone(&state))),
+        ..knot_pack::EdgeConfig::serving(
+            knot_acl::Repos::new(layout),
+            resolver,
+            Arc::clone(&clock) as Arc<dyn Clock>,
+        )
+    });
     (
-        knot_pack::router(layout, resolver, Arc::clone(&clock) as Arc<dyn Clock>)
+        pack_write
+            .merge(pack_adv.into_router())
             .merge(knot_xrpc::router(Arc::clone(&state)))
             .route(
                 "/.well-known/did.json",

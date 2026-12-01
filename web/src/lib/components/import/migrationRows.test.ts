@@ -104,6 +104,16 @@ describe("migrationRows derivation", () => {
 		});
 	});
 
+	it("locks private targets, not public imports of private sources", () => {
+		const task = makeTask("task-1", [
+			{ id: "public", name: "public-copy", status: "completed" },
+			{ id: "private", name: "hidden-copy", status: "completed" }
+		]);
+		task.jobs[0].private = true;
+		task.jobs[1].visibility = "private";
+		expect(migrationRows([task]).map((row) => row.private)).toEqual([false, true]);
+	});
+
 	it("a job already covered by a draft produces exactly one row", () => {
 		const tasks: MigrationTask[] = [
 			makeTask("task-1", [

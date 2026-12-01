@@ -2,9 +2,18 @@ import { ok } from "@atcute/client";
 import { mainSchema as listRecordsSchema } from "@atcute/atproto/types/repo/listRecords";
 import { isDid, type Did, type Nsid } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import { createClient, serviceDidForHost } from "#lib/auth/agent.ts";
+import { createClient, hostForServiceDid, serviceDidForHost } from "#lib/auth/agent.ts";
 import { validateRepoName } from "#lib/api/repoCreate.ts";
-import { createMigrationTask, type MigrationTask } from "#lib/api/migrator.ts";
+import {
+	createMigrationTask,
+	type MigrationTask,
+	type NewMigrationJob
+} from "#lib/api/migrator.ts";
+import { createAuthenticatedBobbinClient } from "#lib/api/client.ts";
+import { nameTaken } from "#lib/api/declaration.ts";
+import { forgetKnotLists } from "#lib/api/leases.ts";
+import { editPrivateKnots } from "#lib/api/preferences.ts";
+import { getBrowserAuth } from "#lib/auth.svelte.ts";
 import { uploadProfileAvatar } from "#lib/api/profile.ts";
 import { createRecord, putRecord, readRecord } from "#lib/api/write.ts";
 import { createPubKey, type KeyUsage } from "#lib/api/settings.ts";
@@ -158,11 +167,19 @@ export const findRepoCollisions = <T extends string | { name: string }>(
 	);
 };
 
+export type ImportVisibility = "public" | "private";
+
+export const githubImportVisibility = (
+	repo: GitHubRepo,
+	visibility: ImportVisibility = "public"
+): ImportVisibility => (repo.private ? "private" : visibility);
+
 interface ImportGitHubRepoInput {
 	ownerDid: Did;
 	ownerHandle: string;
 	knot: string;
 	spindle?: string;
+	visibility?: ImportVisibility;
 	repo: GitHubRepo;
 	name?: string;
 	description?: string;
@@ -176,6 +193,7 @@ interface ImportUrlInput {
 	ownerDid?: Did;
 	ownerHandle?: string;
 	spindle?: string;
+	visibility?: ImportVisibility;
 }
 
 const knotDidOf = (knot: string): Did => {
@@ -209,25 +227,63 @@ export interface StartedMigration {
 	jobId?: string;
 }
 
+interface ImportOptions {
+	fetch?: Fetch;
+	signal?: AbortSignal;
+	bobbinUrl?: string;
+}
+
+const submitImport = async (
+	agent: OAuthUserAgent,
+	migratorUrl: string,
+	jobs: NewMigrationJob[],
+	options?: ImportOptions
+): Promise<MigrationTask> => {
+	const hidden = jobs.filter((job) => job.visibility === "private");
+	const privateKnots = new Set<string>();
+	if (hidden.length) {
+		const auth = getBrowserAuth();
+		const bobbinUrl = options?.bobbinUrl ?? auth?.bobbinUrl;
+		if (!bobbinUrl) throw new Error("A private import needs a Bobbin service.");
+		const pocket = createAuthenticatedBobbinClient(
+			{ bobbinUrl, pocketServiceDid: auth?.pocketServiceDid },
+			agent
+		);
+		for (const job of hidden) {
+			if (await nameTaken(agent, pocket, recordKeyOf(job.name.toLowerCase()), true))
+				throw new Error(
+					`A repository named "${job.name}" already exists in your account. Choose another name.`
+				);
+			const knot = hostForServiceDid(job.knotDid);
+			if (!knot) throw new Error("Choose a valid knot.");
+			privateKnots.add(knot);
+		}
+		await editPrivateKnots(pocket, { add: [...privateKnots], remove: [] });
+	}
+	const task = await createMigrationTask(agent, migratorUrl, crypto.randomUUID(), jobs, options);
+	if (privateKnots.size) forgetKnotLists(agent, [...privateKnots]);
+	return task;
+};
+
 export const importFromUrl = async (
 	agent: OAuthUserAgent,
 	migratorUrl: string,
 	input: ImportUrlInput,
-	options?: { fetch?: Fetch; signal?: AbortSignal; bobbinUrl?: string }
+	options?: ImportOptions
 ): Promise<StartedMigration> => {
 	const sourceUrl = validateUrlSource(input.sourceUrl);
 	const name = validateRepoName(input.name);
 	const description = input.description?.trim() || undefined;
 
-	const task = await createMigrationTask(
+	const task = await submitImport(
 		agent,
 		migratorUrl,
-		crypto.randomUUID(),
 		[
 			{
 				name,
 				knotDid: knotDidOf(input.knot),
 				sourceUrl,
+				visibility: input.visibility ?? "public",
 				...(description !== undefined ? { description } : {})
 			}
 		],
@@ -242,11 +298,10 @@ export const importGitHubRepos = async (
 	migratorUrl: string,
 	origin: string,
 	inputs: ImportGitHubRepoInput[],
-	options?: { fetch?: Fetch; signal?: AbortSignal; bobbinUrl?: string }
+	options?: ImportOptions
 ): Promise<MigrationTask> => {
 	if (inputs.length === 0) throw new Error("Select at least one repository to import.");
-	const jobs = [];
-	for (const input of inputs) {
+	const jobs = inputs.map((input): NewMigrationJob => {
 		const cloneUrl = validateGitHubRepoUrl(
 			input.repo.cloneUrl,
 			input.repo.fullName,
@@ -255,16 +310,16 @@ export const importGitHubRepos = async (
 		);
 		const name = validateRepoName(input.name ?? input.repo.name);
 		const description = input.description?.trim() || undefined;
-
-		jobs.push({
+		return {
 			name,
 			knotDid: knotDidOf(input.knot),
 			sourceUrl: validateUrlSource(cloneUrl),
+			visibility: githubImportVisibility(input.repo, input.visibility),
 			...(input.repo.private === true ? { private: true } : {}),
 			...(description !== undefined ? { description } : {})
-		});
-	}
-	return createMigrationTask(agent, migratorUrl, crypto.randomUUID(), jobs, options);
+		};
+	});
+	return submitImport(agent, migratorUrl, jobs, options);
 };
 
 const normalizeSshKey = (rawKey: string): string | null => {

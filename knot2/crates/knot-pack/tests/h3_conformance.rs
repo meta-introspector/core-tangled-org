@@ -51,10 +51,12 @@ fn object_set(dir: &Path) -> BTreeSet<String> {
 }
 
 fn serve_dids() -> Arc<dyn RepoResolver> {
-    Arc::new(|target: &RepoTarget| match target {
-        RepoTarget::Did(did) => RepoLookup::Hosted(did.clone()),
-        RepoTarget::OwnerPath(_, _) => RepoLookup::Unhosted,
-    })
+    Arc::new(
+        |target: &RepoTarget, _viewer: &knot_acl::Viewer| match target {
+            RepoTarget::Did(did) => RepoLookup::Hosted(knot_acl::ReadGrant::internal(did.clone())),
+            RepoTarget::OwnerPath(_, _) => RepoLookup::Unhosted,
+        },
+    )
 }
 
 fn free_port() -> u16 {
@@ -167,7 +169,7 @@ async fn stand_up(layout: Layout, certdir: &Path) -> Edge {
         let (write_routes, advertisement) = knot_pack::edge_routes(knot_pack::EdgeConfig {
             pack_slots: knot_resource::PackSlots::new(4),
             ..knot_pack::EdgeConfig::serving(
-                layout.clone(),
+                knot_acl::Repos::new(layout.clone()),
                 serve_dids(),
                 Arc::new(knot_runtime::SystemClock),
             )

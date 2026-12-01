@@ -4,13 +4,12 @@ use axum::extract::State;
 use bobbin_codesearch::{CodeSearchError, FileMatch, Range, extract_did};
 use futures::{StreamExt as _, stream};
 use jacquard_axum::{ExtractXrpc, XrpcResponse};
-use jacquard_common::IntoStatic as _;
 use jacquard_common::types::did::Did;
 use lexicons::org_tangled::temp::search::search_code::{
     self, Chunk, FileResult, Highlight, SearchCodeOutput,
 };
 
-use crate::auth::ExtractServiceAuth;
+use crate::auth::Auth;
 use crate::{AppState, FETCH_CONCURRENCY, XrpcError, view::build_repo_view_basic};
 
 const DEFAULT_LIMIT: i64 = 50;
@@ -18,10 +17,10 @@ const MAX_LIMIT: i64 = 100;
 
 pub(crate) async fn search_code(
     State(state): State<AppState>,
-    ExtractServiceAuth(auth): ExtractServiceAuth,
+    Auth(auth): Auth,
     ExtractXrpc(params): ExtractXrpc<search_code::SearchCodeRequest>,
 ) -> Result<XrpcResponse<search_code::SearchCodeRequest>, XrpcError> {
-    let viewer = auth.did().into_static();
+    let viewer = auth.did().clone();
     search_code_inner(&state, Some(&viewer), params).await
 }
 
@@ -38,12 +37,6 @@ async fn search_code_inner(
     if q.is_empty() {
         return Err(XrpcError::InvalidParams("q must not be empty".into()));
     }
-    // scope by the repo's own did (meta.did)
-    let query = match &params.repo {
-        Some(did) => format!("meta.did:{did} {q}"),
-        None => q.to_owned(),
-    };
-
     let limit = params.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT) as usize;
     let offset = params
         .cursor
@@ -53,6 +46,14 @@ async fn search_code_inner(
         .map_err(|e| XrpcError::InvalidParams(format!("cursor: {e}")))?
         .unwrap_or(0);
 
+    let query = match &params.repo {
+        Some(did) if is_public_repo(state, did) => {
+            bobbin_runtime::visibility::Visibility::Public.resolve();
+            format!("meta.did:{did} {q}")
+        }
+        Some(_) => return Err(XrpcError::NotFound),
+        None => q.to_owned(),
+    };
     let _permit = state.heavy_permit()?;
     let page = codesearch
         .search(&query, offset, limit)
@@ -123,6 +124,10 @@ async fn search_code_inner(
     }))
 }
 
+fn is_public_repo(state: &AppState, did: &Did) -> bool {
+    !state.private.refuses(did, None) && state.claims.repo(did).is_some()
+}
+
 async fn hydrate_repos(
     state: &AppState,
     viewer: Option<&Did>,
@@ -131,12 +136,12 @@ async fn hydrate_repos(
     let mut seen = HashSet::new();
     let dids: Vec<Did> = matches
         .iter()
-        .filter(|(did, _)| seen.insert(did.clone()))
+        .filter(|(did, _)| seen.insert(did.clone()) && is_public_repo(state, did))
         .map(|(did, _)| did.clone())
         .collect();
 
     stream::iter(dids.into_iter().map(|did| async move {
-        match build_repo_view_basic(state, viewer, None, &did).await {
+        match build_repo_view_basic(state, viewer, &did).await {
             Ok(view) => Some((did, view)),
             Err(err) => {
                 tracing::warn!(%did, error = %err, "skipping code search result, repo hydration failed");

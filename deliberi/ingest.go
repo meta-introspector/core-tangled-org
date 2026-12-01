@@ -94,24 +94,68 @@ func (i *Ingester) process(ctx context.Context, e *jetstream.Event) error {
 	var write writer
 	if e.Kind == jetstream.EventKindCommit && e.Commit != nil {
 		write = i.plan(ctx, e)
+		if i.publishes(e) {
+			write = publication(e.Did, write)
+		}
 	}
 	if write == nil {
 		return i.advance(e.TimeUS)
 	}
+	return i.commit(write, func(x deldb.Execer) error {
+		if err := deldb.SaveCursor(x, e.TimeUS); err != nil {
+			return fmt.Errorf("saving cursor: %w", err)
+		}
+		return nil
+	})
+}
 
+func (i *Ingester) commit(write, position writer) error {
+	if write == nil && position == nil {
+		return nil
+	}
 	tx, err := i.db.Begin()
 	if err != nil {
 		return fmt.Errorf("starting event tx: %w", err)
 	}
 	defer tx.Rollback()
 
-	if err := write(tx); err != nil {
-		return err
+	if write != nil {
+		if err := write(tx); err != nil {
+			return err
+		}
 	}
-	if err := deldb.SaveCursor(tx, e.TimeUS); err != nil {
-		return fmt.Errorf("saving cursor: %w", err)
+	if position != nil {
+		if err := position(tx); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
+}
+
+func (i *Ingester) applyPrivate(ctx context.Context, e *jetstream.Event, position writer) error {
+	var write writer
+	if e.Commit != nil {
+		write = i.plan(ctx, e)
+	}
+	return i.commit(write, position)
+}
+
+// private repos never reach the public stream, so a manifest here means it was published.
+// checked outside plan because RevIsNew drops a rev the mirror already sent
+func (i *Ingester) publishes(e *jetstream.Event) bool {
+	return e.Commit.Collection == repoManifestNSID && e.Commit.Operation != jetstream.CommitOperationDelete && i.private(e.Did)
+}
+
+func publication(repoDid string, write writer) writer {
+	return func(x deldb.Execer) error {
+		if err := deldb.MarkPublished(x, repoDid); err != nil {
+			return err
+		}
+		if write == nil {
+			return nil
+		}
+		return write(x)
+	}
 }
 
 // only "deleted" is final, deactivated and takendown accounts can come back
@@ -127,6 +171,9 @@ func (i *Ingester) processAccount(e *jetstream.Event) error {
 	emails, err := deldb.DeleteAccountEmails(tx, e.Did)
 	if err != nil {
 		return fmt.Errorf("deleting emails for %s: %w", e.Did, err)
+	}
+	if err := deldb.DropClaimsBy(tx, e.Did); err != nil {
+		return fmt.Errorf("dropping private claims of %s: %w", e.Did, err)
 	}
 	if err := deldb.SaveCursor(tx, e.TimeUS); err != nil {
 		return fmt.Errorf("saving cursor: %w", err)
@@ -212,7 +259,15 @@ func (i *Ingester) planManifest(e *jetstream.Event, uri string) writer {
 		return nil
 	}
 	return func(x deldb.Execer) error {
-		return deldb.PutRepoName(x, e.Did, rec.Declaration.Owner, rec.Declaration.Name)
+		was := deldb.GetRepoOwner(x, e.Did)
+		if err := deldb.PutRepoName(x, e.Did, rec.Declaration.Owner, rec.Declaration.Name); err != nil {
+			return err
+		}
+		// bootstrap lists manifests before collaborators, so pruning on the first one would wipe kept notices
+		if was == "" || was == rec.Declaration.Owner {
+			return nil
+		}
+		return deldb.PruneNonMembers(x, e.Did)
 	}
 }
 
@@ -273,6 +328,7 @@ func (i *Ingester) planTicket(ctx context.Context, e *jetstream.Event, uri strin
 	}
 
 	owner := i.repoOwner(ctx, e.Did)
+	private := i.private(e.Did)
 	var mentions []string
 	if opened {
 		mentions = mentionDids(actor, rec.Body)
@@ -310,7 +366,7 @@ func (i *Ingester) planTicket(ctx context.Context, e *jetstream.Event, uri strin
 		if err := i.fanOut(x, n, recipients, mentions); err != nil {
 			return err
 		}
-		if event := stateEvent(kind); event != "" {
+		if event := stateEvent(kind); event != "" && !private {
 			// the ticket's author is the subject, as the appview's events had it
 			i.analytics.Capture(event, editorOr(next.Author, actor), uri+"#"+c.Rev, posthog.NewProperties().
 				Set("repo_did", e.Did).
@@ -479,7 +535,12 @@ func (i *Ingester) planCollaborator(e *jetstream.Event) writer {
 		return nil
 	}
 	if e.Commit.Operation == jetstream.CommitOperationDelete {
-		return func(x deldb.Execer) error { return deldb.DeleteCollaborator(x, e.Did, did.String()) }
+		return func(x deldb.Execer) error {
+			if err := deldb.DeleteCollaborator(x, e.Did, did.String()); err != nil {
+				return err
+			}
+			return deldb.PruneNonMembers(x, e.Did)
+		}
 	}
 	return func(x deldb.Execer) error { return deldb.PutCollaborator(x, e.Did, did.String()) }
 }
@@ -520,6 +581,10 @@ func (i *Ingester) planStar(ctx context.Context, e *jetstream.Event, uri string,
 		return nil
 	}
 	repoDid := rec.Subject.Identity
+	// anyone can star any did. MayNotify would still notify the owner
+	if i.private(repoDid) {
+		return nil
+	}
 	ownerDid := i.repoOwner(ctx, repoDid)
 	if ownerDid == "" {
 		i.logger.Warn("star: could not resolve repo owner, skipping notification", "repoDid", repoDid)
@@ -558,9 +623,24 @@ func (i *Ingester) planFollow(e *jetstream.Event, uri string, notify bool) write
 }
 
 func (i *Ingester) fanOut(x deldb.Execer, n models.Notification, implicit, mentions []string) error {
-	// over the cap is spam, so drop them all instead of trimming to the cap
 	if len(mentions) > maxMentions {
-		mentions = nil
+		private, err := deldb.IsPrivate(x, n.RepoDid)
+		if err != nil {
+			return err
+		}
+		if private {
+			// non-members don't count against a private repo's mention cap
+			members, err := deldb.ListMembers(x, n.RepoDid)
+			if err != nil {
+				return err
+			}
+			member := sets.Collect(slices.Values(members))
+			mentions = slices.DeleteFunc(mentions, func(did string) bool { return !member.Contains(did) })
+		}
+		// over the cap is spam, so drop them all instead of trimming to the cap
+		if len(mentions) > maxMentions {
+			mentions = nil
+		}
 	}
 
 	recipients := sets.New[string]()
@@ -605,7 +685,8 @@ func (i *Ingester) repoOwner(ctx context.Context, repoDid string) string {
 	if owner := deldb.GetRepoOwner(i.db, repoDid); owner != "" {
 		return owner
 	}
-	if i.bobbin == nil {
+	// deliberi calls bobbin without auth. never ask it about a private repo
+	if i.bobbin == nil || i.private(repoDid) {
 		return ""
 	}
 
@@ -630,7 +711,7 @@ func (i *Ingester) repoOwner(ctx context.Context, repoDid string) string {
 
 // a backfilled ticket only names its last editor, so bobbin says who opened it. true when it found out
 func (i *Ingester) fillOpener(ctx context.Context, ticketUri string, ent *deldb.Entity) bool {
-	if ent.Author != "" || i.bobbin == nil {
+	if ent.Author != "" || i.bobbin == nil || i.private(ent.RepoDid) {
 		return false
 	}
 	author, err := i.bobbin.TicketAuthor(ctx, ticketUri)
@@ -642,8 +723,26 @@ func (i *Ingester) fillOpener(ctx context.Context, ticketUri string, ent *deldb.
 	return author != ""
 }
 
+// an error counts as private, so callers fail closed
+func (i *Ingester) private(repoDid string) bool {
+	private, err := deldb.IsPrivate(i.db, repoDid)
+	if err != nil {
+		i.logger.Warn("checking whether a repo is private", "err", err, "repoDid", repoDid)
+		return true
+	}
+	return private
+}
+
 func (i *Ingester) deliver(x deldb.Execer, recipientDid string, n models.Notification) error {
 	if recipientDid == "" || recipientDid == n.ActorDid {
+		return nil
+	}
+
+	allowed, err := deldb.MayNotify(x, n.RepoDid, recipientDid)
+	if err != nil {
+		return fmt.Errorf("checking %s may hear of %s: %w", recipientDid, n.RepoDid, err)
+	}
+	if !allowed {
 		return nil
 	}
 

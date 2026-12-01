@@ -1,4 +1,5 @@
 <script module lang="ts">
+	import { PDS } from "#lib/api/cob.ts";
 	import type { ResolvedPathname } from "$app/types";
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import type { ComponentProps } from "svelte";
@@ -145,7 +146,9 @@
 				`/tangled.org/core/pulls/1/${version}` as ResolvedPathname,
 			comments,
 			filter: { selected: commits, hideGeneral: false, showOtherCommits: false },
-			onUpdateComment: async () => {}
+			onUpdateComment: async () => {},
+			target: PDS,
+			privateRepo: false
 		}
 	});
 </script>

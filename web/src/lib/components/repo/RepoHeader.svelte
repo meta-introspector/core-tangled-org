@@ -3,6 +3,8 @@
 	import { resolve } from "$app/paths";
 	import GitFork from "$icon/git-fork";
 	import Globe from "$icon/globe";
+	import Lock from "$icon/lock";
+	import Tooltip from "#lib/components/ui/Tooltip.svelte";
 	import Button from "#lib/components/ui/Button.svelte";
 	import ButtonGroup from "#lib/components/ui/ButtonGroup.svelte";
 	import OwnerTitle from "#lib/components/repo/OwnerTitle.svelte";
@@ -19,71 +21,104 @@
 		RepoSource
 	} from "#lib/components/repo/types.ts";
 	import SubscribeButton from "#lib/components/repo/SubscribeButton.svelte";
+	import type { RepoAccess } from "#lib/api/access.ts";
+	import { ifPublic } from "#lib/api/public.ts";
 	import { formatCount } from "#lib/format.ts";
 	import { safeHref } from "#lib/safeHref.ts";
 	interface Props {
 		repo: RepoHeaderInfo;
 		counts: RepoCounts | Promise<RepoCounts>;
+		access?: RepoAccess | Promise<RepoAccess>;
+		privateReposPreview?: boolean;
 		viewerStarRkey?: string | null | Promise<string | null>;
 		viewerSubscriptionRkey?: string | null | Promise<string | null>;
 		source?: RepoSource | null | Promise<RepoSource | null>;
 		knotInfo?: KnotInfo | Promise<KnotInfo>;
 	}
 
-	let { repo, counts, viewerStarRkey, viewerSubscriptionRkey, source, knotInfo }: Props =
-		$props();
+	let {
+		repo,
+		counts,
+		access,
+		privateReposPreview,
+		viewerStarRkey,
+		viewerSubscriptionRkey,
+		source,
+		knotInfo
+	}: Props = $props();
 
 	const base = $derived(`/${repo.ownerHandle}/${repo.name}`);
+	const shared = $derived(
+		ifPublic({
+			kind: "repo" as const,
+			did: repo.repoDid ?? "",
+			ownerHandle: repo.ownerHandle,
+			name: repo.name,
+			private: repo.private
+		})
+	);
 	const website = $derived(safeHref(repo.website));
 	const trimScheme = (url: string) => url.replace(/^https?:\/\//, "").replace(/\/$/, "");
 	const topics = $derived([...new Set(repo.topics ?? [])]);
 </script>
 
+{#snippet privateBadge()}
+	<Tooltip content="Private repository">
+		<span class="inline-flex shrink-0 text-foreground-subtle">
+			<Lock class="size-3.5" aria-hidden="true" />
+			<span class="sr-only">Private repository</span>
+		</span>
+	</Tooltip>
+{/snippet}
+
+{#snippet forkButton(className: string)}
+	<Button
+		href={resolve(`${base}/fork` as "/")}
+		variant="default"
+		icon={GitFork}
+		disabled={!repo.git}
+		title={repo.git ? undefined : "This repository doesn't support git"}
+		class={className}
+	>
+		Fork
+	</Button>
+{/snippet}
+
 {#snippet repoActions(className: string, itemClass: string | undefined)}
 	<div class={className}>
-		<StarButton
-			subject={{
-				kind: "repo",
-				did: repo.repoDid ?? "",
-				ownerHandle: repo.ownerHandle,
-				name: repo.name
-			}}
-			initialCount={counts}
-			initialRkey={viewerStarRkey}
-			class={itemClass ?? "flex-1"}
-		/>
-		<ButtonGroup class={itemClass ?? "flex-1"}>
-			<Button
-				href={resolve(`${base}/fork` as "/")}
-				variant="default"
-				icon={GitFork}
-				disabled={!repo.git}
-				title={repo.git ? undefined : "This repository doesn't support git"}
-				class="flex-1 px-md!"
-			>
-				Fork
-			</Button>
-			<Button href={resolve(`${base}/forks` as "/")} variant="ghost" title="Forked by">
-				{#if typeof counts === "object" && counts !== null && "then" in counts}
-					<Pending>
-						{#snippet skeleton()}
-							<Bones
-								capture={bonesLoadingprimitivesCount}
-								class="inline-block w-8 align-middle"
-							/>
-						{/snippet}
-						{formatCount((await counts).forks)}
-					</Pending>
-				{:else}
-					{formatCount(counts.forks)}
+		{#if shared}
+			<StarButton
+				subject={shared}
+				initialCount={counts}
+				initialRkey={viewerStarRkey}
+				class={itemClass ?? "flex-1"}
+			/>
+			<ButtonGroup class={itemClass ?? "flex-1"}>
+				{@render forkButton("flex-1 px-md!")}
+				<Button href={resolve(`${base}/forks` as "/")} variant="ghost" title="Forked by">
+					{#if typeof counts === "object" && counts !== null && "then" in counts}
+						<Pending>
+							{#snippet skeleton()}
+								<Bones
+									capture={bonesLoadingprimitivesCount}
+									class="inline-block w-8 align-middle"
+								/>
+							{/snippet}
+							{formatCount((await counts).forks)}
+						</Pending>
+					{:else}
+						{formatCount(counts.forks)}
+					{/if}
+				</Button>
+			</ButtonGroup>
+			<SubscribeButton repo={shared} initialRkey={viewerSubscriptionRkey} class={itemClass} />
+		{:else if repo.git && access && privateReposPreview}
+			{#await access then viewerAccess}
+				{#if viewerAccess.canPush}
+					{@render forkButton(`${itemClass ?? "flex-1"} px-md!`)}
 				{/if}
-			</Button>
-		</ButtonGroup>
-		<SubscribeButton
-			repoDid={repo.repoDid ?? ""}
-			initialRkey={viewerSubscriptionRkey}
-			class={itemClass}
-		/>
+			{/await}
+		{/if}
 	</div>
 {/snippet}
 
@@ -95,6 +130,7 @@
 				ownerHandle={repo.ownerHandle}
 				name={repo.name}
 				href={resolve(`/${repo.ownerHandle}/${repo.name}` as "/")}
+				badge={repo.private ? privateBadge : undefined}
 			>
 				{#await knotInfo then info}
 					{#if info?.needsUpgrade}

@@ -64,7 +64,12 @@ const orgSession = (controller: string): Session =>
 const controllerAgentOn = (pds: string): OAuthUserAgent =>
 	({
 		sub: controllerDid,
-		session: { info: { aud: pds }, token: { scope: "atproto repo:sh.tangled.repo" } },
+		session: {
+			info: { aud: pds },
+			token: {
+				scope: "atproto repo:sh.tangled.repo rpc:farm.tranquil.delegation.authorize?aud=*"
+			}
+		},
 		handle: vi.fn(async (_path: string, _init: RequestInit) =>
 			Response.json({ token: "service-token" }, { status: 200 })
 		)
@@ -131,7 +136,7 @@ describe("createDelegatedSession", () => {
 			expect(agent.session).toBe(session);
 			expect(createAuthorizationUrl).toHaveBeenCalledWith({
 				target: { type: "account", identifier: delegatedDid },
-				scope: "atproto repo:sh.tangled.repo account:*?action=manage"
+				scope: "atproto repo:sh.tangled.repo rpc:farm.tranquil.delegation.authorize?aud=* account:*?action=manage"
 			});
 			const handle = vi.mocked(controllerAgent.handle);
 			expect(handle).toHaveBeenCalledTimes(1);

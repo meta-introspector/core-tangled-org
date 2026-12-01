@@ -15,10 +15,7 @@ const MEDIA: &[u8] = b"\xff\x00heavy media bytes that live outside the odb";
 fn seeded_object(world: &World, repo: &RepoDid) -> (LfsOid, usize) {
     let oid = LfsOid::from_digest(knot_types::Sha256Digest::hash(MEDIA));
     world
-        .state
         .lfs
-        .handle
-        .store
         .put(
             Pool::Lfs,
             repo,
@@ -177,7 +174,6 @@ async fn missing_and_hostile_objects_get_typed_404s() {
         format!("/{did}/info/lfs/objects/{absent}"),
         format!("/{did}/info/lfs/objects/deadbeef"),
         format!("/{did}/info/lfs/objects/..%2f..%2fetc%2fpasswd"),
-        format!("/did:plc:nowhere/info/lfs/objects/{absent}"),
     ];
     futures::future::join_all(cases.iter().map(|path| {
         let world = &world;
@@ -193,6 +189,16 @@ async fn missing_and_hostile_objects_get_typed_404s() {
         }
     }))
     .await;
+
+    let request = Request::get(format!("/did:plc:nowhere/info/lfs/objects/{absent}"))
+        .body(Body::empty())
+        .unwrap();
+    let response = world.router.clone().oneshot(request).await.unwrap();
+    assert_eq!(
+        response.status(),
+        StatusCode::UNAUTHORIZED,
+        "an anonymous caller can't tell a missing repo from a private one"
+    );
 
     let request = Request::get(format!("/{did}/info/lfs/objects/{absent}"))
         .header(header::IF_NONE_MATCH, "*")

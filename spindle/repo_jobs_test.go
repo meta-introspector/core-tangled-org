@@ -179,7 +179,7 @@ func TestAJobForADidWithNoKnotDropsItsMark(t *testing.T) {
 }
 
 func TestRetriesAfterOneOutageDontAllFallDueInTheSameSecond(t *testing.T) {
-	d, _ := newTestSpindleDB(t)
+	d := newTestSpindleDB(t)
 	now := time.Unix(100000, 0)
 	r := &repoRetries{now: func() time.Time { return now }}
 	for i := range 60 {

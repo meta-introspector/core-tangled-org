@@ -4,13 +4,12 @@ use std::time::{Duration, Instant};
 
 use bobbin_runtime::Clock;
 use jacquard_common::types::did::Did;
-use knotmirror_db::{Db, DbError, IndexRow};
+use knotmirror_db::{Db, IndexRow};
 use knotmirror_git::layout::Layout;
 use knotmirror_types::{backoff_us, now_us};
-use thiserror::Error;
 use tokio::sync::{Notify, Semaphore};
 use tokio_util::sync::CancellationToken;
-use tracing::{Instrument as _, debug, error, info};
+use tracing::{Instrument as _, debug, error, info, warn};
 
 pub mod activity;
 
@@ -31,12 +30,6 @@ pub struct IndexRuntime {
     pub notify: Arc<Notify>,
 }
 
-#[derive(Debug, Error)]
-pub enum IndexError {
-    #[error("database: {0}")]
-    Db(#[from] DbError),
-}
-
 struct Job {
     db: Db,
     clock: Arc<dyn Clock>,
@@ -55,7 +48,7 @@ impl Drop for InFlightGuard {
     }
 }
 
-pub async fn run(config: IndexConfig, rt: IndexRuntime) -> Result<(), IndexError> {
+pub async fn run(config: IndexConfig, rt: IndexRuntime) {
     info!("index worker started");
 
     let job = Arc::new(Job {
@@ -73,8 +66,16 @@ pub async fn run(config: IndexConfig, rt: IndexRuntime) -> Result<(), IndexError
             break;
         }
 
+        let due = rt
+            .db
+            .pending_index(now_us(&*rt.clock), BATCH_SIZE)
+            .await
+            .unwrap_or_else(|error| {
+                warn!(%error, "listing repos due for indexing failed");
+                Vec::new()
+            });
         let mut spawned = 0;
-        for row in rt.db.pending_index(now_us(&*rt.clock), BATCH_SIZE).await? {
+        for row in due {
             if in_flight.contains_sync(&row.did) {
                 continue;
             }
@@ -115,7 +116,6 @@ pub async fn run(config: IndexConfig, rt: IndexRuntime) -> Result<(), IndexError
     }
 
     info!("index worker stopped");
-    Ok(())
 }
 
 impl Job {
@@ -171,4 +171,82 @@ async fn index_languages(
     })
     .await
     .map_err(|_| "language index task panicked".to_owned())?
+}
+
+#[cfg(test)]
+mod tests {
+    use bobbin_runtime::SystemClock;
+    use jacquard_common::deps::bytes::Bytes;
+    use knotmirror_db::test_support::test_db;
+    use knotmirror_db::{GitRefs, RefsUpsert};
+
+    use super::*;
+
+    #[tokio::test]
+    async fn a_database_error_in_a_pass_leaves_the_worker_running_for_the_next_pass() {
+        let Some(db) = test_db().await else {
+            return;
+        };
+        let did = Did::new_owned("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa").unwrap();
+        let refs = GitRefs {
+            default_branch: "main".into(),
+            refs: Bytes::new(),
+        };
+        db.upsert_refs(RefsUpsert {
+            did: &did,
+            refs_cid: "cid",
+            refs: &refs,
+        })
+        .await
+        .unwrap();
+        sqlx::query("update repos set state = 'active', default_branch_commit = 'not-an-oid'")
+            .execute(db.pool())
+            .await
+            .unwrap();
+
+        let dir = tempfile::tempdir().unwrap();
+        let cancel = CancellationToken::new();
+        let config = IndexConfig {
+            concurrency: 1,
+            poll_interval: Duration::from_millis(10),
+            langs_timeout: Duration::from_secs(1),
+        };
+        let runtime = IndexRuntime {
+            db: db.clone(),
+            clock: Arc::new(SystemClock::new()),
+            cancel: cancel.clone(),
+            layout: Layout::new(dir.path().to_path_buf()),
+            notify: Arc::default(),
+        };
+
+        sqlx::query("alter table repos rename to repos_away")
+            .execute(db.pool())
+            .await
+            .unwrap();
+        let mut task = tokio::spawn(run(config, runtime));
+        let exited = tokio::time::timeout(Duration::from_millis(300), &mut task).await;
+        assert!(exited.is_err(), "the worker exited with {exited:?}");
+
+        sqlx::query("alter table repos_away rename to repos")
+            .execute(db.pool())
+            .await
+            .unwrap();
+        let retried = async {
+            loop {
+                let retries: i32 = sqlx::query_scalar("select index_retry_count from repos")
+                    .fetch_one(db.pool())
+                    .await
+                    .unwrap();
+                if retries > 0 {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(10), retried)
+            .await
+            .expect("the next pass never indexed the repo");
+        cancel.cancel();
+        task.await.unwrap();
+    }
 }

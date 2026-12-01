@@ -145,12 +145,17 @@ func setupTestServer(t *testing.T) *testServer {
 }
 
 func job(name string, private bool) *org_tangled.TempMigratorDefs_NewJob {
-	return &org_tangled.TempMigratorDefs_NewJob{
+	j := &org_tangled.TempMigratorDefs_NewJob{
 		Name:      name,
 		KnotDid:   "did:web:knot.example.com",
 		SourceUrl: "https://github.com/alice/" + name + ".git",
 		Private:   &private,
 	}
+	if private {
+		visibility := "private"
+		j.Visibility = &visibility
+	}
+	return j
 }
 
 func decodeTask(t *testing.T, rec *httptest.ResponseRecorder) *org_tangled.TempMigratorDefs_Task {
@@ -720,5 +725,131 @@ func TestCreateTaskCarriesTheDescription(t *testing.T) {
 	}
 	if len(jobs) != 1 || jobs[0].Description != description {
 		t.Fatalf("the stored job lost the description: %+v", jobs)
+	}
+}
+
+func TestCreateTaskPrivateDestination(t *testing.T) {
+	ts := setupTestServer(t)
+	path := "/xrpc/" + org_tangled.TempMigratorCreateTaskNSID
+	token := ts.token(t, ts.alice, org_tangled.TempMigratorCreateTaskNSID)
+	target := map[string]any{
+		"name": "hidden", "knotDid": "did:web:knot.example.com",
+		"sourceUrl": "https://gitlab.example.com/team/project.git", "visibility": "private",
+	}
+	body := map[string]any{"requestId": "visibility", "jobs": []map[string]any{target}}
+	create := func() *httptest.ResponseRecorder { return ts.do(t, http.MethodPost, path, token, body) }
+	rec := create()
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("private destination from a public git URL: want 202, got %d %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `"visibility":"private"`) || !strings.Contains(rec.Body.String(), `"private":false`) {
+		t.Fatalf("job view lost the distinction between source and destination privacy: %s", rec.Body.String())
+	}
+	rec = create()
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"visibility":"private"`) {
+		t.Fatalf("replay lost stored visibility: got %d %s", rec.Code, rec.Body.String())
+	}
+	target["visibility"] = "public"
+	if rec := create(); rec.Code != http.StatusConflict {
+		t.Fatalf("request ID reused with a different visibility: want 409, got %d %s", rec.Code, rec.Body.String())
+	}
+	target["visibility"] = "other"
+	if rec := create(); rec.Code != http.StatusBadRequest {
+		t.Fatalf("unrecognized visibility: want 400, got %d %s", rec.Code, rec.Body.String())
+	}
+	body["requestId"] = "private-github"
+	target["name"] = "hidden-github"
+	body["githubToken"] = "github-token"
+	target["sourceUrl"] = "https://github.com/alice/hidden.git"
+	target["private"] = true
+	target["visibility"] = "private"
+	if rec := create(); rec.Code != http.StatusAccepted ||
+		!strings.Contains(rec.Body.String(), `"visibility":"private"`) || !strings.Contains(rec.Body.String(), `"private":true`) {
+		t.Fatalf("private github source and private destination: want 202, got %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestCreateTaskRejectsPublicDestinationForPrivateSource(t *testing.T) {
+	ts := setupTestServer(t)
+	token := ts.token(t, ts.alice, org_tangled.TempMigratorCreateTaskNSID)
+	ghToken := "github-token"
+	public := "public"
+	for _, tc := range []struct {
+		name       string
+		visibility *string
+	}{
+		{"explicit public", &public},
+		{"omitted visibility", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			j := job("hidden", true)
+			j.Visibility = tc.visibility
+			rec := ts.do(t, http.MethodPost, "/xrpc/"+org_tangled.TempMigratorCreateTaskNSID, token,
+				&org_tangled.TempMigratorCreateTask_Input{RequestId: tc.name, GithubToken: &ghToken, Jobs: []*org_tangled.TempMigratorDefs_NewJob{j}})
+			if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"error":"InvalidRequest"`) {
+				t.Fatalf("want InvalidRequest, got %d %s", rec.Code, rec.Body.String())
+			}
+		})
+	}
+}
+
+func TestRetryJobRejectsPublicDestinationForPrivateSource(t *testing.T) {
+	ts := setupTestServer(t)
+	ghToken := "github-token"
+	j := job("hidden", true)
+	create := ts.do(t, http.MethodPost, "/xrpc/"+org_tangled.TempMigratorCreateTaskNSID, ts.token(t, ts.alice, org_tangled.TempMigratorCreateTaskNSID),
+		&org_tangled.TempMigratorCreateTask_Input{RequestId: "legacy", GithubToken: &ghToken, Jobs: []*org_tangled.TempMigratorDefs_NewJob{j}})
+	if create.Code != http.StatusAccepted {
+		t.Fatalf("create: %d %s", create.Code, create.Body.String())
+	}
+	task := decodeTask(t, create)
+	if _, err := ts.db.Exec(`update jobs set status = 'failed', private_target = 0 where batch_id = ?`, task.Id); err != nil {
+		t.Fatal(err)
+	}
+	retry := ts.do(t, http.MethodPost, "/xrpc/"+org_tangled.TempMigratorRetryJobNSID, ts.token(t, ts.alice, org_tangled.TempMigratorRetryJobNSID),
+		&org_tangled.TempMigratorRetryJob_Input{TaskId: task.Id, JobId: task.Jobs[0].Id, GithubToken: &ghToken})
+	if retry.Code != http.StatusBadRequest || !strings.Contains(retry.Body.String(), `"error":"InvalidRequest"`) {
+		t.Fatalf("want InvalidRequest, got %d %s", retry.Code, retry.Body.String())
+	}
+}
+
+func TestASecondMigrationFromAnotherSourceCantTakeTheName(t *testing.T) {
+	ts := setupTestServer(t)
+	path := "/xrpc/" + org_tangled.TempMigratorCreateTaskNSID
+	create := func(from caller, request, source string) *httptest.ResponseRecorder {
+		j := job("repo", false)
+		j.SourceUrl = source
+		return ts.do(t, http.MethodPost, path, ts.token(t, from, org_tangled.TempMigratorCreateTaskNSID),
+			&org_tangled.TempMigratorCreateTask_Input{RequestId: request, Jobs: []*org_tangled.TempMigratorDefs_NewJob{j}})
+	}
+	first := create(ts.alice, "first", "https://github.com/alice/repo.git")
+	if first.Code != http.StatusAccepted {
+		t.Fatalf("first: %d %s", first.Code, first.Body.String())
+	}
+	if rec := create(ts.alice, "fork", "https://github.com/alice/fork.git"); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "NameInUse") {
+		t.Fatalf("a second source took the name: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := create(ts.alice, "same", "https://github.com/Alice/repo"); rec.Code != http.StatusAccepted {
+		t.Fatalf("the same source was refused: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := create(ts.bob, "bob", "https://github.com/alice/fork.git"); rec.Code != http.StatusAccepted {
+		t.Fatalf("another owner was refused: %d %s", rec.Code, rec.Body.String())
+	}
+
+	task := decodeTask(t, first)
+	if _, err := ts.db.Exec(`update jobs set status = 'failed' where batch_id = ?`, task.Id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ts.db.Exec(`update jobs set status = 'failed' where batch_id in (select id from batches where request_id = 'same')`); err != nil {
+		t.Fatal(err)
+	}
+	fork := create(ts.alice, "fork", "https://github.com/alice/fork.git")
+	if fork.Code != http.StatusAccepted {
+		t.Fatalf("a failed migration still held the name: %d %s", fork.Code, fork.Body.String())
+	}
+	retry := ts.do(t, http.MethodPost, "/xrpc/"+org_tangled.TempMigratorRetryJobNSID, ts.token(t, ts.alice, org_tangled.TempMigratorRetryJobNSID),
+		&org_tangled.TempMigratorRetryJob_Input{TaskId: task.Id, JobId: task.Jobs[0].Id})
+	if retry.Code != http.StatusConflict || !strings.Contains(retry.Body.String(), "NameInUse") {
+		t.Fatalf("a retry took the name back from a running migration: %d %s", retry.Code, retry.Body.String())
 	}
 }

@@ -4,8 +4,8 @@ use axum::{
     Json,
     body::{Body, to_bytes},
     extract::State,
-    http::{Request, StatusCode},
-    response::Response,
+    http::{HeaderMap, Request, StatusCode},
+    response::{IntoResponse as _, Response},
 };
 use bobbin_types::edges::REACTION_KIND;
 use bobbin_types::ids::{EdgeKey, SubjectRef, nsid_static, owner_did_from_aturi};
@@ -15,7 +15,6 @@ use bobbin_types::org_tangled::query::enrich_response::{
 use futures::stream::{self, StreamExt as _};
 use jacquard_common::Bos;
 use jacquard_common::DefaultStr;
-use jacquard_common::IntoStatic;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::ident::AtIdentifier;
 use jacquard_common::types::nsid::Nsid;
@@ -24,9 +23,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use tower::ServiceExt;
 
+use crate::auth::Verified;
 use crate::recordpath::{RecordPath, walk_path};
+use crate::seen::repo_did;
 use crate::view::build_repo_view_basic;
-use crate::{AppState, FETCH_CONCURRENCY, SubjectShape, XrpcError, mirror_kind, subject_shape};
+use crate::{
+    AppState, FETCH_CONCURRENCY, SubjectShape, XrpcError, mirror_kind, no_store, subject_shape,
+    viewer,
+};
 
 pub const TYPE_COUNT: &str = "org.tangled.query.enrichResponse#count";
 pub const TYPE_DISTINCT_AUTHORS: &str = "org.tangled.query.enrichResponse#distinctAuthors";
@@ -247,8 +251,23 @@ pub struct EnrichInput {
 
 pub async fn enrich(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Json(input): Json<EnrichInput>,
-) -> Result<Json<Value>, XrpcError> {
+) -> Result<Response, XrpcError> {
+    let reader = viewer::reader(&headers, &state);
+    let named = reader.is_some();
+    let answer = Json(enriched(state, reader, input).await?).into_response();
+    // the inner answer's cache-control is gone, and anything run as a viewer may be theirs alone
+    Ok(if named { no_store(answer) } else { answer })
+}
+
+async fn enriched(
+    state: AppState,
+    reader: Option<(&str, Verified)>,
+    input: EnrichInput,
+) -> Result<Value, XrpcError> {
+    let (token, verified) = reader.unzip();
+    let state = state.seen_by(verified.as_ref());
     let mut seen_descriptors = HashSet::new();
     let mut descriptors = Vec::new();
     for (descriptor_index, descriptor) in input.enrich.iter().enumerate() {
@@ -290,9 +309,9 @@ pub async fn enrich(
 
     let nsid =
         Nsid::new_owned(&input.xrpc).map_err(|e| XrpcError::InvalidParams(format!("xrpc: {e}")))?;
-    let inner = run_inner(&state, &nsid, input.params.unwrap_or_default()).await?;
+    let inner = run_inner(&state, &nsid, input.params.unwrap_or_default(), token).await?;
     if descriptors.is_empty() {
-        return Ok(Json(json!({ "output": inner, "data": {} })));
+        return Ok(json!({ "output": inner, "data": {} }));
     }
 
     let mut data = Map::new();
@@ -339,18 +358,14 @@ pub async fn enrich(
             };
             match descriptor.ty.as_str() {
                 TYPE_COUNT | TYPE_DISTINCT_AUTHORS | TYPE_VIEWER => {
-                    let private =
-                        repo_did(&subject).is_some_and(|did| state.private.contains(&did));
                     let kind = edge_kind(&descriptor.source)?;
                     let key = EdgeKey::new(kind, subject.clone());
-                    let result = match (private, descriptor.ty.as_str()) {
-                        (true, TYPE_VIEWER) => Value::Null,
-                        (true, _) => Value::from(0u64),
-                        (false, TYPE_COUNT) => Value::from(state.edges.count(&key)),
-                        (false, TYPE_DISTINCT_AUTHORS) => {
+                    let result = match descriptor.ty.as_str() {
+                        TYPE_COUNT => Value::from(state.edges.count(&key)),
+                        TYPE_DISTINCT_AUTHORS => {
                             Value::from(state.edges.count_distinct_authors(&key))
                         }
-                        (false, _) => {
+                        _ => {
                             let viewer = input.viewer.as_ref().expect("viewer param present");
                             match state.edges.viewer_source(&key, viewer) {
                                 Some(uri) => Value::String(uri.to_string()),
@@ -461,7 +476,7 @@ pub async fn enrich(
         }
     }
 
-    Ok(Json(json!({ "output": inner, "data": data })))
+    Ok(json!({ "output": inner, "data": data }))
 }
 
 fn push_unique<T: PartialEq + Clone>(items: &mut Vec<T>, item: &T) {
@@ -508,9 +523,7 @@ async fn reactions(
     let cids: HashMap<AtUri<DefaultStr>, Cid<DefaultStr>> =
         stream::iter(own_uris.into_iter().map(|uri| async move {
             let expected = crate::ExpectedNsid::from_static(REACTION_KIND);
-            let (body, _) = crate::resolve(state, None, expected, uri.clone())
-                .await
-                .ok()?;
+            let (body, _) = crate::resolve(state, expected, uri.clone()).await.ok()?;
             Some((uri, body.cid.clone()))
         }))
         .buffer_unordered(FETCH_CONCURRENCY)
@@ -579,9 +592,9 @@ async fn hydrate_repo_view(
     subject: &SubjectRef,
 ) -> Option<Value> {
     let view = match subject {
-        SubjectRef::Did(did) => build_repo_view_basic(state, viewer, None, did).await.ok()?,
+        SubjectRef::Did(did) => build_repo_view_basic(state, viewer, did).await.ok()?,
         SubjectRef::Uri(uri) if view_type(&uri.collection()?).is_some() => {
-            build_repo_view_basic(state, viewer, None, &owner_did_from_aturi(uri)?)
+            build_repo_view_basic(state, viewer, &owner_did_from_aturi(uri)?)
                 .await
                 .ok()?
         }
@@ -653,17 +666,6 @@ fn validate_source(source: &LinkSource, ty: &PayloadType) -> Result<(), XrpcErro
         SourcePath::Repo => mirror_kind(&source.collection)
             .map(|_| ())
             .ok_or_else(|| descriptor_error(source, "collection has no author index")),
-    }
-}
-
-fn repo_did(reference: &SubjectRef) -> Option<Did<DefaultStr>> {
-    match reference {
-        SubjectRef::Did(did) => Some(did.clone()),
-        SubjectRef::Uri(uri) => match uri.authority() {
-            AtIdentifier::Did(did) => Some(did.clone().into_static()),
-            AtIdentifier::Handle(_) => None,
-        },
-        SubjectRef::Global => None,
     }
 }
 
@@ -781,16 +783,20 @@ fn discover_refs(value: &Value, refs: &mut Vec<SubjectRef>, seen: &mut HashSet<S
     }
 }
 
+// a cookie's token goes in as the header because the inner request never leaves the process
 async fn run_inner(
     state: &AppState,
     nsid: &Nsid<DefaultStr>,
     params: Map<String, Value>,
+    token: Option<&str>,
 ) -> Result<Value, XrpcError> {
     let qs = encode_params(&params);
     let uri = format!("/xrpc/{nsid}?{qs}");
-    let request = Request::builder()
-        .method("GET")
-        .uri(&uri)
+    let mut request = Request::builder().method("GET").uri(&uri);
+    if let Some(token) = token {
+        request = request.header(viewer::X_TANGLED_VIEWER, token);
+    }
+    let request = request
         .body(Body::empty())
         .map_err(|e| XrpcError::Internal(format!("inner request: {e}")))?;
     let response = state
@@ -853,6 +859,11 @@ async fn finish(resp: Response) -> Result<Value, XrpcError> {
                 None => XrpcError::InvalidParams(msg),
             },
             StatusCode::NOT_FOUND => XrpcError::NotFound,
+            StatusCode::SERVICE_UNAVAILABLE
+                if inner_error(&bytes).as_deref() == Some("SpaceUpdating") =>
+            {
+                XrpcError::SpaceUpdating
+            }
             StatusCode::SERVICE_UNAVAILABLE => XrpcError::Overloaded,
             _ => XrpcError::UpstreamUnavailable(format!("inner query ({status}): {msg}")),
         });
@@ -871,6 +882,12 @@ struct InnerError {
 fn invalid_query_message(body: &[u8]) -> Option<String> {
     let inner: InnerError = serde_json::from_slice(body).ok()?;
     (inner.error == "InvalidQuery").then_some(inner.message)
+}
+
+fn inner_error(body: &[u8]) -> Option<String> {
+    serde_json::from_slice::<InnerError>(body)
+        .ok()
+        .map(|inner| inner.error)
 }
 
 #[cfg(test)]

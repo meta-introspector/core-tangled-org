@@ -37,7 +37,7 @@ const readBounded = async (body: ReadableStream<Uint8Array>) => {
 };
 
 export const GET: RequestHandler = async ({ cookies, platform, fetch, url, request }) => {
-	const token = await sessionToken(cookies, platform);
+	const token = await sessionToken({ cookies, url, request }, platform);
 	if (!token) return json({ error: "unauthorized" }, { status: 401, headers: noStore() });
 	try {
 		const avatar = await avatarSource(githubEnv(platform), token, fetch);

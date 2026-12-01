@@ -18,6 +18,7 @@ knot-resource = { workspace = true }
 knot-index = { workspace = true }
 knot-acl = { workspace = true }
 knot-atproto = { workspace = true }
+service-jwt = { workspace = true }
 jacquard-common = { workspace = true }
 jacquard-repo = { workspace = true }
 cid = { workspace = true }
@@ -56,7 +57,10 @@ sha2 = { workspace = true }
 subtle = { workspace = true }
 zeroize = { workspace = true }
 url = { workspace = true }
+percent-encoding = { workspace = true }
 [dev-dependencies]
+knot-cob = { workspace = true, features = ["instrument"] }
+knot-index = { workspace = true, features = ["test-support"] }
 knot-fixtures = { workspace = true }
 knot-config = { workspace = true }
 k256 = { workspace = true }
@@ -65,6 +69,6 @@ tokio-tungstenite = "0.29"
 tokio = { workspace = true, features = ["process", "test-util"] }
 parking_lot = { workspace = true }
 proptest = { workspace = true }
-
+tracing-subscriber = { workspace = true }
 [lints]
 workspace = true

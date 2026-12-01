@@ -6,7 +6,6 @@ use std::time::{Duration, Instant};
 use gix::refs::FullName;
 use gix_hash::ObjectId;
 use jacquard_common::types::did::Did;
-use jacquard_identity::resolver::IdentityResolver as _;
 use knotmirror_db::RepoRow;
 use knotmirror_git::layout::Layout;
 use knotmirror_types::jacquard_ext::DidDocumentExt as _;
@@ -66,6 +65,8 @@ pub enum BackfillGitError {
     Connect(#[from] gix_transport::client::blocking_io::connect::Error),
     #[error("configure transport: {0}")]
     Configure(String),
+    #[error("authenticate: {0}")]
+    Authenticate(#[from] gix_transport::client::Error),
     #[error("handshake host: {0}")]
     Handshake(#[from] gix_protocol::handshake::Error),
     #[error("list cob refs: {0}")]
@@ -114,7 +115,7 @@ pub async fn did_task(
     let path = layout.repo_path(&repo.did);
     let refs = repo.refs.refs.clone();
     let default_branch_commit = tokio::task::spawn_blocking(move || {
-        fetch_into(&url, &path, &refs, default_branch, &PACK_LIMITS)
+        fetch_into(&url, &path, Some(&refs), default_branch, None)
     })
     .await
     .map_err(|_| BackfillError::Panicked)??;
@@ -125,13 +126,12 @@ pub async fn did_task(
 }
 
 /// The repo's own knot, from its DID document. Re-resolved every task: a repo can migrate.
-async fn knot_host(
+pub(crate) async fn knot_host(
     directory: &Directory,
     did: &Did,
     policy: KnotPolicy,
 ) -> Result<KnotHost, BackfillError> {
-    let document = directory
-        .resolve_did_doc_owned(did)
+    let document = tangled_axum::atproto::resolve_did_doc(directory, did)
         .await
         .map_err(|e| BackfillError::Resolve(did.clone(), e.to_string()))?;
 
@@ -174,11 +174,22 @@ fn parse_refs(
     Ok(refs)
 }
 
-fn fetch_into(
+pub(crate) fn fetch_into(
     url: &str,
     path: &Path,
-    refs: &[u8],
+    refs: Option<&[u8]>,
     default_branch: FullName,
+    token: Option<&str>,
+) -> Result<Option<ObjectId>, BackfillError> {
+    fetch_into_with_limits(url, path, refs, default_branch, token, &PACK_LIMITS)
+}
+
+fn fetch_into_with_limits(
+    url: &str,
+    path: &Path,
+    refs: Option<&[u8]>,
+    default_branch: FullName,
+    token: Option<&str>,
     limits: &PackLimits,
 ) -> Result<Option<ObjectId>, BackfillError> {
     let started = Instant::now();
@@ -191,6 +202,16 @@ fn fetch_into(
         },
     )
     .map_err(BackfillGitError::from)?;
+    // a private knot never asks for credentials, so the token goes with the first request
+    if let Some(token) = token {
+        transport
+            .set_identity(gix_transport::client::Account {
+                username: "knotmirror".into(),
+                password: token.into(),
+                oauth_refresh_token: None,
+            })
+            .map_err(BackfillGitError::from)?;
+    }
     // reqwest's own timeout restarts on every read, and a knot that keeps sending progress
     // would hold the fetch forever
     let deadline = started + limits.time;
@@ -202,6 +223,8 @@ fn fetch_into(
     });
     transport
         .configure(&gix_transport::client::blocking_io::http::Options {
+            follow_redirects:
+                gix_transport::client::blocking_io::http::options::FollowRedirects::None,
             backend: Some(std::sync::Arc::new(std::sync::Mutex::new(
                 gix_transport::client::blocking_io::http::reqwest::Options {
                     configure_request: Some(configure_request),
@@ -238,7 +261,7 @@ fn fetch_into(
     };
 
     // TODO(pre-1.0): restore this just before the release
-    let _refs = parse_refs(refs, object_hash)?;
+    let _refs = refs.map(|refs| parse_refs(refs, object_hash)).transpose()?;
     let mut refs: Vec<(ObjectId, FullName)> = Vec::new();
     // cob and keep refs aren't in the refs record; the knot lists them only on an explicit ref-prefix
     let mut prefixes = gix_protocol::ls_refs::RefPrefixes::new();
@@ -660,7 +683,14 @@ mod tests {
             time,
             ..PACK_LIMITS
         };
-        fetch_into(url, &dir.path().join("limpet.git"), b"", main, &limits)
+        fetch_into_with_limits(
+            url,
+            &dir.path().join("limpet.git"),
+            None,
+            main,
+            Some("test-token"),
+            &limits,
+        )
     }
 
     const CHILD: &str = "KNOTMIRROR_SYNC_FETCH_CHILD";

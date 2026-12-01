@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
-	"tangled.org/core/rbac"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/engine"
 	"tangled.org/core/spindle/models"
@@ -40,23 +39,19 @@ func (s *Spindle) claimWipeIfRows(ctx context.Context, repoDid syntax.DID, reaso
 	if len(rows) == 0 {
 		return nil, nil
 	}
+	return s.claimWipeWithCleanup(ctx, repoDid, rows, reason)
+}
+
+func (s *Spindle) claimWipeWithCleanup(ctx context.Context, repoDid syntax.DID, rows []db.Repo, reason string) (cleanup func() error, err error) {
 	if err := s.claimWipe(ctx, repoDid, rows, reason); err != nil {
 		return nil, fmt.Errorf("claim %s: %w", repoDid, err)
 	}
 	return func() error { return s.runWipe(context.WithoutCancel(ctx), repoDid) }, nil
 }
 
-func (s *Spindle) revokeRepoAccess(ctx context.Context, repoDid syntax.DID, rows []db.Repo) error {
+func (s *Spindle) revokeRepoAccess(ctx context.Context, repoDid syntax.DID) error {
 	var errs []error
-	collabs, err := s.db.ListCollaboratorsByRepoDid(repoDid)
-	errs = append(errs, err)
-	for _, c := range collabs {
-		errs = append(errs, s.e.RemoveCollaborator(c.Subject.String(), rbac.ThisServer, repoDid.String()))
-	}
 	errs = append(errs, s.db.DeleteRepoCollaboratorsByRepoDid(repoDid))
-	for _, r := range rows {
-		errs = append(errs, s.e.RemoveRepo(r.Owner.String(), rbac.ThisServer, repoDid.String()))
-	}
 	if s.scheduler != nil {
 		errs = append(errs, s.scheduler.RemoveRepo(ctx, repoDid.String()))
 	}
@@ -65,7 +60,7 @@ func (s *Spindle) revokeRepoAccess(ctx context.Context, repoDid syntax.DID, rows
 
 // the wipe row keeps a refresh from serving the repo during cleanup
 func (s *Spindle) claimWipe(ctx context.Context, repoDid syntax.DID, rows []db.Repo, reason string) error {
-	if err := s.revokeRepoAccess(ctx, repoDid, rows); err != nil {
+	if err := s.revokeRepoAccess(ctx, repoDid); err != nil {
 		return err
 	}
 	if err := s.db.ClaimWipe(repoDid, reason, wipeSteps, s.retries.clock()); err != nil {

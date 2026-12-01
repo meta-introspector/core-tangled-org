@@ -9,11 +9,14 @@
 		defaultBranch?: string;
 		knot: string;
 		spindle?: string;
+		private?: boolean;
 	}
 
 	export interface RepoCreationContext {
 		user: CurrentUser;
 		agent: OAuthUserAgent;
+		controller: CurrentUser;
+		retryImport: boolean;
 	}
 
 	export type RepoCreationSubmit = (
@@ -31,9 +34,11 @@
 	import { untrack } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
 	import { createAction } from "#lib/action.svelte.ts";
+	import { tryHostForKnot } from "#lib/api/_request.ts";
 	import { getOrCreateDelegatedSession } from "#lib/api/actAs.ts";
 	import { createAuthenticatedBobbinClient } from "#lib/api/client.ts";
 	import { listDelegatedAccounts } from "#lib/api/delegation.ts";
+	import { keepLeaseOn } from "#lib/api/leases.ts";
 	import {
 		addCollaborators,
 		listOrganizationMembers,
@@ -41,7 +46,9 @@
 	} from "#lib/api/orgMembers.ts";
 	import {
 		BRANCH_NAME_MAX_BYTES,
+		awaitRepoShown,
 		branchNameProblem,
+		isCrossKnotFork,
 		validateRepoName
 	} from "#lib/api/repoCreate.ts";
 	import {
@@ -64,14 +71,19 @@
 	import FormStep from "#lib/components/ui/FormStep.svelte";
 	import FormStepDisclosure from "#lib/components/ui/FormStepDisclosure.svelte";
 	import Input from "#lib/components/ui/Input.svelte";
+	import Radio from "#lib/components/ui/Radio.svelte";
+	import Globe from "$icon/globe";
+	import Lock from "$icon/lock";
 	import Spinner from "#lib/components/ui/Spinner.svelte";
 
 	interface Props {
-		initial: Omit<RepoCreationValues, "knot" | "spindle">;
+		initial: Omit<RepoCreationValues, "knot" | "spindle" | "private">;
 		submitLabel: string;
 		pendingLabel: string;
 		icon: Component<SvelteHTMLElements["svg"]>;
 		submit: RepoCreationSubmit;
+		canBePrivate?: boolean;
+		privateSourceKnot?: string;
 		delegationDid?: string;
 		ownerHandle?: string;
 		class?: string;
@@ -83,6 +95,8 @@
 		pendingLabel,
 		icon,
 		submit,
+		canBePrivate = false,
+		privateSourceKnot,
 		delegationDid,
 		ownerHandle,
 		class: className
@@ -142,6 +156,7 @@
 	$effect(() => {
 		const orgDid = ownerIsOrganization ? owner?.did : undefined;
 		const controllerDid = user?.did;
+		const preselectMembers = privateSourceKnot === undefined;
 		let current = true;
 		members = [];
 		selectedMembers = [];
@@ -154,7 +169,7 @@
 				.then((list) => {
 					if (!current) return;
 					members = list;
-					selectedMembers = list.map((member) => member.did);
+					if (preselectMembers) selectedMembers = list.map((member) => member.did);
 				})
 				.catch((cause) => {
 					if (current)
@@ -178,6 +193,17 @@
 	let name = $state(untrack(() => initial.name));
 	let description = $state(untrack(() => initial.description));
 	let defaultBranch = $state(untrack(() => initial.defaultBranch ?? "main"));
+	let visibility = $state<"public" | "private">("public");
+	const visibilityId = $props.id();
+	const visibilityOptions = [
+		{ value: "public", label: "Public", icon: Globe, hint: "Anyone can see it." },
+		{
+			value: "private",
+			label: "Private",
+			icon: Lock,
+			hint: "Only you and the collaborators you add can see it."
+		}
+	] as const;
 	const nameLength = $derived([...name].length);
 	const nameError = $derived.by(() => {
 		if (!name) return undefined;
@@ -192,16 +218,19 @@
 		showDefaultBranch ? branchNameProblem(defaultBranch.trim()) : undefined
 	);
 
-	const NOTHING_SAVED: Preferences = { knots: [], spindles: [] };
+	const NOTHING_SAVED: Preferences = { knots: [], spindles: [], privateKnots: [] };
 
 	let preferences = $state<Promise<Preferences>>(Promise.resolve(NOTHING_SAVED));
-	let knotChoice = $state("");
+	let knotChoice = $state(untrack(() => privateSourceKnot ?? ""));
 	let knotAddress = $state("");
 	let rememberKnot = $state(true);
 	let spindleChoice = $state("");
 	let spindleAddress = $state("");
 	let rememberSpindle = $state(true);
 	const selectedKnot = $derived(chosenHost(knotChoice, knotAddress));
+	const canRetryImport = $derived(
+		privateSourceKnot !== undefined && isCrossKnotFork(privateSourceKnot, selectedKnot)
+	);
 	const selectedSpindle = $derived(chosenHost(spindleChoice, spindleAddress));
 	$effect(() => {
 		const did = owner?.did;
@@ -228,11 +257,14 @@
 		};
 	});
 
-	const action = createAction(async () => {
+	const action = createAction(async (retryImport: boolean) => {
 		if (!user) throw new Error("Sign in to continue.");
 		const controller = user;
 		const selectedOwner = owner;
+		const knot = selectedKnot;
 		if (!selectedOwner) throw new Error("Select a repository owner.");
+		const makePrivate =
+			privateSourceKnot !== undefined || (canBePrivate && visibility === "private");
 		const agent = await agentForOwner(selectedOwner.did);
 		if (auth.currentUser?.did !== controller.did)
 			throw new Error("The active account changed. Try again.");
@@ -241,48 +273,80 @@
 			editSavedServices(ctx, kind, (hosts) =>
 				hosts.includes(host) ? hosts : [...hosts, host]
 			);
-		if (knotChoice === OTHER_SERVICE && rememberKnot) await remember("knots", selectedKnot);
-		if (spindleChoice === OTHER_SERVICE && rememberSpindle && selectedSpindle)
-			await remember("spindles", selectedSpindle);
+		if (knotChoice === OTHER_SERVICE && rememberKnot) await remember("knots", knot);
+		const spindleHost = tryHostForKnot(selectedSpindle);
+		if (spindleChoice === OTHER_SERVICE && rememberSpindle && spindleHost)
+			await remember("spindles", spindleHost);
 		const repo = await submit(
 			{
 				name,
 				description,
-				knot: selectedKnot,
+				knot,
 				...(showDefaultBranch ? { defaultBranch: defaultBranch.trim() } : {}),
-				...(selectedSpindle ? { spindle: selectedSpindle } : {})
+				...(selectedSpindle ? { spindle: selectedSpindle } : {}),
+				...(makePrivate ? { private: true } : {})
 			},
-			{ user: selectedOwner, agent }
+			{ user: selectedOwner, agent, controller, retryImport }
 		);
 		const home = `/${repo.ownerHandle}/${repo.name.toLowerCase()}`;
 		const ownedByOrganization = organizations.some((org) => org.did === selectedOwner.did);
-		const collaborators = ownedByOrganization ? (selectedMembers as Did[]) : [];
+		const collaborators = ownedByOrganization && !retryImport ? (selectedMembers as Did[]) : [];
 		// the repo exists by now, so a failed grant goes to access settings instead of failing the form
 		const destination =
 			collaborators.length > 0
-				? await addCollaborators(agent, selectedKnot, repo.repoDid, collaborators).then(
+				? await addCollaborators(agent, knot, repo.repoDid, collaborators).then(
 						(failed) => (failed.length === 0 ? home : `${home}/settings/access`),
 						() => `${home}/settings/access`
 					)
 				: home;
-		await goto(resolve(destination as "/"));
+		// org repos wait for the grants above before bobbin shows them to the controller
+		if (makePrivate && destination === home) {
+			keepLeaseOn(await auth.agentFor(controller.did), {
+				repoDid: repo.repoDid,
+				knot,
+				private: true
+			});
+			await awaitRepoShown(auth.bobbinUrl, repo.repoDid);
+		}
+		if (destination === home && repo.spindleError !== undefined) {
+			await goto(resolve(`${home}/settings/pipelines` as "/"), {
+				state: {
+					spindleDeclarationError: { repoDid: repo.repoDid, message: repo.spindleError }
+				}
+			});
+		} else {
+			await goto(resolve(destination as "/"));
+		}
 	});
 
 	const makeKnotList = (knots: string[] = []): string[] => [
-		...new Set([page.data.publicConfig?.primaryKnotHostname ?? "", ...knots].filter(Boolean))
+		...new Set(
+			[
+				privateSourceKnot ?? "",
+				page.data.publicConfig?.primaryKnotHostname ?? "",
+				...knots
+			].filter(Boolean)
+		)
 	];
 	const makeSpindleList = (spindles: string[] = []): string[] => [
 		...new Set(
 			[page.data.publicConfig?.primarySpindleHostname ?? "", ...spindles].filter(Boolean)
 		)
 	];
+	const retrying = $derived(action.loading && action.args?.[0] === true);
+	const creating = $derived(action.loading && !retrying);
+	const submitDisabled = $derived(
+		!user || !selectedKnot || !!nameError || !!branchError || membersLoading || action.loading
+	);
 </script>
 
 <form
 	class={className}
 	onsubmit={(event) => {
 		event.preventDefault();
-		if (!action.loading) void action.run();
+		if (submitDisabled) return;
+		const retryImport = event.submitter?.getAttribute("value") === "retry-import";
+		if (!retryImport || canRetryImport) void action.run(retryImport);
 	}}
 >
 	<FormStep step={1} title="Details" description="Basic repository information.">
@@ -387,6 +451,47 @@
 				</Field>
 			{/if}
 
+			{#if privateSourceKnot !== undefined}
+				<Field label="Visibility" group>
+					<p
+						class="flex items-center gap-2xs typography-paragraph-small text-foreground-muted"
+					>
+						<Lock class="size-3.5 shrink-0 text-foreground-subtle" aria-hidden="true" />
+						Forks of private repositories are private.
+					</p>
+				</Field>
+			{:else if canBePrivate}
+				<Field label="Visibility" group>
+					<div class="flex flex-col gap-2xs">
+						{#each visibilityOptions as option (option.value)}
+							<div class="flex min-h-8 flex-wrap items-center gap-x-xs pl-6">
+								<Radio
+									value={option.value}
+									bind:group={visibility}
+									name="visibility"
+									aria-describedby="{visibilityId}-{option.value}"
+									class="-ml-6"
+								>
+									<span class="inline-flex items-center gap-2xs">
+										<option.icon
+											class="size-3.5 shrink-0 text-foreground-subtle"
+											aria-hidden="true"
+										/>
+										{option.label}
+									</span>
+								</Radio>
+								<span
+									id="{visibilityId}-{option.value}"
+									class="typography-paragraph-regular text-foreground-subtle"
+								>
+									{option.hint}
+								</span>
+							</div>
+						{/each}
+					</div>
+				</Field>
+			{/if}
+
 			<Field label="Select a knot" group>
 				<ServicePicker
 					kind="knot"
@@ -451,24 +556,36 @@
 
 	<div class="mt-3xl flex flex-col items-end gap-md">
 		<ErrorAlert label={action.error} class="self-stretch" />
-		<Button
-			variant="primary"
-			type="submit"
-			icon={action.loading ? undefined : icon}
-			aria-busy={action.loading}
-			disabled={!user ||
-				!selectedKnot ||
-				!!nameError ||
-				!!branchError ||
-				membersLoading ||
-				action.loading}
-		>
-			{#if action.loading}
-				<Spinner class={buttonIcon()} />
-				{pendingLabel}
-			{:else}
-				{submitLabel}
+		{#if canRetryImport}
+			<p class="typography-paragraph-small text-foreground-muted">
+				To retry a failed import, use the same owner, name, and knot.
+			</p>
+		{/if}
+		<div class="flex flex-wrap justify-end gap-xs">
+			<Button
+				variant="primary"
+				type="submit"
+				icon={creating ? undefined : icon}
+				aria-busy={creating}
+				disabled={submitDisabled}
+			>
+				{#if creating}
+					<Spinner class={buttonIcon()} />
+					{pendingLabel}
+				{:else}
+					{submitLabel}
+				{/if}
+			</Button>
+			{#if canRetryImport}
+				<Button
+					type="submit"
+					value="retry-import"
+					disabled={submitDisabled}
+					loading={retrying}
+				>
+					Retry import
+				</Button>
 			{/if}
-		</Button>
+		</div>
 	</div>
 </form>

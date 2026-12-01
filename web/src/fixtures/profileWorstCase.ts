@@ -60,6 +60,7 @@ const repo = (fields: Partial<RepoCardData> & { name: string }, index: number): 
 	repoDid: `did:plc:worstrepo${index}`,
 	ownerHandle: worstCaseIdentity.handle,
 	createdAt: "2026-08-01T00:00:00Z",
+	private: false,
 	...fields
 });
 

@@ -43,6 +43,14 @@ const _jobSchema = /*#__PURE__*/ v.object({
     | "queued"
     | (string & {})
   >(),
+  /**
+   * Visibility of the destination repository.
+   * @default "public"
+   */
+  visibility: /*#__PURE__*/ v.optional(
+    /*#__PURE__*/ v.string<"private" | "public" | (string & {})>(),
+    "public",
+  ),
 });
 const _newJobSchema = /*#__PURE__*/ v.object({
   $type: /*#__PURE__*/ v.optional(
@@ -77,6 +85,14 @@ const _newJobSchema = /*#__PURE__*/ v.object({
    * HTTPS URL of the source repository.
    */
   sourceUrl: /*#__PURE__*/ v.genericUriString(),
+  /**
+   * Visibility of the destination repository.
+   * @default "public"
+   */
+  visibility: /*#__PURE__*/ v.optional(
+    /*#__PURE__*/ v.string<"private" | "public" | (string & {})>(),
+    "public",
+  ),
 });
 const _taskSchema = /*#__PURE__*/ v.object({
   $type: /*#__PURE__*/ v.optional(

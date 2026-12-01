@@ -16,8 +16,11 @@ use knot_types::{
     AccountDid, Datetime, HttpStatus, KnotHostname, Nsid, RecordCollection, RepoDid, UnixSeconds,
 };
 
-use crate::harness::{Harness, subject_dids};
-use crate::trace::{OperationIndex, Outcome, Projection, RoundNumber, Step, Trace, fnv1a};
+use crate::harness::{Harness, START_MICROS, subject_dids};
+use crate::private::{self, PrivateOp};
+use crate::trace::{
+    OperationIndex, Outcome, PrivateAudit, Projection, RoundNumber, Step, Trace, fnv1a,
+};
 
 const SKEW_BACKDATE_SECS: i64 = 600;
 const SKEW_LIFETIME_SECS: i64 = 60;
@@ -36,16 +39,16 @@ pub(crate) fn collaborator_collection() -> RecordCollection {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-struct RepoIndex(usize);
+pub(crate) struct RepoIndex(pub(crate) usize);
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-struct SubjectIndex(usize);
+pub(crate) struct SubjectIndex(pub(crate) usize);
 
 #[derive(Clone, Copy)]
-struct StrangerIndex(usize);
+pub(crate) struct StrangerIndex(usize);
 
 #[derive(Clone, Copy)]
-enum ReadOp {
+pub(crate) enum ReadOp {
     Version,
     DescribeKnot,
     ListMembers,
@@ -80,13 +83,15 @@ impl ReadOp {
 }
 
 #[derive(Clone, Copy)]
-enum AdminOp {
+pub(crate) enum AdminOp {
     AddMember(SubjectIndex),
     RemoveMember(SubjectIndex),
     Ban(SubjectIndex),
     Unban(SubjectIndex),
     CreateRepo(u32),
+    CreatePrivateRepo(u32),
     AddCollaborator(RepoIndex, SubjectIndex),
+    RemoveCollaborator(RepoIndex, SubjectIndex),
 }
 
 impl AdminOp {
@@ -96,29 +101,31 @@ impl AdminOp {
             AdminOp::RemoveMember(_) => "removeMember",
             AdminOp::Ban(_) => "ban",
             AdminOp::Unban(_) => "unban",
-            AdminOp::CreateRepo(_) => "createRepo",
+            AdminOp::CreateRepo(_) | AdminOp::CreatePrivateRepo(_) => "createRepo",
             AdminOp::AddCollaborator(_, _) => "addCollaborator",
+            AdminOp::RemoveCollaborator(_, _) => "removeCollaborator",
         }
     }
 }
 
 #[derive(Clone, Copy)]
-enum Mutation {
+pub(crate) enum Mutation {
     Admin { op: AdminOp, skew: bool },
     Probe { stranger: StrangerIndex, drop: bool },
     Maintain { repo: RepoIndex },
 }
 
 #[derive(Clone, Copy)]
-struct Observation {
+pub(crate) struct Observation {
     op: ReadOp,
     killed: bool,
 }
 
 #[derive(Clone, Copy)]
-enum Planned {
+pub(crate) enum Planned {
     Mutate(Mutation),
     Observe(Observation),
+    Private(PrivateOp),
 }
 
 impl Planned {
@@ -126,7 +133,7 @@ impl Planned {
         matches!(
             self,
             Planned::Mutate(Mutation::Admin {
-                op: AdminOp::CreateRepo(_),
+                op: AdminOp::CreateRepo(_) | AdminOp::CreatePrivateRepo(_),
                 skew: false,
             })
         )
@@ -136,6 +143,8 @@ impl Planned {
 enum Phase {
     Mutate(Vec<Mutation>),
     Observe(Vec<Observation>),
+    Lease(Vec<PrivateOp>),
+    Watch(Vec<PrivateOp>),
 }
 
 impl Phase {
@@ -143,13 +152,26 @@ impl Phase {
         match self {
             Phase::Mutate(ops) => ops.iter().copied().map(Planned::Mutate).collect(),
             Phase::Observe(ops) => ops.iter().copied().map(Planned::Observe).collect(),
+            Phase::Lease(ops) | Phase::Watch(ops) => {
+                ops.iter().copied().map(Planned::Private).collect()
+            }
         }
+    }
+
+    fn reads_as_strangers(&self) -> bool {
+        matches!(self, Phase::Observe(_) | Phase::Watch(_))
     }
 }
 
 pub(crate) struct Round {
     phase: Phase,
     advance: std::time::Duration,
+}
+
+impl Round {
+    pub(crate) fn ops(&self) -> Vec<Planned> {
+        self.phase.ops()
+    }
 }
 
 pub(crate) struct Rng(SeededEntropy);
@@ -169,72 +191,141 @@ impl Rng {
     }
 }
 
-pub(crate) fn plan(seed: u64, rounds: u32, subjects: usize) -> Vec<Round> {
+#[derive(Clone, Copy)]
+enum Slot {
+    Mutate,
+    Observe,
+    Lease,
+    Watch,
+}
+
+impl Slot {
+    fn of(round: u32, private: bool) -> Self {
+        match (private, round % if private { 4 } else { 2 }) {
+            (_, 0) => Slot::Mutate,
+            (false, _) | (true, 2) => Slot::Observe,
+            (true, 1) => Slot::Lease,
+            (true, _) => Slot::Watch,
+        }
+    }
+}
+
+pub(crate) fn plan(seed: u64, rounds: u32, subjects: usize, private: bool) -> Vec<Round> {
     let rng = Rng::new(seed);
     let mut available: u32 = 1;
     let mut rkey: u32 = 0;
     let mut stranger: usize = 0;
     (0..rounds)
         .map(|round| {
-            let (phase, fresh_repos) = match round % 2 {
-                0 => {
+            let (phase, fresh_repos) = match Slot::of(round, private) {
+                Slot::Mutate => {
                     let (ops, fresh_repos) =
-                        mutate_round(&rng, subjects, available, &mut rkey, &mut stranger);
+                        mutate_round(&rng, subjects, available, &mut rkey, &mut stranger, private);
                     (Phase::Mutate(ops), fresh_repos)
                 }
-                _ => (Phase::Observe(observe_round(&rng, available)), 0),
+                Slot::Observe => (Phase::Observe(observe_round(&rng, available)), 0),
+                Slot::Lease => (Phase::Lease(private::lease_round(&rng, available)), 0),
+                Slot::Watch => (Phase::Watch(private::watch_round(&rng, available)), 0),
             };
-            let advance = std::time::Duration::from_micros(rng.below(3_000_000));
+            let mut advance = std::time::Duration::from_micros(rng.below(3_000_000));
+            if private && rng.chance(1, 5) {
+                advance += std::time::Duration::from_secs(43_200 + rng.below(2 * 86_400));
+            }
             available += fresh_repos;
             Round { phase, advance }
         })
         .collect()
 }
 
-#[derive(Default)]
-struct Model {
+#[derive(Clone)]
+pub(crate) struct Model {
     members: BTreeSet<AccountDid>,
-    blocked: BTreeSet<AccountDid>,
-    collaborators: BTreeMap<usize, BTreeSet<AccountDid>>,
+    pub(crate) blocked: BTreeSet<AccountDid>,
+    pub(crate) collaborators: BTreeMap<usize, BTreeSet<AccountDid>>,
+    pub(crate) private: Vec<bool>,
+    pub(crate) leases: BTreeMap<(usize, usize), private::Lease>,
+    pub(crate) micros: u64,
 }
 
-pub(crate) fn predict(seed: u64, rounds: u32) -> Projection {
-    let subjects = subject_dids();
-    let subject_did = |subject: SubjectIndex| subjects[subject.0].clone();
-    let plan = plan(seed, rounds, subjects.len());
-    let ops = || plan.iter().flat_map(|round| round.phase.ops());
-    let repos = 1 + ops().filter(|planned| planned.creates_a_repo()).count();
-    let model = ops().fold(Model::default(), |mut model, planned| {
+impl Model {
+    pub(crate) fn new() -> Self {
+        Self {
+            members: BTreeSet::new(),
+            blocked: BTreeSet::new(),
+            collaborators: BTreeMap::new(),
+            private: vec![false],
+            leases: BTreeMap::new(),
+            micros: START_MICROS,
+        }
+    }
+
+    pub(crate) fn now(&self) -> i64 {
+        (self.micros / 1_000_000) as i64
+    }
+
+    pub(crate) fn advance(&mut self, by: std::time::Duration) {
+        self.micros += by.as_micros() as u64;
+    }
+
+    pub(crate) fn apply(&mut self, planned: Planned) {
+        let subjects = subject_dids();
+        let subject_did = |subject: SubjectIndex| subjects[subject.0].clone();
         match planned {
             Planned::Mutate(Mutation::Admin { op, skew: false }) => match op {
                 AdminOp::AddMember(subject) => {
-                    model.members.insert(subject_did(subject));
+                    self.members.insert(subject_did(subject));
                 }
                 AdminOp::RemoveMember(subject) => {
-                    model.members.remove(&subject_did(subject));
+                    self.members.remove(&subject_did(subject));
                 }
                 AdminOp::Ban(subject) => {
-                    model.blocked.insert(subject_did(subject));
+                    let banned = subject_did(subject);
+                    for roster in self.collaborators.values_mut() {
+                        roster.remove(&banned);
+                    }
+                    self.blocked.insert(banned);
                 }
                 AdminOp::Unban(subject) => {
-                    model.blocked.remove(&subject_did(subject));
+                    self.blocked.remove(&subject_did(subject));
                 }
-                AdminOp::AddCollaborator(repo, subject) => {
-                    model
-                        .collaborators
+                AdminOp::AddCollaborator(repo, subject)
+                    if !self.blocked.contains(&subject_did(subject)) =>
+                {
+                    self.collaborators
                         .entry(repo.0)
                         .or_default()
                         .insert(subject_did(subject));
                 }
-                AdminOp::CreateRepo(_) => {}
+                AdminOp::AddCollaborator(..) => {}
+                AdminOp::RemoveCollaborator(repo, subject) => {
+                    self.collaborators
+                        .entry(repo.0)
+                        .or_default()
+                        .remove(&subject_did(subject));
+                }
+                AdminOp::CreateRepo(_) => self.private.push(false),
+                AdminOp::CreatePrivateRepo(_) => self.private.push(true),
             },
+            Planned::Private(op) => self.apply_private(op),
             Planned::Mutate(Mutation::Admin { skew: true, .. })
             | Planned::Mutate(Mutation::Probe { .. })
             | Planned::Mutate(Mutation::Maintain { .. })
             | Planned::Observe(_) => {}
         }
+    }
+}
+
+pub(crate) fn predict(seed: u64, rounds: u32, private: bool) -> Projection {
+    let plan = plan(seed, rounds, subject_dids().len(), private);
+    let model = plan.iter().fold(Model::new(), |mut model, round| {
+        round
+            .ops()
+            .into_iter()
+            .for_each(|planned| model.apply(planned));
+        model.advance(round.advance);
         model
     });
+    let repos = model.private.len();
     let mut rosters = model.collaborators;
     Projection {
         members: model.members.into_iter().collect(),
@@ -248,6 +339,7 @@ pub(crate) fn predict(seed: u64, rounds: u32) -> Projection {
                     .collect()
             })
             .collect(),
+        private: model.private,
     }
 }
 
@@ -257,6 +349,7 @@ fn mutate_round(
     available: u32,
     rkey: &mut u32,
     stranger: &mut usize,
+    private: bool,
 ) -> (Vec<Mutation>, u32) {
     let mut ops: Vec<Mutation> = (0..subjects)
         .filter(|_| rng.chance(2, 3))
@@ -274,16 +367,38 @@ fn mutate_round(
             }
         })
         .collect();
+    let banned_or_unbanned: Vec<SubjectIndex> = ops
+        .iter()
+        .filter_map(|op| match op {
+            Mutation::Admin {
+                op: AdminOp::Ban(subject) | AdminOp::Unban(subject),
+                ..
+            } => Some(*subject),
+            _ => None,
+        })
+        .collect();
 
     (0..available)
         .filter(|_| rng.chance(1, 2))
         .for_each(|repo| {
             let repo = RepoIndex(repo as usize);
-            let planned = if rng.chance(1, 2) {
+            let planned = if private && rng.chance(1, 3) {
                 let subject = SubjectIndex(rng.below(subjects as u64) as usize);
                 Mutation::Admin {
-                    op: AdminOp::AddCollaborator(repo, subject),
+                    op: AdminOp::RemoveCollaborator(repo, subject),
                     skew: rng.chance(1, 6),
+                }
+            } else if rng.chance(1, 2) {
+                let subject = SubjectIndex(rng.below(subjects as u64) as usize);
+                let skew = rng.chance(1, 6);
+                // an add racing its subject's ban or unban lands or gets refused depending on
+                // which runs first, so the two never share a round
+                match banned_or_unbanned.contains(&subject) {
+                    true => Mutation::Maintain { repo },
+                    false => Mutation::Admin {
+                        op: AdminOp::AddCollaborator(repo, subject),
+                        skew,
+                    },
                 }
             } else {
                 Mutation::Maintain { repo }
@@ -292,6 +407,7 @@ fn mutate_round(
         });
 
     let mut fresh_repos = 0;
+    let mut made_private = false;
     (0..rng.below(3)).for_each(|_| {
         let key = *rkey;
         *rkey += 1;
@@ -299,10 +415,14 @@ fn mutate_round(
         if !skew {
             fresh_repos += 1;
         }
-        ops.push(Mutation::Admin {
-            op: AdminOp::CreateRepo(key),
-            skew,
-        });
+        let op = match private && !made_private && rng.chance(1, 2) {
+            true => {
+                made_private = true;
+                AdminOp::CreatePrivateRepo(key)
+            }
+            false => AdminOp::CreateRepo(key),
+        };
+        ops.push(Mutation::Admin { op, skew });
     });
 
     (0..rng.below(3)).for_each(|_| {
@@ -352,85 +472,165 @@ fn observe_round(rng: &Rng, available: u32) -> Vec<Observation> {
     ops
 }
 
-struct OpResult {
-    step: Step,
-    created: Option<RepoDid>,
+pub(crate) struct OpResult {
+    pub(crate) step: Step,
+    pub(crate) created: Option<RepoDid>,
+    pub(crate) audit: PrivateAudit,
+    pub(crate) seen: Vec<private::Seen>,
 }
 
-pub(crate) async fn execute(harness: Arc<Harness>, seed: u64, plan: Vec<Round>) -> Trace {
-    let initial = (
-        vec![harness.seed_repo.clone()],
-        Vec::<Step>::new(),
-        Vec::new(),
-    );
+impl OpResult {
+    fn plain(step: Step, created: Option<RepoDid>) -> Self {
+        Self {
+            step,
+            created,
+            audit: PrivateAudit::default(),
+            seen: Vec::new(),
+        }
+    }
+}
+
+struct Progress {
+    repos: Vec<RepoDid>,
+    steps: Vec<Step>,
+    snapshots: Vec<crate::trace::Snapshot>,
+    model: Model,
+    audit: PrivateAudit,
+}
+
+pub(crate) async fn execute(
+    harness: Arc<Harness>,
+    seed: u64,
+    plan: Vec<Round>,
+    private: bool,
+) -> (Trace, PrivateAudit) {
+    let initial = Progress {
+        repos: vec![harness.seed_repo.clone()],
+        steps: Vec::new(),
+        snapshots: Vec::new(),
+        model: Model::new(),
+        audit: PrivateAudit::default(),
+    };
     let harness = &harness;
-    let (repos, steps, snapshots) = futures::stream::iter(plan.into_iter().enumerate())
-        .fold(
-            initial,
-            |(repos, mut steps, mut snapshots), (round_index, round)| {
-                let harness = Arc::clone(harness);
-                async move {
-                    let round_no = RoundNumber::new(round_index as u32);
-                    let ops = round.phase.ops();
-                    let drops = arm_drops(&harness, &ops);
-                    let repos = Arc::new(repos);
-                    let tasks = ops
-                        .iter()
-                        .enumerate()
-                        .map(|(index, planned)| {
-                            let harness = Arc::clone(&harness);
-                            let repos = Arc::clone(&repos);
-                            let planned = *planned;
-                            tokio::spawn(async move {
-                                run_op(
-                                    &harness,
-                                    &repos,
-                                    round_no,
-                                    OperationIndex::new(index as u32),
-                                    planned,
-                                )
-                                .await
-                            })
+    let done = futures::stream::iter(plan.into_iter().enumerate())
+        .fold(initial, |progress, (round_index, round)| {
+            let harness = Arc::clone(harness);
+            async move {
+                let Progress {
+                    repos,
+                    mut steps,
+                    mut snapshots,
+                    mut model,
+                    mut audit,
+                } = progress;
+                let round_no = RoundNumber::new(round_index as u32);
+                let ops = round.phase.ops();
+                let drops = arm_drops(&harness, &ops);
+                let repos = Arc::new(repos);
+                let at = private.then(|| Arc::new(model.clone()));
+                let tasks = ops
+                    .iter()
+                    .enumerate()
+                    .map(|(index, planned)| {
+                        let harness = Arc::clone(&harness);
+                        let repos = Arc::clone(&repos);
+                        let at = at.clone();
+                        let planned = *planned;
+                        tokio::spawn(async move {
+                            run_op(
+                                &harness,
+                                &repos,
+                                at.as_deref(),
+                                round_no,
+                                OperationIndex::new(index as u32),
+                                planned,
+                            )
+                            .await
                         })
-                        .collect::<Vec<_>>();
-                    let results: Vec<OpResult> = join_all(tasks)
-                        .await
-                        .into_iter()
-                        .map(|joined| joined.expect("sim op task mustn't panic"))
-                        .collect();
-                    drops
-                        .iter()
-                        .for_each(|host| harness.faults.clear_host(host));
+                    })
+                    .collect::<Vec<_>>();
+                let mut results: Vec<OpResult> = join_all(tasks)
+                    .await
+                    .into_iter()
+                    .map(|joined| joined.expect("sim op task mustn't panic"))
+                    .collect();
+                drops
+                    .iter()
+                    .for_each(|host| harness.faults.clear_host(host));
 
-                    let created: Vec<RepoDid> = results
-                        .iter()
-                        .filter_map(|result| result.created.clone())
-                        .collect();
-                    let planned_creates = ops
-                        .iter()
-                        .filter(|planned| planned.creates_a_repo())
-                        .count();
-                    assert_eq!(
-                        planned_creates,
-                        created.len(),
-                        "round {}: {planned_creates} non-skew creates planned but \
-                         {} materialized, so plan/execute repo indices have drifted apart",
-                        round_no.get(),
-                        created.len()
-                    );
-                    created.iter().for_each(|did| harness.populate(did));
-                    steps.extend(results.into_iter().map(|result| result.step));
-                    let mut repos = Arc::into_inner(repos)
-                        .expect("all op tasks released the round repo snapshot");
-                    repos.extend(created);
+                let created: Vec<RepoDid> = results
+                    .iter()
+                    .filter_map(|result| result.created.clone())
+                    .collect();
+                let planned_creates = ops
+                    .iter()
+                    .filter(|planned| planned.creates_a_repo())
+                    .count();
+                assert_eq!(
+                    planned_creates,
+                    created.len(),
+                    "round {}: {planned_creates} non-skew creates planned but \
+                     {} materialized, so plan/execute repo indices have drifted apart",
+                    round_no.get(),
+                    created.len()
+                );
+                created.iter().for_each(|did| harness.populate(did));
+                let seen: Vec<private::Seen> = results
+                    .iter_mut()
+                    .flat_map(|result| std::mem::take(&mut result.seen))
+                    .collect();
+                results
+                    .iter_mut()
+                    .for_each(|result| audit.absorb(std::mem::take(&mut result.audit)));
+                steps.extend(results.into_iter().map(|result| result.step));
+                let mut repos =
+                    Arc::into_inner(repos).expect("all op tasks released the round repo snapshot");
+                repos.extend(created);
 
+                if private {
+                    if round.phase.reads_as_strangers() {
+                        audit.absorb(private::scan(&harness, &model, &repos, &seen).await);
+                    }
+                    let before = model.covered();
+                    ops.iter().for_each(|planned| model.apply(*planned));
+                    audit.private_repos = model.private.iter().filter(|private| **private).count();
                     harness.advance(round.advance);
-                    snapshots.push(harness.snapshot(round_no, &repos));
-                    (repos, steps, snapshots)
+                    model.advance(round.advance);
+                    audit.lapses += before
+                        .iter()
+                        .filter(|(repo, indexer, _)| !model.covers(*repo, *indexer))
+                        .count();
+                } else {
+                    harness.advance(round.advance);
                 }
-            },
-        )
+                let snapshot = harness.snapshot(round_no, &repos);
+                if private {
+                    audit.absorb(private::compare_snapshot(&model, &repos, &snapshot));
+                }
+                snapshots.push(snapshot);
+                Progress {
+                    repos,
+                    steps,
+                    snapshots,
+                    model,
+                    audit,
+                }
+            }
+        })
         .await;
+    let Progress {
+        repos,
+        steps,
+        snapshots,
+        model,
+        mut audit,
+    } = done;
+    if private {
+        let round = RoundNumber::new(snapshots.len() as u32);
+        let (swept, seen) = private::sweep_non_readers(harness, &repos, &model, round).await;
+        audit.absorb(swept);
+        audit.absorb(private::scan(harness, &model, &repos, &seen).await);
+    }
     let no_fault_creates = steps
         .iter()
         .filter(|step| step.op == "createRepo" && step.fault == "none")
@@ -441,11 +641,14 @@ pub(crate) async fn execute(harness: Arc<Harness>, seed: u64, plan: Vec<Round>) 
         "no-fault createRepo count {no_fault_creates} doesn't match the {materialized} repos \
          materialized: a planned create silently failed and repo_at would have masked the drift"
     );
-    Trace {
-        seed,
-        steps,
-        snapshots,
-    }
+    (
+        Trace {
+            seed,
+            steps,
+            snapshots,
+        },
+        audit,
+    )
 }
 
 fn arm_drops(harness: &Harness, ops: &[Planned]) -> Vec<KnotHostname> {
@@ -466,6 +669,7 @@ fn arm_drops(harness: &Harness, ops: &[Planned]) -> Vec<KnotHostname> {
 async fn run_op(
     harness: &Harness,
     repos: &[RepoDid],
+    model: Option<&Model>,
     round: RoundNumber,
     index: OperationIndex,
     planned: Planned,
@@ -480,26 +684,30 @@ async fn run_op(
     };
 
     match planned {
+        Planned::Private(op) => {
+            let model = model.expect("private ops run only in the private mode");
+            private::run(harness, repos, model, round, index, op).await
+        }
         Planned::Mutate(Mutation::Maintain { repo }) => {
             let repo = repo_at(repos, repo);
-            OpResult {
-                step: make(
+            OpResult::plain(
+                make(
                     "maintain",
                     "knot".to_string(),
                     "none",
                     maintain_outcome(harness, repo),
                 ),
-                created: None,
-            }
+                None,
+            )
         }
         Planned::Observe(Observation { op, killed }) => {
             let request = read_request(harness, repos, op);
             if killed {
                 drive_kill(harness.router(), request.method, &request.uri, request.body).await;
-                return OpResult {
-                    step: make(op.name(), request.actor, "killed", Outcome::Killed),
-                    created: None,
-                };
+                return OpResult::plain(
+                    make(op.name(), request.actor, "killed", Outcome::Killed),
+                    None,
+                );
             }
             let (status, body) = http_call(
                 harness.router(),
@@ -509,8 +717,8 @@ async fn run_op(
                 request.body,
             )
             .await;
-            OpResult {
-                step: make(
+            let mut result = OpResult::plain(
+                make(
                     op.name(),
                     request.actor,
                     "none",
@@ -519,8 +727,14 @@ async fn run_op(
                         body: body_digest(&body),
                     },
                 ),
-                created: None,
+                None,
+            );
+            if model.is_some() {
+                result
+                    .seen
+                    .push(private::Seen::new(named_repo(repos, op), body.to_vec()));
             }
+            result
         }
         Planned::Mutate(Mutation::Admin { op, skew }) => {
             let request = admin_request(harness, repos, op, skew, round, index);
@@ -533,11 +747,15 @@ async fn run_op(
             )
             .await;
             let created = match op {
-                AdminOp::CreateRepo(_) if status == HttpStatus::new(200) => repo_did_of(&body),
+                AdminOp::CreateRepo(_) | AdminOp::CreatePrivateRepo(_)
+                    if status == HttpStatus::new(200) =>
+                {
+                    repo_did_of(&body)
+                }
                 _ => None,
             };
-            OpResult {
-                step: make(
+            OpResult::plain(
+                make(
                     op.name(),
                     request.actor,
                     if skew { "clock_skew" } else { "none" },
@@ -547,7 +765,7 @@ async fn run_op(
                     },
                 ),
                 created,
-            }
+            )
         }
         Planned::Mutate(Mutation::Probe { stranger, drop }) => {
             let request = probe_request(harness, stranger, round, index);
@@ -559,8 +777,8 @@ async fn run_op(
                 request.body,
             )
             .await;
-            OpResult {
-                step: make(
+            OpResult::plain(
+                make(
                     "probe",
                     request.actor,
                     if drop { "drop_identity" } else { "none" },
@@ -569,9 +787,23 @@ async fn run_op(
                         body: body_digest(&body),
                     },
                 ),
-                created: None,
-            }
+                None,
+            )
         }
+    }
+}
+
+fn named_repo(repos: &[RepoDid], op: ReadOp) -> Option<RepoDid> {
+    match op {
+        ReadOp::InfoRefs(repo)
+        | ReadOp::Branches(repo)
+        | ReadOp::Log(repo)
+        | ReadOp::DescribeRepo(repo)
+        | ReadOp::Tree(repo)
+        | ReadOp::Blob(repo)
+        | ReadOp::Languages(repo)
+        | ReadOp::ListCollaborators(repo) => Some(repo_at(repos, repo).clone()),
+        ReadOp::Version | ReadOp::DescribeKnot | ReadOp::ListMembers | ReadOp::DidJson => None,
     }
 }
 
@@ -709,17 +941,23 @@ fn admin_request(
             ),
             OpSlot { skew, round, index },
         ),
-        AdminOp::CreateRepo(key) => {
-            let name = format!("repo{key}");
-            admin_post(
-                harness,
-                "create",
-                &nsid("org.tangled.repo.createRepo"),
-                &harness.knot_aud,
-                json!({ "name": name }),
-                OpSlot { skew, round, index },
-            )
+        AdminOp::CreateRepo(key) => create_repo(harness, key, false, OpSlot { skew, round, index }),
+        AdminOp::CreatePrivateRepo(key) => {
+            create_repo(harness, key, true, OpSlot { skew, round, index })
         }
+        AdminOp::RemoveCollaborator(repo, subject) => admin_post(
+            harness,
+            "removeCollaborator",
+            &nsid(DELETE_RECORD_NSID),
+            &repo_at(repos, repo),
+            grant_body(
+                repo_at(repos, repo),
+                &collaborator_collection(),
+                &subjects[subject.0],
+                None,
+            ),
+            OpSlot { skew, round, index },
+        ),
         AdminOp::AddCollaborator(repo, subject) => admin_post(
             harness,
             "addCollaborator",
@@ -734,6 +972,22 @@ fn admin_request(
             OpSlot { skew, round, index },
         ),
     }
+}
+
+fn create_repo(harness: &Harness, key: u32, private: bool, slot: OpSlot) -> Request {
+    let name = format!("repo{key}");
+    let body = match private {
+        true => json!({ "name": name, "private": true }),
+        false => json!({ "name": name }),
+    };
+    admin_post(
+        harness,
+        "create",
+        &nsid("org.tangled.repo.createRepo"),
+        &harness.knot_aud,
+        body,
+        slot,
+    )
 }
 
 fn probe_request(
@@ -903,6 +1157,7 @@ pub(crate) async fn http_call(
             http::HeaderValue::from_str(&format!("Bearer {token}")).expect("bearer header"),
         );
     }
+    request.extensions_mut().insert(knot_pack::EarlyData::No);
     request
         .extensions_mut()
         .insert(axum::extract::ConnectInfo(SocketAddr::from((
@@ -1010,7 +1265,7 @@ pub(crate) fn iso_utc(seconds: UnixSeconds) -> Datetime {
     ))
 }
 
-fn repo_at(repos: &[RepoDid], index: RepoIndex) -> &RepoDid {
+pub(crate) fn repo_at(repos: &[RepoDid], index: RepoIndex) -> &RepoDid {
     repos.get(index.0).unwrap_or_else(|| {
         panic!(
             "plan/execute repo drift: index {} exceeds {} repos created so far",

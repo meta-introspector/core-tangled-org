@@ -9,10 +9,11 @@
 		ownerHandle: string;
 		name: string;
 		href: ResolvedPathname;
+		badge?: Snippet;
 		children?: Snippet;
 	}
 
-	let { ownerDid, ownerHandle, name, href, children }: Props = $props();
+	let { ownerDid, ownerHandle, name, href, badge, children }: Props = $props();
 
 	const profileHref = $derived(resolve(`/${ownerHandle}` as "/"));
 </script>
@@ -22,6 +23,9 @@
 		<Avatar did={ownerDid} handle={ownerHandle} size="large" />
 	</a>
 	<div class="flex h-lh min-w-0 flex-row-reverse flex-wrap justify-end gap-x-xs overflow-hidden">
+		{#if badge}
+			<span class="flex shrink-0 items-center">{@render badge()}</span>
+		{/if}
 		<a
 			{href}
 			title={name}

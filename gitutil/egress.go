@@ -20,7 +20,7 @@ func Guarded(ctx context.Context) context.Context {
 	return context.WithValue(ctx, guardedKey{}, true)
 }
 
-func egressEnv(ctx context.Context) []string {
+func egressConfig(ctx context.Context) []configEntry {
 	if guarded, _ := ctx.Value(guardedKey{}).(bool); !guarded {
 		return nil
 	}
@@ -29,14 +29,8 @@ func egressEnv(ctx context.Context) []string {
 		// nothing listens there and git fails closed
 		addr = "127.0.0.1:0"
 	}
-	return []string{
-		"GIT_CONFIG_COUNT=2",
-		"GIT_CONFIG_KEY_0=http.proxy",
-		"GIT_CONFIG_VALUE_0=http://" + addr,
-		"GIT_CONFIG_KEY_1=http.followRedirects",
-		"GIT_CONFIG_VALUE_1=false",
-		// curl skips the proxy for hosts in these
-		"NO_PROXY=",
-		"no_proxy=",
+	return []configEntry{
+		{"http.proxy", "http://" + addr},
+		{"http.followRedirects", "false"},
 	}
 }

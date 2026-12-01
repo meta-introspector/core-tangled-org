@@ -8,6 +8,7 @@
 	import { createSubscription, deleteSubscription } from "#lib/api/graph.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import { awaitDeletedRecord, awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
+	import type { Public } from "#lib/api/public.ts";
 	import Button from "#lib/components/ui/Button.svelte";
 	import ButtonGroup from "#lib/components/ui/ButtonGroup.svelte";
 	import ToggleFaces from "#lib/components/ui/ToggleFaces.svelte";
@@ -19,12 +20,12 @@
 	} from "#lib/optimistic.svelte.ts";
 
 	interface Props {
-		repoDid: string;
+		repo: Public<{ did: string }>;
 		initialRkey?: string | null | Promise<string | null>;
 		class?: string;
 	}
 
-	let { repoDid, initialRkey, class: className }: Props = $props();
+	let { repo, initialRkey, class: className }: Props = $props();
 
 	const auth = getAuth();
 	const signedIn = $derived(Boolean(auth.currentDid));
@@ -36,7 +37,7 @@
 		null
 	);
 	const relation = createOptimisticRelation({
-		key: () => `${auth.currentDid ?? ""}:${repoDid}`,
+		key: () => `${auth.currentDid ?? ""}:${repo.did}`,
 		loadedRkey: () => rkeySeed.value
 	});
 	const subscribed = $derived(relation.active);
@@ -49,7 +50,7 @@
 
 	const toggle = async () => {
 		const agent = auth.agent;
-		if (!agent || !repoDid || !relation.known || relation.loading) return;
+		if (!agent || !repo.did || !relation.known || relation.loading) return;
 		const wasSubscribed = relation.active;
 		const existingRkey = relation.rkey;
 		relation.begin(!wasSubscribed);
@@ -65,7 +66,7 @@
 					);
 				}
 			} else {
-				const written = await createSubscription(agent, repoDid);
+				const written = await createSubscription(agent, repo);
 				relation.created(written.rkey);
 				if (ctx) {
 					// todo: needs a design pass for surfacing index wait failures

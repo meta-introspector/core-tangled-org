@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { PDS } from "#lib/api/cob.ts";
 	import { untrack } from "svelte";
 	import { goto, refreshAll } from "$app/navigation";
 	import { page } from "$app/state";
@@ -144,6 +145,8 @@
 
 		<CommentSection
 			bind:comments
+			target={PDS}
+			privateRepo={false}
 			subjectUri={loaded.uri}
 			subjectCid={loaded.cid}
 			{bobbinUrl}

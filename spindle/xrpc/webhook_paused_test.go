@@ -19,7 +19,7 @@ import (
 	"tangled.org/core/spindle/webhook"
 )
 
-func TestRetryingADeliveryOfAPausedOwnerSendsNothing(t *testing.T) {
+func TestRetryDeliveryRequiresAnActiveHookAndUnpausedOwner(t *testing.T) {
 	f := newRepoPrincipalFixture(t)
 	f.x.Webhooks = webhook.New(f.d, true, webhook.WithGate(func(repo syntax.DID) (bool, error) {
 		gate, err := f.d.Gate(&f.x.Config.Server, repo)
@@ -64,14 +64,32 @@ func TestRetryingADeliveryOfAPausedOwnerSendsNothing(t *testing.T) {
 		t.Fatalf("%d deliveries for an admitted owner's retry, want 1", posts.Load())
 	}
 
+	hook.Active = false
+	if err := f.d.UpdateWebhook(hook); err != nil {
+		t.Fatal(err)
+	}
+	if w := retry(); w.Code != http.StatusConflict {
+		t.Fatalf("retry for a disabled hook = %d, want 409: %s", w.Code, w.Body.String())
+	}
+	hook.Active = true
+	if err := f.d.UpdateWebhook(hook); err != nil {
+		t.Fatal(err)
+	}
+
 	if err := db.RemoveFromAllowlist(f.d, f.ownerDid); err != nil {
 		t.Fatal(err)
 	}
 	if w := retry(); w.Code != http.StatusForbidden {
 		t.Fatalf("retry for a paused owner = %d, want 403: %s", w.Code, w.Body.String())
 	}
-	time.Sleep(300 * time.Millisecond)
+	if err := f.d.DeleteWebhook(hook.Id); err != nil {
+		t.Fatal(err)
+	}
+	if w := retry(); w.Code != http.StatusNotFound {
+		t.Fatalf("retry for a deleted hook = %d, want 404: %s", w.Code, w.Body.String())
+	}
+	f.x.Webhooks.Close(context.Background())
 	if posts.Load() != 1 {
-		t.Fatalf("%d deliveries after a paused owner's retry, want still 1", posts.Load())
+		t.Fatalf("got %d posts after refused retries, want still 1", posts.Load())
 	}
 }

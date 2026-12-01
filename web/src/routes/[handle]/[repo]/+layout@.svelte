@@ -1,6 +1,7 @@
 <script lang="ts">
 	// the @ resets out of the profile shell, repo pages want their own header and
 	// tabs instead of the profile card
+	import { hasPrivateRepos } from "#lib/featurePreviews.ts";
 	import { goto } from "$app/navigation";
 	import {
 		LANGUAGE_COLORS,
@@ -8,6 +9,8 @@
 	} from "#lib/components/repo/languageColors.ts";
 	import type { LanguageSlice } from "#lib/components/repo/types.ts";
 	import { resolve } from "$app/paths";
+	import { isSpaceUpdating } from "#lib/api/load.ts";
+	import ErrorPage from "#lib/components/shell/ErrorPage.svelte";
 	import { page } from "$app/state";
 	import RepoChrome from "#lib/components/repo/RepoChrome.svelte";
 	import Bones from "#lib/components/ui/Bones.svelte";
@@ -19,8 +22,11 @@
 	import Meta from "#lib/components/seo/Meta.svelte";
 	import { sentence } from "#lib/format.ts";
 	import { repoCard } from "#lib/seo/og.ts";
+	import { ifPublic } from "#lib/api/public.ts";
 	import { toLanguageSlices } from "#lib/api/repoIndex.ts";
 	import type { RepoCounts, RepoHeaderInfo } from "#lib/components/repo/types.ts";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import { keepLeaseOn } from "#lib/api/leases.ts";
 
 	const CUSTOM_OG_ROUTES = [
 		"/issues/[rkey]",
@@ -57,19 +63,30 @@
 	const access = $derived(data.viewerAccess);
 
 	const synchronousRepo = $derived(data.repo instanceof Promise ? null : data.repo);
-	let asyncRepo = $state<RepoHeaderInfo | null>(null);
+	let asyncRepo = $state<{ source: Promise<RepoHeaderInfo>; repo: RepoHeaderInfo } | null>(null);
 	$effect(() => {
+		const source = data.repo;
+		if (!(source instanceof Promise)) return;
 		let active = true;
-		void Promise.resolve(data.repo)
-			.then((res) => {
-				if (active) asyncRepo = res;
+		void source
+			.then((repo) => {
+				if (active) asyncRepo = { source, repo };
 			})
 			.catch(() => {});
 		return () => {
 			active = false;
 		};
 	});
-	const resolvedRepo = $derived(asyncRepo ?? synchronousRepo);
+	const resolvedRepo = $derived(
+		synchronousRepo ?? (asyncRepo && asyncRepo.source === data.repo ? asyncRepo.repo : null)
+	);
+
+	const publicRepo = $derived(resolvedRepo && ifPublic(resolvedRepo));
+
+	const auth = getAuth();
+	$effect(() => {
+		if (auth.agent && resolvedRepo) keepLeaseOn(auth.agent, resolvedRepo);
+	});
 
 	const resolvedCounts = $derived(data.counts instanceof Promise ? null : data.counts);
 	const ogLanguages = $derived(
@@ -87,9 +104,7 @@
 	);
 
 	// head tags render from params on client nav so streaming never blocks the commit
-	const paramFullName = $derived(
-		`${decodeURIComponent(page.params.handle ?? "")}/${decodeURIComponent(page.params.repo ?? "")}`
-	);
+	const paramFullName = $derived(`${page.params.handle ?? ""}/${page.params.repo ?? ""}`);
 	const repoMeta = $derived(data.repo instanceof Promise ? null : data.repo);
 	const metaFullName = $derived(
 		repoMeta ? `${repoMeta.ownerHandle}/${repoMeta.name}` : paramFullName
@@ -97,10 +112,8 @@
 	const metaUrl = $derived(`${page.url.origin}/${metaFullName}`);
 	const metaFullNameWithoutAt = $derived(metaFullName.replace(/^@/, ""));
 
-	const repoOwner = $derived(
-		resolvedRepo?.ownerHandle ?? decodeURIComponent(page.params.handle ?? "")
-	);
-	const repoName = $derived(resolvedRepo?.name ?? decodeURIComponent(page.params.repo ?? ""));
+	const repoOwner = $derived(resolvedRepo?.ownerHandle ?? page.params.handle ?? "");
+	const repoName = $derived(resolvedRepo?.name ?? page.params.repo ?? "");
 	const repoDesc = $derived(resolvedRepo?.displayDescription?.text ?? "");
 	const repoTitle = $derived(`${repoName} by ${repoOwner} · Tangled`);
 	const repoDescription = $derived(
@@ -131,16 +144,9 @@
 	const og = $derived({
 		title: repoTitle,
 		description: repoDescription,
-		image:
-			resolvedRepo || repoMeta
-				? repoCard(
-						(resolvedRepo || repoMeta)!,
-						resolvedCounts,
-						data.publicConfig?.ogreUrl,
-						ogLanguages
-					)
-				: undefined,
-		noindex: false,
+		image: publicRepo
+			? repoCard(publicRepo, resolvedCounts, data.publicConfig?.ogreUrl, ogLanguages)
+			: undefined,
 		...page.data.meta
 	});
 
@@ -217,7 +223,7 @@
 
 	// client navigation settles repo data, so the canonical redirect happens here once it lands
 	$effect(() => {
-		const identifier = decodeURIComponent(page.params.handle ?? "");
+		const identifier = page.params.handle ?? "";
 		const suffix = page.url.pathname.split("/").slice(2).join("/");
 		const search = page.url.search;
 		void Promise.resolve(data.repo)
@@ -235,18 +241,22 @@
 	});
 </script>
 
-{#if !isCustomOgChildRoute}
+{#if resolvedRepo?.private}
+	<Meta title="Private repository" description="This repository is private." />
+{:else if publicRepo && !isCustomOgChildRoute}
 	<Meta
 		title={og.title}
 		description={og.description}
 		type={og.type}
 		image={og.image}
-		noindex={og.noindex}
 		canonical={canonicalPageUrl}
 		jsonLd={softwareSchema}
 	/>
 {/if}
 <svelte:head>
+	{#if !publicRepo || page.data.meta?.noindex}
+		<meta name="robots" content="noindex, nofollow" />
+	{/if}
 	{#if repoMeta}
 		<link
 			rel="alternate"
@@ -301,8 +311,10 @@
 					{source}
 					{knotInfo}
 					{access}
+					privateReposPreview={hasPrivateRepos(data)}
 					{activeTab}
 					showTabs={!bare}
+					syncing={data.syncing}
 				/>
 			</Pending>
 		{/if}
@@ -311,15 +323,19 @@
 			{@render children()}
 			{#snippet failed(cause: unknown, reset: () => void)}
 				{noteFailure(reset)}
-				<EmptyState
-					icon={OctagonAlert}
-					message="Couldn't load this page"
-					messageDirection="vertical"
-				>
-					<span class="typography-paragraph-regular text-foreground-muted"
-						>{failureReason(cause)}</span
+				{#if isSpaceUpdating(cause)}
+					<ErrorPage status={503} code="SpaceUpdating" />
+				{:else}
+					<EmptyState
+						icon={OctagonAlert}
+						message="Couldn't load this page"
+						messageDirection="vertical"
 					>
-				</EmptyState>
+						<span class="typography-paragraph-regular text-foreground-muted"
+							>{failureReason(cause)}</span
+						>
+					</EmptyState>
+				{/if}
 			{/snippet}
 		</svelte:boundary>
 	{/key}

@@ -5,24 +5,24 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/secrets"
 )
 
-func copyRepoSecrets(ctx context.Context, mgr secrets.Manager, src, dst secrets.RepoIdentifier) (int, error) {
+func copyRepoSecrets(ctx context.Context, mgr secrets.Manager, src, dst secrets.RepoIdentifier, createdAt time.Time) (int, error) {
 	cur, err := mgr.GetSecretsUnlocked(ctx, src)
 	if err != nil {
 		return 0, fmt.Errorf("get %s: %w", src, err)
 	}
-	var step func(remaining []secrets.UnlockedSecret, copied int) (int, error)
-	step = func(remaining []secrets.UnlockedSecret, copied int) (int, error) {
-		if len(remaining) == 0 {
-			return copied, nil
+	copied := 0
+	for _, s := range cur {
+		if s.CreatedAt.Before(createdAt) {
+			continue
 		}
-		s := remaining[0]
-		addErr := mgr.AddSecret(ctx, secrets.UnlockedSecret{
+		err := mgr.AddSecret(ctx, secrets.UnlockedSecret{
 			Repo:      dst,
 			Key:       s.Key,
 			Value:     s.Value,
@@ -30,15 +30,14 @@ func copyRepoSecrets(ctx context.Context, mgr secrets.Manager, src, dst secrets.
 			CreatedBy: s.CreatedBy,
 		})
 		switch {
-		case addErr == nil:
-			return step(remaining[1:], copied+1)
-		case errors.Is(addErr, secrets.ErrKeyAlreadyPresent):
-			return step(remaining[1:], copied)
+		case err == nil:
+			copied++
+		case errors.Is(err, secrets.ErrKeyAlreadyPresent):
 		default:
-			return copied, fmt.Errorf("add %s/%s: %w", dst, s.Key, addErr)
+			return copied, fmt.Errorf("add %s/%s: %w", dst, s.Key, err)
 		}
 	}
-	return step(cur, 0)
+	return copied, nil
 }
 
 func legacyKeyCandidates(owner syntax.DID, name string, rkey syntax.RecordKey) []string {
@@ -56,7 +55,13 @@ func legacyKeyCandidates(owner syntax.DID, name string, rkey syntax.RecordKey) [
 	}
 }
 
-func migrateLegacyRepoSecrets(ctx context.Context, d *db.DB, vault secrets.Manager, logger *slog.Logger, owner syntax.DID, name string, rkey syntax.RecordKey, repoDid syntax.DID) {
+func migrateLegacyRepoSecrets(ctx context.Context, d *db.DB, vault secrets.Manager, logger *slog.Logger, repo db.Repo) {
+	createdAt, err := time.Parse(time.RFC3339, repo.CreatedAt)
+	if err != nil {
+		logger.Warn("legacy secret copy: read repo creation date", "err", err)
+		return
+	}
+	owner, name, rkey, repoDid := repo.Owner, repo.Name, repo.Rkey, repo.RepoDid
 	candidates := legacyKeyCandidates(owner, name, rkey)
 	if len(candidates) == 0 {
 		return
@@ -78,7 +83,7 @@ func migrateLegacyRepoSecrets(ctx context.Context, d *db.DB, vault secrets.Manag
 			return copied, nil
 		}
 		oldID := secrets.RepoIdentifier(remaining[0])
-		n, err := copyRepoSecrets(ctx, vault, oldID, newID)
+		n, err := copyRepoSecrets(ctx, vault, oldID, newID, createdAt)
 		if err != nil {
 			return copied, fmt.Errorf("copy %s -> %s: %w", oldID, newID, err)
 		}

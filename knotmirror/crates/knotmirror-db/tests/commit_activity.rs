@@ -1,9 +1,7 @@
-mod common;
-
 use chrono::{Months, NaiveDate};
-use common::test_db;
 use jacquard_common::deps::bytes::Bytes;
 use jacquard_common::types::did::Did;
+use knotmirror_db::test_support::test_db;
 use knotmirror_db::{CommitActivity, Db, GitRefs, MonthWindow, RefsUpsert};
 
 const ACTOR: &str = "did:plc:actor";

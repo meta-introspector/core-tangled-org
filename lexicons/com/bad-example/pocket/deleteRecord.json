@@ -1,0 +1,27 @@
+{
+  "lexicon": 1,
+  "id": "com.bad-example.pocket.deleteRecord",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "delete one record from the caller's pocket",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": ["collection", "rkey"],
+          "properties": {
+            "collection": {
+              "type": "string",
+              "format": "nsid"
+            },
+            "rkey": {
+              "type": "string",
+              "format": "record-key"
+            }
+          }
+        }
+      }
+    }
+  }
+}

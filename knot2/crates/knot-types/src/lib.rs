@@ -23,8 +23,11 @@ pub use record::{
 mod policy;
 pub use policy::{
     AdmissionPolicy, Blocked, ContributionPermission, ContributionPolicy, Decision, Membership,
-    RepoPolicy, RepoRole,
+    RepoPolicy, RepoRole, Visibility,
 };
+
+mod indexers;
+pub use indexers::{Indexer, IndexerError, Indexers, WriteNoticeScope};
 
 mod hex;
 pub use hex::{decode_hex, lowercase_hex};

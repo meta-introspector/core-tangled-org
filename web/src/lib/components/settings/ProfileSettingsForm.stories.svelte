@@ -17,7 +17,8 @@
 		value: {
 			declaration: { owner: identity.did, name },
 			description: `the ${name} repository`,
-			createdAt: "2026-08-01T00:00:00Z"
+			createdAt: "2026-08-01T00:00:00Z",
+			...(name === "delta" ? { visibility: "private" } : {})
 		}
 	}));
 	const legacyUri = `at://${identity.did}/sh.tangled.repo/legacy-one`;
@@ -107,6 +108,17 @@
 
 		await userEvent.click(pinned.getByRole("button", { name: "Unpin alpha" }));
 		await waitFor(() => expect(order()).toEqual([legacyUri, "did:plc:bravo"]));
+	}}
+/>
+
+<Story
+	name="Picking a pin leaves private repositories out"
+	play={async ({ canvas, userEvent }) => {
+		await userEvent.click(await canvas.findByRole("button", { name: "Pin a repository" }));
+		const body = within(document.body);
+		const charlie = await body.findByRole("option", { name: /charlie/ });
+		await waitFor(() => expect(charlie).toBeVisible());
+		await expect(body.queryByRole("option", { name: /delta/ })).toBeNull();
 	}}
 />
 

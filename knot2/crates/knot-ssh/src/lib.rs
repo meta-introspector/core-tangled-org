@@ -10,14 +10,15 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use knot_acl::Repos;
 use knot_atproto::Atproto;
-use knot_git::{ArchiveLimit, Layout};
+use knot_git::ArchiveLimit;
 use knot_index::{Index, KeyTtl};
 use knot_maintenance::MaintenanceHandle;
 use knot_pack::{MaxWireBytes, PackLimits};
 use knot_runtime::{Clock, Entropy, HttpTransport, OsEntropy};
 use knot_types::{
-    AccountDid, ActorId, AdmissionPolicy, AppviewEndpoint, KnotHostname, TrustedProxies,
+    AccountDid, ActorId, AdmissionPolicy, AppviewEndpoint, Indexers, KnotHostname, TrustedProxies,
 };
 use russh::keys::ssh_key::rand_core;
 use russh::keys::{Algorithm, PrivateKey, ssh_key};
@@ -57,7 +58,7 @@ pub enum SshError {
 }
 
 pub struct SshState<H, C> {
-    layout: Layout,
+    repos: Repos,
     index: Arc<Index>,
     atproto: Arc<Atproto<H, C>>,
     knot_actor: ActorId,
@@ -65,6 +66,7 @@ pub struct SshState<H, C> {
     appview: AppviewEndpoint,
     admins: BTreeSet<AccountDid>,
     admission: AdmissionPolicy,
+    indexers: Indexers,
     limits: PackLimits,
     max_pack_bytes: MaxWireBytes,
     archive_limit: ArchiveLimit,
@@ -84,13 +86,13 @@ pub struct SshState<H, C> {
 
 #[derive(Clone)]
 pub(crate) struct LfsRuntime {
-    pub(crate) handle: knot_lfs::LfsHandle,
+    pub(crate) store: knot_acl::Lfs,
     pub(crate) slots: Arc<Semaphore>,
     pub(crate) peer_slots: Arc<PreAuthLimiter>,
 }
 
 pub struct SshConfig<H, C> {
-    pub layout: Layout,
+    pub repos: Repos,
     pub index: Arc<Index>,
     pub atproto: Arc<Atproto<H, C>>,
     pub knot_actor: ActorId,
@@ -108,7 +110,7 @@ pub struct SshConfig<H, C> {
 impl<H: HttpTransport, C: Clock> SshState<H, C> {
     pub fn new(config: SshConfig<H, C>) -> Self {
         let SshConfig {
-            layout,
+            repos,
             index,
             atproto,
             knot_actor,
@@ -123,7 +125,7 @@ impl<H: HttpTransport, C: Clock> SshState<H, C> {
             max_inflight_per_peer,
         } = config;
         Self {
-            layout,
+            repos,
             index,
             atproto,
             knot_actor,
@@ -131,6 +133,7 @@ impl<H: HttpTransport, C: Clock> SshState<H, C> {
             appview,
             admins,
             admission,
+            indexers: Indexers::default(),
             limits: PackLimits::default(),
             max_pack_bytes,
             archive_limit,
@@ -159,7 +162,7 @@ impl<H: HttpTransport, C: Clock> SshState<H, C> {
             proxy_protocol_from: TrustedProxies::default(),
             maintenance: MaintenanceHandle::disabled(),
             lfs: LfsRuntime {
-                handle,
+                store: knot_acl::Lfs::new(handle),
                 slots: Arc::new(Semaphore::new(lfs_max_transfers)),
                 peer_slots: Arc::new(PreAuthLimiter::with_config(LimitConfig::per_peer_only(
                     PerPeerInflight::new(lfs_max_transfers),
@@ -177,6 +180,11 @@ impl<H: HttpTransport, C: Clock> SshState<H, C> {
 
     pub fn with_ref_surface(mut self, surface: Arc<dyn knot_receive::RefSurface>) -> Self {
         self.ref_surface = Some(surface);
+        self
+    }
+
+    pub fn with_indexers(mut self, indexers: Indexers) -> Self {
+        self.indexers = indexers;
         self
     }
 

@@ -671,3 +671,41 @@ async fn malformed_collections_rkeys_and_cid_lists_answer_invalid_request() {
     .into_iter()
     .for_each(|query| futures::executor::block_on(refusal(&world, query)));
 }
+
+#[tokio::test]
+async fn a_deleted_repo_did_stays_refused_after_a_restart() {
+    use knot_types::Visibility;
+    use serde_json::json;
+
+    let world = World::administered();
+    let repos = [
+        world.fixture_repo("open", Visibility::Public),
+        world.fixture_repo("hidden", Visibility::Private),
+    ];
+    for did in &repos {
+        let (status, body) = post_authed(
+            &world,
+            &nsid("org.tangled.repo.deleteRepo"),
+            &owner(),
+            json!({ "repo": did, "force": true }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+
+    let world = world.restarted().await;
+    for did in &repos {
+        let (status, body) = post_authed(
+            &world,
+            &nsid("org.tangled.repo.reserveKey"),
+            &owner(),
+            json!({ "repo": did }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{did}: {body}");
+        assert!(
+            body["message"].as_str().unwrap().contains("deleted"),
+            "{body}"
+        );
+    }
+}

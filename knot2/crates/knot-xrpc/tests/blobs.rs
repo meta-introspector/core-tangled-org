@@ -123,7 +123,7 @@ async fn create_with_blob(
 
 fn aged_blob_path(world: &World, repo: &RepoDid, body: &[u8]) -> std::path::PathBuf {
     let oid = knot_lfs::LfsOid::from_digest(knot_types::Sha256Digest::hash(body));
-    let store = &world.state.lfs.handle.store;
+    let store = &world.lfs;
     store
         .object_file(knot_lfs::Pool::Attachments, repo, &oid)
         .unwrap()
@@ -260,7 +260,7 @@ async fn unsniffable_bytes_take_the_hint_except_html() {
 }
 
 #[tokio::test]
-async fn pdf_svg_and_mp4_uploads_take_the_sniffed_mime() {
+async fn uploads_take_the_sniffed_mime() {
     async fn upload_returns_mime(world: &World, repo: &RepoDid, body: &[u8], mime: &str) {
         let (status, response) = upload(world, repo, body).await;
         assert_eq!(status, StatusCode::OK, "{response}");
@@ -282,13 +282,9 @@ async fn pdf_svg_and_mp4_uploads_take_the_sniffed_mime() {
         "image/svg+xml",
     )
     .await;
-    upload_returns_mime(
-        &world,
-        &did,
-        &[0, 0, 0, 32, b'f', b't', b'y', b'p', b'i', b's', b'o', b'm'],
-        "video/mp4",
-    )
-    .await;
+    upload_returns_mime(&world, &did, b"\0\0\0\x10ftypisom\0\0\0\0", "video/mp4").await;
+    upload_returns_mime(&world, &did, b"\0\0\0\x10ftypavif\0\0\0\0", "image/avif").await;
+    upload_returns_mime(&world, &did, b"\0\0\0\x10ftypheic\0\0\0\0", "image/heic").await;
 }
 
 #[tokio::test]
@@ -642,13 +638,10 @@ async fn an_artifact_keeps_its_blob_listed_and_past_the_sweep() {
         .unwrap()
         .set_modified(aged)
         .unwrap();
-    let git = world.state.layout.open(&did).unwrap();
+    let git = world.layout.open(&did).unwrap();
     let roots = world.state.blobs.live_roots(&git, &did).unwrap();
     let swept = world
-        .state
         .lfs
-        .handle
-        .store
         .sweep_unreferenced(
             &did,
             &roots,

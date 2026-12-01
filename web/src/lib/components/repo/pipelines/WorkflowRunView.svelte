@@ -6,7 +6,13 @@
 	import WorkflowView from "#lib/components/repo/pipelines/WorkflowView.svelte";
 	import { isFinished, isLive } from "#lib/components/repo/pipelines/pipeline.ts";
 	import { LogStream } from "#lib/components/repo/pipelines/logStream.svelte.ts";
-	import { createSpindleClient, getPipeline, toPipelineSummary } from "#lib/api/spindle.ts";
+	import {
+		getPipeline,
+		spindleReader,
+		spindleReadToken,
+		toPipelineSummary
+	} from "#lib/api/spindle.ts";
+	import { nsidOf } from "#lib/api/syntax.ts";
 	import { pollPipelineCollection } from "#lib/components/repo/pipelines/livePipelines.ts";
 	import { untrack } from "svelte";
 	import type { Did } from "@atcute/lexicons";
@@ -19,11 +25,23 @@
 		repoDid: string;
 		pipeline: PipelineSummary;
 		workflow: WorkflowSummary;
+		access?: { knot?: string; private: boolean };
 		/** resolves to the new run's id */
 		retry?: () => Promise<string>;
 	}
 
-	let { ownerHandle, repoName, spindle, repoDid, pipeline, workflow, retry }: Props = $props();
+	let {
+		ownerHandle,
+		repoName,
+		spindle,
+		repoDid,
+		pipeline,
+		workflow,
+		access = { private: false },
+		retry
+	}: Props = $props();
+
+	const LOGS_NSID = nsidOf("org.tangled.ci.subscribePipelineLogs");
 
 	let currentPipeline = $state.raw(untrack(() => pipeline));
 	const currentWorkflow = $derived(
@@ -32,10 +50,13 @@
 
 	$effect(() => {
 		currentPipeline = pipeline;
-		const ctx = createSpindleClient(spindle, fetch);
+		const repo = { ...access, repoDid };
+		let reader: ReturnType<typeof spindleReader> | undefined;
 		return pollPipelineCollection(
 			[pipeline],
 			async (_pipelines, signal) => {
+				const ctx = await (reader ??= spindleReader(spindle, repo, fetch));
+				if (!ctx) throw new Error("only the browser reads this spindle");
 				const result = await getPipeline(
 					ctx,
 					{ repo: repoDid as Did, pipeline: pipeline.id },
@@ -54,7 +75,8 @@
 			repo: repoDid,
 			pipeline: pipeline.id,
 			workflow: workflow.name,
-			settled: () => !isLive(currentWorkflow.status)
+			settled: () => !isLive(currentWorkflow.status),
+			token: () => spindleReadToken(spindle, { ...access, repoDid }, LOGS_NSID)
 		})
 	);
 

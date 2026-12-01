@@ -33,7 +33,8 @@ type fakeBobbin struct {
 	// proves cache hits skip bobbin
 	ownerCalls *int
 
-	authors map[string]string
+	authors     map[string]string
+	authorCalls *int
 }
 
 func (f fakeBobbin) RepoOwner(ctx context.Context, repoDid string) (string, string, error) {
@@ -47,6 +48,9 @@ func (f fakeBobbin) RepoOwner(ctx context.Context, repoDid string) (string, stri
 }
 
 func (f fakeBobbin) TicketAuthor(ctx context.Context, ticketUri string) (string, error) {
+	if f.authorCalls != nil {
+		*f.authorCalls++
+	}
 	if author, ok := f.authors[ticketUri]; ok {
 		return author, nil
 	}

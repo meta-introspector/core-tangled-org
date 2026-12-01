@@ -58,6 +58,14 @@ macro_rules! social_kinds {
             )+]
         }
 
+        pub fn reserves_erased_key(collection: &knot_types::RecordCollection) -> bool {
+            match collection.as_str() {
+                $(<$body as $crate::SocialBody>::COLLECTION =>
+                    <$body as $crate::SocialBody>::RESERVES_ERASED_KEY,)+
+                _ => true,
+            }
+        }
+
         pub fn social_state(
             store: &knot_cob::CobStore,
             type_name: &knot_types::TypeName,
@@ -133,7 +141,9 @@ social_kinds!(
     crate::LabelDef,
     crate::Patch,
     crate::Manifest,
-    crate::Artifact
+    crate::Artifact,
+    crate::IndexerAllow,
+    crate::IndexerBlocks
 );
 
 #[cfg(test)]

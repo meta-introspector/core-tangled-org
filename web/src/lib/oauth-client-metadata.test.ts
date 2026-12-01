@@ -4,11 +4,16 @@ import type { Nsid } from "@atcute/lexicons/syntax";
 import { describe, expect, it } from "vitest";
 import { GET as metadataResponse } from "#routes/oauth-client-metadata.json/+server.ts";
 import { GET as didResponse } from "#routes/.well-known/did.json/+server.ts";
-import { delegatedScope, missingPermissions, type Permission } from "#lib/auth/scopes.ts";
+import {
+	delegatedScope,
+	hasPinnedRpc,
+	missingPermissions,
+	type Permission
+} from "#lib/auth/scopes.ts";
 import metadata, {
 	loginScope,
 	loopbackClientId,
-	loopbackScope,
+	loopbackScopeFor,
 	MANAGE_ACCOUNT_SCOPE
 } from "#lib/oauth-client-metadata.ts";
 
@@ -18,8 +23,11 @@ const KNOT_WRITE_LXMS = [
 	"com.atproto.repo.deleteRecord",
 	"com.atproto.repo.uploadBlob",
 	"org.tangled.repo.deleteRepo",
+	"org.tangled.repo.mintLink",
 	"org.tangled.review.submitPatch"
 ] as const;
+
+const lexicons = path.resolve(import.meta.dirname, "../../../lexicons/org/tangled");
 
 describe("oauth client scope", () => {
 	it("grants any-audience RPC scopes for every lxm used in knot writes", () => {
@@ -32,8 +40,28 @@ describe("oauth client scope", () => {
 		}
 	});
 
+	it.each(["org.tangled.temp.viewer.createToken", "org.tangled.temp.viewer.createSession"])(
+		"grants rpc:%s?aud=* for the viewer cookies",
+		(lxm) => {
+			expect(metadata.scope.split(" ")).toContain(`rpc:${lxm}?aud=*`);
+		}
+	);
+
 	it("grants repo scope over org.tangled.graph.attestation", () => {
 		expect(metadata.scope.split(" ")).toContain("repo:org.tangled.graph.attestation");
+	});
+
+	it("pins every pocket method to pocket's service audience", () => {
+		const granted = new Set(metadata.scope.split(" "));
+		const methods = readdirSync(path.join(lexicons, "../../com/bad-example/pocket"))
+			.filter((file) => file !== "defs.json")
+			.map((file) => path.basename(file, ".json"));
+		expect(methods).toContain("putRecord");
+		for (const method of methods) {
+			const rpc = `rpc:com.bad-example.pocket.${method}`;
+			expect(granted).toContain(`${rpc}?aud=did:web:tangled.org%23tangled_pocket`);
+			expect(granted).not.toContain(`${rpc}?aud=*`);
+		}
 	});
 
 	it("registers account management for org sessions without asking for it at login", () => {
@@ -48,8 +76,6 @@ describe("oauth client scope", () => {
 	});
 });
 
-const lexicons = path.resolve(import.meta.dirname, "../../../lexicons/org/tangled");
-
 const recordCollections = (dir: string): string[] =>
 	readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
 		const file = path.join(dir, entry.name);
@@ -61,13 +87,18 @@ const recordCollections = (dir: string): string[] =>
 		return lexicon.defs.main?.type === "record" ? [lexicon.id] : [];
 	});
 
+// a knot holds these for a repo and no pds ever does, so the import never meets one
+const knotOnly = ["org.tangled.space.indexer.allow", "org.tangled.space.indexer.blocks"];
+
 describe("liar migration scope", () => {
 	it("grants repo scope over every org.tangled record, since the import writes whatever the repo holds", () => {
-		const wanted = recordCollections(lexicons).map((collection): Permission => ({
-			resource: "repo",
-			collection: collection as Nsid,
-			actions: ["create"]
-		}));
+		const wanted = recordCollections(lexicons)
+			.filter((collection) => !knotOnly.includes(collection))
+			.map((collection): Permission => ({
+				resource: "repo",
+				collection: collection as Nsid,
+				actions: ["create"]
+			}));
 		expect(wanted.length).toBeGreaterThan(20);
 		expect(missingPermissions(metadata.scope, wanted)).toEqual([]);
 	});
@@ -78,7 +109,10 @@ describe("loopbackClientId", () => {
 		const url = new URL("https://tngl.sh/oauth/authorize");
 		url.searchParams.set(
 			"client_id",
-			loopbackClientId("http://127.0.0.1:5173/oauth/callback", loopbackScope)
+			loopbackClientId(
+				"http://127.0.0.1:5173/oauth/callback",
+				loopbackScopeFor(undefined, "did:web:localhost%3A2586")
+			)
 		);
 		url.searchParams.set(
 			"request_uri",
@@ -87,13 +121,39 @@ describe("loopbackClientId", () => {
 		expect(url.href.length).toBeLessThanOrEqual(4096);
 	});
 
+	it("preserves the login RPC grants without broadening Pocket access", () => {
+		const scope = loopbackScopeFor();
+		const rpc = loginScope
+			.split(" ")
+			.filter((grant) => grant.startsWith("rpc:"))
+			.join(" ");
+		expect(delegatedScope(scope, rpc)).toBe(rpc);
+		const lxm = "com.bad-example.pocket.getRecord";
+		expect(hasPinnedRpc(scope, lxm, "did:web:tangled.org#tangled_pocket")).toBe(true);
+		expect(
+			missingPermissions(scope, [{ resource: "rpc", lxm, aud: "did:web:other.test" }])
+		).toHaveLength(1);
+	});
+
+	it("pins the local notification grant without also granting wildcard access", () => {
+		const did = "did:web:localhost%3A2586";
+		const scope = loopbackScopeFor(undefined, did);
+		const lxm = "org.tangled.temp.notification.listNotifications";
+		expect(hasPinnedRpc(scope, lxm, `${did}#tangled_deliberi`)).toBe(true);
+		expect(
+			missingPermissions(scope, [
+				{ resource: "rpc", lxm, aud: "did:web:other.test#tangled_deliberi" }
+			])
+		).toHaveLength(1);
+	});
+
 	it("registers account management on top of the login scope", () => {
 		const clientId = new URL(
-			loopbackClientId("http://127.0.0.1:5173/oauth/callback", loopbackScope)
+			loopbackClientId("http://127.0.0.1:5173/oauth/callback", loopbackScopeFor())
 		);
 		const registered = clientId.searchParams.get("scope")!.split(" ");
 		expect(registered).toContain(MANAGE_ACCOUNT_SCOPE);
-		expect(loopbackScope.split(" ")).not.toContain(MANAGE_ACCOUNT_SCOPE);
+		expect(loopbackScopeFor().split(" ")).not.toContain(MANAGE_ACCOUNT_SCOPE);
 	});
 });
 
@@ -110,7 +170,7 @@ describe("served scopes", () => {
 		}
 	} as unknown as App.Platform;
 
-	it("advertises exact service references while keeping the migration relay and federation wildcarded", async () => {
+	it("advertises exact service references while keeping federation wildcarded", async () => {
 		const res = await metadataResponse({
 			url,
 			request: new Request(url),
@@ -126,12 +186,13 @@ describe("served scopes", () => {
 				"rpc:org.tangled.temp.repo.deploySite?aud=did:web:sites.test%23tangled_sites",
 				"rpc:com.bad-example.pocket.getPreferences?aud=did:web:app.test%23tangled_pocket",
 				"rpc:com.atproto.moderation.createReport?aud=did:web:labeler.test%23atproto_labeler",
-				"rpc:org.tangled.temp.migrator.createTask?aud=*",
+				"rpc:org.tangled.temp.migrator.createTask?aud=did:web:migrator.test%23tangled_migrator",
 				"rpc:org.tangled.temp.server.redeemInviteCode?aud=*",
 				"rpc:farm.tranquil.delegation.authorize?aud=*"
 			])
 		);
 		expect(tokens).not.toContain("rpc:org.tangled.feed.getTimeline?aud=*");
+		expect(tokens).not.toContain("rpc:org.tangled.temp.migrator.createTask?aud=*");
 		expect(scope).not.toMatch(/verifyEmail|getTrending/);
 	});
 

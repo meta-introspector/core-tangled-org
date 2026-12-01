@@ -1,5 +1,4 @@
 use axum::{
-    extract::State,
     http::{HeaderValue, header::CACHE_CONTROL},
     response::{Json, Response},
 };
@@ -14,7 +13,6 @@ use bobbin_types::{
         graph::collaborator::CollaboratorRecord,
         repo::manifest::{Manifest, ManifestRecord, ManifestSource},
         temp::repo::get_repo_by_name::GetRepoByNameOutput,
-        track::ticket::{Ticket, TicketRecord},
     },
 };
 use jacquard_common::{
@@ -25,9 +23,7 @@ use serde::{Deserialize, Serialize};
 use url::Url;
 
 use crate::{
-    AppState, SubjectQuery, XrpcError, XrpcQuery,
-    auth::ExtractOptionalServiceAuth,
-    auth_did, deserialize_record, fetch, records,
+    AppState, Seen, XrpcError, XrpcQuery, fetch, private_forks_of,
     repo::repo_name_output,
     repo_did, subscription_for_actor,
     view::{manifest_uri, refs_uri},
@@ -121,54 +117,39 @@ pub(super) async fn no_store(mut response: Response) -> Response {
 }
 
 pub(super) async fn get_repo_view(
-    State(state): State<AppState>,
-    ExtractOptionalServiceAuth(auth): ExtractOptionalServiceAuth,
+    Seen(state): Seen,
     XrpcQuery(q): XrpcQuery<RepoViewQuery>,
 ) -> Result<Json<RepoViewOutput>, XrpcError> {
-    load_repo_view(&state, auth_did(&auth).as_ref(), q)
-        .await
-        .map(Json)
+    load_repo_view(&state, q).await.map(Json)
 }
 
 struct RepoAccess<'a> {
     state: &'a AppState,
     did: Did,
-    verified: Option<&'a Did>,
     private: bool,
 }
 
 impl<'a> RepoAccess<'a> {
-    fn resolve(
-        state: &'a AppState,
-        owner: &Did,
-        name: &str,
-        verified: Option<&'a Did>,
-    ) -> Result<Self, XrpcError> {
-        let did = repo_did(&state.claims, &state.private, owner, name, verified)
-            .ok_or(XrpcError::NotFound)?;
+    fn resolve(state: &'a AppState, owner: &Did, name: &str) -> Result<Self, XrpcError> {
+        let did = repo_did(&state.claims, &state.edges, owner, name).ok_or(XrpcError::NotFound)?;
         let mut access = Self {
             state,
             did,
-            verified,
             private: false,
         };
         access.check()?;
         Ok(access)
     }
 
+    // checked again after every await, so a viewer dropped mid-load hears not found and a
+    // repo that turns private stays private
     fn check(&mut self) -> Result<(), XrpcError> {
-        if self.state.private.contains(&self.did) {
-            self.private = true;
-            if !self.state.private.permits(&self.did, self.verified) {
-                return Err(XrpcError::NotFound);
-            }
+        let viewer = self.state.edges.viewer();
+        if self.state.private.refuses(&self.did, viewer.as_ref()) {
+            return Err(XrpcError::NotFound);
         }
+        self.private |= self.state.private.knot(&self.did).is_some();
         Ok(())
-    }
-
-    fn record_actor(&self) -> Option<&Did> {
-        // a public read must stay anonymous if the repo turns private during the fetch
-        self.verified.filter(|_| self.private)
     }
 
     fn finish(
@@ -178,8 +159,9 @@ impl<'a> RepoAccess<'a> {
         stars: &EdgeKey,
     ) -> Result<RepoVisibility, XrpcError> {
         self.check()?;
+        let verified = self.state.edges.viewer();
         let viewer = requested
-            .filter(|viewer| !self.private || Some(*viewer) == self.verified)
+            .filter(|viewer| !self.private || verified.as_ref().map(|v| v.did()) == Some(*viewer))
             .map(|viewer| repo_viewer(self.state, &self.did, owner, stars, viewer, self.private));
         Ok(RepoVisibility {
             public: !self.private,
@@ -188,16 +170,11 @@ impl<'a> RepoAccess<'a> {
     }
 }
 
-async fn load_repo_view(
-    state: &AppState,
-    verified: Option<&Did>,
-    q: RepoViewQuery,
-) -> Result<RepoViewOutput, XrpcError> {
+async fn load_repo_view(state: &AppState, q: RepoViewQuery) -> Result<RepoViewOutput, XrpcError> {
     let owner = state.identity.resolve_minidoc(&q.owner).await?;
-    let mut access = RepoAccess::resolve(state, &owner.did, &q.name, verified)?;
+    let mut access = RepoAccess::resolve(state, &owner.did, &q.name)?;
     let (body, manifest) =
-        fetch::<ManifestRecord, Manifest>(state, access.record_actor(), &manifest_uri(&access.did))
-            .await?;
+        fetch::<ManifestRecord, Manifest>(state, &manifest_uri(&access.did)).await?;
     access.check()?;
     if q.canonical_only
         && owner.handle.as_str() != INVALID_HANDLE
@@ -211,7 +188,7 @@ async fn load_repo_view(
     let repo_identifier = AtIdentifier::Did(access.did.clone());
     let (refs, knot, repo_doc, source) = tokio::join!(
         async {
-            fetch::<RefsRecord, Refs>(state, access.record_actor(), &refs_uri(&access.did))
+            fetch::<RefsRecord, Refs>(state, &refs_uri(&access.did))
                 .await
                 .map(|(_, refs)| refs)
         },
@@ -237,9 +214,11 @@ async fn load_repo_view(
         refs,
     )?;
 
-    let subject = SubjectRef::Did(access.did.clone());
-    let stars = EdgeKey::new(nsid_static(StarRecord::NSID), subject);
-    let counts = repo_counts(&mut access, &stars)?;
+    let stars = EdgeKey::new(
+        nsid_static(StarRecord::NSID),
+        SubjectRef::Did(access.did.clone()),
+    );
+    let counts = repo_counts(state, &access.did, &stars);
     let visibility = access.finish(q.viewer.as_ref(), &owner.did, &stars)?;
 
     Ok(RepoViewOutput::View(Box::new(RepoDetails {
@@ -256,14 +235,16 @@ async fn load_repo_view(
     })))
 }
 
+/// a refused record is an absence too, so a hidden fork source reads like a missing one
 fn optional<T>(result: Result<T, XrpcError>) -> (Option<T>, bool) {
     match result {
         Ok(value) => (Some(value), true),
-        Err(XrpcError::NotFound) => (None, true),
+        Err(XrpcError::NotFound | XrpcError::Refused) => (None, true),
         Err(_) => (None, false),
     }
 }
 
+// read as the viewer, so a private source is only named to its members
 async fn fork_source(
     state: &AppState,
     manifest: &Manifest,
@@ -272,7 +253,7 @@ async fn fork_source(
         return Ok(None);
     };
     let (_, upstream) =
-        fetch::<ManifestRecord, Manifest>(state, None, &manifest_uri(&source.did)).await?;
+        fetch::<ManifestRecord, Manifest>(state, &manifest_uri(&source.did)).await?;
     let owner = AtIdentifier::Did(upstream.declaration.owner);
     let owner_handle = match state.identity.resolve_minidoc(&owner).await {
         Ok(doc) if doc.handle.as_str() != INVALID_HANDLE => AtIdentifier::Handle(doc.handle),
@@ -286,53 +267,23 @@ async fn fork_source(
     }))
 }
 
-fn repo_counts(access: &mut RepoAccess<'_>, stars: &EdgeKey) -> Result<RepoCounts, XrpcError> {
-    let state = access.state;
-    let did = &access.did;
+fn repo_counts(state: &AppState, did: &Did, stars: &EdgeKey) -> RepoCounts {
     let subject = SubjectRef::Did(did.clone());
-    let (issues, pulls) = match records(
-        state,
-        access.verified,
-        &SubjectQuery::Did(did.clone()),
-        &nsid_static(TicketRecord::NSID),
-    )? {
-        Some(rows) => {
-            access.private = true;
-            let mut issues = 0;
-            let mut pulls = 0;
-            for row in rows {
-                let ticket = deserialize_record::<Ticket>(&row.value)?;
-                if TicketStateKind::from_ticket(ticket.state.as_ref()).unwrap_or_default()
-                    == TicketStateKind::Open
-                {
-                    if ticket.target_branch.is_some() {
-                        pulls += 1;
-                    } else {
-                        issues += 1;
-                    }
-                }
-            }
-            (issues, pulls)
-        }
-        None => {
-            let open_count = |kind| {
-                let key = EdgeKey::new(nsid_static(kind), subject.clone());
-                state
-                    .edges
-                    .count_ticket_state(&key, TicketStateKind::Open)
-                    .count
-                    .get()
-            };
-            (open_count(TICKET_ISSUE_KIND), open_count(TICKET_PULL_KIND))
-        }
+    let open_count = |kind| {
+        let key = EdgeKey::new(nsid_static(kind), subject.clone());
+        state
+            .edges
+            .count_ticket_state(&key, TicketStateKind::Open)
+            .count
+            .get()
     };
-    let forks = EdgeKey::new(nsid_static(REPO_SOURCE_EDGE_KIND), subject);
-    Ok(RepoCounts {
+    let forks = EdgeKey::new(nsid_static(REPO_SOURCE_EDGE_KIND), subject.clone());
+    RepoCounts {
         stars: state.edges.count_distinct_authors(stars),
-        issues,
-        pulls,
-        forks: state.edges.count(&forks),
-    })
+        issues: open_count(TICKET_ISSUE_KIND),
+        pulls: open_count(TICKET_PULL_KIND),
+        forks: state.edges.count(&forks) + private_forks_of(state, &subject).len() as u64,
+    }
 }
 
 fn repo_viewer(
@@ -362,14 +313,15 @@ fn repo_viewer(
     }
 }
 
+// a private repo's members come from the private index, not from public collaborator records
 fn is_collaborator(state: &AppState, repo: &Did, viewer: &Did, private: bool) -> bool {
     if private {
-        return state.private.permits(repo, Some(viewer));
+        return state.private.permits(repo, state.edges.viewer().as_ref());
     }
     let collection = CollaboratorRecord::NSID;
     let key = EdgeKey::new(nsid_static(collection), SubjectRef::Did(repo.clone()));
     AtUri::from_parts_owned(repo.as_str(), collection, viewer.as_str())
-        .is_ok_and(|source| state.edges.has_source(&key, &source))
+        .is_ok_and(|source| state.edges.sources_for(&key).contains(&source))
 }
 
 #[cfg(test)]

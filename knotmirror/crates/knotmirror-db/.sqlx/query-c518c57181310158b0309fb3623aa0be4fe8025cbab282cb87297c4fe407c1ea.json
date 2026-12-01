@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into private_repos (did, knot, lease_expires_at, version)\n             values ($1, $2, $3, (extract(epoch from now()) * 1000000)::bigint)\n             on conflict (did) do update set\n                 knot = excluded.knot,\n                 lease_expires_at = excluded.lease_expires_at,\n                 updated_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c518c57181310158b0309fb3623aa0be4fe8025cbab282cb87297c4fe407c1ea"
+}

@@ -10,7 +10,7 @@ export const GET: RequestHandler = async (event) => {
 
 	if (path === "") error(404, "Not found");
 
-	const { git } = await resolveRepoFromParams(event);
+	const { git, view } = await resolveRepoFromParams(event);
 
 	// a branch points at a new commit after every push, so this cannot cache
 	const download = event.url.searchParams.has("download") || undefined;
@@ -20,7 +20,8 @@ export const GET: RequestHandler = async (event) => {
 		status: 302,
 		headers: {
 			location,
-			"cache-control": "public, no-cache"
+			"cache-control":
+				view.value.visibility === "private" ? "private, no-store" : "public, no-cache"
 		}
 	});
 };

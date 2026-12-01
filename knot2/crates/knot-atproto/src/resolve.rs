@@ -6,6 +6,8 @@ use knot_types::did_doc::DidDocument;
 use knot_types::{AccountDid, Handle, HttpStatus, RepoDid, ServiceDid};
 use url::{Host, Url};
 
+const INDEXER_SERVICE_ID: &str = "#tangled_indexer";
+
 const LEGACY_K256_KIND: &str = "EcdsaSecp256k1VerificationKey2019";
 const LEGACY_P256_KIND: &str = "EcdsaSecp256r1VerificationKey2019";
 const SPINDLE_SERVICE_ID: &str = "#tangled_spindle";
@@ -110,7 +112,7 @@ impl ResolveError {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PdsEndpoint(Url);
 
 impl PdsEndpoint {
@@ -156,12 +158,22 @@ pub struct Identity {
     pub did: AccountDid,
     pub handles: Vec<Handle>,
     pub signing_key: CryptoKey<'static>,
-    pub pds: PdsEndpoint,
+    // indexers publish a key and no pds and a jwt check only needs the key
+    pds: Option<PdsEndpoint>,
+    pub(crate) indexer: Option<Url>,
 }
 
 impl Identity {
+    pub fn pds(&self) -> Result<&PdsEndpoint, ResolveError> {
+        self.pds.as_ref().ok_or(ResolveError::MissingPds)
+    }
+
     pub fn primary_handle(&self) -> Option<&Handle> {
         self.handles.first()
+    }
+
+    pub fn listens_as_indexer(&self) -> bool {
+        self.indexer.is_some()
     }
 
     pub fn claims_handle(&self, handle: &Handle) -> bool {
@@ -222,10 +234,7 @@ fn web_document_url(rest: &str) -> Option<Url> {
     Url::parse(&format!("https://{host}/{tail}")).ok()
 }
 
-pub(crate) fn identity_from_document(
-    did: &AccountDid,
-    body: &[u8],
-) -> Result<Identity, ResolveError> {
+fn account_document(did: &AccountDid, body: &[u8]) -> Result<DidDocument, ResolveError> {
     let document: DidDocument =
         serde_json::from_slice(body).map_err(|error| ResolveError::Malformed(error.to_string()))?;
     if AccountDid::new(document.id.as_str()).ok().as_ref() != Some(did) {
@@ -234,13 +243,37 @@ pub(crate) fn identity_from_document(
             document: document.id.as_str().to_string(),
         });
     }
+    Ok(document)
+}
+
+pub(crate) fn identity_from_document(
+    did: &AccountDid,
+    body: &[u8],
+) -> Result<Identity, ResolveError> {
+    let document = account_document(did, body)?;
     let signing_key = atproto_signing_key(&document)?;
-    let pds_endpoint = document.pds_endpoint().ok_or(ResolveError::MissingPds)?;
-    let pds = Url::parse(pds_endpoint.as_str())
-        .map_err(|_| ResolveError::BadPds {
-            value: pds_endpoint.as_str().to_string(),
+    let pds = document
+        .pds_endpoint()
+        .map(|endpoint| {
+            Url::parse(endpoint.as_str())
+                .map_err(|_| ResolveError::BadPds {
+                    value: endpoint.as_str().to_string(),
+                })
+                .and_then(PdsEndpoint::new)
         })
-        .and_then(PdsEndpoint::new)?;
+        .transpose()?;
+    let indexer = document
+        .service
+        .iter()
+        .flatten()
+        .find(|service| {
+            let id: &str = service.id.as_ref();
+            id.ends_with(INDEXER_SERVICE_ID)
+        })
+        .and_then(|service| service.service_endpoint.as_ref())
+        .and_then(|endpoint| serde_json::to_value(endpoint).ok())
+        .and_then(|endpoint| endpoint.as_str().and_then(|raw| Url::parse(raw).ok()))
+        .filter(http_base);
     let handles = document
         .handles()
         .iter()
@@ -251,6 +284,7 @@ pub(crate) fn identity_from_document(
         handles,
         signing_key,
         pds,
+        indexer,
     })
 }
 
@@ -473,7 +507,10 @@ mod tests {
             method: MethodKind::Multikey,
         });
         let identity = identity_from_document(&did(SQUID), &body).unwrap();
-        assert_eq!(identity.pds.url().as_str(), "https://pds.oyster.cafe/");
+        assert_eq!(
+            identity.pds().unwrap().url().as_str(),
+            "https://pds.oyster.cafe/"
+        );
         assert_eq!(identity.primary_handle().unwrap().as_str(), "nel.pet");
     }
 
@@ -556,22 +593,6 @@ mod tests {
     }
 
     const DOC_CASES: &[DocCase] = &[
-        DocCase {
-            name: "document declares no atproto_pds service",
-            requested: SQUID,
-            body: || {
-                body(serde_json::json!({
-                    "id": SQUID,
-                    "verificationMethod": [{
-                        "id": format!("{SQUID}#atproto"),
-                        "type": "Multikey",
-                        "controller": SQUID,
-                        "publicKeyMultibase": sample_key()
-                    }]
-                }))
-            },
-            expect: |r| matches!(r, Err(ResolveError::MissingPds)),
-        },
         DocCase {
             name: "document declares no signing key",
             requested: SQUID,
@@ -665,6 +686,21 @@ mod tests {
     }
 
     #[test]
+    fn a_document_with_a_key_and_no_pds_still_resolves() {
+        let document = body(serde_json::json!({
+            "id": SQUID,
+            "verificationMethod": [{
+                "id": format!("{SQUID}#atproto"),
+                "type": "Multikey",
+                "controller": SQUID,
+                "publicKeyMultibase": sample_key()
+            }]
+        }));
+        let identity = identity_from_document(&did(SQUID), &document).unwrap();
+        assert!(matches!(identity.pds(), Err(ResolveError::MissingPds)));
+    }
+
+    #[test]
     fn only_a_missing_document_reads_as_an_account_that_no_longer_exists() {
         assert!(
             ResolveError::Gone {
@@ -716,5 +752,50 @@ mod tests {
             spindle_endpoint(&did, knot),
             Err(ResolveError::MissingSpindle)
         ));
+    }
+
+    #[test]
+    fn a_service_document_names_its_indexer_endpoint() {
+        const BOBBIN: &str = "did:web:bobbin.example";
+        let listed = |services: serde_json::Value| {
+            let document = body(serde_json::json!({
+                "id": BOBBIN,
+                "verificationMethod": [{
+                    "id": format!("{BOBBIN}#atproto"),
+                    "type": "Multikey",
+                    "controller": BOBBIN,
+                    "publicKeyMultibase": sample_key()
+                }],
+                "service": services
+            }));
+            identity_from_document(&did(BOBBIN), &document)
+                .unwrap()
+                .indexer
+        };
+        let service = |id: &str, endpoint: &str| serde_json::json!({ "id": id, "type": "TangledIndexer", "serviceEndpoint": endpoint });
+
+        let found = listed(serde_json::json!([service(
+            "#tangled_indexer",
+            "https://bobbin.example"
+        )]));
+        assert_eq!(found.unwrap().as_str(), "https://bobbin.example/");
+        let qualified = listed(serde_json::json!([service(
+            "did:web:bobbin.example#tangled_indexer",
+            "https://b.example"
+        )]));
+        assert!(qualified.is_some());
+        let absent = listed(serde_json::json!([service(
+            "#atproto_pds",
+            "https://pds.example"
+        )]));
+        assert!(absent.is_none());
+        let insecure = listed(serde_json::json!([service(
+            "#tangled_indexer",
+            "ftp://bobbin.example"
+        )]));
+        assert!(
+            insecure.is_none(),
+            "an indexer endpoint that isn't http(s) counts as none"
+        );
     }
 }

@@ -152,7 +152,7 @@ func (m *Mill) HandleExecutorConn(w http.ResponseWriter, r *http.Request) {
 	}
 	m.l.Info("executor connected", "node", sess.nodeID, "arch", h.GetArch(), "labels", h.GetLabels(), "resume", resume)
 
-	if err := sess.send(&millproto.Message{Resume: &millv1.Resume{Epoch: h.GetEpoch(), AckSeqno: resume}}); err != nil {
+	if err := sess.send(&millproto.Message{Resume: &millv1.Resume{Epoch: h.GetEpoch(), AckSeqno: resume, AuthorizeArchiveRecovery: true}}); err != nil {
 		m.l.Error("fleet send resume failed", "err", err)
 		m.detachSession(sess)
 		return

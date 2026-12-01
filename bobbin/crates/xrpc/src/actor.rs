@@ -69,7 +69,7 @@ pub(crate) async fn get_trending(
         .map({
             let state = &state;
             move |did| async move {
-                let result = build_repo_view_basic(state, None, None, &did).await;
+                let result = build_repo_view_basic(&state.anonymous(), None, &did).await;
                 (did, result)
             }
         })
@@ -80,6 +80,10 @@ pub(crate) async fn get_trending(
         .into_iter()
         .filter_map(|(did, result)| match result {
             Ok(repo) => Some(repo),
+            Err(XrpcError::Refused) => {
+                tracing::debug!(repo_did = %did, "skipping trending repo, it's private");
+                None
+            }
             Err(error) => {
                 tracing::warn!(repo_did = %did, %error, "skipping trending repo, hydration failed");
                 None

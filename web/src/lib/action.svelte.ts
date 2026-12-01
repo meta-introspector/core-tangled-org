@@ -1,4 +1,5 @@
 import { untrack } from "svelte";
+import { repoAccessErrorMessage } from "#lib/api/load.ts";
 
 type ActionState<T> =
 	| { kind: "idle" }
@@ -7,7 +8,8 @@ type ActionState<T> =
 	| { kind: "failed"; error: string; cause: unknown };
 type Operation<T, Args extends unknown[] = []> = (...args: Args) => Promise<T>;
 
-const defaultError = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
+const defaultError = (cause: unknown) =>
+	repoAccessErrorMessage(cause) ?? (cause instanceof Error ? cause.message : String(cause));
 
 const create = <T, Args extends unknown[] = []>(
 	operation: Operation<T, Args>,

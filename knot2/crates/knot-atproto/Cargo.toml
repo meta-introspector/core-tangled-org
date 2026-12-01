@@ -9,6 +9,7 @@ license.workspace = true
 knot-types = { workspace = true }
 knot-runtime = { workspace = true }
 knot-cache = { workspace = true }
+service-jwt = { workspace = true }
 cid = { workspace = true }
 futures = { workspace = true }
 serde = { workspace = true }
@@ -22,6 +23,7 @@ url = { workspace = true }
 base64 = { workspace = true }
 bytes = { workspace = true }
 http = { workspace = true }
+httpdate = { workspace = true }
 k256 = { workspace = true }
 
 [dev-dependencies]

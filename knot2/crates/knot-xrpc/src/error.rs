@@ -1,6 +1,6 @@
 use axum::Json;
 use axum::response::{IntoResponse, Response};
-use http::StatusCode;
+use http::{HeaderValue, StatusCode, header};
 use knot_types::{AtUri, RecordCid};
 use serde_json::json;
 
@@ -29,6 +29,7 @@ impl XrpcError {
         }
     }
     pub(crate) const REPO_NOT_FOUND: &str = "RepoNotFound";
+    const PROJECTION_WARMING: &str = "ProjectionWarming";
 
     pub(crate) fn is_repo_not_found(&self) -> bool {
         self.error == Self::REPO_NOT_FOUND
@@ -77,7 +78,7 @@ impl XrpcError {
     pub fn warming(message: impl Into<String>) -> Self {
         Self::new(
             StatusCode::SERVICE_UNAVAILABLE,
-            "ProjectionWarming",
+            Self::PROJECTION_WARMING,
             message,
         )
     }
@@ -322,7 +323,8 @@ impl From<knot_cobs::RegistryError> for XrpcError {
             RegistryError::AlreadyRegistered { .. }
             | RegistryError::RepoMismatch { .. }
             | RegistryError::RkeyTaken { .. }
-            | RegistryError::OwnerMoved { .. } => Self::conflict(error.to_string()),
+            | RegistryError::OwnerMoved { .. }
+            | RegistryError::RepoDeleted => Self::conflict(error.to_string()),
             RegistryError::NotRegistered { .. } | RegistryError::NotHosted { .. } => {
                 Self::not_found(error.to_string())
             }
@@ -403,7 +405,13 @@ impl IntoResponse for XrpcError {
             }),
             Detail::None => json!({ "error": self.error, "message": self.message }),
         };
-        (self.status, Json(body)).into_response()
+        let mut response = (self.status, Json(body)).into_response();
+        if self.error == Self::PROJECTION_WARMING {
+            response
+                .headers_mut()
+                .insert(header::RETRY_AFTER, HeaderValue::from_static("60"));
+        }
+        response
     }
 }
 

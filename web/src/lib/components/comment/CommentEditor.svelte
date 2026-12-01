@@ -6,14 +6,15 @@
 	import X from "$icon/x";
 	import { page } from "$app/state";
 	import { createComment, editComment, putComment } from "#lib/api/comment.ts";
-	import { cobRefOf } from "#lib/api/cob.ts";
+	import { cobRefOf, PDS, type Home } from "#lib/api/cob.ts";
 	import { uploadPending, type PendingImage } from "#lib/api/markupBlobs.ts";
 	import StaleReload from "#lib/components/ui/StaleReload.svelte";
-	import { datetimeOf, didOf, recordKeyOf, type KnotOrigin } from "#lib/api/syntax.ts";
+	import { datetimeOf, didOf, recordKeyOf } from "#lib/api/syntax.ts";
 	import { didFromUri, rkeyFromUri } from "#lib/api/uri.ts";
 	import { awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import { ensureEntitySubscription } from "#lib/api/graph.ts";
+	import { ifPublic } from "#lib/api/public.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import AccountSelector from "#lib/components/auth/AccountSelector.svelte";
 	import Button from "#lib/components/ui/Button.svelte";
@@ -31,8 +32,7 @@
 		// when set, the comment strongRefs this parent comment (threaded reply)
 		replyToUri?: string;
 		replyToCid?: string;
-		// unset on strings because they live on the pds
-		knot?: KnotOrigin;
+		target: Home;
 		authorDid: string;
 		authorHandle: string;
 		uri?: string;
@@ -57,7 +57,7 @@
 		subjectCid,
 		replyToUri,
 		replyToCid,
-		knot,
+		target,
 		authorDid,
 		authorHandle,
 		uri,
@@ -101,7 +101,7 @@
 	let editor: ReturnType<typeof MarkdownEditor>;
 	// whose account the comment lives in: the repo's on a ticket, the author's on a string
 	const owner = $derived(
-		didOf(uri ? didFromUri(uri) : knot ? didFromUri(subjectUri) : acting.did)
+		didOf(uri ? didFromUri(uri) : target === PDS ? acting.did : didFromUri(subjectUri))
 	);
 
 	const publish = createAction(async (event: SubmitEvent) => {
@@ -109,7 +109,7 @@
 		if (!auth?.currentDid || body.trim() === "") return;
 		if (!subjectCid) throw new Error("Cannot comment: the subject record is missing a cid.");
 		// the knot checks permission itself, so a maintainer edits as themselves
-		const agent = knot && uri ? auth.agent : await auth.agentFor(acting.did as Did);
+		const agent = target !== PDS && uri ? auth.agent : await auth.agentFor(acting.did as Did);
 		if (!agent) return;
 		const blobs = await uploadPending(
 			agent,
@@ -123,8 +123,8 @@
 		const subject = { uri: subjectUri, cid: subjectCid };
 		const replyTo = replyToUri && replyToCid ? { uri: replyToUri, cid: replyToCid } : undefined;
 		const write = () => {
-			if (knot && uri)
-				return editComment(agent, knot, cobRefOf({ uri, cid }), body, blobs, mentions);
+			if (target !== PDS && uri)
+				return editComment(agent, target, cobRefOf({ uri, cid }), body, blobs, mentions);
 			const draft = {
 				subject: cobRefOf(subject),
 				replyTo: replyTo && cobRefOf(replyTo),
@@ -132,7 +132,7 @@
 				blobs,
 				mentions
 			};
-			if (knot) return createComment(agent, knot, draft);
+			if (target !== PDS) return createComment(agent, target, draft);
 			return putComment(agent, recordKeyOf(rkey || tidNow()), draft, createdAtValue);
 		};
 		const saved = await write();
@@ -142,9 +142,10 @@
 		}
 		// new comments subscribe the author to the entity; editing must not, the
 		// commenter may have unsubscribed since
-		if (rkey === undefined && bobbinUrl) {
+		const thread = ifPublic({ uri: subjectUri, private: target !== PDS && target.private });
+		if (rkey === undefined && bobbinUrl && thread) {
 			const ctx = createBobbinClient({ serviceUrl: bobbinUrl });
-			ensureEntitySubscription(agent, ctx, acting.did, subjectUri).catch((err) => {
+			ensureEntitySubscription(agent, ctx, acting.did, thread).catch((err) => {
 				console.error("Failed to auto-subscribe via comment:", err);
 			});
 		}

@@ -1,6 +1,8 @@
 import { isDid, isHandle } from "@atcute/lexicons/syntax";
 import { error, redirect } from "@sveltejs/kit";
 import { tryHostForKnot } from "#lib/api/_request.ts";
+import { createBobbinClient } from "#lib/api/client.ts";
+import { repoSyncing } from "#lib/api/repo.ts";
 import { accessFor, NO_ACCESS } from "#lib/api/access.ts";
 import { canonicalHandle, profileIdentifier } from "#lib/api/identity.ts";
 import { early, settle, stream, toHttpError } from "#lib/api/load.ts";
@@ -12,7 +14,7 @@ import { renderInline } from "#lib/markup/inline.ts";
 import { markdownToText } from "#lib/markup/text.ts";
 import type { LayoutServerLoad } from "./$types";
 
-const toRepoInfo = ({ owner, repo }: RepoViewData): RepoHeaderInfo => {
+const toRepoInfo = ({ owner, repo, public: isPublic }: RepoViewData): RepoHeaderInfo => {
 	const { uri, value, knot, git } = repo;
 	const { declaration, spindle, description, createdAt, website, topics, source } = value;
 	return {
@@ -25,6 +27,8 @@ const toRepoInfo = ({ owner, repo }: RepoViewData): RepoHeaderInfo => {
 		knot: knot ?? "",
 		spindle: tryHostForKnot(spindle),
 		spindleNamed: spindle,
+		// bobbin can lag the knot, so the record's own visibility counts too
+		private: !isPublic && value.visibility !== "public",
 		description,
 		displayDescription: description
 			? { html: renderInline(description), text: markdownToText(description.trim()) }
@@ -87,7 +91,9 @@ export const load: LayoutServerLoad = async (event) => {
 		})()
 	);
 
-	if (canonicalOnly) return resolved;
+	const ctx = createBobbinClient({ serviceUrl: publicConfig.bobbinUrl, fetch: event.fetch });
+	const syncing = stream(resolved.then(({ repo }) => repoSyncing(ctx, repo, auth?.did)));
+	if (canonicalOnly) return { ...(await resolved), syncing };
 
 	await early(event, resolved);
 	const field = <K extends keyof Awaited<typeof resolved>>(name: K) =>
@@ -100,7 +106,8 @@ export const load: LayoutServerLoad = async (event) => {
 			viewerSubscriptionRkey: field("viewerSubscriptionRkey"),
 			viewerAccess: field("viewerAccess"),
 			source: field("source"),
-			knotInfo: field("knotInfo")
+			knotInfo: field("knotInfo"),
+			syncing
 		},
 		event
 	);

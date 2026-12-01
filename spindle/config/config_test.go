@@ -709,7 +709,6 @@ func TestLoadValidatesAtticCache(t *testing.T) {
 		})
 	}
 }
-
 func TestLoadRejectsNamespaceSettingsItDoesntHave(t *testing.T) {
 	standaloneEnv(t)
 
@@ -737,5 +736,22 @@ func TestLoadChecksTheNamespaceWorkflowTimeout(t *testing.T) {
 		if _, err := Load(context.Background()); err == nil {
 			t.Fatalf("Load accepted SPINDLE_NAMESPACE_PIPELINES_WORKFLOW_TIMEOUT=%s", value)
 		}
+	}
+}
+
+func TestAPrivateRepoUploadsToTheSharedCacheOnlyWhenTheOperatorSharesThem(t *testing.T) {
+	standaloneEnv(t)
+	t.Setenv("SPINDLE_NIX_CACHE_UPLOAD_URL", " ssh-ng://cache ")
+	cfg := mustLoad(t)
+	if got := cfg.NixCache.UploadURLFor(false); got != "ssh-ng://cache" {
+		t.Fatalf("a public repo uploads to %q, want ssh-ng://cache", got)
+	}
+	if got := cfg.NixCache.UploadURLFor(true); got != "" {
+		t.Fatalf("a private repo uploads to %q by default, want nowhere", got)
+	}
+
+	t.Setenv("SPINDLE_NIX_CACHE_SHARE_PRIVATE_BUILDS", "true")
+	if got := mustLoad(t).NixCache.UploadURLFor(true); got != "ssh-ng://cache" {
+		t.Fatalf("a private repo uploads to %q once the operator shares them, want ssh-ng://cache", got)
 	}
 }

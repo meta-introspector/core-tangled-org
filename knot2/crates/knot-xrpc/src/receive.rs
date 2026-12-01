@@ -10,14 +10,15 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use futures::TryStreamExt;
+use knot_acl::{PushGrant, ReadGrant, Viewer};
 use knot_messages::{ErrorKey, HttpMessages};
-use knot_pack::{PackError, PackReceiver, ReceivedPack, SocketPeer};
-use knot_receive::{Push, land};
+use knot_pack::{PackError, PackReceiver, ReceivedPack, RepoTarget, SocketPeer};
+use knot_receive::{Landed, Push, land};
 use knot_runtime::{Clock, HttpTransport};
-use knot_types::{AccountDid, ActorId, ObjectFormat, RepoDid};
+use knot_types::{ActorId, ObjectFormat};
 use tokio_util::io::{StreamReader, SyncIoBridge};
 
-use crate::{XrpcError, XrpcState, authenticate_and_authorize_push, run_blocking};
+use crate::{XrpcError, XrpcState, authenticate_pusher, authorize_push, run_blocking};
 
 const READ_CHUNK: usize = 64 * 1024;
 const ADVERTISEMENT: &str = "application/x-git-receive-pack-advertisement";
@@ -46,33 +47,30 @@ struct ReceiveGate<H, C> {
 impl<H: HttpTransport, C: Clock> knot_pack::ReceiveAdvertiser for ReceiveGate<H, C> {
     fn advertise(
         &self,
-        repo: RepoDid,
+        target: RepoTarget,
         peer: SocketPeer,
         headers: HeaderMap,
     ) -> Pin<Box<dyn Future<Output = Response> + Send + '_>> {
-        Box::pin(async move { serve_advertisement(&self.state, repo, peer, &headers).await })
+        Box::pin(async move { serve_advertisement(&self.state, target, peer, &headers).await })
     }
 }
 
 async fn serve_advertisement<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
-    repo: RepoDid,
+    target: RepoTarget,
     peer: SocketPeer,
     headers: &HeaderMap,
 ) -> Response {
-    let denied = state.catalog.http.push_denied.text();
-    if let Err(response) = authorized_pusher(state, peer, headers, &repo, &denied)
-        .await
-        .map_err(|error| Box::new(challenge(error)))
-    {
-        return *response;
-    }
-    let layout = state.layout.clone();
-    let target = repo.clone();
+    let resolve = |viewer: Viewer| async move { resolve_target(state, &target, &viewer) };
+    let (pushing, _) = match authorized_pusher(state, peer, headers, resolve).await {
+        Ok(authorized) => authorized,
+        Err(response) => return *response,
+    };
+    let repos = state.repos.clone();
     let missing = state.catalog.http.repo_not_found.text();
     let advert = run_blocking(move || {
-        let repo = layout
-            .open(&target)
+        let repo = repos
+            .open(pushing.read())
             .map_err(|_| XrpcError::not_found(missing))?;
         knot_pack::advertise_receive(&repo).map_err(map_pack)
     })
@@ -83,6 +81,19 @@ async fn serve_advertisement<H: HttpTransport, C: Clock>(
     }
 }
 
+fn resolve_target<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    target: &RepoTarget,
+    viewer: &Viewer,
+) -> Result<ReadGrant, XrpcError> {
+    crate::git_grant(match target {
+        RepoTarget::Did(did) => knot_acl::read_grant(&state.index, did.clone(), viewer),
+        RepoTarget::OwnerPath(owner, path) => {
+            knot_acl::read_grant_by_path(&state.index, owner, path, viewer)
+        }
+    })
+}
+
 async fn receive_named<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
     Path(crate::RepoPathParams { did, name }): Path<crate::RepoPathParams>,
@@ -90,11 +101,16 @@ async fn receive_named<H: HttpTransport, C: Clock>(
     headers: HeaderMap,
     body: Body,
 ) -> Response {
-    let repo = match crate::resolve_repo_named(&state, &did, &name).await {
-        Ok(repo) => repo,
-        Err(error) => return error.into_response(),
+    let resolve = |viewer: Viewer| {
+        let state = &state;
+        let (did, name) = (&did, &name);
+        async move { crate::resolve_repo_named(state, did, name, &viewer).await }
     };
-    serve_receive(&state, repo, peer, &headers, body).await
+    let authorized = match authorized_pusher(&state, peer, &headers, resolve).await {
+        Ok(authorized) => authorized,
+        Err(response) => return *response,
+    };
+    serve_receive(&state, authorized, body).await
 }
 
 async fn receive_did<H: HttpTransport, C: Clock>(
@@ -104,40 +120,33 @@ async fn receive_did<H: HttpTransport, C: Clock>(
     headers: HeaderMap,
     body: Body,
 ) -> Response {
-    let repo = match crate::resolve_repo_did(&state, &did) {
-        Ok(repo) => repo,
-        Err(error) => return error.into_response(),
+    let resolve = |viewer: Viewer| {
+        let (state, did) = (&state, &did);
+        async move { crate::resolve_repo_did(state, did, &viewer) }
     };
-    serve_receive(&state, repo, peer, &headers, body).await
+    let authorized = match authorized_pusher(&state, peer, &headers, resolve).await {
+        Ok(authorized) => authorized,
+        Err(response) => return *response,
+    };
+    serve_receive(&state, authorized, body).await
 }
 
 async fn serve_receive<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
-    repo_did: RepoDid,
-    peer: SocketPeer,
-    headers: &HeaderMap,
+    (pushing, viewer): (PushGrant, Viewer),
     body: Body,
 ) -> Response {
-    let denied = state.catalog.http.push_denied.text();
-    let pusher = match authorized_pusher(state, peer, headers, &repo_did, &denied)
-        .await
-        .map_err(|error| Box::new(challenge(error)))
-    {
-        Ok(pusher) => pusher,
-        Err(response) => return *response,
-    };
-
     let knot_actor = match state.secrets.public_key(&state.knot_did) {
         Ok(public) => ActorId::from_secp256k1(public.as_bytes()),
         Err(error) => return XrpcError::from(error).into_response(),
     };
 
     let format = {
-        let layout = state.layout.clone();
-        let target = repo_did.clone();
+        let repos = state.repos.clone();
+        let target = pushing.read().clone();
         let missing = state.catalog.http.repo_not_found.text();
         match run_blocking(move || {
-            layout
+            repos
                 .open(&target)
                 .map(|repo| repo.object_format())
                 .map_err(|_| XrpcError::not_found(missing))
@@ -152,7 +161,7 @@ async fn serve_receive<H: HttpTransport, C: Clock>(
     let _receive_permit = state.slots.receive.acquire().await;
 
     let received = {
-        let scratch = state.layout.scratch_dir().to_path_buf();
+        let scratch = state.repos.scratch_dir().to_path_buf();
         let limits = state.pack_limits;
         let limit = state.byte_limits.pack;
         let catalog = Arc::clone(&state.catalog);
@@ -177,13 +186,17 @@ async fn serve_receive<H: HttpTransport, C: Clock>(
         return git_response(RESULT, Vec::new());
     }
 
+    let live = Arc::clone(state);
     let landed = land(Push {
-        layout: &state.layout,
-        repo_did: &repo_did,
+        repos: &state.repos,
+        grant: &pushing,
+        still_pushes: Arc::new(move |grant: &PushGrant| {
+            let acl = knot_acl::KnotAcl::new(&live.admins, live.admission, &live.index);
+            knot_acl::still_pushes(&acl, &live.index, grant)
+        }),
         received,
         limits: state.pack_limits,
         knot_actor,
-        committer: pusher.clone(),
         index: &state.index,
         atproto: &state.atproto,
         resolve_slots: &state.slots.resolve,
@@ -197,11 +210,37 @@ async fn serve_receive<H: HttpTransport, C: Clock>(
     })
     .await;
     match landed {
-        Ok(framed) => git_response(RESULT, framed),
+        Ok(Landed::Report(framed)) => git_response(RESULT, framed),
+        Ok(Landed::Refused(recheck)) => {
+            tracing::warn!(
+                repo = pushing.repo().as_str(),
+                ?recheck,
+                "HTTP push refused while it was held"
+            );
+            refused_now(state, &pushing, &viewer).await.into_response()
+        }
         Err(error) => {
-            tracing::warn!(repo = repo_did.as_str(), %error, "HTTP receive-pack failed");
+            tracing::warn!(repo = pushing.repo().as_str(), %error, "HTTP receive-pack failed");
             error.into_response()
         }
+    }
+}
+
+// a refused held push answers what a fresh request would now, index faults included
+async fn refused_now<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    pushing: &PushGrant,
+    viewer: &Viewer,
+) -> XrpcError {
+    let target = RepoTarget::Did(pushing.repo().clone());
+    let read = match resolve_target(state, &target, viewer) {
+        Ok(read) => read,
+        Err(error) => return error,
+    };
+    let denied = state.catalog.http.push_denied.text();
+    match crate::authorize_push(state, pushing.pusher(), &read, &denied).await {
+        Err(error) => error,
+        Ok(_) => crate::reads::warming_for("collaborators"),
     }
 }
 
@@ -235,14 +274,28 @@ fn drain_pack<R: Read>(
         .map_err(|error| map_receive_read(error, messages))
 }
 
-pub(crate) async fn authorized_pusher<H: HttpTransport, C: Clock>(
-    state: &XrpcState<H, C>,
+async fn authorized_pusher<H, C, F>(
+    state: &Arc<XrpcState<H, C>>,
     peer: SocketPeer,
     headers: &HeaderMap,
-    repo: &RepoDid,
-    denied: &str,
-) -> Result<AccountDid, XrpcError> {
-    authenticate_and_authorize_push(state, peer, headers, repo, denied).await
+    resolve: impl FnOnce(Viewer) -> F,
+) -> Result<(PushGrant, Viewer), Box<Response>>
+where
+    H: HttpTransport,
+    C: Clock,
+    F: Future<Output = Result<ReadGrant, XrpcError>>,
+{
+    let (actor, viewer) = authenticate_pusher(state, peer, headers)
+        .await
+        .map_err(|error| Box::new(challenge(error)))?;
+    let read = resolve(viewer.clone())
+        .await
+        .map_err(|error| Box::new(error.into_response()))?;
+    let denied = state.catalog.http.push_denied.text();
+    authorize_push(state, &actor, &read, &denied)
+        .await
+        .map(|pushing| (pushing, viewer))
+        .map_err(|error| Box::new(error.into_response()))
 }
 
 fn challenge(error: XrpcError) -> Response {
@@ -263,10 +316,7 @@ fn git_response(content_type: &'static str, body: Vec<u8>) -> Response {
         StatusCode::OK,
         [
             (header::CONTENT_TYPE, HeaderValue::from_static(content_type)),
-            (
-                header::CACHE_CONTROL,
-                HeaderValue::from_static("no-cache, max-age=0, must-revalidate"),
-            ),
+            (header::CACHE_CONTROL, HeaderValue::from_static("no-store")),
         ],
         body,
     )

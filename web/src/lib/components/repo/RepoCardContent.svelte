@@ -1,8 +1,10 @@
 <script lang="ts">
 	import InlineMarkdown from "#lib/components/ui/InlineMarkdown.svelte";
 	import { resolve } from "$app/paths";
+	import { ifPublic } from "#lib/api/public.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import BookMarked from "$icon/book-marked";
+	import Lock from "$icon/lock";
 	import Star from "$icon/star";
 	import GitFork from "$icon/git-fork";
 	import CircleDot from "$icon/circle-dot";
@@ -35,7 +37,17 @@
 	} = $props();
 
 	const auth = getAuth();
-	const showStar = $derived(starButton && Boolean(auth.currentDid));
+	const starSubject = $derived(
+		starButton && auth.currentDid
+			? ifPublic({
+					kind: "repo" as const,
+					did: repo.repoDid,
+					ownerHandle: repo.ownerHandle,
+					name: repo.name,
+					private: repo.private
+				})
+			: null
+	);
 
 	const starCount = createOptimisticCount({
 		key: () => repo.repoDid,
@@ -87,16 +99,15 @@
 					{showOwner ? `${repo.ownerHandle}/${repo.name}` : repo.name}
 				</span>
 			{/if}
+			{#if repo.private}
+				<Lock class="ml-xs size-3.5 shrink-0 text-foreground-subtle" aria-hidden="true" />
+				<span class="sr-only">Private repository</span>
+			{/if}
 		</div>
-		{#if showStar}
+		{#if starSubject}
 			<div class={["ml-md shrink-0", layout === "row" && "sm:order-last"]} data-vt="move">
 				<StarButton
-					subject={{
-						kind: "repo",
-						did: repo.repoDid,
-						ownerHandle: repo.ownerHandle,
-						name: repo.name
-					}}
+					subject={starSubject}
 					initialCount={repo.stars}
 					initialRkey={repo.viewerStarRkey}
 					count="never"

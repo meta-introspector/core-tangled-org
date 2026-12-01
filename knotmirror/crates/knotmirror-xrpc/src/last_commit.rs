@@ -2,6 +2,7 @@ use std::collections::hash_map::Entry;
 use std::collections::{BinaryHeap, HashMap};
 use std::time::{Duration, Instant};
 
+use bobbin_runtime::visibility::{KEY as VISIBILITY, Visibility};
 use fixedbitset::FixedBitSet;
 use gix::ObjectId;
 use gix::bstr::{BStr, BString, ByteSlice};
@@ -419,14 +420,17 @@ fn compare_children(
 }
 
 struct WalkGuard {
+    visibility: &'static str,
     outcome: &'static str,
     commits: usize,
 }
 
 impl WalkGuard {
     fn new() -> Self {
-        gauge!("gitmirror_last_commit_walks_running").increment(1);
+        let visibility = Visibility::current().as_str();
+        gauge!("gitmirror_last_commit_walks_running", VISIBILITY => visibility).increment(1);
         Self {
+            visibility,
             outcome: "error",
             commits: 0,
         }
@@ -435,10 +439,19 @@ impl WalkGuard {
 
 impl Drop for WalkGuard {
     fn drop(&mut self) {
-        gauge!("gitmirror_last_commit_walks_running").decrement(1);
-        counter!("gitmirror_last_commit_walks_total", "outcome" => self.outcome).increment(1);
-        histogram!("gitmirror_last_commit_commits_walked", "outcome" => self.outcome)
-            .record(self.commits as f64);
+        gauge!("gitmirror_last_commit_walks_running", VISIBILITY => self.visibility).decrement(1);
+        counter!(
+            "gitmirror_last_commit_walks_total",
+            "outcome" => self.outcome,
+            VISIBILITY => self.visibility
+        )
+        .increment(1);
+        histogram!(
+            "gitmirror_last_commit_commits_walked",
+            "outcome" => self.outcome,
+            VISIBILITY => self.visibility
+        )
+        .record(self.commits as f64);
     }
 }
 

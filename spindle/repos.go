@@ -2,6 +2,7 @@ package spindle
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -11,14 +12,41 @@ import (
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/api/org_tangled"
-	"tangled.org/core/rbac"
 	"tangled.org/core/spindle/db"
+	"tangled.org/core/spindle/internal/repoaccess"
 	"tangled.org/core/spindle/knotclient"
+	"tangled.org/core/spindle/observability"
 	"tangled.org/core/tapc"
 )
 
 // knot and pds reads stay outside the lock, otherwise a hung knot blocks the repo
-func (s *Spindle) ensureRepo(ctx context.Context, k knotclient.Knot, repoDid syntax.DID) (repo *db.Repo, err error) {
+func (s *Spindle) ensureRepo(ctx context.Context, k knotclient.Knot, did syntax.DID) (*db.Repo, error) {
+	return s.ensureRepoWithDeclaration(ctx, k, did, nil)
+}
+
+func (s *Spindle) ConfirmDeclaration(ctx context.Context, proof repoaccess.PendingDeclaration) error {
+	pending, err := proof.Repo()
+	if err != nil {
+		return err
+	}
+	k, err := s.knots.AuthorityKnot(ctx, pending.RepoDid)
+	if err != nil {
+		return err
+	}
+	if k.Host != pending.Knot {
+		return repoaccess.ErrRefused
+	}
+	repo, err := s.ensureRepoWithDeclaration(ctx, k, pending.RepoDid, &proof)
+	if err != nil {
+		return err
+	}
+	if repo == nil {
+		return repoaccess.ErrRefused
+	}
+	return nil
+}
+
+func (s *Spindle) ensureRepoWithDeclaration(ctx context.Context, k knotclient.Knot, repoDid syntax.DID, pending *repoaccess.PendingDeclaration) (repo *db.Repo, err error) {
 	turn := s.beginTurn(repoDid)
 	l := s.l.With("repo", repoDid, "knot", k.Host)
 
@@ -42,26 +70,43 @@ func (s *Spindle) ensureRepo(ctx context.Context, k knotclient.Knot, repoDid syn
 		return nil, nil
 	}
 
-	var manifest org_tangled.RepoManifest
-	src := k
-	err = s.knots.GetRecord(ctx, k, repoDid, org_tangled.RepoManifestNSID, knotclient.ManifestRkey, &manifest)
-	if errors.Is(err, knotclient.ErrNotFound) && s.cfg.Server.FosterKnot != "" {
-		foster, ok := knotAt(s.cfg.Server.FosterKnot)
-		if !ok {
-			return nil, fmt.Errorf("foster knot %q isn't a usable url", s.cfg.Server.FosterKnot)
+	manifest, src, err := s.knots.ReadManifest(ctx, k, repoDid, s.cfg.Server.FosterKnot)
+	if pending != nil {
+		candidate, proofErr := pending.Repo()
+		if proofErr != nil {
+			return nil, proofErr
 		}
-		src = foster
-		err = s.knots.GetRecord(ctx, foster, repoDid, org_tangled.RepoManifestNSID, knotclient.ManifestRkey, &manifest)
+		if err != nil {
+			return nil, err
+		}
+		if src != k || manifest.Spindle == nil || *manifest.Spindle != s.cfg.Server.Did().String() || manifest.Declaration == nil || manifest.Declaration.Owner != candidate.Owner.String() {
+			return nil, repoaccess.ErrRefused
+		}
 	}
 	if errors.Is(err, knotclient.ErrNotFound) {
 		deleted, err := s.knots.RepoDeleted(ctx, k, repoDid)
 		if err != nil && !errors.Is(err, knotclient.ErrNotFound) {
 			return nil, fmt.Errorf("reading status of %s: %w", repoDid, err)
 		}
-		return settle(func() (func() error, error) { return s.dropIfStoredKnot(ctx, k, repoDid, deleted) })
+		return settle(func() (func() error, error) { return s.dropMissingRepo(ctx, k, repoDid, deleted) })
 	}
 	if err != nil {
 		return nil, fmt.Errorf("reading manifest of %s: %w", repoDid, err)
+	}
+	if manifest.Visibility != nil && *manifest.Visibility != "public" && *manifest.Visibility != "private" {
+		return nil, errors.New("unknown manifest visibility")
+	}
+	private := isPrivate(&manifest)
+	if private && src != k {
+		return nil, knotclient.ErrNotFound
+	}
+	visibility := observability.VisibilityFromPrivate(&private)
+	observability.SetRequestVisibility(ctx, visibility)
+	l = l.With(observability.VisibilityKey, visibility)
+	if private {
+		if _, err := turn.apply(func() error { return s.db.SetRepoPrivate(repoDid, true) }); err != nil {
+			return nil, fmt.Errorf("recording visibility of %s: %w", repoDid, err)
+		}
 	}
 	if manifest.Spindle == nil || *manifest.Spindle != s.cfg.Server.Did().String() {
 		return settle(func() (func() error, error) { return s.forgetRepo(ctx, repoDid, "manifest names another spindle") })
@@ -73,20 +118,55 @@ func (s *Spindle) ensureRepo(ctx context.Context, k knotclient.Knot, repoDid syn
 		return settle(func() (func() error, error) { return s.forgetRepo(ctx, repoDid, reason) })
 	}
 
-	// the knot says who owns it, but only the owner's pds can confirm that
-	declared, err := s.pdsDeclaredRepo(ctx, owner, rkey.String())
-	switch {
-	case errors.Is(err, knotclient.ErrNotFound):
-		// a rename can leave no declaration for a bit, and forgetting here loses the old name
-		l.Info("owner has no declaration for this repo yet, keeping it as it is", "owner", owner, "rkey", rkey)
-		return nil, nil
-	case err != nil:
-		return nil, fmt.Errorf("reading declaration %s/%s: %w", owner, rkey, err)
-	case declared != repoDid:
-		l.Warn("owner's declaration points at another repo", "owner", owner, "rkey", rkey, "declared", declared)
-		return settle(func() (func() error, error) {
-			return s.forgetRepo(ctx, repoDid, "owner's declaration points elsewhere")
+	retainPublic := func() (*db.Repo, error) {
+		if private {
+			return nil, nil
+		}
+		_, err := turn.apply(func() error {
+			stored, err := s.db.GetRepoByDid(repoDid)
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			marked, err := s.db.IsRepoPrivate(repoDid)
+			if err != nil {
+				return err
+			}
+			if marked || stored.Owner != owner || stored.Knot != k.Host {
+				return nil
+			}
+			return s.db.ConfirmPublicRepo(*stored)
 		})
+		return nil, err
+	}
+
+	// private repos have no pds declaration, the owner tells us with declareRepo
+	if private && pending == nil {
+		declarer, err := s.db.RepoDeclarer(repoDid)
+		if err != nil {
+			return nil, fmt.Errorf("reading who declared %s: %w", repoDid, err)
+		}
+		if declarer != owner {
+			l.Info("owner hasn't declared this private repo to us, keeping it as it is", "owner", owner, "declarer", declarer)
+			return nil, nil
+		}
+	} else if !private {
+		declared, err := s.pdsDeclaredRepo(ctx, owner, rkey.String())
+		switch {
+		case errors.Is(err, knotclient.ErrNotFound):
+			// a rename can leave no declaration for a bit, forgetting would lose the old name
+			l.Info("owner has no declaration for this repo yet, keeping it as it is", "owner", owner, "rkey", rkey)
+			return retainPublic()
+		case err != nil:
+			return nil, fmt.Errorf("reading declaration %s/%s: %w", owner, rkey, err)
+		case declared != repoDid:
+			l.Warn("owner's declaration points at another repo", "owner", owner, "rkey", rkey, "declared", declared)
+			return settle(func() (func() error, error) {
+				return s.forgetRepo(ctx, repoDid, "owner's declaration points elsewhere")
+			})
+		}
 	}
 
 	if ban, err := s.db.IsBanned(repoDid, owner); err != nil {
@@ -101,9 +181,16 @@ func (s *Spindle) ensureRepo(ctx context.Context, k knotclient.Knot, repoDid syn
 	}
 	if !enrolled {
 		l.Warn("rejecting repo: owner isn't admitted", "owner", owner)
-		return nil, nil
+		return retainPublic()
 	}
 
+	var desired map[syntax.DID]struct{}
+	if pending != nil {
+		desired, err = s.fetchCollaborators(ctx, src, repoDid)
+		if err != nil {
+			return nil, err
+		}
+	}
 	repo = &db.Repo{Knot: k.Host, Owner: owner, Rkey: rkey, RepoDid: repoDid, Name: name, CreatedAt: manifest.CreatedAt}
 	var banned bool
 	var wipe func() error
@@ -126,14 +213,45 @@ func (s *Spindle) ensureRepo(ctx context.Context, k knotclient.Knot, repoDid syn
 		}
 		return nil, nil
 	case !applied:
+		if pending != nil {
+			return nil, repoaccess.ErrRefused
+		}
 		return s.servedRepo(repoDid)
 	}
-	desired, err := s.fetchCollaborators(ctx, src, repoDid)
-	if err != nil {
-		return repo, err
+	if pending == nil {
+		desired, err = s.fetchCollaborators(ctx, src, repoDid)
+		if err != nil {
+			return repo, err
+		}
 	}
-	_, err = turn.apply(func() error { return s.applyCollaborators(repoDid, desired) })
+	enrolledTurn, err := turn.apply(func() error {
+		if err := s.applyCollaborators(repoDid, desired); err != nil {
+			return err
+		}
+		if !private {
+			if err := s.db.ConfirmPublicRepo(*repo); err != nil {
+				return err
+			}
+			if err := s.db.SetRepoPrivate(repoDid, false); err != nil {
+				return err
+			}
+		}
+		if pending != nil {
+			if _, err := pending.Repo(); err != nil {
+				return err
+			}
+			return s.db.DeclareRepo(repoDid, owner)
+		}
+		return nil
+	})
+	if pending != nil && !enrolledTurn && err == nil {
+		return nil, repoaccess.ErrRefused
+	}
 	return repo, err
+}
+
+func isPrivate(m *org_tangled.RepoManifest) bool {
+	return m.Visibility != nil && *m.Visibility == "private"
 }
 
 func manifestIdentity(m *org_tangled.RepoManifest) (owner syntax.DID, name string, rkey syntax.RecordKey, err error) {
@@ -183,26 +301,18 @@ func (s *Spindle) registerRepo(ctx context.Context, l *slog.Logger, repo *db.Rep
 	} else if ban != nil {
 		return errBanned
 	}
-	if err := s.e.AddRepo(repo.Owner.String(), rbac.ThisServer, repo.RepoDid.String()); err != nil {
-		return fmt.Errorf("add repo policy: %w", err)
-	}
 	if err := s.db.AddRepo(*repo); err != nil {
 		return fmt.Errorf("add repo: %w", err)
 	}
 
-	// the migrations read the old rows, so the stale ones get deleted after
-	if !known {
-		migrateLegacyRepoSecrets(ctx, s.db, s.vault, l, repo.Owner, repo.Name, repo.Rkey, repo.RepoDid)
-		migrateLegacyRepoCasbin(ctx, s.db, s.e, l, repo.Owner, repo.Name, repo.Rkey, repo.RepoDid)
+	if prior == nil {
+		migrateLegacyRepoSecrets(ctx, s.db, s.vault, l, *repo)
 	}
 	for _, r := range stale {
 		if err := s.db.DeleteRepoByOwnerRkey(r.Owner, r.Rkey); err != nil {
 			l.Warn("dropping stale repo row failed", "owner", r.Owner, "rkey", r.Rkey, "err", err)
 		}
 		if r.Owner != repo.Owner {
-			if err := s.e.RemoveRepo(r.Owner.String(), rbac.ThisServer, repo.RepoDid.String()); err != nil {
-				l.Warn("dropping stale owner policy failed", "owner", r.Owner, "err", err)
-			}
 			if err := s.releaseOwnerInterest(ctx, r.Owner); err != nil {
 				l.Warn("releasing stale owner interest failed", "owner", r.Owner, "err", err)
 			}
@@ -255,11 +365,14 @@ func (s *Spindle) applyCollaborators(repoDid syntax.DID, desired map[syntax.DID]
 	var errs []error
 	have := make(map[syntax.DID]struct{}, len(tracked))
 	for _, c := range tracked {
-		have[c.Subject] = struct{}{}
+		// skip owner-keyed rows because IsProjectedCollaborator only matches repo-keyed ones
+		if c.OwnerDid == repoDid && c.Rkey.String() == c.Subject.String() {
+			have[c.Subject] = struct{}{}
+		}
 		if _, ok := desired[c.Subject]; ok {
 			continue
 		}
-		if err := s.untrackCollaborator(repoDid, c.Subject); err != nil {
+		if err := s.db.DeleteRepoCollaboratorBySubjectRepo(c.Subject, repoDid); err != nil {
 			errs = append(errs, fmt.Errorf("remove collaborator %s: %w", c.Subject, err))
 			continue
 		}
@@ -269,7 +382,7 @@ func (s *Spindle) applyCollaborators(repoDid syntax.DID, desired map[syntax.DID]
 		if _, ok := have[subject]; ok {
 			continue
 		}
-		if err := s.trackCollaborator(repoDid, subject); err != nil {
+		if err := s.db.AddKnotCollaborator(repoDid, subject); err != nil {
 			errs = append(errs, fmt.Errorf("add collaborator %s: %w", subject, err))
 			continue
 		}
@@ -290,7 +403,7 @@ func (s *Spindle) forgetRepo(ctx context.Context, repoDid syntax.DID, reason str
 	l := s.l.With("repo", repoDid, "reason", reason)
 	l.Warn("no longer serving repo, keeping its secrets and history")
 
-	if err := s.revokeRepoAccess(ctx, repoDid, rows); err != nil {
+	if err := s.revokeRepoAccess(ctx, repoDid); err != nil {
 		return nil, fmt.Errorf("forgetting %s: %w", repoDid, err)
 	}
 	if err := s.db.DeleteReposByDid(repoDid); err != nil {
@@ -306,23 +419,26 @@ func (s *Spindle) forgetRepo(ctx context.Context, repoDid syntax.DID, reason str
 	}, nil
 }
 
-// a knot without the repo yet also says not found, so only the stored knot counts.
-// secrets only go once that knot says the repo was deleted
-func (s *Spindle) dropIfStoredKnot(ctx context.Context, k knotclient.Knot, repoDid syntax.DID, deleted bool) (cleanup func() error, err error) {
+func (s *Spindle) dropMissingRepo(ctx context.Context, k knotclient.Knot, repoDid syntax.DID, deleted bool) (cleanup func() error, err error) {
 	rows, err := s.db.ReposByDid(repoDid)
 	if err != nil {
 		return nil, fmt.Errorf("looking up repo rows: %w", err)
 	}
-	if !slices.ContainsFunc(rows, func(r db.Repo) bool { return r.Knot == k.Host }) {
-		if len(rows) > 0 {
-			s.l.Warn("not wiping, the knot that lost the manifest isn't the stored one", "repo", repoDid, "knot", k.Host, "stored", rows[0].Knot)
-		}
+	if len(rows) > 0 && !slices.ContainsFunc(rows, func(r db.Repo) bool { return r.Knot == k.Host }) {
+		s.l.Warn("not dropping, the knot that lost the manifest isn't the stored one", "repo", repoDid, "knot", k.Host, "stored", rows[0].Knot)
 		return nil, nil
 	}
 	if !deleted {
+		if len(rows) == 0 {
+			return nil, nil
+		}
 		return s.forgetRepo(ctx, repoDid, "manifest missing on the knot")
 	}
-	return s.claimWipeIfRows(ctx, repoDid, "repo deleted on the knot")
+	// rows can be gone after a move, but the data still needs a wipe
+	if wiping, err := s.db.WipeExists(repoDid); wiping || err != nil {
+		return nil, err
+	}
+	return s.claimWipeWithCleanup(ctx, repoDid, rows, "repo deleted on the knot")
 }
 
 // a missing declaration comes back as knotclient.ErrNotFound
@@ -333,7 +449,7 @@ func (s *Spindle) pdsDeclaredRepo(ctx context.Context, owner syntax.DID, rkey st
 	}
 	declared, err := s.declaredRepoAt(ctx, pds, owner, rkey)
 	if errors.Is(err, knotclient.ErrNotFound) && s.cfg.Server.LiarPds != "" {
-		liar, ok := knotAt(s.cfg.Server.LiarPds)
+		liar, ok := knotclient.PdsAt(s.cfg.Server.LiarPds)
 		if !ok {
 			return "", fmt.Errorf("liar pds %q isn't a usable url", s.cfg.Server.LiarPds)
 		}
@@ -342,16 +458,29 @@ func (s *Spindle) pdsDeclaredRepo(ctx context.Context, owner syntax.DID, rkey st
 	return declared, err
 }
 
-func (s *Spindle) declaredRepoAt(ctx context.Context, pds knotclient.Knot, owner syntax.DID, rkey string) (syntax.DID, error) {
+func (s *Spindle) declaredRepoAt(ctx context.Context, pds knotclient.Pds, owner syntax.DID, rkey string) (syntax.DID, error) {
 	var declaration org_tangled.RepoDeclaration
-	if err := s.knots.GetRecord(ctx, pds, owner, org_tangled.RepoDeclarationNSID, rkey, &declaration); err != nil {
+	if err := s.knots.PdsRecord(ctx, pds, owner, org_tangled.RepoDeclarationNSID, rkey, &declaration); err != nil {
 		return "", err
 	}
 	return syntax.ParseDID(declaration.Repo)
 }
 
-// always reads from the knot, for xrpc calls the firehose hasn't caught up to
+// reads from the knot, since the firehose can lag behind an xrpc call. callers for the same repo
+// wait on one refresh instead of returning on a write that is still going
 func (s *Spindle) RefreshRepo(ctx context.Context, repoDid syntax.DID) error {
+	flight := s.refreshes.DoChan(repoDid.String(), func() (any, error) {
+		return nil, s.refreshRepo(context.WithoutCancel(ctx), repoDid)
+	})
+	select {
+	case done := <-flight:
+		return done.Err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (s *Spindle) refreshRepo(ctx context.Context, repoDid syntax.DID) error {
 	// a mark landing mid-refresh bumps the epoch, and clearAt only clears when it hasn't moved
 	epoch, err := s.db.RepoRetryEpoch(repoDid)
 	if err != nil {

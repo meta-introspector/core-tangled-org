@@ -69,21 +69,34 @@ struct DescribedService {
     endpoint: serde_json::Value,
 }
 
-fn knot_host(did: &Did<DefaultStr>, services: &[DescribedService]) -> Option<String> {
+#[derive(Clone)]
+pub(crate) struct KnotIdentity {
+    pub host: Option<String>,
+    pub is_repo: bool,
+}
+
+fn knot_identity(did: &Did<DefaultStr>, services: &[DescribedService]) -> KnotIdentity {
     let find = |id: &str| {
         services
             .iter()
             .find(|service| service.id == id || service.id.strip_prefix(did.as_str()) == Some(id))
     };
+    let knot = find("#tangled_knot");
     // TODO(post-1.0): remove legacy `#atproto_pds` fallback
-    let service = find("#tangled_knot").or_else(|| find("#atproto_pds"))?;
-    let url = Url::parse(service.endpoint.as_str()?).ok()?;
-    Some(url[url::Position::BeforeHost..url::Position::AfterPort].to_owned())
+    let host = knot.or_else(|| find("#atproto_pds")).and_then(|service| {
+        let url = Url::parse(service.endpoint.as_str()?).ok()?;
+        Some(url[url::Position::BeforeHost..url::Position::AfterPort].to_owned())
+    });
+    KnotIdentity {
+        host,
+        is_repo: knot.is_some(),
+    }
 }
 
 #[derive(Debug, Deserialize)]
 struct RepoStatus {
     active: bool,
+    status: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -187,12 +200,24 @@ impl HydrantClient {
 
     /// a 404 means hydrant doesn't track the repo
     pub async fn repo_active(&self, did: &Did<DefaultStr>) -> Result<Option<bool>, HydrantError> {
+        Ok(self.repo_status(did).await?.map(|repo| repo.active))
+    }
+
+    /// hydrant wipes a deleted account's records but keeps its status
+    pub async fn account_deleted(&self, did: &Did<DefaultStr>) -> Result<bool, HydrantError> {
+        Ok(self
+            .repo_status(did)
+            .await?
+            .is_some_and(|repo| !repo.active && repo.status.as_deref() == Some("deleted")))
+    }
+
+    async fn repo_status(&self, did: &Did<DefaultStr>) -> Result<Option<RepoStatus>, HydrantError> {
         let mut url = self.xrpc_url(&nsid_static("com.atproto.sync.getRepoStatus"))?;
         url.query_pairs_mut().append_pair("did", did.as_str());
         let Some(bytes) = found(self.get(url, MAX_BODY_BYTES).await)? else {
             return Ok(None);
         };
-        Ok(Some(serde_json::from_slice::<RepoStatus>(&bytes)?.active))
+        Ok(Some(serde_json::from_slice(&bytes)?))
     }
 
     pub async fn list_hosts(&self) -> Result<Vec<String>, HydrantError> {
@@ -228,12 +253,19 @@ impl HydrantClient {
 
     /// the host in a did's `#tangled_knot` service, `None` when its doc names no knot
     pub async fn repo_knot(&self, did: &Did<DefaultStr>) -> Result<Option<String>, HydrantError> {
+        Ok(self.knot_identity(did).await?.host)
+    }
+
+    pub(crate) async fn knot_identity(
+        &self,
+        did: &Did<DefaultStr>,
+    ) -> Result<KnotIdentity, HydrantError> {
         // the only hydrant endpoint with the raw doc, the rest are minidocs without services
         let mut url = self.endpoint(["xrpc", "com.atproto.repo.describeRepo"])?;
         url.query_pairs_mut().append_pair("repo", did.as_str());
         let bytes = self.get(url, MAX_BODY_BYTES).await?;
         let described = serde_json::from_slice::<DescribedRepo>(&bytes)?;
-        Ok(knot_host(did, &described.did_doc.service))
+        Ok(knot_identity(did, &described.did_doc.service))
     }
 
     async fn get(&self, url: Url, limit: u64) -> Result<BytesMut, HydrantError> {

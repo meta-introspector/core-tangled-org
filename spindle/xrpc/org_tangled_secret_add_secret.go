@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"time"
 
 	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/spindle/secrets"
@@ -31,14 +30,15 @@ func (x *Xrpc) handleOrgTangledSecretAddSecret(w http.ResponseWriter, r *http.Re
 		writeError(w, invalidRequest(fmt.Errorf("secret value length must be between 1 and %d", maxSecretValueLen)), http.StatusBadRequest)
 		return
 	}
-	actor, repo, ok := x.authorizeOrgSecretRepo(w, r, input.Repo)
+	grant, ok := x.settingsGrant(w, r, input.Repo, org_tangled.SecretAddSecretNSID)
 	if !ok {
 		return
 	}
-	if err := x.Vault.AddSecret(r.Context(), secrets.UnlockedSecret{
-		Repo: secrets.RepoIdentifier(repo.String()), Key: input.Key, Value: input.Value,
-		CreatedAt: time.Now(), CreatedBy: actor,
-	}); err != nil {
+	err := x.Access.AddSecret(r.Context(), grant, input.Key, input.Value)
+	if writeRepoAccessError(w, err) {
+		return
+	}
+	if err != nil {
 		switch {
 		case errors.Is(err, secrets.ErrInvalidKeyIdent):
 			writeError(w, invalidRequest(err), http.StatusBadRequest)

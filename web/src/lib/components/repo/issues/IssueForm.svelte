@@ -6,15 +6,16 @@
 	import X from "$icon/x";
 	import { page } from "$app/state";
 	import { createTicket, editTicket } from "#lib/api/ticket.ts";
-	import { knotFor } from "#lib/api/repo.ts";
+	import { cobTarget } from "#lib/api/repo.ts";
+	import type { RepoInfo } from "#lib/components/repo/types.ts";
 	import { didOf } from "#lib/api/syntax.ts";
 	import { cobRefOf, type CobRecord } from "#lib/api/cob.ts";
 	import { uploadPending, type PendingImage } from "#lib/api/markupBlobs.ts";
-	import { rkeyFromUri } from "#lib/api/uri.ts";
 	import { awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
-	import { pingIndexNow } from "#lib/api/indexnow.ts";
+	import { pingTicketIndexNow } from "#lib/api/indexnow.ts";
 	import { createEntitySubscription } from "#lib/api/graph.ts";
+	import { ifPublic } from "#lib/api/public.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import AccountSelector from "#lib/components/auth/AccountSelector.svelte";
 	import Button from "#lib/components/ui/Button.svelte";
@@ -30,7 +31,7 @@
 
 	interface Props {
 		repoDid: string;
-		knot: string;
+		repo: Pick<RepoInfo, "knot" | "private">;
 		markup: MarkupContext;
 		mode?: "create" | "edit";
 		authorDid?: string;
@@ -48,7 +49,7 @@
 
 	let {
 		repoDid,
-		knot,
+		repo,
 		markup,
 		mode = "create",
 		authorDid,
@@ -95,7 +96,7 @@
 			return;
 		}
 		const agent = await auth.agentFor(actingDid as Did);
-		const knotOrigin = knotFor(knot);
+		const target = cobTarget(repo);
 		const editing = uri ? cobRefOf({ uri, cid }) : created?.saved;
 		const upload = () =>
 			uploadPending(
@@ -110,13 +111,13 @@
 			created && created.title === title && created.body === body
 				? created.saved
 				: editing
-					? await editTicket(agent, knotOrigin, editing, {
+					? await editTicket(agent, target, editing, {
 							title,
 							body,
 							mentions,
 							blobs: await upload()
 						})
-					: await createTicket(agent, knotOrigin, didOf(repoDid), {
+					: await createTicket(agent, target, didOf(repoDid), {
 							title,
 							body,
 							mentions,
@@ -129,16 +130,12 @@
 		}
 		// auto-subscribe the creator to notifications on this issue (create only)
 		if (mode === "create") {
-			createEntitySubscription(agent, saved.uri).catch((err) => {
-				console.error("Failed to auto-subscribe to issue:", err);
-			});
-
-			if (typeof window !== "undefined") {
-				const issuePath = window.location.pathname.replace(
-					/\/new\/?$/,
-					`/${rkeyFromUri(saved.uri)}`
-				);
-				pingIndexNow(`https://tangled.org${issuePath}`);
+			const issue = ifPublic({ uri: saved.uri, private: repo.private });
+			if (issue) {
+				createEntitySubscription(agent, issue).catch((err) => {
+					console.error("Failed to auto-subscribe to issue:", err);
+				});
+				pingTicketIndexNow(issue);
 			}
 		}
 		onsaved?.(saved);

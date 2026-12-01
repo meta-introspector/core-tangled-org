@@ -7,13 +7,16 @@ import { promisify } from "node:util";
 import { gunzipSync } from "node:zlib";
 import { fetch as undiciFetch } from "undici";
 
-import { decodeRefs, pdsCall, sessionOf } from "../harness/api";
-import { type Account, config } from "../harness/config";
+import { decodeRefs } from "../harness/api";
+import { config } from "../harness/config";
 import {
+	artifactId,
 	bobbin,
+	button,
 	branchesTab,
 	confirmDelete,
 	type Ctx,
+	type Flow,
 	exactLink,
 	flow,
 	git,
@@ -24,9 +27,8 @@ import {
 	link,
 	not,
 	page,
-	pds,
-	record,
 	refsId,
+	rkeyOf,
 	target,
 	text,
 	testid,
@@ -36,8 +38,14 @@ import {
 } from "../harness/flow";
 import { cloneOverHttps, lsRemote, lsRemoteOverHttps, sshAs } from "../harness/git";
 import { dispatcher, until } from "../harness/net";
-import { base, deletesBranch, learnRefs, mirrorLists, pushesTag } from "../harness/shared";
-import { type Artifact } from "../harness/lexicons";
+import {
+	base,
+	choosesArtifact,
+	deletesBranch,
+	learnRefs,
+	mirrorLists,
+	pushesTag
+} from "../harness/shared";
 
 const files = { "README.md": "hello from e2e\n", "src/main.txt": "x\n" };
 
@@ -315,83 +323,64 @@ flow("the zip in the code menu downloads the default branch")
 			expect(names).toContain(`${ctx.repo.name}-main/${path}`);
 	});
 
-const artifact = record("sh.tangled.repo.artifact");
 const tagPage = where("the tag's page", (ctx) => `${ctx.repo.path}/tags/v1.0`);
 const releaseName = "release.txt";
+const releaseLink = target("the release link", (tab) =>
+	tab.getByTestId("artifactDownload").filter({ hasText: releaseName })
+);
+const deleteRelease = within(testid("tagArtifacts"), button("Delete"));
+const deleteArtifactModal = target("the delete artifact dialog", (tab) =>
+	tab.getByRole("dialog", { name: "Delete artifact?" })
+);
+const artifactHops = through(knot, hydrant, bobbin);
 
-const releaseFile = target("the release file input", (tab) => tab.getByLabel("Upload artifact"));
-const releaseLink = exactLink(releaseName);
+const uploadsRelease = (flow: Flow) =>
+	flow
+		.actor("owner")
+		.repo()
+		.push(base)
+		.step("push an annotated tag", pushesTag("v1.0", "the first release"))
+		.step("bobbin lists the tag", mirrorLists("Tags", "v1.0", true))
+		.open(tagPage)
+		.step("choose the release file", choosesArtifact(releaseName, "the release\n"))
+		.sends(
+			artifactId,
+			knot,
+			(ctx) => ({
+				repo: ctx.repo.did,
+				record: {
+					$type: artifactId.nsid,
+					name: releaseName,
+					subject: { oid: ctx.pushed.sha }
+				}
+			}),
+			"create"
+		)
+		.trace(artifactId, artifactHops)
+		.sees(releaseLink);
 
 flow("uploading a release file to a tag lists it on the tag page")
-	.actor("owner")
-	.repo()
-	.push(base)
-	.step("push an annotated tag", pushesTag("v1.0", "the first release"))
-	.step("bobbin lists the tag", mirrorLists("Tags", "v1.0", true))
-
-	.open(tagPage)
-	.sees(releaseFile)
-	.step("choose the file", async (ctx) => {
-		await releaseFile.locate(ctx.page, ctx).setInputFiles({
-			name: releaseName,
-			mimeType: "text/plain",
-			buffer: Buffer.from("the release\n")
-		});
-	})
-	.sends(artifact, pds, () => ({ record: { $type: artifact.nsid, name: releaseName } }), "create")
-	.trace(artifact, through(pds, hydrant, bobbin))
-	.sees(releaseLink)
+	.use(uploadsRelease)
 	.reload()
 	.sees(releaseLink);
 
-// no helper for a binary upload here, so this dials the pds directly
-const uploadBlob = async (who: Account, bytes: Buffer, mimeType: string) => {
-	const sent = await undiciFetch(`${config.pdsUrl}/xrpc/com.atproto.repo.uploadBlob`, {
-		dispatcher,
-		method: "POST",
-		headers: { authorization: `Bearer ${await sessionOf(who)}`, "content-type": mimeType },
-		body: bytes
-	});
-	const body: any = await sent.json();
-	expect(sent.status, `the pds refused the blob: ${JSON.stringify(body)}`).toBe(200);
-	return body.blob;
-};
-
-// a sha256 repo's tags can't give the 20 byte hash the lexicon wants, so this is made up
-const makeRelease = async (ctx: Ctx) => {
-	const blob = await uploadBlob(ctx.actor, Buffer.from("the release\n"), "text/plain");
-	const made = await pdsCall(ctx.actor, "com.atproto.repo.createRecord", {
-		collection: artifact.nsid,
-		record: {
-			$type: artifact.nsid,
-			name: releaseName,
-			repoDid: ctx.repo.did,
-			tag: { $bytes: Buffer.alloc(20, 7).toString("base64") },
-			createdAt: new Date().toISOString(),
-			artifact: blob
-		} satisfies Artifact
-	});
-	ctx.adopt(artifact, { uri: made.uri, cid: made.cid });
-};
-const deleteRelease = target("the delete release button", (tab) =>
-	tab.getByRole("button", { name: `Delete ${releaseName}`, exact: true })
-);
-
-flow("deleting a release file takes it off the tag page and off every service")
-	.actor("owner")
-	.repo()
-	.push(base)
-	.step("push an annotated tag", pushesTag("v1.0", "the first release"))
-	.step("bobbin lists the tag", mirrorLists("Tags", "v1.0", true))
-	.step("upload a release file", makeRelease)
-
-	.open(tagPage)
+flow("deleting a release file removes its record from the knot, hydrant and bobbin")
+	.use(uploadsRelease)
+	.reload()
 	.sees(releaseLink)
-	.sees(deleteRelease)
 	.click(deleteRelease)
-	.click(confirmDelete)
-	.sends(artifact, pds, () => ({ collection: artifact.nsid }), "delete")
-	.trace(artifact, through(pds, hydrant, bobbin))
+	.click(within(deleteArtifactModal, button("Delete")))
+	.sends(
+		artifactId,
+		knot,
+		(ctx) => ({
+			repo: ctx.repo.did,
+			rkey: rkeyOf(ctx, artifactId),
+			swapRecord: ctx.get(artifactId).cid
+		}),
+		"delete"
+	)
+	.trace(artifactId, artifactHops)
 	.sees(not(releaseLink))
 	.reload()
 	.sees(not(releaseLink));

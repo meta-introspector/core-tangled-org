@@ -9,26 +9,28 @@ use axum::extract::{DefaultBodyLimit, Path, Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
+use knot_acl::{Lfs, PushGrant, ReadGrant, RepoLfs, RepoLfsWriter, StillAllowed, Viewer};
 use knot_lfs::{
     BATCH_MEDIA_TYPE, BatchAction, BatchActions, BatchObject, BatchObjectError, BatchOperation,
-    BatchRequest, BatchResponse, BatchResponseObject, ClaimedSize, LfsError, LfsHandle, LfsOid,
-    LfsSize, LfsStore, MAX_BATCH_OBJECTS, Pool, UploadAdmission,
+    BatchRequest, BatchResponse, BatchResponseObject, ClaimedSize, LfsError, LfsOid, LfsSize,
+    MAX_BATCH_OBJECTS, Pool,
 };
 use knot_pack::{HaveOids, SocketPeer, WantOids};
 use knot_runtime::{Clock, HttpTransport};
-use knot_types::{HttpStatus, KnotServiceUrl, RepoDid};
+use knot_types::{AccountDid, ClonePath, HttpStatus, KnotServiceUrl, RepoDid};
 use serde_json::json;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 use tower::ServiceExt;
 use tower_http::services::ServeFile;
 use url::Url;
 
-use crate::XrpcState;
 use crate::forks::Upstream;
+use crate::{GitTarget, XrpcState};
 
 pub const MAX_BATCH_BYTES: usize = 1024 * 1024;
 
 const IMMUTABLE_CACHE: &str = "public, max-age=31536000, immutable";
+const PRIVATE_CACHE: &str = "private, no-store";
 
 const READINESS_PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -40,16 +42,16 @@ struct Readiness {
 }
 
 pub struct LfsWeb {
-    pub handle: LfsHandle,
+    store: Lfs,
     downloads: Arc<Semaphore>,
     readiness: Arc<Readiness>,
 }
 
 impl LfsWeb {
-    pub fn new(handle: LfsHandle, max_downloads: usize) -> Self {
+    pub fn new(store: Lfs, max_downloads: usize) -> Self {
         let (result, _rx) = watch::channel(None);
         Self {
-            handle,
+            store,
             downloads: Arc::new(Semaphore::new(max_downloads)),
             readiness: Arc::new(Readiness {
                 result,
@@ -72,7 +74,7 @@ impl LfsWeb {
             }
         };
         if launch {
-            Self::spawn_probe(Arc::clone(&self.readiness), Arc::clone(&self.handle.store));
+            Self::spawn_probe(Arc::clone(&self.readiness), self.store.clone());
         }
         let settled = async {
             match rx.wait_for(Option::is_some).await {
@@ -85,7 +87,19 @@ impl LfsWeb {
             .unwrap_or(false)
     }
 
-    fn spawn_probe(readiness: Arc<Readiness>, store: Arc<knot_lfs::DiskStore>) {
+    pub(crate) fn open(&self, grant: &ReadGrant) -> RepoLfs {
+        self.store.open(grant)
+    }
+
+    pub(crate) fn store(&self) -> &Lfs {
+        &self.store
+    }
+
+    pub(crate) async fn download_permit(&self) -> Option<OwnedSemaphorePermit> {
+        Arc::clone(&self.downloads).acquire_owned().await.ok()
+    }
+
+    fn spawn_probe(readiness: Arc<Readiness>, store: Lfs) {
         tokio::spawn(async move {
             let mut guard = ProbeGuard {
                 readiness,
@@ -146,25 +160,109 @@ fn fail(status: StatusCode, message: &str) -> Response {
         .into_response()
 }
 
-fn lfs_error(error: crate::XrpcError) -> Box<Response> {
-    Box::new(fail(error.status(), &error.to_string()))
+#[derive(Clone, Copy)]
+enum Target<'a> {
+    Named(&'a crate::OwnerSegment, &'a crate::RepoNameSegment),
+    Did(&'a crate::RepoDidSegment),
 }
 
-fn resolve_did<H: HttpTransport, C: Clock>(
-    state: &XrpcState<H, C>,
-    segment: &crate::RepoDidSegment,
-) -> Result<RepoDid, Box<Response>> {
-    crate::resolve_repo_did(state, segment).map_err(lfs_error)
+impl Target<'_> {
+    fn path_prefix(self) -> String {
+        match self {
+            Target::Named(owner, name) => format!("{}/{}", owner.as_str(), name.as_str()),
+            Target::Did(did) => did.as_str().to_string(),
+        }
+    }
+
+    async fn git_target<H: HttpTransport, C: Clock>(self, state: &XrpcState<H, C>) -> GitTarget {
+        match self {
+            Target::Named(owner, name) => {
+                let owner = crate::resolve_owner_segment(state, owner).await.ok();
+                let path = ClonePath::parse(name.as_str());
+                match owner.zip(path) {
+                    Some((owner, path)) => state.path_target(&owner, &path),
+                    None => GitTarget::Path(None),
+                }
+            }
+            Target::Did(did) => match did.repo_did() {
+                Some(did) => GitTarget::Did(did),
+                None => GitTarget::Path(None),
+            },
+        }
+    }
+
+    async fn resolve<H: HttpTransport, C: Clock>(
+        self,
+        state: &XrpcState<H, C>,
+        viewer: &Viewer,
+    ) -> Result<ReadGrant, crate::XrpcError> {
+        match self {
+            Target::Named(owner, name) => {
+                crate::resolve_repo_named(state, owner, name, viewer).await
+            }
+            Target::Did(did) => crate::resolve_repo_did(state, did, viewer),
+        }
+    }
 }
 
-async fn resolve_named<H: HttpTransport, C: Clock>(
+// a refused held upload answers what a fresh request would now, index faults included
+async fn refused_now<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
-    owner: &crate::OwnerSegment,
-    name: &crate::RepoNameSegment,
-) -> Result<RepoDid, Box<Response>> {
-    crate::resolve_repo_named(state, owner, name)
+    target: Target<'_>,
+    pusher: &AccountDid,
+    viewer: &Viewer,
+) -> crate::XrpcError {
+    let read = match target.resolve(state, viewer).await {
+        Ok(read) => read,
+        Err(error) => return error,
+    };
+    match crate::authorize_push(state, pusher, &read, PUSH_DENIED).await {
+        Err(error) => error,
+        Ok(_) => crate::reads::warming_for("collaborators"),
+    }
+}
+
+// anon gets the 401 challenge for a missing repo too so private ones can't be probed
+async fn readable_grant<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    target: Target<'_>,
+    peer: SocketPeer,
+    headers: &HeaderMap,
+) -> Result<ReadGrant, Box<Response>> {
+    let viewer = state
+        .git_reader(
+            peer,
+            headers,
+            &target.git_target(state).await,
+            knot_pack::ReadKind::Fetch,
+        )
         .await
-        .map_err(lfs_error)
+        .map_err(challenge)?;
+    let anonymous = !headers.contains_key(header::AUTHORIZATION);
+    target.resolve(state, &viewer).await.map_err(|error| {
+        match anonymous && error.status() == StatusCode::NOT_FOUND {
+            true => challenge(crate::XrpcError::auth_required(
+                knot_pack::PackError::Unauthorized.to_string(),
+            )),
+            false => challenge(error),
+        }
+    })
+}
+
+async fn pushable_grant<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    target: Target<'_>,
+    peer: SocketPeer,
+    headers: &HeaderMap,
+) -> Result<(PushGrant, Viewer), Box<Response>> {
+    let (actor, viewer) = crate::authenticate_pusher(state, peer, headers)
+        .await
+        .map_err(challenge)?;
+    let read = target.resolve(state, &viewer).await.map_err(challenge)?;
+    let pushing = crate::authorize_push(state, &actor, &read, PUSH_DENIED)
+        .await
+        .map_err(challenge)?;
+    Ok((pushing, viewer))
 }
 
 #[derive(serde::Deserialize)]
@@ -197,19 +295,7 @@ async fn batch_named<H: HttpTransport, C: Clock>(
     headers: HeaderMap,
     body: Result<Bytes, BytesRejection>,
 ) -> Response {
-    let repo = match resolve_named(&state, &did, &name).await {
-        Ok(repo) => repo,
-        Err(response) => return *response,
-    };
-    serve_batch(
-        &state,
-        repo,
-        &format!("{}/{}", did.as_str(), name.as_str()),
-        peer,
-        &headers,
-        body,
-    )
-    .await
+    serve_batch(&state, Target::Named(&did, &name), peer, &headers, body).await
 }
 
 async fn batch_did<H: HttpTransport, C: Clock>(
@@ -219,17 +305,12 @@ async fn batch_did<H: HttpTransport, C: Clock>(
     headers: HeaderMap,
     body: Result<Bytes, BytesRejection>,
 ) -> Response {
-    let repo = match resolve_did(&state, &did) {
-        Ok(repo) => repo,
-        Err(response) => return *response,
-    };
-    serve_batch(&state, repo, did.as_str(), peer, &headers, body).await
+    serve_batch(&state, Target::Did(&did), peer, &headers, body).await
 }
 
 async fn serve_batch<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
-    repo: RepoDid,
-    path_prefix: &str,
+    target: Target<'_>,
     peer: SocketPeer,
     headers: &HeaderMap,
     body: Result<Bytes, BytesRejection>,
@@ -274,34 +355,30 @@ async fn serve_batch<H: HttpTransport, C: Clock>(
         );
     }
     let base = &state.knot_service_url;
-    let objects: Result<Vec<BatchResponseObject>, Box<Response>> = match request.operation {
-        BatchOperation::Upload => {
-            match crate::receive::authorized_pusher(state, peer, headers, &repo, PUSH_DENIED)
-                .await
-                .map_err(|error| Box::new(challenge(error)))
-            {
-                Ok(_actor) => match probe_all(lfs, &repo, &request.objects).await {
-                    Ok(stored) => request
-                        .objects
-                        .iter()
-                        .zip(stored)
-                        .map(|(object, present)| upload_action(base, path_prefix, object, present))
-                        .collect(),
-                    Err(response) => Err(response),
-                },
-                Err(response) => return *response,
-            }
-        }
-        BatchOperation::Download => match probe_all(lfs, &repo, &request.objects).await {
-            Ok(stored) => request
-                .objects
-                .iter()
-                .zip(stored)
-                .map(|(object, stored)| downloadable(base, path_prefix, object, stored))
-                .collect(),
-            Err(response) => Err(response),
-        },
+    let path_prefix = target.path_prefix();
+    let grant = match request.operation {
+        BatchOperation::Upload => pushable_grant(state, target, peer, headers)
+            .await
+            .map(|(pushing, _)| pushing.read().clone()),
+        BatchOperation::Download => readable_grant(state, target, peer, headers).await,
     };
+    let grant = match grant {
+        Ok(grant) => grant,
+        Err(response) => return *response,
+    };
+    let stored = match probe_all(lfs.open(&grant), &request.objects).await {
+        Ok(stored) => stored,
+        Err(response) => return *response,
+    };
+    let objects: Result<Vec<BatchResponseObject>, Box<Response>> = request
+        .objects
+        .iter()
+        .zip(stored)
+        .map(|(object, stored)| match request.operation {
+            BatchOperation::Upload => upload_action(base, &path_prefix, object, stored),
+            BatchOperation::Download => downloadable(base, &path_prefix, object, stored),
+        })
+        .collect();
     let objects = match objects {
         Ok(objects) => objects,
         Err(response) => return *response,
@@ -322,12 +399,11 @@ async fn serve_batch<H: HttpTransport, C: Clock>(
         .into_response()
 }
 
-fn challenge(error: crate::XrpcError) -> Response {
-    if error.status() == StatusCode::UNAUTHORIZED {
-        unauthorized(&error.to_string())
-    } else {
-        error.into_response()
-    }
+fn challenge(error: crate::XrpcError) -> Box<Response> {
+    Box::new(match error.status() {
+        StatusCode::UNAUTHORIZED => unauthorized(&error.to_string()),
+        _ => fail(error.status(), &error.to_string()),
+    })
 }
 
 fn unauthorized(message: &str) -> Response {
@@ -384,16 +460,14 @@ fn upload_action(
 }
 
 async fn probe_all(
-    lfs: &LfsWeb,
-    repo: &RepoDid,
+    store: RepoLfs,
     objects: &[BatchObject],
 ) -> Result<Vec<Option<LfsSize>>, Box<Response>> {
-    let store = Arc::clone(&lfs.handle.store);
-    let target = repo.clone();
+    let repo = store.repo().clone();
     let oids: Vec<LfsOid> = objects.iter().map(|object| object.oid.clone()).collect();
     tokio::task::spawn_blocking(move || {
         oids.iter()
-            .map(|oid| store.probe(Pool::Lfs, &target, oid))
+            .map(|oid| store.probe(Pool::Lfs, oid))
             .collect::<Result<Vec<_>, _>>()
     })
     .await
@@ -464,42 +538,41 @@ fn object_href(
 async fn object_named<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
     Path(RepoObjectParams { did, name, oid }): Path<RepoObjectParams>,
+    peer: SocketPeer,
     request: Request,
 ) -> Response {
-    let repo = match resolve_named(&state, &did, &name).await {
-        Ok(repo) => repo,
-        Err(response) => return *response,
-    };
-    serve_object(&state, repo, &oid, request).await
+    serve_object(&state, Target::Named(&did, &name), &oid, peer, request).await
 }
 
 async fn object_did<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
     Path(DidObjectParams { did, oid }): Path<DidObjectParams>,
+    peer: SocketPeer,
     request: Request,
 ) -> Response {
-    let repo = match resolve_did(&state, &did) {
-        Ok(repo) => repo,
-        Err(response) => return *response,
-    };
-    serve_object(&state, repo, &oid, request).await
+    serve_object(&state, Target::Did(&did), &oid, peer, request).await
 }
 
 async fn serve_object<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
-    repo: RepoDid,
+    target: Target<'_>,
     oid_raw: &OidSegment,
+    peer: SocketPeer,
     mut request: Request,
 ) -> Response {
     let lfs = &state.lfs;
     let Ok(oid) = LfsOid::new(oid_raw.as_str()) else {
         return fail(StatusCode::NOT_FOUND, "object not found");
     };
+    let grant = match readable_grant(state, target, peer, request.headers()).await {
+        Ok(grant) => grant,
+        Err(response) => return *response,
+    };
+    let repo = grant.repo();
     let located = {
-        let store = Arc::clone(&lfs.handle.store);
-        let target = repo.clone();
+        let store = lfs.open(&grant);
         let oid = oid.clone();
-        tokio::task::spawn_blocking(move || store.object_file(Pool::Lfs, &target, &oid)).await
+        tokio::task::spawn_blocking(move || store.object_file(Pool::Lfs, &oid)).await
     };
     let (size, path) = match located {
         Ok(Ok(Some((size, path)))) => (size, path),
@@ -510,19 +583,17 @@ async fn serve_object<H: HttpTransport, C: Clock>(
         }
         Err(_) => return fail(StatusCode::INTERNAL_SERVER_ERROR, "store read failed"),
     };
+    let cache = cache_control(state, repo);
     let etag = format!("\"{oid}\"");
     if crate::reads::etag_matches(request.headers(), &etag) {
-        return not_modified(&etag);
+        return not_modified(&etag, cache);
     }
     crate::reads::reconcile_if_range(&mut request, &etag, None);
-    let permit = match Arc::clone(&lfs.downloads).acquire_owned().await {
-        Ok(permit) => permit,
-        Err(_) => {
-            return fail(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "server is shutting down, retry shortly",
-            );
-        }
+    let Some(permit) = lfs.download_permit().await else {
+        return fail(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "server is shutting down, retry shortly",
+        );
     };
     let served = ServeFile::new(path)
         .oneshot(request)
@@ -545,20 +616,12 @@ async fn serve_object<H: HttpTransport, C: Clock>(
             header::CONTENT_TYPE,
             HeaderValue::from_static("application/octet-stream"),
         );
-        headers.insert(
-            header::CACHE_CONTROL,
-            HeaderValue::from_static(IMMUTABLE_CACHE),
-        );
+        headers.insert(header::CACHE_CONTROL, cache);
         if let Ok(value) = HeaderValue::from_str(&etag) {
             headers.insert(header::ETAG, value);
         }
     }
-    response.map(|body| {
-        Body::new(PermitBody {
-            body,
-            _permit: permit,
-        })
-    })
+    response.map(|body| PermitBody::wrap(body, permit))
 }
 
 async fn object_upload_named<H: HttpTransport, C: Clock>(
@@ -567,11 +630,7 @@ async fn object_upload_named<H: HttpTransport, C: Clock>(
     peer: SocketPeer,
     request: Request,
 ) -> Response {
-    let repo = match resolve_named(&state, &did, &name).await {
-        Ok(repo) => repo,
-        Err(response) => return *response,
-    };
-    serve_object_upload(&state, repo, &oid, peer, request).await
+    serve_object_upload(&state, Target::Named(&did, &name), &oid, peer, request).await
 }
 
 async fn object_upload_did<H: HttpTransport, C: Clock>(
@@ -580,16 +639,12 @@ async fn object_upload_did<H: HttpTransport, C: Clock>(
     peer: SocketPeer,
     request: Request,
 ) -> Response {
-    let repo = match resolve_did(&state, &did) {
-        Ok(repo) => repo,
-        Err(response) => return *response,
-    };
-    serve_object_upload(&state, repo, &oid, peer, request).await
+    serve_object_upload(&state, Target::Did(&did), &oid, peer, request).await
 }
 
 async fn serve_object_upload<H: HttpTransport, C: Clock>(
-    state: &XrpcState<H, C>,
-    repo: RepoDid,
+    state: &Arc<XrpcState<H, C>>,
+    target: Target<'_>,
     oid_raw: &OidSegment,
     peer: SocketPeer,
     request: Request,
@@ -598,25 +653,30 @@ async fn serve_object_upload<H: HttpTransport, C: Clock>(
     let Ok(oid) = LfsOid::new(oid_raw.as_str()) else {
         return fail(StatusCode::NOT_FOUND, "object not found");
     };
-    let denied =
-        crate::receive::authorized_pusher(state, peer, request.headers(), &repo, PUSH_DENIED)
-            .await
-            .map_err(|error| Box::new(challenge(error)));
-    if let Err(response) = denied {
-        return *response;
-    }
+    let (pushing, viewer) = match pushable_grant(state, target, peer, request.headers()).await {
+        Ok(granted) => granted,
+        Err(response) => return *response,
+    };
+    let repo = &pushing.repo().clone();
+    let pusher = pushing.pusher().clone();
     let Some(size) = content_length(request.headers()) else {
         return fail(
             StatusCode::LENGTH_REQUIRED,
             "content-length is required for an lfs object upload",
         );
     };
-    let permit = match lfs.handle.admission.admit(size) {
+    let live = Arc::clone(state);
+    let store = lfs
+        .store()
+        .open_for_push(&pushing)
+        .rechecking(Arc::new(move || {
+            let acl = knot_acl::KnotAcl::new(&live.admins, live.admission, &live.index);
+            knot_acl::still_pushes(&acl, &live.index, &pushing).lfs()
+        }));
+    let permit = match store.admit(size) {
         Ok(permit) => permit,
-        Err(error) => return store_fault(&repo, &oid, error),
+        Err(error) => return store_fault(repo, &oid, error),
     };
-    let store = Arc::clone(&lfs.handle.store);
-    let target = repo.clone();
     let object = oid.clone();
     let landed = {
         use futures::TryStreamExt;
@@ -628,7 +688,7 @@ async fn serve_object_upload<H: HttpTransport, C: Clock>(
         );
         tokio::task::spawn_blocking(move || {
             let mut body = tokio_util::io::SyncIoBridge::new(reader);
-            let outcome = store.put(Pool::Lfs, &target, &object, size, &mut body);
+            let outcome = store.put(Pool::Lfs, &object, size, &mut body);
             drop(permit);
             outcome
         })
@@ -644,7 +704,16 @@ async fn serve_object_upload<H: HttpTransport, C: Clock>(
             );
             StatusCode::OK.into_response()
         }
-        Ok(Err(error)) => store_fault(&repo, &oid, error),
+        Ok(Err(refused)) if refused.refuses_session() => {
+            tracing::warn!(
+                repo = repo.as_str(),
+                oid = oid.as_str(),
+                %refused,
+                "lfs upload refused while it was held"
+            );
+            *challenge(refused_now(state, target, &pusher, &viewer).await)
+        }
+        Ok(Err(error)) => store_fault(repo, &oid, error),
         Err(_) => fail(StatusCode::INTERNAL_SERVER_ERROR, "upload task died"),
     }
 }
@@ -676,13 +745,21 @@ fn store_fault(repo: &RepoDid, oid: &LfsOid, error: LfsError) -> Response {
     fail(status, &error.to_string())
 }
 
-fn not_modified(etag: &str) -> Response {
+fn cache_control<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    repo: &RepoDid,
+) -> HeaderValue {
+    if knot_acl::publicly_readable(&state.index, repo) {
+        HeaderValue::from_static(IMMUTABLE_CACHE)
+    } else {
+        HeaderValue::from_static(PRIVATE_CACHE)
+    }
+}
+
+fn not_modified(etag: &str, cache: HeaderValue) -> Response {
     let mut response = StatusCode::NOT_MODIFIED.into_response();
     let headers = response.headers_mut();
-    headers.insert(
-        header::CACHE_CONTROL,
-        HeaderValue::from_static(IMMUTABLE_CACHE),
-    );
+    headers.insert(header::CACHE_CONTROL, cache);
     if let Ok(value) = HeaderValue::from_str(etag) {
         headers.insert(header::ETAG, value);
     }
@@ -692,31 +769,42 @@ fn not_modified(etag: &str) -> Response {
 pub(crate) fn mirror_fork_objects<H: HttpTransport, C: Clock>(
     state: Arc<XrpcState<H, C>>,
     upstream: Upstream,
-    fork: RepoDid,
+    fork: PushGrant,
+    still_allowed: StillAllowed,
     wants: WantOids,
     haves: HaveOids,
 ) -> futures::future::BoxFuture<'static, Result<Vec<LfsOid>, crate::XrpcError>> {
     Box::pin(mirror_fork_objects_inner(
-        state, upstream, fork, wants, haves,
+        state,
+        upstream,
+        fork,
+        still_allowed,
+        wants,
+        haves,
     ))
 }
 
 async fn mirror_fork_objects_inner<H: HttpTransport, C: Clock>(
     state: Arc<XrpcState<H, C>>,
     upstream: Upstream,
-    fork: RepoDid,
+    grant: PushGrant,
+    still_allowed: StillAllowed,
     wants: WantOids,
     haves: HaveOids,
 ) -> Result<Vec<LfsOid>, crate::XrpcError> {
     let state = &state;
     let upstream = &upstream;
-    let fork = &fork;
+    let fork = grant.repo();
+    let lfs = &state.lfs;
+    let store = lfs.open(grant.read());
+    let writer = lfs.store().open_for_push(&grant).rechecking(still_allowed);
+
     let needed = {
-        let layout = state.layout.clone();
-        let fork = fork.clone();
-        let store = Arc::clone(&state.lfs.handle.store);
+        let repos = state.repos.clone();
+        let opening = grant.read().clone();
+        let store = store.clone();
         tokio::task::spawn_blocking(move || -> Result<Vec<(LfsOid, ClaimedSize)>, String> {
-            let repo = layout.open(&fork).map_err(|error| error.to_string())?;
+            let repo = repos.open(&opening).map_err(|error| error.to_string())?;
             knot_lfs::scan_pointers(
                 &repo,
                 knot_git::Wants::new(wants.as_slice()),
@@ -724,7 +812,7 @@ async fn mirror_fork_objects_inner<H: HttpTransport, C: Clock>(
             )
             .map_err(|error| error.to_string())?
             .into_iter()
-            .map(|(oid, size)| match store.probe(Pool::Lfs, &fork, &oid) {
+            .map(|(oid, size)| match store.probe(Pool::Lfs, &oid) {
                 Ok(None) => Ok(Some((oid, size))),
                 Ok(Some(_)) => Ok(None),
                 Err(fault) => Err(fault.to_string()),
@@ -748,33 +836,28 @@ async fn mirror_fork_objects_inner<H: HttpTransport, C: Clock>(
             return Err(crate::XrpcError::internal("lfs pointer scan task died"));
         }
     };
-    let lfs = &state.lfs;
     if needed.is_empty() {
         return Ok(Vec::new());
     }
-    let store = Arc::clone(&lfs.handle.store);
-    let admission = Arc::clone(&lfs.handle.admission);
 
     let missing = match upstream {
-        Upstream::Local(hosted) => {
-            let source = hosted.clone().into_did();
-            let fork = fork.clone();
-            let store = Arc::clone(&store);
-            let admission = Arc::clone(&admission);
+        Upstream::Local(hosted, _) => {
+            let source = lfs.open(hosted);
+            let store = writer.clone();
             tokio::task::spawn_blocking(move || {
                 needed
                     .into_iter()
                     .filter_map(|(oid, size)| {
-                        let copied = admission.admit(size).and_then(|_permit| {
-                            store.read(Pool::Lfs, &source, &oid).and_then(|mut body| {
-                                store.put(Pool::Lfs, &fork, &oid, size, &mut body)
-                            })
+                        let copied = store.admit(size).and_then(|_permit| {
+                            source
+                                .read(Pool::Lfs, &oid)
+                                .and_then(|mut body| store.put(Pool::Lfs, &oid, size, &mut body))
                         });
                         match copied {
                             Ok(()) => None,
                             Err(fault) => {
                                 tracing::warn!(
-                                    source = source.as_str(),
+                                    source = source.repo().as_str(),
                                     oid = oid.as_str(),
                                     %fault,
                                     "lfs fork copy skipped an object"
@@ -788,8 +871,12 @@ async fn mirror_fork_objects_inner<H: HttpTransport, C: Clock>(
             .await
             .map_err(|_| crate::XrpcError::internal("lfs fork copy task died"))?
         }
-        Upstream::Remote(url) => match remote_batch_url(url) {
+        Upstream::Remote(url, link) => match remote_batch_url(url, link.is_none()) {
             Some(batch_url) => {
+                let http = link.as_ref().map_or_else(
+                    || Arc::clone(&state.git_http),
+                    |link| link.transport(Arc::clone(&state.git_http)),
+                );
                 use futures::StreamExt;
                 let chunks: Vec<Vec<(LfsOid, ClaimedSize)>> = needed
                     .chunks(REMOTE_BATCH_CHUNK)
@@ -798,10 +885,8 @@ async fn mirror_fork_objects_inner<H: HttpTransport, C: Clock>(
                 futures::stream::iter(chunks)
                     .then(|chunk| {
                         fetch_remote_chunk(
-                            Arc::clone(state),
-                            Arc::clone(&store),
-                            Arc::clone(&admission),
-                            fork.clone(),
+                            Arc::clone(&http),
+                            writer.clone(),
                             batch_url.clone(),
                             chunk,
                         )
@@ -824,23 +909,22 @@ async fn mirror_fork_objects_inner<H: HttpTransport, C: Clock>(
 
 const REMOTE_BATCH_CHUNK: usize = 100;
 
-fn remote_batch_url(origin: &Url) -> Option<Url> {
+fn remote_batch_url(origin: &Url, add_git_suffix: bool) -> Option<Url> {
     let mut origin = origin.clone();
     origin.set_query(None);
     origin.set_fragment(None);
     let base = origin.as_str().trim_end_matches('/');
-    let base = match base.ends_with(".git") {
+    // on other hosts /repo and /repo.git can be different repos. only add .git when asked
+    let base = match !add_git_suffix || base.ends_with(".git") {
         true => base.to_string(),
         false => format!("{base}.git"),
     };
     Url::parse(&format!("{base}/info/lfs/objects/batch")).ok()
 }
 
-async fn fetch_remote_chunk<H: HttpTransport, C: Clock>(
-    state: Arc<XrpcState<H, C>>,
-    store: Arc<knot_lfs::DiskStore>,
-    admission: Arc<knot_lfs::StoreAdmission>,
-    fork: RepoDid,
+async fn fetch_remote_chunk(
+    http: Arc<dyn HttpTransport>,
+    fork: RepoLfsWriter,
     batch_url: Url,
     chunk: Vec<(LfsOid, ClaimedSize)>,
 ) -> Vec<LfsOid> {
@@ -871,7 +955,7 @@ async fn fetch_remote_chunk<H: HttpTransport, C: Clock>(
     request
         .headers
         .insert(header::ACCEPT, HeaderValue::from_static(BATCH_MEDIA_TYPE));
-    let response = match state.git_http.execute(request).await {
+    let response = match http.execute(request).await {
         Ok(response) if response.status.is_success() => response,
         Ok(response) => {
             tracing::warn!(
@@ -888,8 +972,8 @@ async fn fetch_remote_chunk<H: HttpTransport, C: Clock>(
     };
     let parsed: BatchResponse = match serde_json::from_slice(&response.body) {
         Ok(parsed) => parsed,
-        Err(fault) => {
-            tracing::warn!(url = batch_url.as_str(), %fault, "upstream lfs batch unparsable");
+        Err(_) => {
+            tracing::warn!(url = batch_url.as_str(), "upstream lfs batch unparsable");
             return all_missing();
         }
     };
@@ -906,16 +990,7 @@ async fn fetch_remote_chunk<H: HttpTransport, C: Clock>(
         })
         .collect();
     let failed: Vec<LfsOid> = futures::stream::iter(tagged)
-        .then(|(object, size)| {
-            fetch_remote_object(
-                Arc::clone(&state),
-                Arc::clone(&store),
-                Arc::clone(&admission),
-                fork.clone(),
-                object,
-                size,
-            )
-        })
+        .then(|(object, size)| fetch_remote_object(Arc::clone(&http), fork.clone(), object, size))
         .filter_map(std::future::ready)
         .collect()
         .await;
@@ -942,14 +1017,12 @@ fn href_is_fetchable(url: &Url) -> bool {
         Some(url::Host::Domain(_)) => true,
         None => false,
     };
-    scheme_ok && host_ok
+    scheme_ok && host_ok && !crate::git_credentials::has_userinfo(url)
 }
 
-async fn fetch_remote_object<H: HttpTransport, C: Clock>(
-    state: Arc<XrpcState<H, C>>,
-    store: Arc<knot_lfs::DiskStore>,
-    admission: Arc<knot_lfs::StoreAdmission>,
-    fork: RepoDid,
+async fn fetch_remote_object(
+    http: Arc<dyn HttpTransport>,
+    fork: RepoLfsWriter,
     object: BatchResponseObject,
     declared: ClaimedSize,
 ) -> Option<LfsOid> {
@@ -959,20 +1032,18 @@ async fn fetch_remote_object<H: HttpTransport, C: Clock>(
     if !href_is_fetchable(&action.href) {
         tracing::warn!(
             oid = object.oid.as_str(),
-            href = action.href.as_str(),
             "lfs fork download href isn't a public http target"
         );
         return Some(object.oid);
     }
-    let permit = match admission.admit(declared) {
+    let permit = match fork.admit(declared) {
         Ok(permit) => permit,
         Err(fault) => {
             tracing::warn!(oid = object.oid.as_str(), %fault, "lfs fork download refused by admission");
             return Some(object.oid);
         }
     };
-    let streamed = match state
-        .git_http
+    let streamed = match http
         .execute_streamed(knot_runtime::HttpRequest::get(action.href))
         .await
     {
@@ -986,7 +1057,7 @@ async fn fetch_remote_object<H: HttpTransport, C: Clock>(
         let oid = object.oid.clone();
         tokio::task::spawn_blocking(move || {
             let mut body = tokio_util::io::SyncIoBridge::new(reader);
-            let outcome = store.put(Pool::Lfs, &fork, &oid, declared, &mut body);
+            let outcome = fork.put(Pool::Lfs, &oid, declared, &mut body);
             drop(permit);
             outcome
         })
@@ -1002,9 +1073,18 @@ async fn fetch_remote_object<H: HttpTransport, C: Clock>(
     }
 }
 
-struct PermitBody {
+pub(crate) struct PermitBody {
     body: Body,
     _permit: OwnedSemaphorePermit,
+}
+
+impl PermitBody {
+    pub(crate) fn wrap(body: Body, permit: OwnedSemaphorePermit) -> Body {
+        Body::new(Self {
+            body,
+            _permit: permit,
+        })
+    }
 }
 
 impl http_body::Body for PermitBody {
@@ -1035,22 +1115,26 @@ mod tests {
     fn the_remote_batch_endpoint_matches_git_lfs_derivation() {
         let plain = Url::parse("https://nel.pet/did:web:witchcraft.systems/anemone").unwrap();
         assert_eq!(
-            remote_batch_url(&plain).unwrap().as_str(),
+            remote_batch_url(&plain, true).unwrap().as_str(),
             "https://nel.pet/did:web:witchcraft.systems/anemone.git/info/lfs/objects/batch"
+        );
+        assert_eq!(
+            remote_batch_url(&plain, false).unwrap().as_str(),
+            "https://nel.pet/did:web:witchcraft.systems/anemone/info/lfs/objects/batch"
         );
         let suffixed = Url::parse("https://nel.pet/did:plc:cuttle.git").unwrap();
         assert_eq!(
-            remote_batch_url(&suffixed).unwrap().as_str(),
+            remote_batch_url(&suffixed, true).unwrap().as_str(),
             "https://nel.pet/did:plc:cuttle.git/info/lfs/objects/batch"
         );
         let trailing = Url::parse("https://nel.pet/did:plc:cuttle/").unwrap();
         assert_eq!(
-            remote_batch_url(&trailing).unwrap().as_str(),
+            remote_batch_url(&trailing, true).unwrap().as_str(),
             "https://nel.pet/did:plc:cuttle.git/info/lfs/objects/batch"
         );
         let decorated = Url::parse("https://nel.pet/did:plc:cuttle?ref=main#readme").unwrap();
         assert_eq!(
-            remote_batch_url(&decorated).unwrap().as_str(),
+            remote_batch_url(&decorated, true).unwrap().as_str(),
             "https://nel.pet/did:plc:cuttle.git/info/lfs/objects/batch"
         );
     }

@@ -40,8 +40,10 @@ func TestRetryPipeline(t *testing.T) {
 	if code, _ := retry(f.pusherDid, "missing"); code != http.StatusNotFound {
 		t.Errorf("retrying a missing pipeline = %d, want 404", code)
 	}
-	if code, _ := retry(f.pusherDid, "theirs"); code != http.StatusForbidden {
-		t.Errorf("retrying another repo's pipeline = %d, want 403", code)
+	theirsCode, theirs := retry(f.pusherDid, "theirs")
+	missingCode, missing := retry(f.pusherDid, "missing")
+	if theirsCode != missingCode || theirs != missing {
+		t.Errorf("retrying another repo's pipeline = %d %s, want what a made-up id gets: %d %s", theirsCode, theirs, missingCode, missing)
 	}
 	if code, _ := retry(syntax.DID("did:plc:stranger"), "mine"); code != http.StatusForbidden {
 		t.Errorf("retrying without push access = %d, want 403", code)

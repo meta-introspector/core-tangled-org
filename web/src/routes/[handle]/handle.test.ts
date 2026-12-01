@@ -1,8 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { load as handleLayoutLoad } from "#routes/[handle]/+layout.ts";
-import { REPO_OWNER_DOCS } from "#lib/api/descriptors.ts";
 import { ACCOUNT_MODERATION, PROFILE_MODERATION } from "#lib/api/moderationLabels.ts";
-import { TYPE_MINIDOC, type LabelsDescriptor, type Sidecar } from "#lib/api/enrich.ts";
+import { type LabelsDescriptor, type Sidecar } from "#lib/api/enrich.ts";
 import type { Fetch } from "#lib/fetch.ts";
 
 const labeled = (ref: string, of: LabelsDescriptor, val: string): Sidecar => ({
@@ -25,38 +24,19 @@ const jsonResponse = (body: unknown, status = 200): Response =>
 	});
 
 const makeMockFetch = () =>
-	vi.fn<Fetch>().mockImplementation(async (input, init) => {
-		const str = String(input);
-		const bodyStr = init?.body ? String(init.body) : "";
-
-		// resolveMiniDoc fails for repo DID
-		if (
-			str.includes("resolveMiniDoc") ||
-			(bodyStr.includes("resolveMiniDoc") && !bodyStr.includes(REPO_OWNER_DOCS.source))
-		) {
-			return jsonResponse({ error: "InvalidRequest", message: "Failed to get DID doc" }, 400);
-		}
-
-		// getRepoByRepoDid enrich response
-		if (bodyStr.includes("getRepoByRepoDid")) {
+	vi.fn<Fetch>().mockImplementation(async (_input, init) => {
+		if (String(init?.body).includes("resolveActor")) {
 			return jsonResponse({
 				output: {
-					uri: `at://${REPO_DID}/org.tangled.repo.manifest/self`,
-					value: {
-						$type: "org.tangled.repo.manifest",
-						declaration: { owner: OWNER_DID, name: "core" }
+					actor: { did: OWNER_DID, handle: "tangled.org" },
+					repo: {
+						uri: `at://${REPO_DID}/org.tangled.repo.manifest/self`,
+						value: { declaration: { owner: OWNER_DID, name: "core" } }
 					}
 				},
-				data: {
-					[OWNER_DID]: {
-						[REPO_OWNER_DOCS.source]: {
-							[TYPE_MINIDOC]: { did: OWNER_DID, handle: "tangled.org" }
-						}
-					}
-				}
+				data: {}
 			});
 		}
-
 		return jsonResponse({}, 404);
 	});
 
@@ -66,9 +46,9 @@ describe("/[handle] canonical navigation", () => {
 		"preserves the %s suffix and search parameters",
 		async (suffix) => {
 			const fetch = vi.fn<Fetch>(async (_input, init) => {
-				if (String(init?.body).includes("resolveMiniDoc")) {
+				if (String(init?.body).includes("resolveActor")) {
 					return jsonResponse({
-						output: { did, handle: "tangled.org" },
+						output: { actor: { did, handle: "tangled.org" } },
 						data: {}
 					});
 				}
@@ -143,9 +123,9 @@ describe("/[handle] moderation", () => {
 			params: { handle: "tangled.org" },
 			fetch: vi.fn<Fetch>().mockImplementation(async (_input, init) => {
 				const body = String(init?.body);
-				if (body.includes("resolveMiniDoc")) {
+				if (body.includes("resolveActor")) {
 					return jsonResponse({
-						output: { did: OWNER_DID, handle: "tangled.org" },
+						output: { actor: { did: OWNER_DID, handle: "tangled.org" } },
 						data: labels.account
 							? labeled(OWNER_DID, ACCOUNT_MODERATION, labels.account)
 							: {}

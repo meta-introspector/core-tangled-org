@@ -1,6 +1,7 @@
 <script lang="ts">
 	import InlineMarkdown from "#lib/components/ui/InlineMarkdown.svelte";
-	import { didOf, type KnotOrigin } from "#lib/api/syntax.ts";
+	import type { Home } from "#lib/api/cob.ts";
+	import { didOf } from "#lib/api/syntax.ts";
 	import type { MarkdownMention } from "#lib/api/markupMentions.ts";
 	import type { Blob } from "@atcute/lexicons/interfaces";
 	import { uploadPending } from "#lib/api/markupBlobs.ts";
@@ -11,7 +12,6 @@
 	import TicketMoreMenu from "#lib/components/repo/tickets/TicketMoreMenu.svelte";
 	import TicketBody from "#lib/components/repo/tickets/TicketBody.svelte";
 	import TicketForm from "#lib/components/repo/tickets/TicketForm.svelte";
-	import { sameAssignees } from "#lib/components/repo/tickets/AssigneeField.svelte";
 	import TicketInfoBar from "#lib/components/repo/tickets/TicketInfoBar.svelte";
 	import { createAction } from "#lib/action.svelte.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
@@ -42,7 +42,8 @@
 		};
 		markup: MarkupContext;
 		reactions?: ReactionGroup[];
-		knot?: KnotOrigin;
+		target: Home;
+		privateRepo: boolean;
 		reactionsAlwaysShow?: boolean;
 		reactionsSummary?: "phone" | "always";
 		targetBranchHref?: ResolvedPathname;
@@ -74,7 +75,8 @@
 		ticket,
 		markup,
 		reactions = [],
-		knot,
+		target,
+		privateRepo,
 		reactionsAlwaysShow = false,
 		reactionsSummary = "phone",
 		targetBranchHref,
@@ -136,6 +138,7 @@
 		<div class="ml-auto flex items-center gap-2xs self-start">
 			<TicketMoreMenu
 				subject={ticket}
+				{privateRepo}
 				{isPull}
 				canEdit={isAuthor && !!onedit}
 				{editing}
@@ -183,19 +186,22 @@
 				{assignees}
 				{assigneeOptions}
 				{canEditAssignee}
-				onsubmit={async ({ assignees: picked, pending, ...input }) => {
-					const blobs =
-						pending.length && auth.agent
-							? await uploadPending(
-									auth.agent,
-									createBobbinClient({ serviceUrl: auth.bobbinUrl }),
-									owner,
-									pending,
-									input.body
-								)
-							: [];
-					await onedit({ ...input, blobs });
-					if (!sameAssignees(picked, assignees)) await onAssigneesChange?.(picked);
+				onsubmit={async ({ edit, assignees: picked }) => {
+					if (edit) {
+						const { pending, ...input } = edit;
+						const blobs =
+							pending.length && auth.agent
+								? await uploadPending(
+										auth.agent,
+										createBobbinClient({ serviceUrl: auth.bobbinUrl }),
+										owner,
+										pending,
+										input.body
+									)
+								: [];
+						await onedit({ ...input, blobs });
+					}
+					if (picked) await onAssigneesChange?.(picked);
 					editing = false;
 				}}
 				oncancel={() => (editing = false)}
@@ -210,7 +216,7 @@
 						{reactions}
 						subjectUri={ticket.uri}
 						subjectCid={ticket.cid}
-						{knot}
+						{target}
 						alwaysShow={reactionsAlwaysShow}
 						summarize={reactionsSummary}
 						class="shrink-0"

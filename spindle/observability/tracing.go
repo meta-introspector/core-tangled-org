@@ -58,7 +58,7 @@ func InitTracing(ctx context.Context, cfg config.Tracing) (func(context.Context)
 	}
 
 	provider := sdktrace.NewTracerProvider(
-		sdktrace.WithBatcher(exporter),
+		sdktrace.WithBatcher(publicTraceExporter{exporter}),
 		sdktrace.WithResource(res),
 		sdktrace.WithSampler(sdktrace.ParentBased(sdktrace.TraceIDRatioBased(cfg.SampleRatio))),
 	)
@@ -70,6 +70,28 @@ func InitTracing(ctx context.Context, cfg config.Tracing) (func(context.Context)
 		}
 		return nil
 	}, nil
+}
+
+type publicTraceExporter struct{ sdktrace.SpanExporter }
+
+func (e publicTraceExporter) ExportSpans(ctx context.Context, spans []sdktrace.ReadOnlySpan) error {
+	var allowed []sdktrace.ReadOnlySpan
+	for _, span := range spans {
+		publish := true
+		for _, attr := range span.Attributes() {
+			if attr.Key == VisibilityKey && ParseVisibility(attr.Value.AsString()) != VisibilityPublic {
+				publish = false
+				break
+			}
+		}
+		if publish {
+			allowed = append(allowed, span)
+		}
+	}
+	if len(allowed) == 0 {
+		return nil
+	}
+	return e.SpanExporter.ExportSpans(ctx, allowed)
 }
 
 func Tracer() trace.Tracer {

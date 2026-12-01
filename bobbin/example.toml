@@ -49,6 +49,14 @@
 # Default value: []
 #cors_origins = []
 
+# Exact browser origins whose pages may sign their viewer in with bobbin's own cookie.
+# Empty means no cookie ever counts. When using as an env var, comma-separated.
+#
+# Can also be specified via environment variable `BOBBIN_VIEWER_ORIGINS`.
+#
+# Default value: []
+#viewer_origins = []
+
 [hydrant]
 # Base URL of the hydrant instance - the cursor-replayable /stream lives
 # under this. Use `ws://` or `wss://` - `http://` and `https://`
@@ -203,10 +211,15 @@
 # Can also be specified via environment variable `BOBBIN_PRIVATE_SYNC_PRIVATE_KEY`.
 #private_key =
 
-# Service endpoint of the entry for `#tangled_indexer` in the bobin DID doc.
+# the public base url in bobbin's did doc, the same for every instance.
 #
 # Can also be specified via environment variable `BOBBIN_PRIVATE_SYNC_SERVICE_ENDPOINT`.
 #service_endpoint =
+
+# where the mirror reaches this instance. defaults to `service_endpoint`.
+#
+# Can also be specified via environment variable `BOBBIN_PRIVATE_SYNC_NOTIFY_ENDPOINT`.
+#notify_endpoint =
 
 # Number of seconds that we wait between poll requests.
 #
@@ -223,7 +236,7 @@
 # Default value: "https"
 #scheme = "https"
 
-# For localinfra; allowing local knot hosts.
+# For localinfra; allows knots and did:web issuers on private hosts.
 #
 # Can also be specified via environment variable `BOBBIN_PRIVATE_SYNC_ALLOW_PRIVATE_HOSTS`.
 #
@@ -241,6 +254,14 @@
 # Can also be specified via environment variable `BOBBIN_SERVICE_DID`.
 # Required! This value must be specified.
 #did =
+
+# How long a viewer token stays valid, from `org.tangled.temp.viewer.createToken` or
+# as the `org.tangled.temp.viewer.createSession` cookie.
+#
+# Can also be specified via environment variable `BOBBIN_VIEWER_TTL_SECS`.
+#
+# Default value: 604800
+#viewer_ttl_secs = 604800
 
 [record_cache]
 # record cache budget counts entry overhead, uri, cid, and stored payload
@@ -280,11 +301,19 @@
 #url =
 
 [pocket]
-# Origin of a pocket instance holding per-account preferences.
-# Unset disables `com.bad-example.pocket.{get,put}Preferences`.
+# origin of a pocket instance for preferences and private repo declarations.
+# unset disables `com.bad-example.pocket.*` (501) and leaves private repos unreadable.
 #
 # Can also be specified via environment variable `BOBBIN_POCKET_URL`.
 #url =
+
+# did pocket keeps the web's records under, the web's `POCKET_SERVICE_DID`.
+# declarations written for any other did are never found.
+#
+# Can also be specified via environment variable `BOBBIN_POCKET_SERVICE_DID`.
+#
+# Default value: "did:web:tangled.org"
+#service_did = "did:web:tangled.org"
 
 [moderation]
 # DID of the labeler whose moderation decisions bobbin ingests. It is

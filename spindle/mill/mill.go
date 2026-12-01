@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/bluesky-social/indigo/atproto/syntax"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"tangled.org/core/notifier"
@@ -84,6 +85,7 @@ type Mill struct {
 	metrics          *observability.Metrics
 	qm               *quota.Manager
 	debugKeys        DebugKeyChecker
+	mayResumeRun     func(context.Context, syntax.DID, models.PipelineId) bool
 	cache            storage.Storage
 	mu               sync.Mutex
 	quotaLifecycleMu sync.Mutex
@@ -411,7 +413,7 @@ func (m *Mill) failLeasesAfterGraceAttempt(sess *millSession, retry bool) {
 			// restored leases have no RunStep waiting, fail them straight
 			// into the event stream
 			if err := m.finishOrphan(lease, string(models.StatusKindFailed), &deadReason, nil); err != nil {
-				m.l.Error("finish orphan after executor loss failed, will retry", "lease", lease.id, "err", err)
+				m.leaseLogger(lease).Error("finish orphan after executor loss failed, will retry", "lease", lease.id, "err", err)
 				success = false
 			}
 		default:
@@ -424,7 +426,7 @@ func (m *Mill) failLeasesAfterGraceAttempt(sess *millSession, retry bool) {
 				reason = cancelReason
 			}
 			if err := m.finishLiveLease(lease, status, reason); err != nil {
-				m.l.Error("finish lease after executor loss failed, will retry", "lease", lease.id, "err", err)
+				m.leaseLogger(lease).Error("finish lease after executor loss failed, will retry", "lease", lease.id, "err", err)
 				success = false
 			}
 		}
@@ -470,10 +472,10 @@ func (m *Mill) place(ctx context.Context, engineName string, wid models.Workflow
 		cur := m.pending
 		m.mu.Unlock()
 		placementResult = "rejected"
-		m.metrics.RecordMillPlacementAdmission(false, "max_pending_reached")
+		m.metrics.RecordMillPlacementAdmission(ctx, false, "max_pending_reached")
 		return nil, fmt.Errorf("%w: mill has %d pending jobs (max %d)", engine.ErrNoWorkflowSlots, cur, max)
 	}
-	m.metrics.RecordMillPlacementAdmission(true, "allowed")
+	m.metrics.RecordMillPlacementAdmission(ctx, true, "allowed")
 	m.pending++
 	m.mu.Unlock()
 	defer func() {
@@ -486,7 +488,7 @@ func (m *Mill) place(ctx context.Context, engineName string, wid models.Workflow
 	if id, ok := m.quotaIdentity(wf); ok {
 		owner, repo = id.OwnerDID, id.RepoDID
 	}
-	w := m.joinPlacement(owner, repo, engineName)
+	w := m.joinPlacement(ctx, owner, repo, engineName)
 	defer m.leavePlacement(w)
 
 	for {
@@ -585,7 +587,7 @@ func (m *Mill) admit(ctx context.Context, engineName string, wid models.Workflow
 		return nil, false, nil
 	}
 	if !maps.Equal(next.resources, req.Resources) {
-		m.l.Warn("re-bid reported different resources than the quota reserved, retrying placement",
+		m.leaseLogger(next).Warn("re-bid reported different resources than the quota reserved, retrying placement",
 			"lease", next.id, "node", next.nodeID, "engine", engineName)
 		m.releaseSeat(next)
 		_ = m.releaseAbandonedQuota(qlease)
@@ -704,6 +706,14 @@ func (m *Mill) bid(ctx context.Context, engineName string, wid models.WorkflowId
 		return nil, nil
 	}
 
+	if wf.CheckAuthority != nil {
+		checkCtx, cancel := context.WithTimeout(ctx, m.cfg.BidTimeout)
+		defer cancel()
+		if err := wf.CheckAuthority(checkCtx); err != nil {
+			return nil, err
+		}
+	}
+
 	type bidResult struct {
 		sess          *millSession
 		lease         *RemoteLease
@@ -727,10 +737,11 @@ func (m *Mill) bid(ctx context.Context, engineName string, wid models.WorkflowId
 		leaseID := m.nextLeaseID()
 		lease := newLease(leaseID, sess.nodeID, sess.epoch, engineName)
 		lease.cacheNamespace = sess.cacheNamespace
+		lease.visibility = observability.VisibilityFromContext(bidCtx)
 		m.mu.Lock()
 		m.reservations[leaseID] = lease
 		m.mu.Unlock()
-		bidCtx, span := observability.Tracer().Start(bidCtx, "mill.placement.bid")
+		bidCtx, span := observability.StartRepoSpan(bidCtx, "mill.placement.bid")
 		if span.IsRecording() {
 			var ownerDID, repoDID string
 			if wf != nil {
@@ -770,15 +781,16 @@ func (m *Mill) bid(ctx context.Context, engineName string, wid models.WorkflowId
 		traceparent, tracestate := observability.InjectToTraceparentAndTracestate(bidCtx)
 
 		msg := &millproto.Message{ReserveSeat: &millv1.ReserveSeat{
-			LeaseId:         leaseID,
-			TargetEngine:    engineName,
-			RawPipelineJson: rawPipeline,
-			RawWorkflowJson: rawWorkflow,
-			PipelineId:      string(wid.PipelineId),
-			TtlSeconds:      uint32(m.cfg.ReconnectGrace / time.Second),
-			Traceparent:     traceparent,
-			Tracestate:      tracestate,
-			RepoDid:         wf.RepoDID,
+			LeaseId:             leaseID,
+			TargetEngine:        engineName,
+			RawPipelineJson:     rawPipeline,
+			RawWorkflowJson:     rawWorkflow,
+			PipelineId:          string(wid.PipelineId),
+			TtlSeconds:          uint32(m.cfg.ReconnectGrace / time.Second),
+			Traceparent:         traceparent,
+			Tracestate:          tracestate,
+			RepoDid:             wf.RepoDID,
+			TelemetryVisibility: string(lease.visibility),
 		}}
 		resp, err := sess.request(bidCtx, leaseID, msg)
 		if err != nil {
@@ -810,7 +822,7 @@ func (m *Mill) bid(ctx context.Context, engineName string, wid models.WorkflowId
 		}
 		// invalid resource claims are protocol errors
 		if err := quota.ValidateResources(rr.GetQuotaResources()); err != nil {
-			m.l.WarnContext(bidCtx, "executor reported invalid workflow resources", "node", sess.nodeID, "lease", leaseID, "err", err)
+			m.leaseLogger(lease).WarnContext(bidCtx, "executor reported invalid workflow resources", "node", sess.nodeID, "lease", leaseID, "err", err)
 			m.dropReservation(leaseID)
 			m.releaseRemote(lease)
 			results <- bidResult{}
@@ -1034,7 +1046,13 @@ func (m *Mill) commitAndWait(ctx context.Context, wf *models.Workflow, unlocked 
 	}
 	lease := st.Lease
 
-	ctx, span := observability.Tracer().Start(ctx, "mill.commit")
+	visibility := observability.VisibilityFromContext(ctx)
+	if wf.RepoPrivate {
+		visibility = observability.VisibilityPrivate
+	}
+	ctx = observability.WithVisibility(ctx, visibility)
+	ctx, span := observability.StartRepoSpan(ctx, "mill.commit")
+	l := m.l.With(observability.VisibilityKey, visibility)
 	if span.IsRecording() {
 		attrs := []attribute.KeyValue{
 			attribute.String(observability.WorkflowIDKey, lease.wid.String()),
@@ -1073,9 +1091,18 @@ func (m *Mill) commitAndWait(ctx context.Context, wf *models.Workflow, unlocked 
 	for i, s := range unlocked {
 		pbSecrets[i] = &millv1.Secret{Key: s.Key, Value: s.Value}
 	}
+	lease.mu.Lock()
+	lease.clonesOwnRepo = models.TrustedPipelineSource(st.RawPipeline.TriggerMetadata, wf.RepoDID)
+	lease.mintCloneToken = wf.MintCloneToken
+	lease.checkAuthority = wf.CheckAuthority
+	lease.mu.Unlock()
 
 	traceparent, tracestate := observability.InjectToTraceparentAndTracestate(ctx)
 
+	var repoPrivate *bool
+	if wf.RepoPrivate || visibility == observability.VisibilityPublic {
+		repoPrivate = &wf.RepoPrivate
+	}
 	commit := &millproto.Message{CommitLease: &millv1.CommitLease{
 		LeaseId:                    lease.id,
 		Secrets:                    pbSecrets,
@@ -1085,6 +1112,9 @@ func (m *Mill) commitAndWait(ctx context.Context, wf *models.Workflow, unlocked 
 		CacheBindings:              cacheBindingsToProto(wf.CacheBindings),
 		AcceptsAttemptOutcome:      true,
 		NixCache:                   nixCacheToProto(wf.NixCache),
+		RepoPrivate:                repoPrivate,
+		AuthorizePrivateArchive:    wf.RepoPrivate && wf.CheckAuthority != nil,
+		TelemetryVisibility:        string(visibility),
 	}}
 
 	// commit retries ride reconnects, a reservation outlives one
@@ -1106,6 +1136,11 @@ func (m *Mill) commitAndWait(ctx context.Context, wf *models.Workflow, unlocked 
 			continue
 		}
 
+		if wf.CheckAuthority != nil {
+			if err := wf.CheckAuthority(ctx); err != nil {
+				return err
+			}
+		}
 		reqCtx, cancel := context.WithTimeout(ctx, m.cfg.BidTimeout)
 		resp, err := sess.request(reqCtx, lease.id, commit)
 		cancel()
@@ -1128,7 +1163,7 @@ func (m *Mill) commitAndWait(ctx context.Context, wf *models.Workflow, unlocked 
 			case errors.Is(err, context.Canceled):
 				return err
 			default:
-				m.l.Warn("commit lease send failed; waiting for reconnect", "lease", lease.id, "node", lease.nodeID, "err", err)
+				l.Warn("commit lease send failed; waiting for reconnect", "lease", lease.id, "node", lease.nodeID, "err", err)
 				if done, err := m.waitCommitRetry(ctx, lease); done || err != nil {
 					return err
 				}
@@ -1140,7 +1175,7 @@ func (m *Mill) commitAndWait(ctx context.Context, wf *models.Workflow, unlocked 
 		}
 		lease.markRunning()
 		if err := m.persistLease(lease, leaseRowRunning); err != nil {
-			m.l.Error("persist running mill lease", "lease", lease.id, "err", err)
+			l.Error("persist running mill lease", "lease", lease.id, "err", err)
 		}
 		if cancelled, reason := lease.cancelRequested(); cancelled {
 			m.sendCancel(sess, lease, reason)
@@ -1264,7 +1299,7 @@ func (m *Mill) releaseSlot(s *millSlot) {
 		return
 	}
 	if err := m.cleanupLease(lease); err != nil {
-		m.l.Error("releaseSlot cleanupLease failed", "lease", lease.id, "err", err)
+		m.leaseLogger(lease).Error("releaseSlot cleanupLease failed", "lease", lease.id, "err", err)
 	}
 }
 func (m *Mill) cleanupLease(lease *RemoteLease) error {
@@ -1373,7 +1408,7 @@ func (m *Mill) scheduleCleanupLocked(lease *RemoteLease) {
 		err := m.cleanupLeaseLocked(lease)
 		lease.finishMu.Unlock()
 		if err != nil {
-			m.l.Error("retry lease cleanup failed", "lease", lease.id, "err", err)
+			m.leaseLogger(lease).Error("retry lease cleanup failed", "lease", lease.id, "err", err)
 		}
 	})
 }
@@ -1515,8 +1550,8 @@ func (m *Mill) onEventBatch(sess *millSession, batch *millv1.EventBatch) error {
 		ar    *millv1.AttemptResult
 	}
 	type startupObservation struct {
-		engine string
-		delay  time.Duration
+		lease *RemoteLease
+		delay time.Duration
 	}
 	leaseSet := make(map[*RemoteLease]struct{})
 	for _, entry := range newEntries {
@@ -1641,8 +1676,8 @@ func (m *Mill) onEventBatch(sess *millSession, batch *millv1.EventBatch) error {
 						}
 						if ok {
 							r.startupObservations = append(r.startupObservations, startupObservation{
-								engine: lease.engine,
-								delay:  delay,
+								lease: lease,
+								delay: delay,
 							})
 						}
 					}
@@ -1775,7 +1810,7 @@ func (m *Mill) onEventBatch(sess *millSession, batch *millv1.EventBatch) error {
 							return batchApply{}, protoErrf("invalid log artifact hash %q", a.GetHash())
 						}
 						if lease.wid.PipelineId == "" || lease.wid.Name == "" {
-							m.l.Error("skipping log artifact with incomplete workflow identity", "lease", lease.id, "wid", lease.wid)
+							m.leaseLogger(lease).Error("skipping log artifact with incomplete workflow identity", "lease", lease.id, "wid", lease.wid)
 						} else {
 							if tx != nil {
 								if err := tx.InsertArtifactRef(lease.id, lease.repoDID, lease.wid, a.GetRef(), a.GetHash()); err != nil {
@@ -1817,7 +1852,8 @@ func (m *Mill) onEventBatch(sess *millSession, batch *millv1.EventBatch) error {
 	}
 
 	for _, observation := range applied.startupObservations {
-		m.metrics.RecordWorkflowStartupDelay(context.Background(), observation.engine, "mill", observation.delay)
+		ctx := observability.WithVisibility(context.Background(), observation.lease.telemetryVisibility())
+		m.metrics.RecordWorkflowStartupDelay(ctx, observation.lease.engine, "mill", observation.delay)
 	}
 
 	m.enqueueCacheDeletions(applied.cacheDeletes, applied.cacheObjectDeletes)
@@ -1826,7 +1862,7 @@ func (m *Mill) onEventBatch(sess *millSession, batch *millv1.EventBatch) error {
 		for _, lease := range applied.artifactLeases {
 			path := models.LogFilePath(m.cfg.LogDir, lease.wid)
 			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-				m.l.Warn("failed to remove live log file after artifact recorded", "path", path, "err", err)
+				m.leaseLogger(lease).Warn("failed to remove live log file after artifact recorded", "path", path, "err", err)
 			}
 		}
 	}
@@ -1850,6 +1886,7 @@ func (m *Mill) onEventBatch(sess *millSession, batch *millv1.EventBatch) error {
 			pt.ar.GetFailureClass() != "" &&
 			pt.ar.GetFailureReason() != "" {
 			m.metrics.RecordWorkflowTerminal(
+				pt.lease.telemetryVisibility(),
 				pt.lease.engine,
 				terminalMetricResult(pt.ar.GetStatus()),
 				pt.ar.GetFailureClass(),
@@ -2063,8 +2100,9 @@ func (m *Mill) onLiveLog(sess *millSession, ll *millv1.LiveLog) error {
 	}
 
 	logPath := models.LogFilePath(m.cfg.LogDir, lease.wid)
+	l := m.leaseLogger(lease)
 	if err := os.MkdirAll(filepath.Dir(logPath), 0755); err != nil {
-		m.l.Warn("failed to create log dir", "path", filepath.Dir(logPath), "err", err)
+		l.Warn("failed to create log dir", "path", filepath.Dir(logPath), "err", err)
 		if m.n != nil {
 			m.n.NotifyAll()
 		}
@@ -2072,14 +2110,14 @@ func (m *Mill) onLiveLog(sess *millSession, ll *millv1.LiveLog) error {
 	}
 	f, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
 	if err != nil {
-		m.l.Warn("failed to open log file", "path", logPath, "err", err)
+		l.Warn("failed to open log file", "path", logPath, "err", err)
 		if m.n != nil {
 			m.n.NotifyAll()
 		}
 		return nil
 	}
 	if _, err := f.Write(raw); err != nil {
-		m.l.Warn("failed to write log file", "path", logPath, "err", err)
+		l.Warn("failed to write log file", "path", logPath, "err", err)
 	}
 	_ = f.Close()
 
@@ -2133,7 +2171,7 @@ func (m *Mill) checkCancelAck(sess *millSession, lease *RemoteLease) {
 		return
 	}
 
-	m.l.Warn("node did not acknowledge cancel request within deadline; closing session", "node", lease.nodeID, "lease", lease.id, "deadline", m.cfg.CancelAckTimeout)
+	m.leaseLogger(lease).Warn("node did not acknowledge cancel request within deadline; closing session", "node", lease.nodeID, "lease", lease.id, "deadline", m.cfg.CancelAckTimeout)
 	sess.close()
 }
 
@@ -2145,17 +2183,17 @@ func (m *Mill) checkCancelTeardown(lease *RemoteLease) {
 
 	_, cancelReason := lease.cancelRequested()
 	reason := fmt.Sprintf("%s (node teardown exceeded %s)", cancelReason, m.cfg.CancelTeardownTimeout)
-	m.l.Warn("acked cancel exceeded teardown deadline; finishing lease without the node's terminal", "node", lease.nodeID, "lease", lease.id, "deadline", m.cfg.CancelTeardownTimeout)
+	m.leaseLogger(lease).Warn("acked cancel exceeded teardown deadline; finishing lease without the node's terminal", "node", lease.nodeID, "lease", lease.id, "deadline", m.cfg.CancelTeardownTimeout)
 
 	status := string(models.StatusKindCancelled)
 	if lease.orphaned {
 		if err := m.finishOrphan(lease, status, &reason, nil); err != nil {
-			m.l.Error("finish orphan after cancel teardown deadline failed", "lease", lease.id, "err", err)
+			m.leaseLogger(lease).Error("finish orphan after cancel teardown deadline failed", "lease", lease.id, "err", err)
 		}
 		return
 	}
 	if err := m.finishLiveLease(lease, status, reason); err != nil {
-		m.l.Error("finish lease after cancel teardown deadline failed", "lease", lease.id, "err", err)
+		m.leaseLogger(lease).Error("finish lease after cancel teardown deadline failed", "lease", lease.id, "err", err)
 	}
 }
 

@@ -366,6 +366,8 @@ async fn gc_takes_retired_repo_past_grace_window() {
         !tombstones.contains(&repo_did()),
         "the repo is alive on the origin, so the retire GC writes no PLC tombstone"
     );
+    assert!(!registry.was_deleted(&repo_did()));
+    seed_foster_record(&foster).await;
 }
 
 #[derive(Default)]
@@ -500,4 +502,24 @@ async fn gc_keeps_the_shadow_until_the_liar_takes_the_unmark() {
         !registry_still_serves(&foster),
         "the shadow goes once the liar takes the unmark"
     );
+}
+
+#[tokio::test]
+async fn a_deleted_fostered_repo_isnt_seeded_again() {
+    let world = World::fostering_administered_by(FOSTER_SECRET, common::owner());
+    seed_foster_record(&world).await;
+    let (status, body) = common::post_authed(
+        &world,
+        &common::nsid("org.tangled.repo.deleteRepo"),
+        &common::owner(),
+        serde_json::json!({ "repo": REPO, "force": true }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let (status, body) =
+        post_seed(&world, serde_json::json!([ticket_record("a feral pearl")])).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert!(body["message"].to_string().contains("deleted"), "{body}");
+    assert!(world.layout.open(&repo_did()).is_err());
 }

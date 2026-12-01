@@ -1,11 +1,10 @@
 import { expect, test } from "@playwright/test";
 
 import { importStatus, knotRecord } from "../harness/api";
-import { config, seeded } from "../harness/config";
+import { seeded } from "../harness/config";
 import {
 	bobbin,
 	button,
-	component,
 	type Ctx,
 	declarationId,
 	exactLink,
@@ -28,6 +27,18 @@ import {
 	within
 } from "../harness/flow";
 import { lsRemote, push } from "../harness/git";
+import {
+	authorizeInline,
+	fetchDetails,
+	fetched,
+	gitUrlField,
+	gitUrlMethod,
+	grantTheMigrator,
+	importName,
+	migrate,
+	startMigration,
+	stubRepo
+} from "../harness/migrate";
 import { partsOf, selfUri, stamp, until } from "../harness/net";
 import { base, forgetTheLogin, manifestOf, mirrorLists, recall, remember } from "../harness/shared";
 
@@ -257,19 +268,6 @@ flow("syncing a fork brings in what the upstream pushed since")
 	.reload()
 	.sees(not(syncFork));
 
-const migrate = where("the migrate page", () => "/repo/migrate");
-const stubRepo = "https://github.tngl.boltless.dev/octostub/fresh.git";
-const gitUrlMethod = within(component("MethodPicker"), testid("select", { value: "url" }));
-const gitUrlField = testid("url");
-const importName = testid("repoConfigName");
-const fetchDetails = testid("fetchDetails");
-const startMigration = testid("importUrl");
-
-// this page polls forever, so .open() would never go idle
-const goToMigrate = async (ctx: Ctx) => {
-	await ctx.page.goto(migrate.path(ctx), { waitUntil: "load" });
-};
-
 let imported = "";
 const pickImportName = async () => {
 	imported = `e2e-${stamp()}`;
@@ -283,40 +281,31 @@ for (const [what, url] of [
 		.actor("owner")
 		.member()
 		.open(page.profile)
-		.step("open the migrate page", goToMigrate)
+		.open(migrate)
 		.click(gitUrlMethod)
 		.fill(gitUrlField, url)
 		.click(fetchDetails)
 		.sees(testid("errorAlert"));
 }
 
-// the first migration's grant goes through the pds login page
-const grantTheMigrator = async (ctx: Ctx) => {
-	await ctx.page.waitForURL((url) => url.host.startsWith("pds."));
-	await ctx.page.locator("input[type=password]").fill(config.password);
-	await ctx.page.getByRole("button", { name: "Sign in", exact: true }).click();
-	await ctx.page.getByRole("button", { name: "Authorize", exact: true }).click();
-	await ctx.page.waitForURL((url) => url.origin === config.webUrl);
-};
-
-const fetched = testid("remoteBranchNotice");
-// without a grant the git url form asks for one with this button instead of redirecting
-const authorizeInline = testid("authorizeMigrator");
-
-flow("coming back from the migrator grant shows the git url form again")
+flow("coming back from the migrator grant restores the git url draft")
 	.actor("owner")
 	.member()
 	.open(page.profile)
-	.step("open the migrate page", goToMigrate)
+	.open(migrate)
 	.click(gitUrlMethod)
 	.fill(gitUrlField, stubRepo)
 	.click(fetchDetails)
 	.sees(fetched)
+	.fill(importName, "saved-import-name")
 	.click(startMigration)
 	.click(authorizeInline)
 	.step("grant the migrator access", grantTheMigrator)
-	.click(gitUrlMethod)
-	.sees(gitUrlField);
+	.step("the git url draft is ready to submit", async (ctx) => {
+		await expect(gitUrlField.locate(ctx.page, ctx)).toHaveValue(stubRepo);
+		await expect(importName.locate(ctx.page, ctx)).toHaveValue("saved-import-name");
+		await expect(startMigration.locate(ctx.page, ctx)).toBeEnabled();
+	});
 
 const mirrorHas = (branch: string) => mirrorLists("Branches", branch, true);
 
@@ -354,7 +343,7 @@ flow("importing a repo from a git url brings its files over")
 	.member()
 	.open(page.profile)
 	.step("pick a name", pickImportName)
-	.step("open the migrate page", goToMigrate)
+	.open(migrate)
 	.click(gitUrlMethod)
 	.fill(gitUrlField, stubRepo)
 	.click(fetchDetails)
@@ -363,8 +352,6 @@ flow("importing a repo from a git url brings its files over")
 	.click(startMigration)
 	.click(authorizeInline)
 	.step("grant the migrator access", grantTheMigrator)
-	.click(gitUrlMethod)
-	.sees(startMigration)
 	.click(startMigration)
 	.sees(testid("migrationStartedText"))
 	.step("the migration finishes", migrationFinishes)
@@ -377,7 +364,7 @@ flow("importing a repo from a git url brings its files over")
 
 const connectGitHub = testid("connectGithub");
 const authorizeMigrator = testid("authorize");
-const pickStubRepo = target("the stub repo checkbox", (tab) =>
+const pickStubRepo = target("the hello repo checkbox", (tab) =>
 	tab.getByRole("checkbox", { name: "Select octostub/hello", exact: true })
 );
 const migrateOne = testid("migrate");
@@ -389,11 +376,15 @@ flow("importing a repo from github brings its files over")
 	.step("the repo to bring over", async () => {
 		imported = "hello";
 	})
-	.step("open the migrate page", goToMigrate)
+	.open(migrate)
 	.click(connectGitHub)
 	.sees(testid("githubConnectedStatus"))
 	.click(authorizeMigrator)
 	.step("grant the migrator access", grantTheMigrator)
+	.step("search for the stub repo", async (ctx) => {
+		await ctx.page.getByRole("button", { name: "Search repositories" }).click();
+		await ctx.page.getByRole("textbox", { name: "Search repositories" }).fill("hello");
+	})
 	.click(pickStubRepo)
 	.click(migrateOne)
 	.sees(testid("migrationStartedText"))

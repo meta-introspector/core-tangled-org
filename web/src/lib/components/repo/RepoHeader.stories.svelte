@@ -1,6 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect } from "storybook/test";
+	import { accessFor } from "#lib/api/access.ts";
 	import { renderInline } from "#lib/markup/inline.ts";
 	import RepoHeader from "#lib/components/repo/RepoHeader.svelte";
 	import { repo as baseRepo } from "#fixtures/repo.ts";
@@ -41,6 +42,24 @@
 		expect(star.getAttribute("href")).toContain("/login?return_url=");
 		const [starredBy] = canvas.getAllByRole("link", { name: "128" });
 		expect(starredBy.getAttribute("href")).toBe("/alice.test/tangled/stars");
+	};
+
+	const offersNoPublicRecord = async ({ canvas }: PlayContext) => {
+		await canvas.findByRole("link", { name: repo.name });
+		await expect(canvas.queryAllByTitle("Starred by")).toEqual([]);
+		await expect(canvas.queryAllByTestId("watch")).toEqual([]);
+		await expect(canvas.queryAllByTitle("Forked by")).toEqual([]);
+	};
+
+	const privateWithoutFork = async (context: PlayContext) => {
+		await offersNoPublicRecord(context);
+		await expect(context.canvas.queryAllByRole("link", { name: "Fork" })).toEqual([]);
+	};
+
+	const privateWithFork = async (context: PlayContext) => {
+		const [fork] = await context.canvas.findAllByRole("link", { name: "Fork" });
+		await expect(fork).toHaveAttribute("href", "/alice.test/tangled/fork");
+		await offersNoPublicRecord(context);
 	};
 
 	const fullMetadata = async (context: PlayContext) => {
@@ -102,6 +121,38 @@
 	name="Signed in, starred"
 	args={{ counts: largeCounts, viewerStarRkey: "3jzstar", viewerSubscriptionRkey: "3lksub" }}
 	parameters={{ auth: true }}
+/>
+<Story
+	name="Private, non-member"
+	args={{ repo: { ...repo, private: true }, access: accessFor("none") }}
+	parameters={{ auth: true }}
+	play={privateWithoutFork}
+/>
+<Story
+	name="Private, collaborator"
+	args={{
+		repo: { ...repo, private: true },
+		access: Promise.resolve(accessFor("collaborator")),
+		privateReposPreview: true
+	}}
+	parameters={{ auth: true }}
+	play={privateWithFork}
+/>
+<Story
+	name="Private, collaborator without the preview"
+	args={{ repo: { ...repo, private: true }, access: accessFor("collaborator") }}
+	parameters={{ auth: true }}
+	play={privateWithoutFork}
+/>
+<Story
+	name="Private, owner without git"
+	args={{
+		repo: { ...repo, private: true, git: undefined },
+		access: accessFor("owner"),
+		privateReposPreview: true
+	}}
+	parameters={{ auth: true }}
+	play={privateWithoutFork}
 />
 <Story name="Knot needs an upgrade" args={{ knotInfo: { needsUpgrade: "foster-knot" } }} />
 <Story

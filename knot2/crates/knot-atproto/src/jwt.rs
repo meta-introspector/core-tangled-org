@@ -1,20 +1,18 @@
-use base64::Engine;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use knot_runtime::{Entropy, OsEntropy, SignatureScheme, Signer};
+use std::borrow::Cow;
+
+use crate::Authenticated;
+use knot_runtime::{Entropy, OsEntropy, PublicKeyBytes, SignatureScheme, Signer};
 use knot_types::crypto::{KeyCodec, PublicKey as CryptoKey};
-use knot_types::service_auth::{
-    JwtHeader, ParsedJwt, PublicKey as VerifyKey, ServiceAuthClaims, ServiceAuthError, parse_jwt,
-};
+use knot_types::service_auth::{PublicKey as VerifyKey, ServiceAuthClaims};
 use knot_types::{
-    AccountDid, CowStr, Did, DidService, KnotId, Nsid, RepoDid, ServiceDid, UnixSeconds,
-    lowercase_hex,
+    AccountDid, Did, DidService, KnotId, Nsid, RepoDid, ServiceDid, UnixSeconds, lowercase_hex,
 };
 use serde::Serialize;
+use service_jwt::link;
+use service_jwt::{Audience, CheckError, Checks, Malformed, MethodRule, Passed, Token};
 
-pub(crate) const CLOCK_SKEW_SECS: i64 = 60;
 pub(crate) const SERVICE_TOKEN_LIFETIME_SECS: i64 = 60;
 const REPO_TOKEN_MAX_LIFETIME_SECS: i64 = 60;
-const MAX_TOKEN_LIFETIME_SECS: i64 = 300;
 const MAX_NONCE_BYTES: usize = 256;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -73,7 +71,7 @@ impl JwtNonce {
 #[derive(Debug, thiserror::Error)]
 pub enum JwtError {
     #[error("malformed token: {0}")]
-    Parse(#[from] ServiceAuthError),
+    Parse(#[from] Malformed),
     #[error("token type {typ:?} isn't JWT")]
     UnexpectedType { typ: String },
     #[error("token isn't three dot-separated JWT segments")]
@@ -113,31 +111,68 @@ pub enum JwtError {
     },
 }
 
-fn alg_of(signer: &dyn Signer) -> CowStr<'static> {
-    CowStr::new_static(match signer.scheme() {
-        SignatureScheme::Secp256k1 => "ES256K",
-        SignatureScheme::P256 => "ES256",
+struct SignerKey<'a>(&'a dyn Signer);
+
+impl service_jwt::Sign for SignerKey<'_> {
+    fn alg(&self) -> &'static str {
+        match self.0.scheme() {
+            SignatureScheme::Secp256k1 => "ES256K",
+            SignatureScheme::P256 => "ES256",
+        }
+    }
+
+    fn sign(&self, input: &[u8]) -> Vec<u8> {
+        self.0.sign(input).as_bytes().to_vec()
+    }
+}
+
+pub fn sign_jwt<T: Serialize>(signer: &dyn Signer, claims: &T) -> ServiceJwt {
+    ServiceJwt(service_jwt::sign(&SignerKey(signer), "JWT", claims))
+}
+
+#[derive(Debug, Clone)]
+pub struct LinkedRead {
+    pub proof: Authenticated,
+    pub repo: RepoDid,
+    pub download: Option<String>,
+}
+
+pub fn mint_link(signer: &dyn Signer, link: &link::Link<'_>) -> String {
+    link::mint(&SignerKey(signer), link)
+}
+
+pub fn verify_link(
+    key: &PublicKeyBytes,
+    scheme: SignatureScheme,
+    pinned: &link::Pinned,
+    knot: &KnotId,
+    method: &Nsid,
+    now: UnixSeconds,
+) -> Option<LinkedRead> {
+    let codec = match scheme {
+        SignatureScheme::Secp256k1 => KeyCodec::Secp256k1,
+        SignatureScheme::P256 => KeyCodec::P256,
+    };
+    let key = CryptoKey {
+        codec,
+        bytes: Cow::Owned(key.as_bytes().to_vec()),
+    };
+    let linked = link::verify(
+        pinned,
+        &verifying_key(&key).ok()?,
+        knot.as_str(),
+        method.as_str(),
+        now.get(),
+    )?;
+    Some(LinkedRead {
+        // `listens_as_indexer` is false because links have no did doc and only read one repo
+        proof: Authenticated(AccountDid::new(&linked.sub).ok()?, now, false),
+        repo: RepoDid::new(&linked.repo).ok()?,
+        download: linked.download,
     })
 }
 
-fn sign_jwt<T: Serialize>(signer: &dyn Signer, claims: &T) -> ServiceJwt {
-    let header = JwtHeader {
-        alg: alg_of(signer),
-        typ: CowStr::new_static("JWT"),
-    };
-    let header_b64 =
-        URL_SAFE_NO_PAD.encode(serde_json::to_vec(&header).expect("jwt header serializes"));
-    let payload_b64 =
-        URL_SAFE_NO_PAD.encode(serde_json::to_vec(claims).expect("service-auth claims serialize"));
-    let signing_input = format!("{header_b64}.{payload_b64}");
-    let signature = signer.sign(signing_input.as_bytes());
-    ServiceJwt(format!(
-        "{signing_input}.{}",
-        URL_SAFE_NO_PAD.encode(signature.as_bytes())
-    ))
-}
-
-pub(crate) fn mint(
+pub fn mint_knot_token(
     signer: &dyn Signer,
     issuer: &KnotId,
     audience: &ServiceDid,
@@ -166,7 +201,7 @@ pub fn mint_service_jwt(
 ) -> ServiceJwt {
     let mut entropy = [0u8; 16];
     OsEntropy.fill(&mut entropy);
-    mint(
+    mint_knot_token(
         signer,
         issuer,
         audience,
@@ -196,10 +231,6 @@ struct RepoTokenClaims<'a> {
 pub enum MintExpiryError {
     #[error("Exp must be in the future.")]
     NotAfterMint,
-    #[error(
-        "Exp is {lifespan} seconds after minting, past the {REPO_TOKEN_MAX_LIFETIME_SECS}-second limit."
-    )]
-    TooLong { lifespan: i64 },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -207,14 +238,11 @@ pub struct RepoTokenExpiry(UnixSeconds);
 
 impl RepoTokenExpiry {
     pub fn mint(exp: i64, now: UnixSeconds) -> Result<Self, MintExpiryError> {
-        let requested = UnixSeconds::new(exp);
-        match requested.get().saturating_sub(now.get()) {
-            lifespan if lifespan <= 0 => Err(MintExpiryError::NotAfterMint),
-            lifespan if lifespan > REPO_TOKEN_MAX_LIFETIME_SECS => {
-                Err(MintExpiryError::TooLong { lifespan })
-            }
-            _ => Ok(Self(requested)),
+        if exp <= now.get() {
+            return Err(MintExpiryError::NotAfterMint);
         }
+        let ceiling = now.saturating_add_secs(REPO_TOKEN_MAX_LIFETIME_SECS);
+        Ok(Self(UnixSeconds::new(exp).min(ceiling)))
     }
 
     pub fn get(self) -> UnixSeconds {
@@ -247,8 +275,8 @@ pub fn mint_repo_token(signer: &dyn Signer, request: RepoTokenRequest<'_>) -> Se
     sign_jwt(signer, &claims)
 }
 
-pub fn parse(token: &ServiceJwt) -> Result<ParsedJwt, JwtError> {
-    let parsed = parse_jwt(token.as_str())?;
+pub fn parse(token: &ServiceJwt) -> Result<Token, JwtError> {
+    let parsed = Token::parse(token.as_str())?;
     let typ = parsed.header().typ.as_str();
     if !typ.eq_ignore_ascii_case("JWT") {
         return Err(JwtError::UnexpectedType {
@@ -258,20 +286,25 @@ pub fn parse(token: &ServiceJwt) -> Result<ParsedJwt, JwtError> {
     Ok(parsed)
 }
 
-pub fn issuer(parsed: &ParsedJwt) -> Result<AccountDid, JwtError> {
-    let iss = parsed.claims().iss.as_str();
+pub fn issuer(parsed: &Token) -> Result<AccountDid, JwtError> {
+    let iss = parsed.unverified().iss.as_str();
     AccountDid::new(iss).map_err(|_| JwtError::MalformedIssuer {
         value: iss.to_string(),
     })
 }
 
-fn repo_audience(parsed: &ParsedJwt) -> Result<RepoDid, JwtError> {
-    let aud = parsed.claims().aud.audience().as_str().to_owned();
-    RepoDid::new(&aud).map_err(|_| JwtError::MalformedAudience { value: aud })
+fn repo_audience(parsed: &Token) -> Result<RepoDid, JwtError> {
+    let aud = parsed.unverified().aud.as_str();
+    let did = aud.split_once('#').map_or(aud, |(did, _)| did).to_owned();
+    RepoDid::new(&did).map_err(|_| JwtError::MalformedAudience { value: did })
 }
 
 pub fn token_audience(token: &ServiceJwt) -> Result<RepoDid, JwtError> {
     repo_audience(&parse(token)?)
+}
+
+pub fn token_method(token: &ServiceJwt) -> Result<Option<String>, JwtError> {
+    Ok(parse(token)?.unverified().lxm.clone())
 }
 
 fn verifying_key(key: &CryptoKey<'_>) -> Result<VerifyKey, JwtError> {
@@ -284,7 +317,7 @@ fn verifying_key(key: &CryptoKey<'_>) -> Result<VerifyKey, JwtError> {
     }
 }
 
-pub trait TokenAudience {
+pub trait TokenAudience: Sync {
     fn as_str(&self) -> &str;
     fn canonicalizes(&self, claimed: &str) -> bool;
 }
@@ -305,70 +338,72 @@ macro_rules! token_audience {
 
 token_audience!(KnotId, ServiceDid, RepoDid);
 
-pub fn check_claims(
-    parsed: &ParsedJwt,
+pub fn check_claims<'t>(
+    parsed: &'t Token,
     audience: &impl TokenAudience,
     method: &Nsid,
     now_unix: UnixSeconds,
-) -> Result<(), JwtError> {
-    let claims = parsed.claims();
-    let exp = UnixSeconds::new(claims.exp);
-    let iat = UnixSeconds::new(claims.iat);
-
-    if !audience.canonicalizes(claims.aud.audience().as_str()) {
-        return Err(JwtError::AudienceMismatch {
+) -> Result<Passed<'t>, JwtError> {
+    let addressed = |claimed: &str| {
+        DidService::<String>::new_owned(claimed)
+            .is_ok_and(|aud| audience.canonicalizes(aud.audience().as_str()))
+    };
+    Checks::new(
+        Audience::Matches(&addressed),
+        MethodRule::Is(method.as_str()),
+    )
+    .check(parsed, now_unix.get())
+    .map_err(|error| match error {
+        CheckError::UnexpectedType { typ } => JwtError::UnexpectedType { typ },
+        CheckError::AudienceMismatch { actual, .. } => JwtError::AudienceMismatch {
             expected: audience.as_str().to_string(),
-            actual: claims.aud.as_str().to_string(),
-        });
-    }
-
-    if exp.saturating_add_secs(CLOCK_SKEW_SECS) < now_unix {
-        return Err(JwtError::Expired { exp, now: now_unix });
-    }
-
-    if iat.saturating_sub_secs(CLOCK_SKEW_SECS) > now_unix {
-        return Err(JwtError::IssuedInFuture { iat, now: now_unix });
-    }
-
-    if exp < iat {
-        return Err(JwtError::ExpiresBeforeIssued { exp, iat });
-    }
-
-    if exp.get().saturating_sub(iat.get()) > MAX_TOKEN_LIFETIME_SECS {
-        return Err(JwtError::LifetimeTooLong {
-            exp,
-            iat,
-            max: MAX_TOKEN_LIFETIME_SECS,
-        });
-    }
-
-    let bound = claims.lxm.as_ref().map(|lxm| lxm.as_str());
-    if bound != Some(method.as_str()) {
-        return Err(JwtError::MethodMismatch {
+            actual,
+        },
+        CheckError::Expired { exp, now } => JwtError::Expired {
+            exp: UnixSeconds::new(exp),
+            now: UnixSeconds::new(now),
+        },
+        CheckError::IssuedInFuture { iat, now } => JwtError::IssuedInFuture {
+            iat: UnixSeconds::new(iat),
+            now: UnixSeconds::new(now),
+        },
+        CheckError::ExpiresBeforeIssued { exp, iat } => JwtError::ExpiresBeforeIssued {
+            exp: UnixSeconds::new(exp),
+            iat: UnixSeconds::new(iat),
+        },
+        CheckError::LifetimeTooLong { exp, iat, max } => JwtError::LifetimeTooLong {
+            exp: UnixSeconds::new(exp),
+            iat: UnixSeconds::new(iat),
+            max: i64::try_from(max).unwrap_or(i64::MAX),
+        },
+        CheckError::MethodMismatch { actual, .. } => JwtError::MethodMismatch {
             expected: method.as_str().to_string(),
-            actual: bound.map(str::to_string),
-        });
-    }
-
-    Ok(())
+            actual,
+        },
+        CheckError::ServiceMismatch { actual, .. } => JwtError::AudienceMismatch {
+            expected: audience.as_str().to_string(),
+            actual,
+        },
+        CheckError::MissingJti => JwtError::MissingNonce,
+        CheckError::Bound { .. } => JwtError::Parse(Malformed::Claim("bound")),
+    })
 }
 
-pub(crate) fn nonce(parsed: &ParsedJwt) -> Result<JwtNonce, JwtError> {
-    let jti: &str = parsed
-        .claims()
+pub(crate) fn nonce(parsed: &Token) -> Result<JwtNonce, JwtError> {
+    let jti = parsed
+        .unverified()
         .jti
-        .as_ref()
-        .map(|jti| jti.as_ref())
+        .as_deref()
         .ok_or(JwtError::MissingNonce)?;
     JwtNonce::new(jti)
 }
 
-pub fn verify_signature(parsed: &ParsedJwt, issuer_key: &CryptoKey<'_>) -> Result<(), JwtError> {
+pub fn verify_signature(parsed: &Token, issuer_key: &CryptoKey<'_>) -> Result<(), JwtError> {
     let key = verifying_key(issuer_key)?;
-    knot_types::service_auth::verify_signature(parsed, &key).map_err(|error| match error {
-        ServiceAuthError::InvalidSignature => JwtError::InvalidSignature,
-        other => JwtError::Parse(other),
-    })
+    parsed
+        .verify(&key)
+        .map(drop)
+        .map_err(|_| JwtError::InvalidSignature)
 }
 
 #[cfg(test)]
@@ -423,6 +458,7 @@ mod tests {
                 &member_method(),
                 UnixSeconds::new(900),
             )
+            .map(drop)
         };
 
         checked(repo.as_str()).unwrap();
@@ -458,6 +494,18 @@ mod tests {
             claims: || serde_json::json!({ "iss": SQUID, "aud": KNOT, "exp": 1_000, "iat": 940, "lxm": METHOD }),
             now: 1_030,
             expect: |r| r.is_ok(),
+        },
+        ClaimsCase {
+            name: "at the last second of the skew window",
+            claims: || serde_json::json!({ "iss": SQUID, "aud": KNOT, "exp": 1_000, "iat": 940, "lxm": METHOD }),
+            now: 1_059,
+            expect: |r| r.is_ok(),
+        },
+        ClaimsCase {
+            name: "dead the second its skew runs out",
+            claims: || serde_json::json!({ "iss": SQUID, "aud": KNOT, "exp": 1_000, "iat": 940, "lxm": METHOD }),
+            now: 1_060,
+            expect: |r| matches!(r, Err(JwtError::Expired { .. })),
         },
         ClaimsCase {
             name: "addressed to another knot",
@@ -535,7 +583,8 @@ mod tests {
                 &knot_did(KNOT),
                 &member_method(),
                 UnixSeconds::new(case.now),
-            );
+            )
+            .map(drop);
             assert!(
                 (case.expect)(&result),
                 "case {:?} got {result:?}",
@@ -573,7 +622,7 @@ mod tests {
         let knot_issuer = knot_did(KNOT);
         let audience = ServiceDid::new("did:web:pds.oyster.cafe").unwrap();
         let bound = Nsid::new_owned("com.atproto.repo.putRecord").unwrap();
-        let token = super::mint(
+        let token = super::mint_knot_token(
             &key,
             &knot_issuer,
             &audience,
@@ -583,10 +632,10 @@ mod tests {
         );
         let parsed = parse(&token).unwrap();
 
-        assert_eq!(parsed.claims().iat, 1_000);
-        assert_eq!(parsed.claims().exp, 1_000 + SERVICE_TOKEN_LIFETIME_SECS);
+        assert_eq!(parsed.unverified().iat, 1_000);
+        assert_eq!(parsed.unverified().exp, 1_000 + SERVICE_TOKEN_LIFETIME_SECS);
         assert_eq!(
-            parsed.claims().aud.as_str(),
+            parsed.unverified().aud.as_str(),
             audience.as_str(),
             "the reference PDS compares its configured DID byte for byte, so a fragment would 401"
         );
@@ -634,10 +683,10 @@ mod tests {
             RepoTokenExpiry::mint(999, now),
             Err(MintExpiryError::NotAfterMint)
         ));
-        assert!(matches!(
-            RepoTokenExpiry::mint(1_061, now),
-            Err(MintExpiryError::TooLong { lifespan: 61 })
-        ));
+        assert_eq!(
+            RepoTokenExpiry::mint(1_061, now).unwrap().get(),
+            UnixSeconds::new(1_060)
+        );
     }
 
     #[test]

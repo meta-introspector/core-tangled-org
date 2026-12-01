@@ -13,10 +13,12 @@ mod common;
 use common::must;
 
 fn serve_dids() -> std::sync::Arc<dyn RepoResolver> {
-    std::sync::Arc::new(|target: &RepoTarget| match target {
-        RepoTarget::Did(did) => RepoLookup::Hosted(did.clone()),
-        RepoTarget::OwnerPath(_, _) => RepoLookup::Unhosted,
-    })
+    std::sync::Arc::new(
+        |target: &RepoTarget, _viewer: &knot_acl::Viewer| match target {
+            RepoTarget::Did(did) => RepoLookup::Hosted(knot_acl::ReadGrant::internal(did.clone())),
+            RepoTarget::OwnerPath(_, _) => RepoLookup::Unhosted,
+        },
+    )
 }
 
 const BLOB_BYTES: usize = 16 * 1024 * 1024;
@@ -97,7 +99,7 @@ async fn serve_large_repo() -> Soak {
     let tip = must(&work, &["rev-parse", "HEAD"]);
 
     let addr = spawn(knot_pack::router(
-        layout,
+        knot_acl::Repos::new(layout),
         serve_dids(),
         std::sync::Arc::new(knot_runtime::SystemClock),
     ))
@@ -129,7 +131,7 @@ async fn serve_wide_history() -> Soak {
 
     let scratch = tempfile::tempdir().unwrap();
     let addr = spawn(knot_pack::router(
-        layout,
+        knot_acl::Repos::new(layout),
         serve_dids(),
         std::sync::Arc::new(knot_runtime::SystemClock),
     ))

@@ -90,6 +90,9 @@ func BuildCloneStep(twf workflow.WorkflowSpec, tr workflow.TriggerMetadata, dev 
 		commands: []string{
 			fmt.Sprintf("git init --object-format=%s", objectFormat),
 			fmt.Sprintf("git remote add origin %s", repoURL),
+			// scoped to the repo url, submodules on other hosts never see the token
+			// GIT_TRACE_REDACT stops it from reaching traces if the workflow turns tracing on
+			fmt.Sprintf(`if [ -n "${%[1]s:-}" ]; then export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.%[2]s.extraHeader GIT_CONFIG_VALUE_0="Authorization: Bearer $%[1]s" GIT_TRACE_REDACT=1; fi`, CloneTokenEnvVar, repoURL),
 			fmt.Sprintf("%s %s", fetchCmd, strings.Join(fetchArgs, " ")),
 			"git checkout FETCH_HEAD",
 		},

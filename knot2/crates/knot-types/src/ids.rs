@@ -603,6 +603,30 @@ impl From<AccountDid> for OwnerDid {
     }
 }
 
+impl ServiceDid {
+    pub fn is(&self, account: &AccountDid) -> bool {
+        self.as_str() == account.as_str()
+    }
+}
+
+impl From<AccountDid> for ServiceDid {
+    fn from(account: AccountDid) -> Self {
+        ServiceDid(account.0)
+    }
+}
+
+impl From<&AccountDid> for ServiceDid {
+    fn from(account: &AccountDid) -> Self {
+        ServiceDid(account.0.clone())
+    }
+}
+
+impl From<&ServiceDid> for AccountDid {
+    fn from(service: &ServiceDid) -> Self {
+        AccountDid(service.0.clone())
+    }
+}
+
 impl From<RepoDid> for AccountDid {
     fn from(repo: RepoDid) -> Self {
         AccountDid(repo.0)
@@ -826,6 +850,10 @@ impl UnixSeconds {
 
     pub const fn saturating_sub_secs(self, secs: i64) -> Self {
         Self(self.0.saturating_sub(secs))
+    }
+
+    pub fn micros(self) -> UnixMicros {
+        UnixMicros((self.0.max(0) as u64).saturating_mul(1_000_000))
     }
 }
 

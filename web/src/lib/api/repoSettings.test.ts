@@ -55,16 +55,25 @@ const createRecord = vi.fn(async () => ({
 const deleteRecord = vi.fn(async () => undefined);
 vi.mock("./write", () => ({ createRecord, deleteRecord, readRecord }));
 
+const readPocketRecord = vi.fn(async (_ctx: unknown, _collection: unknown, _rkey: string) => null);
+const putPocketRecord = vi.fn(async (..._args: unknown[]) => undefined);
+const deletePocketRecord = vi.fn(async (..._args: unknown[]) => undefined);
+vi.mock("./pocket", () => ({ readPocketRecord, putPocketRecord, deletePocketRecord }));
+
 const awaitIndexedRecord = vi.fn(async () => undefined);
 const awaitDeletedRecord = vi.fn(async () => true);
 vi.mock("./awaitRecord", () => ({ awaitIndexedRecord, awaitDeletedRecord }));
 const pingIndexNow = vi.fn();
 vi.mock("#lib/api/indexnow.ts", () => ({ pingIndexNow }));
 
+const publicRepoLookup = vi.fn(async (_url: URL): Promise<Response> =>
+	Response.json({ error: "NotFound" }, { status: 404 })
+);
 const call = vi.fn(async (_schema: unknown, _options: unknown) => ({ ok: true, data: undefined }));
 vi.mock("./client", async (importOriginal) => ({
 	...(await importOriginal<typeof import("./client")>()),
-	createBobbinClient: () => ({ xrpc: { call } }) as unknown as BobbinContext
+	createBobbinClient: ({ serviceUrl }: { serviceUrl: string }) =>
+		({ serviceUrl, xrpc: { call }, fetch: publicRepoLookup }) as unknown as BobbinContext
 }));
 vi.mock("./_request", async (importOriginal) => ({
 	...(await importOriginal<typeof import("./_request")>()),
@@ -75,9 +84,12 @@ const api = await import("./repoSettings");
 
 const agent = { sub: "did:plc:owner" } as unknown as OAuthUserAgent;
 const bobbin = "https://bobbin.test";
-const repo = { uri: manifestUri, knot: "knot.test", rkey: "core" };
+const repo = { uri: manifestUri, knot: "knot.test", private: false, rkey: "core" };
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+	vi.clearAllMocks();
+	readPocketRecord.mockReset().mockResolvedValue(null);
+});
 
 describe("editedManifest", () => {
 	it("keeps untouched fields and drops the ones an edit clears", () => {
@@ -103,12 +115,26 @@ describe("editedManifest", () => {
 });
 
 describe("editManifest", () => {
+	it("does not save a spindle whose DID has no web address", async () => {
+		await expect(
+			api.editManifest(
+				agent,
+				bobbin,
+				{ ...repo, private: true },
+				{
+					spindle: "did:plc:spindle"
+				}
+			)
+		).rejects.toThrow("Enter a spindle hostname or its did:web identifier.");
+		expect(updateCob).not.toHaveBeenCalled();
+	});
+
 	it("edits the manifest on the knot and waits for the appview", async () => {
 		await api.editManifest(agent, bobbin, repo, { description: "a new forge" });
 
 		expect(updateCob).toHaveBeenCalledWith(
 			agent,
-			"knot.test",
+			{ knot: "knot.test", private: false },
 			manifestUri,
 			expect.any(Function)
 		);
@@ -199,8 +225,17 @@ describe("renameRepo", () => {
 		);
 	});
 
+	it("keeps the new declaration when the knot took the rename but the appview is slow", async () => {
+		awaitIndexedRecord.mockRejectedValueOnce(new Error("The appview has not caught up yet."));
+
+		await expect(api.renameRepo(agent, bobbin, repo, "Forge")).rejects.toThrow(/caught up/);
+
+		expect(updateCob).toHaveBeenCalledTimes(1);
+		expect(deleteRecord).not.toHaveBeenCalled();
+	});
+
 	it("refuses a name the account already has without writing anything", async () => {
-		readRecord.mockImplementation(async () => declaration);
+		publicRepoLookup.mockResolvedValueOnce(Response.json({ uri: manifestUri }));
 
 		await expect(api.renameRepo(agent, bobbin, repo, "Taken")).rejects.toThrow(
 			/already exists/
@@ -208,9 +243,127 @@ describe("renameRepo", () => {
 
 		expect(createRecord).not.toHaveBeenCalled();
 		expect(updateCob).not.toHaveBeenCalled();
-		readRecord.mockImplementation(async (_a, _c, rkey: string) =>
-			rkey === "core" ? declaration : null
+	});
+});
+
+describe("renameRepo of a private repo", () => {
+	const secret = { ...repo, private: true };
+	const pocketDeclaration = declaration.value;
+
+	it("moves the declaration inside pocket, around the manifest edit", async () => {
+		const order: string[] = [];
+		readPocketRecord.mockImplementation(async (_ctx, _collection, rkey) =>
+			rkey === "core" ? (pocketDeclaration as never) : null
 		);
+		putPocketRecord.mockImplementationOnce(async () => {
+			order.push("new declaration");
+		});
+		updateCob.mockImplementationOnce(async (_a, _k, _u, mutate) => {
+			order.push("manifest");
+			return { ...written, value: mutate(manifest) };
+		});
+		deletePocketRecord.mockImplementationOnce(async () => {
+			order.push("old declaration");
+		});
+
+		await api.renameRepo(agent, bobbin, secret, "Forge");
+
+		expect(readRecord).not.toHaveBeenCalled();
+		expect(order).toEqual(["new declaration", "manifest", "old declaration"]);
+		expect(putPocketRecord).toHaveBeenCalledWith(
+			expect.anything(),
+			"org.tangled.repo.declaration",
+			"forge",
+			pocketDeclaration
+		);
+		expect(deletePocketRecord).toHaveBeenCalledWith(
+			expect.anything(),
+			"org.tangled.repo.declaration",
+			"core"
+		);
+		expect(createRecord).not.toHaveBeenCalled();
+		expect(deleteRecord).not.toHaveBeenCalled();
+		expect(awaitIndexedRecord).toHaveBeenCalledTimes(1);
+	});
+
+	it("takes the new declaration back out of pocket when the knot refuses the rename", async () => {
+		readPocketRecord.mockImplementation(async (_ctx, _collection, rkey) =>
+			rkey === "core" ? (pocketDeclaration as never) : null
+		);
+		updateCob.mockRejectedValueOnce(new Error("refused"));
+
+		await expect(api.renameRepo(agent, bobbin, secret, "Forge")).rejects.toThrow("refused");
+
+		expect(deletePocketRecord).toHaveBeenCalledTimes(1);
+		expect(deletePocketRecord).toHaveBeenCalledWith(
+			expect.anything(),
+			"org.tangled.repo.declaration",
+			"forge"
+		);
+	});
+
+	it("keeps the new declaration in pocket when the knot took the rename but the appview is slow", async () => {
+		readPocketRecord.mockImplementation(async (_ctx, _collection, rkey) =>
+			rkey === "core" ? (pocketDeclaration as never) : null
+		);
+		awaitIndexedRecord.mockRejectedValueOnce(new Error("The appview has not caught up yet."));
+
+		await expect(api.renameRepo(agent, bobbin, secret, "Forge")).rejects.toThrow(/caught up/);
+
+		expect(updateCob).toHaveBeenCalledTimes(1);
+		expect(deletePocketRecord).not.toHaveBeenCalled();
+	});
+
+	it("says so when pocket has no declaration to move", async () => {
+		await expect(api.renameRepo(agent, bobbin, secret, "Forge")).rejects.toThrow(
+			"no declaration"
+		);
+
+		expect(putPocketRecord).not.toHaveBeenCalled();
+	});
+
+	it("refuses a public repo's name without asking the pds", async () => {
+		publicRepoLookup.mockResolvedValueOnce(Response.json({ uri: manifestUri }));
+
+		await expect(api.renameRepo(agent, bobbin, secret, "Taken")).rejects.toThrow(
+			/already exists/
+		);
+
+		const [[url]] = publicRepoLookup.mock.calls;
+		expect(url.searchParams.get("owner")).toBe(agent.sub);
+		expect(url.searchParams.get("name")).toBe("taken");
+		expect(readRecord).not.toHaveBeenCalled();
+		expect(putPocketRecord).not.toHaveBeenCalled();
+		expect(updateCob).not.toHaveBeenCalled();
+	});
+
+	it("refuses a name pocket already holds, public or private", async () => {
+		readPocketRecord.mockImplementation(async () => pocketDeclaration as never);
+
+		for (const home of [repo, secret])
+			await expect(api.renameRepo(agent, bobbin, home, "Taken")).rejects.toThrow(
+				/already exists/
+			);
+
+		expect(putPocketRecord).not.toHaveBeenCalled();
+		expect(createRecord).not.toHaveBeenCalled();
+		expect(updateCob).not.toHaveBeenCalled();
+	});
+
+	it("won't rename a private repo while pocket can't say whether the name is free", async () => {
+		readPocketRecord.mockRejectedValue(new Error("pocket down"));
+
+		await expect(api.renameRepo(agent, bobbin, secret, "Forge")).rejects.toThrow("pocket down");
+
+		expect(updateCob).not.toHaveBeenCalled();
+	});
+
+	it("lets a public rename go ahead while pocket is down", async () => {
+		readPocketRecord.mockRejectedValue(new Error("pocket down"));
+
+		await api.renameRepo(agent, bobbin, repo, "Forge");
+
+		expect(createRecord).toHaveBeenCalled();
 	});
 });
 
@@ -312,5 +465,78 @@ describe("deleteRepo", () => {
 		awaitDeletedRecord.mockResolvedValueOnce(false);
 
 		await expect(api.deleteRepo(agent, bobbin, location)).rejects.toThrow(/appview/);
+	});
+
+	it("keeps a pocket declaration for a different repo", async () => {
+		readPocketRecord.mockResolvedValue({
+			...declaration.value,
+			repo: "did:plc:other"
+		} as never);
+		await api.deleteRepo(agent, bobbin, location);
+
+		expect(deletePocketRecord).not.toHaveBeenCalled();
+	});
+
+	it("frees the name a repo its knot published still holds in pocket", async () => {
+		readPocketRecord.mockResolvedValue(declaration.value as never);
+		deleteRecord.mockRejectedValueOnce(
+			new ClientResponseError({
+				status: 400,
+				data: { error: "RecordNotFound", message: "could not locate record" }
+			})
+		);
+
+		await api.deleteRepo(agent, bobbin, { ...location, private: false });
+
+		expect(deletePocketRecord).toHaveBeenCalledWith(
+			expect.anything(),
+			"org.tangled.repo.declaration",
+			"core"
+		);
+	});
+
+	describe("a private repo", () => {
+		const secret = { ...location, private: true };
+
+		beforeEach(() => {
+			readPocketRecord.mockResolvedValue(declaration.value as never);
+		});
+
+		it("goes from the knot first and then from pocket, touching neither the pds nor search engines", async () => {
+			const order: string[] = [];
+			call.mockImplementationOnce(async () => {
+				order.push("knot");
+				return { ok: true, data: undefined };
+			});
+			deletePocketRecord.mockImplementationOnce(async () => {
+				order.push("declaration");
+			});
+
+			await api.deleteRepo(agent, bobbin, secret);
+
+			expect(order).toEqual(["knot", "declaration"]);
+			expect(deletePocketRecord).toHaveBeenCalledWith(
+				expect.anything(),
+				"org.tangled.repo.declaration",
+				"core"
+			);
+			expect(deleteRecord).not.toHaveBeenCalled();
+			expect(awaitDeletedRecord).not.toHaveBeenCalled();
+			expect(pingIndexNow).not.toHaveBeenCalled();
+		});
+
+		it("keeps the declaration while the knot still has the repo", async () => {
+			call.mockRejectedValueOnce(new Error("only the owner may delete it"));
+
+			await expect(api.deleteRepo(agent, bobbin, secret)).rejects.toThrow(/did not delete/);
+
+			expect(deletePocketRecord).not.toHaveBeenCalled();
+		});
+
+		it("says when the name is still held in pocket after the repo is gone", async () => {
+			deletePocketRecord.mockRejectedValueOnce(new Error("pocket down"));
+
+			await expect(api.deleteRepo(agent, bobbin, secret)).rejects.toThrow(/pocket down/);
+		});
 	});
 });

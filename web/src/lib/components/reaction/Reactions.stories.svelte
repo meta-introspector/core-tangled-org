@@ -1,4 +1,5 @@
 <script module lang="ts">
+	import { PDS } from "#lib/api/cob.ts";
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, screen, userEvent, waitFor } from "storybook/test";
 	import {
@@ -16,7 +17,8 @@
 	import ReactorList from "#lib/components/reaction/ReactorList.svelte";
 	import {
 		ORDERED_REACTION_KINDS,
-		type ReactionGroup
+		type ReactionGroup,
+		type Reactor
 	} from "#lib/components/reaction/reactions.ts";
 	import Modal from "#lib/components/ui/Modal.svelte";
 
@@ -58,14 +60,14 @@
 		"jo.tngl.sh",
 		"handle.invalid",
 		"nguyễn-thị-minh-khai.example.vn"
-	];
+	] as const;
 
-	const worstCase: ReactionGroup[] = ORDERED_REACTION_KINDS.map((kind, k) => {
-		const others = Array.from({ length: k === 0 ? 92 - 7 : 1 }, (_, i) => ({
+	const worstCase: ReactionGroup[] = ORDERED_REACTION_KINDS.map((kind, k): ReactionGroup => {
+		const others = Array.from({ length: k === 0 ? 92 - 7 : 1 }, (_, i): Reactor => ({
 			did: `did:plc:${kind.codePointAt(0)}x${i}`,
 			handle: longHandles[(i + k) % longHandles.length]
 		}));
-		const users = [{ did: "did:plc:alice", handle: "alice.tngl.sh" }, ...others];
+		const users: Reactor[] = [{ did: "did:plc:alice", handle: "alice.tngl.sh" }, ...others];
 		return {
 			kind,
 			count: users.length,
@@ -159,28 +161,28 @@
 </script>
 
 <Story name="Signed out" parameters={{ auth: false }} asChild>
-	<Reactions {reactions} {subjectUri} />
+	<Reactions target={PDS} {reactions} {subjectUri} />
 </Story>
 
 <Story name="Signed in" parameters={{ auth: true }} asChild>
-	<Reactions {reactions} {subjectUri} />
+	<Reactions target={PDS} {reactions} {subjectUri} />
 </Story>
 
 <Story name="Summary" parameters={{ auth: true }} asChild>
-	<Reactions reactions={withMine} {subjectUri} summarize="always" />
+	<Reactions target={PDS} reactions={withMine} {subjectUri} summarize="always" />
 </Story>
 
 <Story name="Summary with one reaction" parameters={{ auth: true }} asChild>
-	<Reactions reactions={oneReaction} {subjectUri} summarize="always" />
+	<Reactions target={PDS} reactions={oneReaction} {subjectUri} summarize="always" />
 </Story>
 
 <Story name="Summary with every kind and long handles" parameters={{ auth: true }} asChild>
-	<Reactions reactions={worstCase} {subjectUri} summarize="always" />
+	<Reactions target={PDS} reactions={worstCase} {subjectUri} summarize="always" />
 </Story>
 
 <Story name="Summary right to left" parameters={{ auth: true }} asChild>
 	<div dir="rtl">
-		<Reactions reactions={withMine} {subjectUri} summarize="always" />
+		<Reactions target={PDS} reactions={withMine} {subjectUri} summarize="always" />
 	</div>
 </Story>
 
@@ -196,7 +198,7 @@
 	play={pickerCloses}
 	asChild
 >
-	<Reactions {reactions} {subjectUri} {subjectCid} />
+	<Reactions target={PDS} {reactions} {subjectUri} {subjectCid} />
 </Story>
 
 <Story
@@ -205,7 +207,7 @@
 	play={pickerReacts}
 	asChild
 >
-	<Reactions {reactions} {subjectUri} {subjectCid} />
+	<Reactions target={PDS} {reactions} {subjectUri} {subjectCid} />
 </Story>
 
 <Story
@@ -215,7 +217,7 @@
 	play={pickerFails}
 	asChild
 >
-	<Reactions {reactions} {subjectUri} {subjectCid} />
+	<Reactions target={PDS} {reactions} {subjectUri} {subjectCid} />
 </Story>
 
 <Story
@@ -224,7 +226,7 @@
 	play={chipReacts}
 	asChild
 >
-	<Reactions {reactions} {subjectUri} {subjectCid} />
+	<Reactions target={PDS} {reactions} {subjectUri} {subjectCid} />
 </Story>
 
 <Story
@@ -233,7 +235,7 @@
 	play={chipUnreacts}
 	asChild
 >
-	<Reactions reactions={withMine} {subjectUri} {subjectCid} />
+	<Reactions target={PDS} reactions={withMine} {subjectUri} {subjectCid} />
 </Story>
 
 <Story
@@ -242,7 +244,7 @@
 	play={chipTogglesTwice}
 	asChild
 >
-	<Reactions {reactions} {subjectUri} {subjectCid} />
+	<Reactions target={PDS} {reactions} {subjectUri} {subjectCid} />
 </Story>
 
 <Story
@@ -252,7 +254,7 @@
 	play={chipFails}
 	asChild
 >
-	<Reactions {reactions} {subjectUri} {subjectCid} />
+	<Reactions target={PDS} {reactions} {subjectUri} {subjectCid} />
 </Story>
 
 <!-- the parent hands back what bobbin had before the write landed -->
@@ -262,7 +264,7 @@
 	play={staleRead}
 	asChild
 >
-	<Reactions reactions={read} {subjectUri} {subjectCid} />
+	<Reactions target={PDS} reactions={read} {subjectUri} {subjectCid} />
 	<button onclick={() => (read = [...reactions])}>Re-read</button>
 </Story>
 
@@ -272,6 +274,11 @@
 	play={subjectMoves}
 	asChild
 >
-	<Reactions {reactions} subjectUri={otherSubject ? `${subjectUri}2` : subjectUri} {subjectCid} />
+	<Reactions
+		target={PDS}
+		{reactions}
+		subjectUri={otherSubject ? `${subjectUri}2` : subjectUri}
+		{subjectCid}
+	/>
 	<button onclick={() => (otherSubject = true)}>Next issue</button>
 </Story>

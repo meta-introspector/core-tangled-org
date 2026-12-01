@@ -1398,6 +1398,96 @@ func runMigrations(_ context.Context, conn *sql.Conn, logger *slog.Logger) error
 	}); err != nil {
 		return err
 	}
+	if err := orm.RunMigration(conn, logger, "declared-repos", func(tx *sql.Tx) error {
+		_, err := tx.Exec(`
+			-- private repos have no declaration on the owner's pds, the owner declares them to us
+			create table if not exists declared_repos (
+				repo_did text primary key,
+				owner    text not null
+			);
+		`)
+		return err
+	}); err != nil {
+		return err
+	}
+	if err := orm.RunMigration(conn, logger, "private-repos", func(tx *sql.Tx) error {
+		_, err := tx.Exec(`
+			-- outlives the repo's rows, so runs from before it moved away stay closed
+			create table if not exists private_repos (
+				repo_did text primary key
+			);
+		`)
+		return err
+	}); err != nil {
+		return err
+	}
+	if err := orm.RunMigration(conn, logger, "private-pipeline-runs", func(tx *sql.Tx) error {
+		if err := addColumnIfMissing(tx, "pipelines", "private_run", "integer not null default 0"); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`update pipelines set private_run = 1 where repo_did in (select repo_did from private_repos)`)
+		return err
+	}); err != nil {
+		return err
+	}
+	if err := orm.RunMigration(conn, logger, "deleted-webhooks", func(tx *sql.Tx) error {
+		if err := addColumnIfMissing(tx, "webhooks", "deleted", "integer not null default 0"); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`create index if not exists idx_webhooks_live_repo_did on webhooks(repo_did) where deleted = 0`)
+		return err
+	}); err != nil {
+		return err
+	}
+	if err := orm.RunMigration(conn, logger, "confirmed-public-enrollment", func(tx *sql.Tx) error {
+		return addColumnIfMissing(tx, "repos", "confirmed_public", "integer not null default 0")
+	}); err != nil {
+		return err
+	}
+	if err := orm.RunMigration(conn, logger, "ever-private-repos", func(tx *sql.Tx) error {
+		_, err := tx.Exec(`create table if not exists ever_private_repos (repo_did text primary key);
+            insert or ignore into ever_private_repos select repo_did from private_repos;
+            insert or ignore into ever_private_repos select distinct repo_did from pipelines where private_run = 1`)
+		return err
+	}); err != nil {
+		return err
+	}
+	if err := orm.RunMigration(conn, logger, "pipeline-source-provenance", func(tx *sql.Tx) error {
+		if err := addColumnIfMissing(tx, "pipelines", "unproven_source", "integer not null default 0"); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`update pipelines set unproven_source = 1
+            where not json_valid(payload) or (source_repo is not null and not json_valid(source_repo))
+                or exists (select 1 ` + distinctPipelineSources + `)`)
+		return err
+	}); err != nil {
+		return err
+	}
+	if err := orm.RunMigration(conn, logger, "job-claims", func(tx *sql.Tx) error {
+		if err := addColumnIfMissing(tx, "jobs", "claimed", "integer not null default 0"); err != nil {
+			return err
+		}
+		if err := addColumnIfMissing(tx, "jobs", "run_intent", "text not null default ''"); err != nil {
+			return err
+		}
+		for _, name := range []string{"auth_attempts", "auth_retry_ns", "first_auth_failure_ns"} {
+			if err := addColumnIfMissing(tx, "jobs", name, "integer not null default 0"); err != nil {
+				return err
+			}
+		}
+		_, err := tx.Exec(`
+			create index if not exists idx_jobs_unclaimed on jobs(repo_did, id) where claimed = 0 and auth_retry_ns = 0;
+			create index if not exists idx_jobs_auth_retry on jobs(auth_retry_ns) where auth_retry_ns > 0;
+		`)
+		return err
+	}); err != nil {
+		return err
+	}
+	if err := orm.RunMigration(conn, logger, "webhook-delivery-provenance", func(tx *sql.Tx) error {
+		return addColumnIfMissing(tx, "webhook_deliveries", "private_capture", "integer")
+	}); err != nil {
+		return err
+	}
 	return nil
 }
 

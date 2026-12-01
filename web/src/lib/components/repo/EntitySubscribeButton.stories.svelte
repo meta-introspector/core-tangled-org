@@ -1,6 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, screen, userEvent, waitFor } from "storybook/test";
+	import type { Public } from "#lib/api/public.ts";
 	import EntitySubscribeButton from "#lib/components/repo/EntitySubscribeButton.svelte";
 	import { holdErrorReset } from "#storybook/holdErrorReset.ts";
 	import { installFetch } from "#storybook/installFetch.ts";
@@ -107,7 +108,7 @@
 		title: "Repo/EntitySubscribeButton",
 		component: EntitySubscribeButton,
 		tags: ["autodocs"],
-		args: { entityUri: ENTITY, bobbinUrl: BOBBIN_URL },
+		args: { entity: { uri: ENTITY } as Public<{ uri: string }>, bobbinUrl: BOBBIN_URL },
 		beforeEach: installSubscriptionFetch
 	});
 </script>

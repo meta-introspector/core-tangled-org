@@ -1,6 +1,7 @@
 package db
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -214,6 +215,17 @@ func (d *DB) DuePullEvents(repoDid syntax.DID, now time.Time, limit int) ([]Pull
 		out = append(out, ev)
 	}
 	return out, rows.Err()
+}
+
+func (d *DB) ReadPullEvent(ctx context.Context, id int64) (PullEvent, error) {
+	var ev PullEvent
+	var repo, event, author, sender, pipeline string
+	err := d.QueryRowContext(ctx, `select id, repo_did, ticket, event, author, sender, pull, rounds, head, source_repo,
+		source_branch, patch, pipeline_id, webhook_fired, attempts from pull_events where id = ?`, id).
+		Scan(&ev.ID, &repo, &ev.Ticket, &event, &author, &sender, &ev.Pull, &ev.Rounds, &ev.Head.Sha, &ev.Head.SourceRepo,
+			&ev.Head.SourceBranch, &ev.Head.PatchRkey, &pipeline, &ev.WebhookFired, &ev.Attempts)
+	ev.RepoDid, ev.Event, ev.Author, ev.Sender, ev.Pipeline = syntax.DID(repo), models.WebhookEvent(event), syntax.DID(author), syntax.DID(sender), models.PipelineId(pipeline)
+	return ev, err
 }
 
 func (d *DB) DuePullEventRepos(now time.Time) ([]syntax.DID, error) {

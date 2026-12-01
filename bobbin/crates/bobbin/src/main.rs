@@ -27,13 +27,14 @@ use bobbin_runtime::{
 use bobbin_search::{ActorIndex, SearchIndex, SearchReader};
 use bobbin_slingshot_client::SlingshotClient;
 use bobbin_slingshot_client::{default_http_client, http_client};
-use bobbin_space_sync::{PrivateIndex, ServiceSigner, SyncWorker};
+use bobbin_space_sync::{NotifyRegistration, PrivateIndex, ServiceSigner, SyncWorker};
 use bobbin_xrpc::{
     AppState, CodeSearch, Directory, HeavyLimiter, MaxInFlight, PerRequestAnonBytes, PocketProxy,
     ReservedFloor, router,
 };
 use clap::{Parser, Subcommand};
 use jacquard_common::deps::fluent_uri::Uri;
+use jacquard_common::types::did::Did;
 use jacquard_identity::JacquardResolver;
 use jacquard_identity::resolver::{DidStep, PlcSource, ResolverOptions};
 use tokio::signal::unix::{SignalKind, signal};
@@ -173,6 +174,47 @@ fn init_telemetry(
     Ok(export)
 }
 
+struct PrivateSyncIdentity<'a> {
+    signer: Arc<ServiceSigner>,
+    notify: Option<(&'a Did, Arc<NotifyRegistration>)>,
+}
+
+fn private_sync_identity(cfg: &BobbinConfig) -> anyhow::Result<Option<PrivateSyncIdentity<'_>>> {
+    let Some(key) = cfg.private_sync.private_key.as_deref() else {
+        return Ok(None);
+    };
+    cfg.private_sync.validate().map_err(anyhow::Error::msg)?;
+    let service_endpoint = cfg.private_sync.service_endpoint.as_ref().ok_or_else(|| {
+        anyhow!("private_sync.service_endpoint is required when private_sync.private_key is set")
+    })?;
+    let signer = Arc::new(
+        ServiceSigner::new(
+            cfg.service_auth.did.clone(),
+            key,
+            Some(service_endpoint.clone()),
+            &OsEntropy,
+        )
+        .map_err(anyhow::Error::msg)?,
+    );
+    let notify = if let (Some(_), Some(did)) = (&cfg.mirror.url, &cfg.mirror.did) {
+        let endpoint = cfg
+            .private_sync
+            .notify_endpoint
+            .as_ref()
+            .unwrap_or(service_endpoint);
+        if endpoint.scheme() != "https" {
+            anyhow::bail!(
+                "private_sync.notify_endpoint (or private_sync.service_endpoint when unset) must use https with a mirror"
+            );
+        }
+        let registration = Arc::new(NotifyRegistration::new(endpoint.clone(), &OsEntropy));
+        Some((did, registration))
+    } else {
+        None
+    };
+    Ok(Some(PrivateSyncIdentity { signer, notify }))
+}
+
 async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
     let clock: Arc<dyn Clock> = Arc::new(SystemClock::new());
 
@@ -225,7 +267,10 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
             .with_hydrant(hydrant.clone())
             .with_sink(actors.clone()),
     );
-    let directory = Arc::new(identity_directory(&cfg.slingshot.url)?);
+    let directory = Arc::new(identity_directory(
+        &cfg.slingshot.url,
+        cfg.private_sync.allow_private_hosts,
+    )?);
     let resolver = Arc::new(RepoIdResolver::with_slingshot(
         slingshot.clone(),
         clock.clone(),
@@ -274,31 +319,18 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
         }
     }
 
-    let private = Arc::new(PrivateIndex::new());
+    let private = Arc::new(PrivateIndex::with_clock(clock.clone()));
     let cancel = CancellationToken::new();
-    let signer = match cfg.private_sync.private_key.as_deref() {
-        Some(key) => {
-            cfg.private_sync.validate().map_err(anyhow::Error::msg)?;
-            let endpoint = cfg.private_sync.service_endpoint.clone().ok_or_else(|| {
-                anyhow!(
-                    "private_sync.service_endpoint is required when private_sync.private_key is set"
-                )
-            })?;
+    let mut mirror_notices = None;
+    let mut private_worker = None;
+    let signer = match private_sync_identity(&cfg)? {
+        Some(PrivateSyncIdentity { signer, notify }) => {
             if !cfg.service_auth.did.as_str().starts_with("did:web:") {
                 tracing::warn!(
                     did = cfg.service_auth.did.as_str(),
                     "service_auth.did isn't did:web so `/.well-known/did.json` isn't what knots'll be querying for indexer key"
                 );
             }
-            let signer = Arc::new(
-                ServiceSigner::new(
-                    cfg.service_auth.did.clone(),
-                    key,
-                    Some(endpoint),
-                    &OsEntropy,
-                )
-                .map_err(anyhow::Error::msg)?,
-            );
             let proxy = Arc::new(KnotProxy::new(
                 KnotProxyConfig {
                     allow_private_hosts: cfg.private_sync.allow_private_hosts,
@@ -309,7 +341,7 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
                 clock.clone(),
                 hasher.clone(),
             )?);
-            SyncWorker::new(
+            let worker = SyncWorker::new(
                 hydrant.clone(),
                 proxy,
                 Arc::clone(&signer),
@@ -318,8 +350,31 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
                 clock.clone(),
                 Duration::from_secs(cfg.private_sync.poll_secs),
                 cfg.private_sync.scheme,
-            )
-            .spawn(cancel.clone());
+            );
+            let worker = match cfg.pocket.url.as_ref() {
+                Some(url) => worker.with_pocket(
+                    ReqwestHttp::shared(default_http_client()?),
+                    url.clone(),
+                    cfg.pocket.service_did.clone(),
+                ),
+                None => {
+                    tracing::warn!(
+                        "no private repo will be readable, since pocket.url is unset and owners can't be proven"
+                    );
+                    worker
+                }
+            };
+            let worker = match (notify, mirror.as_ref()) {
+                (Some((did, registration)), Some(mirror)) => {
+                    let worker = worker
+                        .with_mirror(Arc::clone(mirror), did.clone(), registration.clone())
+                        .context("mirror notify http client")?;
+                    mirror_notices = Some((did.clone(), registration, worker.notices()));
+                    worker
+                }
+                _ => worker,
+            };
+            private_worker = Some(worker);
             Some(signer)
         }
         None => {
@@ -495,6 +550,18 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
         warming_shadow: None,
         warming_buffer: Some(warming_buffer),
         settlements: Some(settlements.clone()),
+        on_repo_claimed: mirror_notices.as_ref().map(|(_, _, notices)| {
+            let notices = notices.clone();
+            let wake: Arc<bobbin_ingest::RepoClaimedHook> =
+                Arc::new(move |repo| notices.public_claimed(repo));
+            wake
+        }),
+        on_account_deleted: {
+            let private = Arc::clone(&private);
+            let purge: Arc<bobbin_ingest::AccountDeletedHook> =
+                Arc::new(move |did| private.account_deleted(did));
+            Some(purge)
+        },
         analytics,
         ticket_authorship: Some(TicketAuthorship::new(
             ticket_authors.clone(),
@@ -563,6 +630,7 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
     .with_mirror(mirror)
     .with_proxies(trusted_proxies)
     .with_cors(cfg.server.cors_origins.clone())
+    .with_viewer_origins(cfg.server.viewer_origins.clone())
     .with_service_did(cfg.service_auth.did.clone())
     .with_settlements(settlements)
     .with_invites(invites)
@@ -573,8 +641,15 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
     .with_avatars(avatars)
     .with_stream_health(stream_health)
     .with_moderation(moderation)
-    .with_private(private)
-    .with_signer(signer);
+    .with_private(private.reader())
+    .with_signer(signer)
+    .with_viewer_ttl(Duration::from_secs(cfg.service_auth.viewer_ttl_secs));
+    let state = match mirror_notices {
+        Some((mirror, registration, notices)) => {
+            state.with_mirror_notices(mirror, registration, notices)
+        }
+        None => state,
+    };
     let app = router(state).layer(axum::middleware::from_fn(metrics::xrpc));
 
     let _debug_server = match (debug_bind, mem_probe) {
@@ -614,7 +689,7 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
     tracing::info!(binds = %bind_display, %hydrant_url, %slingshot_url, "bobbin listening");
 
     let signal_cancel = cancel.clone();
-    let mut server_handle = tokio::spawn(serve_all(binds, app, signal_cancel));
+    let mut server_handle = tokio::spawn(serve_all(binds, app, private_worker, signal_cancel));
 
     tokio::select! {
         res = &mut server_handle => {
@@ -664,6 +739,7 @@ async fn drain_with_grace<T>(
 async fn serve_all(
     binds: Vec<SocketAddr>,
     app: axum::Router,
+    private_worker: Option<SyncWorker>,
     cancel: CancellationToken,
 ) -> std::io::Result<()> {
     let listeners = futures::future::try_join_all(binds.into_iter().map(|addr| async move {
@@ -673,6 +749,8 @@ async fn serve_all(
     }))
     .await?;
 
+    // spawn after binding listeners because registering makes the mirror call back
+    let _private_sync = private_worker.map(|worker| worker.spawn(cancel.clone()));
     let trigger = cancel.clone();
     let signal_task = tokio::spawn(async move {
         wait_for_shutdown().await;
@@ -734,7 +812,8 @@ async fn wait_for_shutdown() {
     }
 }
 
-fn identity_directory(slingshot: &url::Url) -> anyhow::Result<Directory> {
+/// local setups use private addresses for did:web, so `allow_private` skips the public check
+fn identity_directory(slingshot: &url::Url, allow_private: bool) -> anyhow::Result<Directory> {
     let resolver_opts = ResolverOptions {
         // NOTE: see https://tangled.org/nonbinary.computer/jacquard/issues/39.
         did_order: vec![
@@ -744,8 +823,10 @@ fn identity_directory(slingshot: &url::Url) -> anyhow::Result<Directory> {
         ],
         ..Default::default()
     };
-    let http =
-        ReqwestHttp::new(default_http_client()?).public_only(std::slice::from_ref(slingshot))?;
+    let mut http = ReqwestHttp::new(default_http_client()?);
+    if !allow_private {
+        http = http.public_only(std::slice::from_ref(slingshot))?;
+    }
     Ok(JacquardResolver::new(http, resolver_opts)
         .with_plc_source(PlcSource::Slingshot {
             base: Uri::parse(slingshot.as_str())
@@ -758,6 +839,99 @@ fn identity_directory(slingshot: &url::Url) -> anyhow::Result<Directory> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use confique::Config as _;
+    use serde_json::json;
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    const SERVICE_ENDPOINT: &str = "https://bobbin.example/";
+    const NOTIFY_ENDPOINT: &str = "https://bobbin-eu.example/";
+    const REGISTER_NOTIFY: &str = "/xrpc/org.tangled.space.registerNotify";
+
+    async fn registered_endpoint(service_endpoint: &str, notify_config: &str) -> String {
+        let mirror = MockServer::start().await;
+        let config = format!(
+            r#"
+[service_auth]
+did = "did:web:bobbin.example"
+[mirror]
+url = "{}"
+did = "did:web:mirror.example"
+[private_sync]
+private_key = "z3vLg4BjdqqMP9QJpGLBCavGPt46ejPPQnA16DfqmE5AmAMV"
+service_endpoint = "{service_endpoint}"
+{notify_config}
+"#,
+            mirror.uri(),
+        );
+        let cfg = BobbinConfig::builder()
+            .preloaded(toml::from_str(&config).unwrap())
+            .load()
+            .unwrap();
+        let PrivateSyncIdentity { signer, notify } = private_sync_identity(&cfg).unwrap().unwrap();
+        assert_eq!(
+            signer.did_document()["service"][0]["serviceEndpoint"],
+            service_endpoint
+        );
+
+        Mock::given(method("POST"))
+            .and(path(REGISTER_NOTIFY))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"created": false})))
+            .mount(&mirror)
+            .await;
+        let url = cfg.mirror.url.as_ref().unwrap();
+        let (did, registration) = notify.unwrap();
+        let clock = Arc::new(SystemClock::new());
+        let hasher = RuntimeHasher::default();
+        let http = ReqwestHttp::shared(default_http_client().unwrap());
+        let proxy = MirrorProxy::new(url, clock.clone(), hasher.clone()).unwrap();
+        let knot =
+            KnotProxy::with_transport(http.clone(), Default::default(), clock.clone(), hasher);
+        let hydrant = HydrantClient::new(url.clone(), http).unwrap();
+        let worker = SyncWorker::new(
+            hydrant,
+            Arc::new(knot),
+            signer,
+            Arc::new(PrivateIndex::new()),
+            Arc::new(ClaimIndex::new()),
+            clock,
+            Duration::from_secs(cfg.private_sync.poll_secs),
+            cfg.private_sync.scheme,
+        )
+        .with_mirror(Arc::new(proxy), did.clone(), registration)
+        .unwrap();
+        worker.tick().await;
+        let request = mirror
+            .received_requests()
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|req| req.url.path() == REGISTER_NOTIFY)
+            .expect("registerNotify POST");
+        let body: serde_json::Value = serde_json::from_slice(&request.body).unwrap();
+        body["endpoint"].as_str().unwrap().to_owned()
+    }
+
+    #[tokio::test]
+    async fn notify_endpoint_overrides_registration_but_not_the_did_document() {
+        let notify_config = format!(r#"notify_endpoint = "{NOTIFY_ENDPOINT}""#);
+        let endpoint = registered_endpoint(SERVICE_ENDPOINT, &notify_config).await;
+        assert_eq!(endpoint, NOTIFY_ENDPOINT, "mirror registration endpoint");
+        assert_eq!(
+            registered_endpoint("http://bobbin.example/", &notify_config).await,
+            NOTIFY_ENDPOINT,
+            "https is required for the notify endpoint, not the did document"
+        );
+    }
+
+    #[tokio::test]
+    async fn notify_endpoint_defaults_to_service_endpoint() {
+        assert_eq!(
+            registered_endpoint(SERVICE_ENDPOINT, "").await,
+            SERVICE_ENDPOINT
+        );
+    }
 
     #[tokio::test(start_paused = true)]
     async fn drain_returns_immediately_when_task_already_done() {
@@ -838,16 +1012,16 @@ mod tests {
         })
     }
 
-    fn directory_for(slingshot: &str) -> Directory {
+    fn directory_for(slingshot: &str, allow_private: bool) -> Directory {
         let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
-        identity_directory(&url::Url::parse(slingshot).unwrap()).unwrap()
+        identity_directory(&url::Url::parse(slingshot).unwrap(), allow_private).unwrap()
     }
 
     // any bearer token makes bobbin resolve its issuer, and a did:web issuer picks its own host
     #[tokio::test]
     async fn the_identity_directory_never_dials_a_loopback_host() {
         let (port, dials) = counting_listener().await;
-        let directory = directory_for("http://slingshot.invalid/");
+        let directory = directory_for("http://slingshot.invalid/", false);
         for host in ["127.0.0.1", "localhost", "2130706433"] {
             let _ = fetch(
                 &directory,
@@ -861,7 +1035,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_identity_directory_refuses_private_addresses_without_dialing() {
-        let directory = directory_for("http://slingshot.invalid/");
+        let directory = directory_for("http://slingshot.invalid/", false);
         for host in [
             "10.0.0.5",
             "172.16.0.1",
@@ -895,9 +1069,19 @@ mod tests {
                 .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\n{}")
                 .await;
         });
-        let directory = directory_for(&format!("http://{addr}/"));
+        let directory = directory_for(&format!("http://{addr}/"), false);
         let url = format!("http://{addr}/xrpc/blue.microcosm.identity.resolveMiniDoc");
         let response = fetch(&directory, &url).await.unwrap();
         assert_eq!(response.status(), 200);
+    }
+
+    #[tokio::test]
+    async fn the_identity_directory_dials_a_loopback_host_when_private_hosts_are_allowed() {
+        let (port, dials) = counting_listener().await;
+        let directory = directory_for("http://slingshot.invalid/", true);
+        let url = format!("https://127.0.0.1:{port}/.well-known/did.json");
+        let _ = fetch(&directory, &url).await;
+        let dials = dials.load(std::sync::atomic::Ordering::SeqCst);
+        assert!(dials > 0, "the directory never dialed 127.0.0.1:{port}");
     }
 }

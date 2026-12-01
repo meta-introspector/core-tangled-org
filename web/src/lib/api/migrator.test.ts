@@ -44,7 +44,7 @@ describe("migrator client", () => {
 			expect(url).toBe("/_internal/github/migrator/createTask");
 			expect(init?.method).toBe("POST");
 			expect(new Headers(init?.headers).get("authorization")).toBe(
-				"Bearer mock-token-for-did:web:migrator.test-org.tangled.temp.migrator.createTask"
+				"Bearer mock-token-for-did:web:migrator.test#tangled_migrator-org.tangled.temp.migrator.createTask"
 			);
 			return new Response(
 				JSON.stringify({

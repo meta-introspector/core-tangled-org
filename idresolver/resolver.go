@@ -69,9 +69,17 @@ const documentTTL = time.Hour
 // DocumentDirectory holds did documents for documentTTL with handle verification off.
 // call LookupDID only.
 func DocumentDirectory(plcUrl string) identity.Directory {
+	return documentDirectory(plcUrl, documentTTL)
+}
+
+func AuthorityDirectory(plcUrl string) identity.Directory {
+	return documentDirectory(plcUrl, 10*time.Second)
+}
+
+func documentDirectory(plcUrl string, ttl time.Duration) identity.Directory {
 	base := BaseDirectory(plcUrl)
 	base.SkipHandleVerification = true
-	return identity.NewCacheDirectory(base, 250_000, documentTTL, time.Minute*2, documentTTL)
+	return identity.NewCacheDirectory(base, 250_000, ttl, time.Minute*2, ttl)
 }
 
 func RedisDirectory(base *identity.BaseDirectory, url string) (identity.Directory, error) {

@@ -32,6 +32,7 @@
 		ownerHandle: "bob.test",
 		repoDid: "did:plc:repo",
 		knot: "knot1.tangled.sh",
+		private: false,
 		git: { defaultBranch: "main", isEmpty: false }
 	};
 	const flaggedIssue: IssueData = {
@@ -49,11 +50,30 @@
 			{ did: "did:plc:charlie", handle: "charlie.tngl.sh" }
 		]
 	};
+	const offersNoSubscription = async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+		const canvas = within(canvasElement);
+		await canvas.findByText(issue.title);
+		await expect(canvas.queryAllByTestId("toggleSubscription")).toEqual([]);
+	};
 	const { Story } = defineMeta({ title: "Repo/Issues/IssueThreadView" });
 </script>
 
 <Story name="Skeleton fixture" asChild parameters={{ auth: true, notifications: true }}>
 	<IssueThreadView {issue} comments={sampleCommentPage} markup={sampleMarkup} {repo} />
+</Story>
+
+<Story
+	name="Private repo"
+	asChild
+	parameters={{ auth: true, notifications: true }}
+	play={offersNoSubscription}
+>
+	<IssueThreadView
+		{issue}
+		comments={sampleCommentPage}
+		markup={sampleMarkup}
+		repo={{ ...repo, private: true }}
+	/>
 </Story>
 
 <Story name="Flagged issue" asChild parameters={{ auth: true, notifications: true }}>

@@ -41,7 +41,7 @@ fn incompressible(len: usize, seed: u64) -> Vec<u8> {
 }
 
 fn seed_objects(world: &World, repo: &RepoDid) -> Vec<LfsOid> {
-    let store = &world.state.lfs.handle.store;
+    let store = &world.lfs;
     (0..OBJECTS)
         .map(|index| {
             let body = incompressible(OBJECT_BYTES, 0x5eed_0000 + index as u64);

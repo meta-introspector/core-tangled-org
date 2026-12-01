@@ -5,32 +5,31 @@
 )]
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use bobbin_runtime::Clock;
 
 use crate::admission::BackfillAdmission;
+use crate::runner::{Outcome, Queue, Runner};
+use gix_hash::ObjectId;
 use jacquard_common::types::did::Did;
-use knotmirror_db::{Db, DbError};
+use knotmirror_db::{Db, DbError, RepoRow};
 use knotmirror_git::layout::Layout;
-use knotmirror_types::{KnotPolicy, backoff_us, now_us};
+use knotmirror_types::{KnotPolicy, now_us};
 use metrics::{gauge, histogram};
-use thiserror::Error;
-use tokio::sync::{Notify, Semaphore};
+use tokio::sync::{Notify, OwnedSemaphorePermit};
 use tokio_util::sync::CancellationToken;
-use tracing::{Instrument as _, error, info, warn};
+use tracing::{info, warn};
 
 mod admission;
+mod private;
+mod runner;
 mod task;
+
+pub use private::{NotifyUpstream, PrivateRuntime, PrivateWorker};
 
 /// The identity resolver, same concrete type the XRPC side uses.
 pub type Directory = jacquard_identity::JacquardResolver<bobbin_runtime::ReqwestHttp>;
-
-#[derive(Debug, Error)]
-pub enum SyncError {
-    #[error("database: {0}")]
-    Db(#[from] DbError),
-}
 
 /// Rows pulled per queue scan. Not a config knob: it only bounds one pass's memory, and the
 /// semaphore is what actually limits work in flight.
@@ -49,6 +48,7 @@ pub const DEFAULT_CONCURRENCY: usize = 8;
 pub const DEFAULT_PER_KNOT_CONCURRENCY: usize = 4;
 pub const DEFAULT_POLL_INTERVAL: Duration = Duration::from_secs(5);
 
+#[derive(Clone)]
 pub struct SyncConfig {
     pub concurrency: usize,
     pub per_knot_concurrency: usize,
@@ -81,169 +81,169 @@ pub struct SyncRuntime {
 // NOTE: see hydrant/src/backfill/worker.rs as reference
 
 pub struct BackfillWorker {
-    rt: SyncRuntime,
+    runner: Runner<PublicQueue>,
+    cancel: CancellationToken,
+    clock: Arc<dyn Clock>,
     poll_interval: Duration,
-    semaphore: Arc<Semaphore>,
-    admission: BackfillAdmission,
-    in_flight: Arc<scc::HashSet<Did>>,
-    /// Woken by a finishing task so a pass that hit the concurrency limit picks up the next repo
-    /// immediately instead of waiting out `poll_interval`.
-    drained: Arc<Notify>,
+    queued: Arc<Notify>,
+}
+
+struct PublicQueue {
+    db: Db,
+    http: reqwest::Client,
+    directory: Arc<Directory>,
+    layout: Layout,
+    knot_policy: KnotPolicy,
+    index_notify: Arc<Notify>,
 }
 
 impl BackfillWorker {
     pub fn new(rt: SyncRuntime, config: SyncConfig) -> Self {
+        let queue = PublicQueue {
+            db: rt.db,
+            http: rt.http,
+            directory: rt.directory,
+            layout: rt.layout,
+            knot_policy: rt.knot_policy,
+            index_notify: rt.index_notify,
+        };
         Self {
-            rt,
+            runner: Runner::new(
+                Arc::new(queue),
+                rt.clock.clone(),
+                config.concurrency,
+                config.per_knot_concurrency,
+            ),
+            cancel: rt.cancel,
+            clock: rt.clock,
             poll_interval: config.poll_interval,
-            semaphore: Arc::new(Semaphore::new(config.concurrency)),
-            admission: BackfillAdmission::new(config.concurrency, config.per_knot_concurrency),
-            in_flight: Arc::new(scc::HashSet::new()),
-            drained: Arc::new(Notify::new()),
+            queued: rt.notify,
         }
     }
 }
 
-struct InFlightGuard {
-    did: Did,
-    set: Arc<scc::HashSet<Did>>,
-}
+impl Queue for PublicQueue {
+    type Row = RepoRow;
+    type Landed = Option<ObjectId>;
+    type Error = task::BackfillError;
 
-impl Drop for InFlightGuard {
-    fn drop(&mut self) {
-        let _ = self.set.remove_sync(&self.did);
-        gauge!("gitmirror_sync_in_flight").decrement(1);
+    fn did(row: &RepoRow) -> &Did {
+        &row.did
+    }
+
+    fn retry_count(row: &RepoRow) -> i32 {
+        row.retry_count
+    }
+
+    async fn due(&self, now_us: i64, limit: i64) -> Result<Vec<RepoRow>, DbError> {
+        self.db.pending_repos(now_us, limit).await
+    }
+
+    async fn sync(
+        &self,
+        row: &RepoRow,
+        admission: &BackfillAdmission,
+        permit: OwnedSemaphorePermit,
+    ) -> Result<Outcome<Option<ObjectId>>, task::BackfillError> {
+        let disposition = task::did_task(
+            &self.http,
+            &self.directory,
+            &self.layout,
+            self.knot_policy,
+            row,
+            admission,
+            permit,
+        )
+        .await?;
+        Ok(match disposition {
+            task::TaskDisposition::Finished {
+                default_branch_commit,
+            } => Outcome::Landed(default_branch_commit),
+            task::TaskDisposition::Deferred => Outcome::Deferred,
+        })
+    }
+
+    async fn landed(&self, row: &RepoRow, commit: &Option<ObjectId>) -> Result<(), DbError> {
+        let commit = commit.map(|oid| oid.to_string());
+        self.db.mark_synced(row, commit.as_deref()).await?;
+        self.index_notify.notify_one();
+        Ok(())
+    }
+
+    async fn deferred(&self, row: &RepoRow, retry_after_us: i64) -> Result<(), DbError> {
+        self.db.mark_deferred(row, retry_after_us).await
+    }
+
+    async fn failed(&self, row: &RepoRow, error: &str, retry_after_us: i64) -> Result<(), DbError> {
+        self.db.mark_sync_failed(row, error, retry_after_us).await
+    }
+
+    fn span(&self, row: &RepoRow) -> tracing::Span {
+        tracing::info_span!(
+            "backfill",
+            did = %row.did,
+            tangled.visibility = "public",
+            knot = tracing::field::Empty
+        )
+    }
+
+    fn entered(&self) {
+        gauge!("gitmirror_sync_in_flight", "tangled.visibility" => "public").increment(1);
+    }
+
+    fn left(&self) {
+        gauge!("gitmirror_sync_in_flight", "tangled.visibility" => "public").decrement(1);
+    }
+
+    fn finished(
+        &self,
+        row: &RepoRow,
+        result: Result<&Outcome<Option<ObjectId>>, &task::BackfillError>,
+        elapsed: Duration,
+    ) {
+        let duration = elapsed.as_secs_f64();
+        let outcome = match result {
+            Ok(Outcome::Landed(_)) => "finished",
+            Ok(Outcome::Deferred) => "deferred",
+            Ok(Outcome::Dropped) => "dropped",
+            Err(_) => "failed",
+        };
+        histogram!(
+            "gitmirror_sync_task_duration_seconds",
+            "outcome" => outcome,
+            "tangled.visibility" => "public"
+        )
+        .record(duration);
+        info!(
+            outcome,
+            duration_ms = duration * 1e3,
+            retry_count = row.retry_count,
+            error = result.err().map(tracing::field::display),
+            "sync finished"
+        );
     }
 }
 
 impl BackfillWorker {
-    pub async fn run(self) -> Result<(), SyncError> {
+    pub async fn run(self) {
         info!("backfill worker started");
 
         loop {
-            if self.rt.cancel.is_cancelled() {
+            if self.cancel.is_cancelled() {
                 break;
             }
 
-            let mut spawned = 0;
-            for row in self
-                .rt
-                .db
-                .pending_repos(now_us(&*self.rt.clock), BATCH_SIZE)
-                .await?
-            {
-                if self.in_flight.contains_sync(&row.did) {
-                    continue;
-                }
-
-                let permit = match self.semaphore.clone().try_acquire_owned() {
-                    Ok(p) => p,
-                    Err(_) => break,
-                };
-
-                // only mark as in flight if we can acquire a permit
-                if self.in_flight.insert_sync(row.did.clone()).is_err() {
-                    // a task is already running, weh
-                    // so we don't need this one anymore...
-                    break;
-                }
-
-                gauge!("gitmirror_sync_in_flight").increment(1);
-                let guard = InFlightGuard {
-                    did: row.did.clone(),
-                    set: self.in_flight.clone(),
-                };
-
-                let db = self.rt.db.clone();
-                let clock = self.rt.clock.clone();
-                let http = self.rt.http.clone();
-                let directory = self.rt.directory.clone();
-                let layout = self.rt.layout.clone();
-                let knot_policy = self.rt.knot_policy;
-                let admission = self.admission.clone();
-                let drained = self.drained.clone();
-                let index_notify = self.rt.index_notify.clone();
-
-                let span = tracing::info_span!(
-                    "backfill",
-                    did = %row.did,
-                    knot = tracing::field::Empty
-                );
-                tokio::spawn(
-                    async move {
-                        let _guard = guard;
-                        let started = Instant::now();
-                        let res = task::did_task(
-                            &http,
-                            &directory,
-                            &layout,
-                            knot_policy,
-                            &row,
-                            &admission,
-                            permit,
-                        )
-                        .await;
-
-                        let duration = started.elapsed().as_secs_f64();
-                        let outcome = match &res {
-                            Ok(task::TaskDisposition::Finished { .. }) => "finished",
-                            Ok(task::TaskDisposition::Deferred) => "deferred",
-                            Err(_) => "failed",
-                        };
-                        histogram!("gitmirror_sync_task_duration_seconds", "outcome" => outcome)
-                            .record(duration);
-                        info!(
-                            outcome,
-                            duration_ms = duration * 1e3,
-                            retry_count = row.retry_count,
-                            error = res.as_ref().err().map(tracing::field::display),
-                            "sync finished"
-                        );
-
-                        let write = match &res {
-                            Ok(task::TaskDisposition::Finished {
-                                default_branch_commit,
-                            }) => {
-                                let commit = default_branch_commit.map(|oid| oid.to_string());
-                                let res = db.mark_synced(&row, commit.as_deref()).await;
-                                if res.is_ok() {
-                                    index_notify.notify_one();
-                                }
-                                res
-                            }
-                            Ok(task::TaskDisposition::Deferred) => {
-                                db.mark_deferred(&row, now_us(&*clock) + DEFER_HOLD_US)
-                                    .await
-                            }
-                            Err(e) => {
-                                db.mark_sync_failed(
-                                    &row,
-                                    &e.to_string(),
-                                    now_us(&*clock) + backoff_us(row.retry_count),
-                                )
-                                .await
-                            }
-                        };
-
-                        if let Err(e) = write {
-                            error!(error = %e, "recording sync outcome failed");
-                        }
-
-                        // wake worker to pick up more (in case we were sleeping at limit)
-                        drained.notify_one();
-                    }
-                    .instrument(span),
-                );
-
-                spawned += 1;
-            }
+            let spawned = self.runner.spawn_due().await.unwrap_or_else(|error| {
+                warn!(%error, "listing repos due for sync failed");
+                0
+            });
 
             if spawned == 0
                 && !woken(
-                    &self.rt.cancel,
-                    &self.drained,
-                    &self.rt.notify,
-                    &*self.rt.clock,
+                    &self.cancel,
+                    self.runner.drained(),
+                    &self.queued,
+                    &*self.clock,
                     self.poll_interval,
                 )
                 .await
@@ -254,7 +254,6 @@ impl BackfillWorker {
         }
 
         info!("backfill worker stopped");
-        Ok(())
     }
 }
 
@@ -284,8 +283,13 @@ pub async fn report_repo_states(db: Db, clock: Arc<dyn Clock>, cancel: Cancellat
                             .iter()
                             .find(|(s, d, _)| s == state && *d == due)
                             .map_or(0, |(_, _, c)| *c);
-                        gauge!("gitmirror_sync_repos", "state" => state, "due" => due.to_string())
-                            .set(count as f64);
+                        gauge!(
+                            "gitmirror_sync_repos",
+                            "state" => state,
+                            "due" => due.to_string(),
+                            "tangled.visibility" => "public"
+                        )
+                        .set(count as f64);
                     }
                 }
             }
@@ -302,7 +306,13 @@ pub async fn report_repo_states(db: Db, clock: Arc<dyn Clock>, cancel: Cancellat
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bobbin_runtime::SystemClock;
+    use bobbin_runtime::{ReqwestHttp, SystemClock};
+    use jacquard_common::deps::bytes::Bytes;
+    use jacquard_common::deps::fluent_uri::Uri as BaseUri;
+    use jacquard_identity::JacquardResolver;
+    use jacquard_identity::resolver::PlcSource;
+    use knotmirror_db::test_support::test_db;
+    use knotmirror_db::{GitRefs, RefsUpsert};
 
     #[tokio::test]
     async fn a_queued_repo_ends_the_idle_wait_before_the_poll() {
@@ -324,5 +334,82 @@ mod tests {
         })
         .await;
         assert_eq!(woke, Ok(true));
+    }
+
+    #[tokio::test]
+    async fn a_database_error_in_a_pass_leaves_the_worker_running_for_the_next_pass() {
+        let Some(db) = test_db().await else {
+            return;
+        };
+        let did = Did::new_owned("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa").unwrap();
+        let refs = GitRefs {
+            default_branch: "main".into(),
+            refs: Bytes::new(),
+        };
+        db.upsert_refs(RefsUpsert {
+            did: &did,
+            refs_cid: "cid",
+            refs: &refs,
+        })
+        .await
+        .unwrap();
+
+        let dir = tempfile::tempdir().unwrap();
+        let http = reqwest::Client::new();
+        let plc = BaseUri::parse("http://127.0.0.1:1/").unwrap().to_owned();
+        let cancel = CancellationToken::new();
+        let worker = BackfillWorker::new(
+            SyncRuntime {
+                db: db.clone(),
+                clock: Arc::new(SystemClock::new()),
+                cancel: cancel.clone(),
+                http: http.clone(),
+                directory: Arc::new(
+                    JacquardResolver::new(ReqwestHttp::new(http), Default::default())
+                        .with_plc_source(PlcSource::PlcDirectory { base: plc }),
+                ),
+                layout: Layout::new(dir.path().to_path_buf()),
+                knot_policy: KnotPolicy {
+                    allow_private: true,
+                    require_https: false,
+                },
+                index_notify: Arc::default(),
+                notify: Arc::default(),
+            },
+            SyncConfig {
+                poll_interval: Duration::from_millis(10),
+                ..SyncConfig::default()
+            },
+        );
+
+        sqlx::query("alter table repos rename to repos_away")
+            .execute(db.pool())
+            .await
+            .unwrap();
+        let mut task = tokio::spawn(worker.run());
+        let exited = tokio::time::timeout(Duration::from_millis(300), &mut task).await;
+        assert!(exited.is_err(), "the worker exited with {exited:?}");
+
+        sqlx::query("alter table repos_away rename to repos")
+            .execute(db.pool())
+            .await
+            .unwrap();
+        let retried = async {
+            loop {
+                let retries: i32 = sqlx::query_scalar("select retry_count from repos")
+                    .fetch_one(db.pool())
+                    .await
+                    .unwrap();
+                if retries > 0 {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(10), retried)
+            .await
+            .expect("the next pass never synced the repo");
+        cancel.cancel();
+        task.await.unwrap();
     }
 }

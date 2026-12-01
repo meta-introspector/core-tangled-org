@@ -11,6 +11,7 @@ name = "knot-sim"
 path = "src/main.rs"
 
 [dependencies]
+knot-acl = { workspace = true }
 knot-types = { workspace = true }
 knot-config = { workspace = true }
 knot-runtime = { workspace = true }
@@ -26,6 +27,8 @@ knot-cob = { workspace = true }
 knot-cobs = { workspace = true }
 knot-maintenance = { workspace = true }
 knot-messages = { workspace = true }
+knot-record = { workspace = true }
+cid = { workspace = true }
 axum = { workspace = true }
 tower = { workspace = true }
 http = { workspace = true }
@@ -43,7 +46,6 @@ knot-lfs = { workspace = true }
 knot-fixtures = { workspace = true }
 knot-ssh = { workspace = true }
 knot-edge = { workspace = true }
-knot-record = { workspace = true }
 jacquard-common = { workspace = true }
 sha2 = { workspace = true }
 quinn = { workspace = true }

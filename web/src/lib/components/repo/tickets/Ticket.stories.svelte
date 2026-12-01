@@ -1,7 +1,8 @@
 <script module lang="ts">
+	import { PDS } from "#lib/api/cob.ts";
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { resolve } from "$app/paths";
-	import { expect, userEvent, waitFor, within } from "storybook/test";
+	import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 	import Bell from "$icon/bell";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Ticket from "#lib/components/repo/tickets/Ticket.svelte";
@@ -12,6 +13,15 @@
 
 Knot will mint service-auth to access spindle as gitrepo's authority. This way, spindle doesn't have to sync the git repository collaborator ACL table at all, and all permission sets can be controlled from Knot.
 `;
+
+	const startEditing = async (canvas: ReturnType<typeof within>) => {
+		await userEvent.click(canvas.getByRole("button", { name: /more actions for/i }));
+		await userEvent.click(await canvas.findByRole("menuitem", { name: "Edit" }));
+	};
+
+	// a write that never answers keeps the form open, so the story ends before it unmounts
+	const unanswered = () => fn(() => new Promise<void>(() => undefined));
+	const writes = () => ({ onedit: unanswered(), onAssigneesChange: unanswered() });
 
 	const { Story } = defineMeta({
 		title: "Repo/Tickets/Ticket",
@@ -29,7 +39,9 @@ Knot will mint service-auth to access spindle as gitrepo's authority. This way, 
 				createdAt: "2025-06-01T10:30:00Z",
 				targetBranch: undefined
 			},
-			markup: { repo: "tangled.org/core", ref: "main", host: "tangled.org" }
+			markup: { repo: "tangled.org/core", ref: "main", host: "tangled.org" },
+			target: PDS,
+			privateRepo: false
 		}
 	});
 </script>
@@ -240,6 +252,88 @@ Knot will mint service-auth to access spindle as gitrepo's authority. This way, 
 			assigneeOptions={mockAccounts}
 			canEditAssignee
 			onedit={async () => undefined}
+		/>
+	{/snippet}
+</Story>
+
+<Story
+	name="Pull Request Saving Only Assignees"
+	parameters={{ auth: true }}
+	args={writes()}
+	play={async ({ canvasElement, args }) => {
+		const canvas = within(canvasElement);
+		await startEditing(canvas);
+		await userEvent.click(await canvas.findByRole("button", { name: "Assignees" }));
+		await userEvent.click(await canvas.findByRole("option", { name: /charlie\.tngl\.sh/ }));
+		await userEvent.click(canvas.getByRole("button", { name: "Save" }));
+		await waitFor(() => {
+			expect(args.onedit).not.toHaveBeenCalled();
+			expect(args.onAssigneesChange).toHaveBeenCalledOnce();
+		});
+		expect(args.onAssigneesChange).toHaveBeenCalledWith([
+			expect.objectContaining({ handle: "alice.tngl.sh" }),
+			expect.objectContaining({ handle: "charlie.tngl.sh" })
+		]);
+	}}
+>
+	{#snippet template(args)}
+		<Ticket
+			{...args}
+			ticket={{ ...args.ticket, targetBranch: "master" }}
+			assignees={[args.ticket.author]}
+			assigneeOptions={mockAccounts}
+			canEditAssignee
+		/>
+	{/snippet}
+</Story>
+
+<Story
+	name="Pull Request Saving Only a New Title"
+	parameters={{ auth: true }}
+	args={writes()}
+	play={async ({ canvasElement, args }) => {
+		const canvas = within(canvasElement);
+		await startEditing(canvas);
+		await userEvent.type(canvas.getByLabelText("Title"), " again");
+		await userEvent.click(canvas.getByRole("button", { name: "Save" }));
+		await waitFor(() => expect(args.onedit).toHaveBeenCalledOnce());
+		expect(args.onedit).toHaveBeenCalledWith(
+			expect.objectContaining({ title: expect.stringMatching(/ again$/) })
+		);
+		expect(args.onAssigneesChange).not.toHaveBeenCalled();
+	}}
+>
+	{#snippet template(args)}
+		<Ticket
+			{...args}
+			ticket={{ ...args.ticket, targetBranch: "master" }}
+			assignees={[args.ticket.author]}
+			assigneeOptions={mockAccounts}
+			canEditAssignee
+		/>
+	{/snippet}
+</Story>
+
+<Story
+	name="Pull Request Saving Nothing"
+	parameters={{ auth: true }}
+	args={writes()}
+	play={async ({ canvasElement, args }) => {
+		const canvas = within(canvasElement);
+		await startEditing(canvas);
+		await userEvent.click(canvas.getByRole("button", { name: "Save" }));
+		await waitFor(() => expect(canvas.queryByRole("button", { name: "Save" })).toBeNull());
+		expect(args.onedit).not.toHaveBeenCalled();
+		expect(args.onAssigneesChange).not.toHaveBeenCalled();
+	}}
+>
+	{#snippet template(args)}
+		<Ticket
+			{...args}
+			ticket={{ ...args.ticket, targetBranch: "master" }}
+			assignees={[args.ticket.author]}
+			assigneeOptions={mockAccounts}
+			canEditAssignee
 		/>
 	{/snippet}
 </Story>

@@ -1,7 +1,7 @@
 import { ClientResponseError } from "@atcute/client";
 import { isDid } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import { mintServiceAuth, serviceDidForHost } from "#lib/auth/agent.ts";
+import { hostForServiceDid, mintServiceAuth, serviceDidForHost } from "#lib/auth/agent.ts";
 import { missingPermissions, type Permission } from "#lib/auth/scopes.ts";
 import { jsonGet, jsonPost, serviceUrlFor, toResponseError } from "#lib/api/_request.ts";
 import { serviceAudience } from "#lib/auth/services.ts";
@@ -15,12 +15,13 @@ import { mainSchema as getTaskSchema } from "#lib/api/lexicons/types/org/tangled
 import { mainSchema as listTasksSchema } from "#lib/api/lexicons/types/org/tangled/temp/migrator/listTasks.ts";
 import type { $output as ListTasksOutput } from "#lib/api/lexicons/types/org/tangled/temp/migrator/listTasks.ts";
 import { mainSchema as retryJobSchema } from "#lib/api/lexicons/types/org/tangled/temp/migrator/retryJob.ts";
+import { keepLeasesOn, leaseOnce } from "#lib/api/leases.ts";
 import type { Fetch } from "#lib/fetch.ts";
 
 const CREATE_TASK = nsidOf(createTaskSchema.nsid);
-const GET_TASK = getTaskSchema.nsid;
-const LIST_TASKS = listTasksSchema.nsid;
-const RETRY_JOB = retryJobSchema.nsid;
+const GET_TASK = nsidOf(getTaskSchema.nsid);
+const LIST_TASKS = nsidOf(listTasksSchema.nsid);
+const RETRY_JOB = nsidOf(retryJobSchema.nsid);
 const DESCRIBE_SOURCE = describeSourceSchema.nsid;
 
 export const describeSourcePermission = (host: string): Permission | null => {
@@ -102,6 +103,38 @@ interface CreateMigrationTaskOptions {
 	fetch?: Fetch;
 }
 
+const taskThroughBroker = async (
+	agent: OAuthUserAgent,
+	host: string,
+	method: "createTask" | "retryJob",
+	body: Record<string, unknown>,
+	options?: CreateMigrationTaskOptions
+): Promise<MigrationTask> => {
+	const { signal, fetch: fetcher = globalThis.fetch } = options ?? {};
+	const did = serviceDidForHost(host);
+	const token = await mintServiceAuth(agent, {
+		aud: serviceAudience("migrator", did),
+		lxm: method === "retryJob" ? RETRY_JOB : CREATE_TASK,
+		signal
+	});
+	const response = await fetcher(`/_internal/github/migrator/${method}`, {
+		method: "POST",
+		headers: {
+			authorization: `Bearer ${token}`,
+			"content-type": "application/json",
+			accept: "application/json"
+		},
+		body: JSON.stringify(body),
+		signal
+	});
+	if (!response.ok) {
+		const err = await toResponseError(response);
+		throw extractGrantError(err, host, agent.sub) ?? err;
+	}
+	const text = await response.text();
+	return (text.length > 0 ? JSON.parse(text) : undefined) as MigrationTask;
+};
+
 export const createMigrationTask = async (
 	agent: OAuthUserAgent,
 	host: string,
@@ -110,39 +143,35 @@ export const createMigrationTask = async (
 	options?: CreateMigrationTaskOptions | AbortSignal
 ): Promise<MigrationTask> => {
 	if (jobs.length === 0) throw new Error("a migration needs at least one repository");
-	const signal = options instanceof AbortSignal ? options : options?.signal;
-	const customFetch =
-		(options && !(options instanceof AbortSignal) ? options.fetch : undefined) ??
-		globalThis.fetch;
-
-	const token = await mintServiceAuth(agent, {
-		aud: serviceDidForHost(host),
-		lxm: CREATE_TASK,
-		signal
-	});
-
-	const response = await customFetch("/_internal/github/migrator/createTask", {
-		method: "POST",
-		headers: {
-			authorization: `Bearer ${token}`,
-			"content-type": "application/json",
-			accept: "application/json"
-		},
-		body: JSON.stringify({ requestId, jobs }),
-		signal
-	});
-
-	if (!response.ok) {
-		const err = await toResponseError(response);
-		throw extractGrantError(err, host, agent.sub) ?? err;
-	}
-
-	const text = await response.text();
-	return (text.length > 0 ? JSON.parse(text) : undefined) as MigrationTask;
+	return taskThroughBroker(
+		agent,
+		host,
+		"createTask",
+		{ requestId, jobs },
+		options instanceof AbortSignal ? { signal: options } : options
+	);
 };
 
 const migratorClient = (agent: OAuthUserAgent, host: string) =>
 	createBobbinClient({ serviceUrl: serviceUrlFor(host), agent, fixedService: "migrator" });
+
+// don't proxy through the pds with migratorClient because task responses carry private repo names
+const taskRequest = async (
+	agent: OAuthUserAgent,
+	host: string,
+	lxm: ReturnType<typeof nsidOf>,
+	signal?: AbortSignal
+) => {
+	const token = await mintServiceAuth(agent, {
+		aud: serviceAudience("migrator", serviceDidForHost(host)),
+		lxm,
+		signal
+	});
+	return {
+		ctx: createBobbinClient({ serviceUrl: serviceUrlFor(host) }),
+		init: { headers: { authorization: `Bearer ${token}` }, signal }
+	};
+};
 
 export const getMigrationTask = async (
 	agent: OAuthUserAgent,
@@ -150,9 +179,9 @@ export const getMigrationTask = async (
 	taskId: string,
 	signal?: AbortSignal
 ): Promise<MigrationTask> => {
-	const ctx = migratorClient(agent, host);
 	try {
-		return await jsonGet<MigrationTask>(ctx, GET_TASK, { taskId }, { signal });
+		const { ctx, init } = await taskRequest(agent, host, GET_TASK, signal);
+		return await jsonGet<MigrationTask>(ctx, GET_TASK, { taskId }, init);
 	} catch (cause) {
 		throw extractGrantError(cause, host, agent.sub) ?? cause;
 	}
@@ -164,9 +193,9 @@ export const listMigrationTasks = async (
 	params?: { limit?: number },
 	signal?: AbortSignal
 ): Promise<MigrationTask[]> => {
-	const ctx = migratorClient(agent, host);
 	try {
-		const out = await jsonGet<ListTasksOutput>(ctx, LIST_TASKS, params, { signal });
+		const { ctx, init } = await taskRequest(agent, host, LIST_TASKS, signal);
+		const out = await jsonGet<ListTasksOutput>(ctx, LIST_TASKS, params, init);
 		return out.tasks;
 	} catch (cause) {
 		throw extractGrantError(cause, host, agent.sub) ?? cause;
@@ -190,15 +219,30 @@ export const describeSource = async (
 export const retryMigrationJob = async (
 	agent: OAuthUserAgent,
 	host: string,
-	{ taskId, jobId }: { taskId: string; jobId: string },
-	signal?: AbortSignal
+	input: { taskId: string; jobId: string },
+	options?: { privateSource?: boolean; fetch?: Fetch; signal?: AbortSignal }
 ): Promise<MigrationTask> => {
-	const ctx = migratorClient(agent, host);
+	if (options?.privateSource) return taskThroughBroker(agent, host, "retryJob", input, options);
 	try {
-		return await jsonPost<MigrationTask>(ctx, RETRY_JOB, { taskId, jobId }, { signal });
+		const { ctx, init } = await taskRequest(agent, host, RETRY_JOB, options?.signal);
+		return await jsonPost<MigrationTask>(ctx, RETRY_JOB, input, init);
 	} catch (cause) {
 		throw extractGrantError(cause, host, agent.sub) ?? cause;
 	}
+};
+
+export const keepMigratedLeases = async (
+	agent: OAuthUserAgent,
+	jobs: MigrationTask["jobs"]
+): Promise<void> => {
+	const repos = jobs.flatMap((job) => {
+		const knot = hostForServiceDid(job.knotDid);
+		return job.visibility === "private" && job.status === "completed" && job.repoDid && knot
+			? [{ repoDid: job.repoDid, knot, private: true }]
+			: [];
+	});
+	for (const repo of repos) await leaseOnce(agent, repo);
+	if (repos.length) keepLeasesOn(agent, repos);
 };
 
 // mirrors migrator isterminal; unrecognized status keeps poll alive

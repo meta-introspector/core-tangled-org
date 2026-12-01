@@ -5,7 +5,7 @@ import type { Blob } from "@atcute/lexicons/interfaces";
 import type * as Ticket from "#lib/api/ticket.ts";
 
 const agent = { sub: "did:plc:limpet" } as unknown as OAuthUserAgent;
-const knot = knotOf("knot.example.com");
+const target = { knot: knotOf("knot.example.com"), private: false };
 const uri = atUriOf("at://did:plc:barnacle/org.tangled.track.ticket/3lk");
 const storedCid = "bafyreistored" + "a".repeat(46);
 const nextCid = "bafyreinext" + "a".repeat(48);
@@ -59,7 +59,7 @@ describe("ticket writes on the knot", () => {
 		const { ticket, sent } = await load();
 
 		const body = `deeper ${kept.body.text}`;
-		await ticket.editTicket(agent, knot, from, { title: "kelp bed", body });
+		await ticket.editTicket(agent, target, from, { title: "kelp bed", body });
 
 		expect(sent[0]).toMatchObject({ swapRecord: storedCid });
 		expect(sent[0].record).toEqual({
@@ -73,7 +73,7 @@ describe("ticket writes on the knot", () => {
 		const { ticket, sent } = await load();
 		const otter = imageOf(otterCid).image as Blob;
 
-		await ticket.editTicket(agent, knot, from, {
+		await ticket.editTicket(agent, target, from, {
 			title: "kelp",
 			body: `![otter](/blob/${otterCid}) ![otter again](/blob/${otterCid})`,
 			blobs: [otter, otter]
@@ -85,7 +85,7 @@ describe("ticket writes on the knot", () => {
 	it("leaves a blank body out, because the knot refuses an empty one", async () => {
 		const { ticket, sent } = await load();
 
-		await ticket.editTicket(agent, knot, from, { title: "kelp", body: "  " });
+		await ticket.editTicket(agent, target, from, { title: "kelp", body: "  " });
 
 		expect(sent[0].record).not.toHaveProperty("body");
 	});
@@ -97,19 +97,23 @@ describe("ticket writes on the knot", () => {
 			handle: "ada.test" as const,
 			did: "did:plc:original" as const
 		};
-		await ticket.editTicket(agent, knot, from, {
+		await ticket.editTicket(agent, target, from, {
 			title: "kelp",
 			body: "@ada.test",
 			mentions: [mention]
 		});
-		await ticket.editTicket(agent, knot, from, { title: "kelp", body: "plain", mentions: [] });
+		await ticket.editTicket(agent, target, from, {
+			title: "kelp",
+			body: "plain",
+			mentions: []
+		});
 		expect(sent[0].record).toMatchObject({ body: { mentions: [mention] } });
 		expect((sent[1].record as { body: object }).body).not.toHaveProperty("mentions");
 	});
 
 	it("leaves mentions out on a knot without tfm", async () => {
 		const { ticket, sent } = await load(false);
-		await ticket.createTicket(agent, knot, didOf("did:plc:barnacle"), {
+		await ticket.createTicket(agent, target, didOf("did:plc:barnacle"), {
 			title: "kelp",
 			body: "@ada.test",
 			mentions: [
@@ -126,7 +130,7 @@ describe("ticket writes on the knot", () => {
 	it("moves a pull to another target branch", async () => {
 		const { ticket, sent } = await load();
 
-		await ticket.editTicket(agent, knot, from, {
+		await ticket.editTicket(agent, target, from, {
 			title: "kelp",
 			body: "forest",
 			targetBranch: "next"
@@ -138,7 +142,7 @@ describe("ticket writes on the knot", () => {
 	it("changes state by rewriting the ticket", async () => {
 		const { ticket, sent } = await load();
 
-		const written = await ticket.setTicketState(agent, knot, from, "closed");
+		const written = await ticket.setTicketState(agent, target, from, "closed");
 
 		expect(sent[0].record).toEqual({ ...kept, state: "closed" });
 		expect(written.cid).toBe(nextCid);
@@ -147,11 +151,11 @@ describe("ticket writes on the knot", () => {
 	it("replaces the label set and drops it when it ends up empty", async () => {
 		const { ticket, sent } = await load();
 
-		await ticket.setTicketLabels(agent, knot, from, [
+		await ticket.setTicketLabels(agent, target, from, [
 			labelKeyOf("docs"),
 			labelKeyOf("wontfix")
 		]);
-		await ticket.setTicketLabels(agent, knot, from, []);
+		await ticket.setTicketLabels(agent, target, from, []);
 
 		expect(sent[0].record).toMatchObject({
 			tangledLabels: [

@@ -47,7 +47,7 @@ func runMinutesWorkflow(t *testing.T, qm *quota.Manager, database *db.DB, ctx co
 			}},
 		},
 	}
-	StartWorkflows(logger, nil, cfg, qm, nil, database, nil, nil, nil, ctx, pipeline, pipelineID)
+	startTestWorkflows(logger, nil, cfg, qm, nil, database, nil, nil, nil, ctx, pipeline, pipelineID)
 	return models.WorkflowId{PipelineId: pipelineID, Name: name}
 }
 

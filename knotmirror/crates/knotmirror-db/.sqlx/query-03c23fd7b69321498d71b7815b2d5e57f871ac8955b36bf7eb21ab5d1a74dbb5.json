@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update private_repos\n             set version = version + 1, state = 'pending', error_msg = null,\n                 retry_count = 0, retry_after_us = null, updated_at = now()\n             where did = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "03c23fd7b69321498d71b7815b2d5e57f871ac8955b36bf7eb21ab5d1a74dbb5"
+}

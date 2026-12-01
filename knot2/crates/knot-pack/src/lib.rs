@@ -24,7 +24,8 @@ use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::{HeaderMap, header};
 use axum::response::Response;
 use axum::routing::post;
-use knot_git::{Layout, Repo};
+use knot_acl::{ReadGrant, Repos, Viewer};
+use knot_git::Repo;
 use knot_messages::{Catalog, ErrorKey, FetchMessages};
 use knot_resource::{PackSlots, SlotPermit};
 use knot_runtime::Clock;
@@ -36,7 +37,7 @@ use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 
 pub use cache::{CacheConfig, MaxCacheBytes, MaxEntryBytes};
-pub use error::{PackError, PackLimit};
+pub use error::{BASIC_CHALLENGE, PackError, PackLimit};
 pub use fetch::{
     FetchError, PackDemux, UpstreamRefs, local_pack, local_pack_to, local_refs, remote_pack,
     remote_pack_streamed, remote_refs,
@@ -296,18 +297,27 @@ pub enum RepoTarget {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RepoLookup {
-    Hosted(RepoDid),
+    Hosted(ReadGrant),
     Unhosted,
     Unavailable,
 }
 
 impl RepoLookup {
-    pub fn from_resolved<T>(
-        resolved: knot_index::Resolved<Option<T>>,
-        found: impl FnOnce(T) -> RepoDid,
-    ) -> RepoLookup {
+    pub fn in_index(index: &knot_index::Index, target: &RepoTarget, viewer: &Viewer) -> Self {
+        match target {
+            RepoTarget::Did(did) => knot_acl::read_grant(index, did.clone(), viewer),
+            RepoTarget::OwnerPath(owner, path) => {
+                knot_acl::read_grant_by_path(index, owner, path, viewer)
+            }
+        }
+        .into()
+    }
+}
+
+impl From<knot_index::Resolved<Option<ReadGrant>>> for RepoLookup {
+    fn from(resolved: knot_index::Resolved<Option<ReadGrant>>) -> Self {
         match resolved {
-            knot_index::Resolved::Ready(Some(value)) => RepoLookup::Hosted(found(value)),
+            knot_index::Resolved::Ready(Some(grant)) => RepoLookup::Hosted(grant),
             knot_index::Resolved::Ready(None) => RepoLookup::Unhosted,
             knot_index::Resolved::Warming => RepoLookup::Unavailable,
         }
@@ -315,7 +325,13 @@ impl RepoLookup {
 }
 
 pub trait RepoResolver: Send + Sync + 'static {
-    fn resolve(&self, target: &RepoTarget) -> RepoLookup;
+    fn resolve(&self, target: &RepoTarget, viewer: &Viewer) -> RepoLookup;
+}
+
+pub fn index_resolver(index: Arc<knot_index::Index>) -> Arc<dyn RepoResolver> {
+    Arc::new(move |target: &RepoTarget, viewer: &Viewer| {
+        RepoLookup::in_index(&index, target, viewer)
+    })
 }
 
 pub trait HandleResolver: Send + Sync + 'static {
@@ -325,31 +341,50 @@ pub trait HandleResolver: Send + Sync + 'static {
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<AccountDid>> + Send + '_>>;
 }
 
-pub use knot_edge::SocketPeer;
+pub use knot_edge::{EarlyData, SocketPeer};
 
+// gets the target and not a grant because pushes authenticate before resolving
 pub trait ReceiveAdvertiser: Send + Sync + 'static {
     fn advertise(
         &self,
-        repo: RepoDid,
+        target: RepoTarget,
         peer: knot_edge::SocketPeer,
         headers: HeaderMap,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Response> + Send + '_>>;
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ReadKind {
+    Fetch,
+    Archive,
+}
+
+// the embedder checks the jwt here before the resolver ever runs
+pub trait ReadAuthenticator: Send + Sync + 'static {
+    fn authenticate<'a>(
+        &'a self,
+        target: &'a RepoTarget,
+        kind: ReadKind,
+        peer: knot_edge::SocketPeer,
+        headers: &'a HeaderMap,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Viewer, PackError>> + Send + 'a>>;
+}
+
 impl<F> RepoResolver for F
 where
-    F: Fn(&RepoTarget) -> RepoLookup + Send + Sync + 'static,
+    F: Fn(&RepoTarget, &Viewer) -> RepoLookup + Send + Sync + 'static,
 {
-    fn resolve(&self, target: &RepoTarget) -> RepoLookup {
-        self(target)
+    fn resolve(&self, target: &RepoTarget, viewer: &Viewer) -> RepoLookup {
+        self(target, viewer)
     }
 }
 
 #[derive(Clone)]
 struct PackState {
-    layout: Layout,
+    repos: Repos,
     resolver: Arc<dyn RepoResolver>,
     receive: Option<Arc<dyn ReceiveAdvertiser>>,
+    authenticator: Option<Arc<dyn ReadAuthenticator>>,
     handle_resolver: Option<Arc<dyn HandleResolver>>,
     pack_slots: PackSlots,
     cache: Arc<cache::PackCache>,
@@ -359,9 +394,10 @@ struct PackState {
 }
 
 pub struct EdgeConfig {
-    pub layout: Layout,
+    pub repos: Repos,
     pub resolver: Arc<dyn RepoResolver>,
     pub receive: Option<Arc<dyn ReceiveAdvertiser>>,
+    pub authenticator: Option<Arc<dyn ReadAuthenticator>>,
     pub handle_resolver: Option<Arc<dyn HandleResolver>>,
     pub pack_slots: PackSlots,
     pub cache: CacheConfig,
@@ -372,11 +408,12 @@ pub struct EdgeConfig {
 }
 
 impl EdgeConfig {
-    pub fn serving(layout: Layout, resolver: Arc<dyn RepoResolver>, clock: Arc<dyn Clock>) -> Self {
+    pub fn serving(repos: Repos, resolver: Arc<dyn RepoResolver>, clock: Arc<dyn Clock>) -> Self {
         Self {
-            layout,
+            repos,
             resolver,
             receive: None,
+            authenticator: None,
             handle_resolver: None,
             pack_slots: PackSlots::new(knot_resource::threads().get()),
             cache: CacheConfig::default(),
@@ -392,17 +429,17 @@ impl EdgeConfig {
     }
 }
 
-pub fn router(layout: Layout, resolver: Arc<dyn RepoResolver>, clock: Arc<dyn Clock>) -> Router {
-    serving_router(EdgeConfig::serving(layout, resolver, clock))
+pub fn router(repos: Repos, resolver: Arc<dyn RepoResolver>, clock: Arc<dyn Clock>) -> Router {
+    serving_router(EdgeConfig::serving(repos, resolver, clock))
 }
 
 pub fn router_with_pack_slots(
-    layout: Layout,
+    repos: Repos,
     resolver: Arc<dyn RepoResolver>,
     pack_slots: PackSlots,
     clock: Arc<dyn Clock>,
 ) -> Router {
-    serving_router(EdgeConfig::serving(layout, resolver, clock).with_pack_slots(pack_slots))
+    serving_router(EdgeConfig::serving(repos, resolver, clock).with_pack_slots(pack_slots))
 }
 
 fn serving_router(config: EdgeConfig) -> Router {
@@ -417,9 +454,10 @@ pub fn edge_routes(config: EdgeConfig) -> (Router, knot_edge::ZeroRttRoutes) {
 
 fn pack_state(config: EdgeConfig) -> PackState {
     let EdgeConfig {
-        layout,
+        repos,
         resolver,
         receive,
+        authenticator,
         handle_resolver,
         pack_slots,
         cache,
@@ -429,9 +467,10 @@ fn pack_state(config: EdgeConfig) -> PackState {
         archive_limit,
     } = config;
     PackState {
-        layout,
+        repos,
         resolver,
         receive,
+        authenticator,
         handle_resolver,
         pack_slots,
         cache: cache::PackCache::new(cache, clock),
@@ -464,18 +503,18 @@ fn advertisement_routes(state: PackState) -> knot_edge::ZeroRttRoutes {
                 move |Path((did, name)): Path<(String, String)>,
                       Query(query): Query<HashMap<String, String>>,
                       peer: knot_edge::SocketPeer,
+                      early: knot_edge::EarlyData,
                       headers: HeaderMap| {
                     let state = named_state.clone();
                     async move {
-                        let owner = resolve_owner(&state, &did).await?;
-                        let path = ClonePath::parse(&name).ok_or(PackError::NotFound)?;
-                        let repo_did = resolve_named_did(&state, &owner, &path)?;
+                        let target = named_target(&state, &did, &name).await;
                         read_advertisement(
                             &state,
-                            repo_did,
-                            query.get("service").map(String::as_str),
+                            target,
+                            query.get("service"),
                             peer,
-                            &headers,
+                            early,
+                            headers,
                         )
                         .await
                     }
@@ -488,17 +527,18 @@ fn advertisement_routes(state: PackState) -> knot_edge::ZeroRttRoutes {
                 move |Path(did): Path<String>,
                       Query(query): Query<HashMap<String, String>>,
                       peer: knot_edge::SocketPeer,
+                      early: knot_edge::EarlyData,
                       headers: HeaderMap| {
                     let state = did_state.clone();
                     async move {
-                        let did = RepoDid::new(did.as_str()).map_err(bad_path)?;
-                        let repo_did = resolve_did_did(&state, &did)?;
+                        let target = did_target(&did);
                         read_advertisement(
                             &state,
-                            repo_did,
-                            query.get("service").map(String::as_str),
+                            target,
+                            query.get("service"),
                             peer,
-                            &headers,
+                            early,
+                            headers,
                         )
                         .await
                     }
@@ -507,9 +547,9 @@ fn advertisement_routes(state: PackState) -> knot_edge::ZeroRttRoutes {
         )
 }
 
-fn lookup_did(lookup: RepoLookup) -> Result<RepoDid, PackError> {
+fn lookup_grant(lookup: RepoLookup) -> Result<ReadGrant, PackError> {
     match lookup {
-        RepoLookup::Hosted(did) => Ok(did),
+        RepoLookup::Hosted(grant) => Ok(grant),
         RepoLookup::Unhosted => Err(PackError::NotFound),
         RepoLookup::Unavailable => Err(PackError::Unavailable),
     }
@@ -530,46 +570,95 @@ async fn resolve_owner(state: &PackState, owner: &str) -> Result<OwnerDid, PackE
     }
 }
 
-fn resolve_named_did(
+async fn named_target(state: &PackState, owner: &str, name: &str) -> Result<RepoTarget, PackError> {
+    let owner = resolve_owner(state, owner).await?;
+    let path = ClonePath::parse(name).ok_or(PackError::NotFound)?;
+    Ok(RepoTarget::OwnerPath(owner, path))
+}
+
+fn did_target(did: &str) -> Result<RepoTarget, PackError> {
+    RepoDid::new(did).map(RepoTarget::Did).map_err(bad_path)
+}
+
+fn has_credentials(headers: &HeaderMap) -> bool {
+    headers.contains_key(header::AUTHORIZATION)
+}
+
+// anonymous misses get a 401 too so private and missing look the same
+fn conceal(error: PackError, headers: &HeaderMap) -> PackError {
+    match error {
+        PackError::NotFound if !has_credentials(headers) => PackError::Unauthorized,
+        other => other,
+    }
+}
+
+// check access before the cache so a stranger can't get a private repo's pack out of it
+async fn read_grant(
     state: &PackState,
-    owner: &OwnerDid,
-    path: &ClonePath,
-) -> Result<RepoDid, PackError> {
-    lookup_did(
-        state
-            .resolver
-            .resolve(&RepoTarget::OwnerPath(owner.clone(), path.clone())),
-    )
+    target: Result<RepoTarget, PackError>,
+    kind: ReadKind,
+    peer: knot_edge::SocketPeer,
+    headers: &HeaderMap,
+) -> Result<ReadGrant, PackError> {
+    let decided = async {
+        let target = target?;
+        let viewer = match &state.authenticator {
+            Some(authenticator) if has_credentials(headers) => {
+                authenticator
+                    .authenticate(&target, kind, peer, headers)
+                    .await?
+            }
+            _ => Viewer::anonymous(),
+        };
+        lookup_grant(state.resolver.resolve(&target, &viewer))
+    }
+    .await;
+    decided.map_err(|error| conceal(error, headers))
 }
 
-fn resolve_did_did(state: &PackState, did: &RepoDid) -> Result<RepoDid, PackError> {
-    lookup_did(state.resolver.resolve(&RepoTarget::Did(did.clone())))
-}
-
-fn open_named(state: &PackState, owner: &OwnerDid, path: &ClonePath) -> Result<Repo, PackError> {
-    let did = resolve_named_did(state, owner, path)?;
-    state.layout.open(&did).map_err(|_| PackError::NotFound)
-}
-
-fn open_did(state: &PackState, did: &RepoDid) -> Result<Repo, PackError> {
-    let did = resolve_did_did(state, did)?;
-    state.layout.open(&did).map_err(|_| PackError::NotFound)
+async fn open_target(
+    state: &PackState,
+    target: Result<RepoTarget, PackError>,
+    kind: ReadKind,
+    peer: knot_edge::SocketPeer,
+    headers: &HeaderMap,
+) -> Result<Repo, PackError> {
+    let grant = read_grant(state, target, kind, peer, headers).await?;
+    state
+        .repos
+        .open(&grant)
+        .map_err(|_| conceal(PackError::NotFound, headers))
 }
 
 async fn read_advertisement(
     state: &PackState,
-    repo_did: RepoDid,
+    target: Result<RepoTarget, PackError>,
+    service: Option<&String>,
+    peer: knot_edge::SocketPeer,
+    early: knot_edge::EarlyData,
+    headers: HeaderMap,
+) -> Result<Response, PackError> {
+    let service = service.map(String::as_str);
+    if early.is_early() && service == Some("git-receive-pack") {
+        return Err(PackError::TooEarly);
+    }
+    match advertise(state, target, service, peer, headers).await {
+        Err(PackError::Unauthorized) if early.is_early() => Err(PackError::TooEarly),
+        other => other,
+    }
+}
+
+async fn advertise(
+    state: &PackState,
+    target: Result<RepoTarget, PackError>,
     service: Option<&str>,
     peer: knot_edge::SocketPeer,
-    headers: &HeaderMap,
+    headers: HeaderMap,
 ) -> Result<Response, PackError> {
     match service {
         Some("git-upload-pack") => {
-            let repo = state
-                .layout
-                .open(&repo_did)
-                .map_err(|_| PackError::NotFound)?;
-            let body = if wants_v2(headers) {
+            let repo = open_target(state, target, ReadKind::Fetch, peer, &headers).await?;
+            let body = if wants_v2(&headers) {
                 advertise_upload(&repo)?
             } else {
                 upload::advertise_v0(&repo)?
@@ -580,7 +669,10 @@ async fn read_advertisement(
             ))
         }
         Some("git-receive-pack") => match &state.receive {
-            Some(advertiser) => Ok(advertiser.advertise(repo_did, peer, headers.clone()).await),
+            Some(advertiser) => match target {
+                Ok(target) => Ok(advertiser.advertise(target, peer, headers).await),
+                Err(error) => Err(conceal(error, &headers)),
+            },
             None => Err(PackError::PushOverSsh),
         },
         _ => Err(PackError::UnsupportedService),
@@ -826,23 +918,23 @@ fn stream_response(
 async fn upload_named(
     State(state): State<PackState>,
     Path((did, name)): Path<(String, String)>,
+    peer: knot_edge::SocketPeer,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, PackError> {
-    let owner = resolve_owner(&state, &did).await?;
-    let path = ClonePath::parse(&name).ok_or(PackError::NotFound)?;
-    let repo = open_named(&state, &owner, &path)?;
+    let target = named_target(&state, &did, &name).await;
+    let repo = open_target(&state, target, ReadKind::Fetch, peer, &headers).await?;
     upload_dispatch(&state, repo, &decode_request(&headers, body)?).await
 }
 
 async fn upload_did(
     State(state): State<PackState>,
     Path(did): Path<String>,
+    peer: knot_edge::SocketPeer,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, PackError> {
-    let did = RepoDid::new(did.as_str()).map_err(bad_path)?;
-    let repo = open_did(&state, &did)?;
+    let repo = open_target(&state, did_target(&did), ReadKind::Fetch, peer, &headers).await?;
     upload_dispatch(&state, repo, &decode_request(&headers, body)?).await
 }
 
@@ -883,23 +975,23 @@ fn archive_response(
 async fn upload_archive_named(
     State(state): State<PackState>,
     Path((did, name)): Path<(String, String)>,
+    peer: knot_edge::SocketPeer,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, PackError> {
-    let owner = resolve_owner(&state, &did).await?;
-    let path = ClonePath::parse(&name).ok_or(PackError::NotFound)?;
-    let repo = open_named(&state, &owner, &path)?;
+    let target = named_target(&state, &did, &name).await;
+    let repo = open_target(&state, target, ReadKind::Archive, peer, &headers).await?;
     archive_dispatch(&state, repo, decode_request(&headers, body)?).await
 }
 
 async fn upload_archive_did(
     State(state): State<PackState>,
     Path(did): Path<String>,
+    peer: knot_edge::SocketPeer,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, PackError> {
-    let did = RepoDid::new(did.as_str()).map_err(bad_path)?;
-    let repo = open_did(&state, &did)?;
+    let repo = open_target(&state, did_target(&did), ReadKind::Archive, peer, &headers).await?;
     archive_dispatch(&state, repo, decode_request(&headers, body)?).await
 }
 
@@ -907,10 +999,7 @@ fn nocache(builder: axum::http::response::Builder) -> axum::http::response::Buil
     builder
         .header(header::EXPIRES, "Fri, 01 Jan 1980 00:00:00 GMT")
         .header(header::PRAGMA, "no-cache")
-        .header(
-            header::CACHE_CONTROL,
-            "no-cache, max-age=0, must-revalidate",
-        )
+        .header(header::CACHE_CONTROL, "no-store")
 }
 
 fn git_response(content_type: &'static str, body: Vec<u8>) -> Response {

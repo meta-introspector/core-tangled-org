@@ -12,11 +12,14 @@ use http::{Request, StatusCode};
 use serde_json::json;
 use tower::ServiceExt;
 use url::Url;
-use wiremock::matchers::{body_json_string, header, method, path};
+use wiremock::matchers::{body_json_string, header, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 const GET_PREFERENCES: &str = "com.bad-example.pocket.getPreferences";
 const PUT_PREFERENCES: &str = "com.bad-example.pocket.putPreferences";
+const GET_RECORD: &str = "com.bad-example.pocket.getRecord";
+const PUT_RECORD: &str = "com.bad-example.pocket.putRecord";
+const DELETE_RECORD: &str = "com.bad-example.pocket.deleteRecord";
 // the aud names the app, not bobbin: pocket keys what it stores by it
 const TOKEN: &str = "Bearer minted-for-did:web:tangled.org";
 const PREFS: &str =
@@ -98,6 +101,53 @@ async fn put_carries_the_token_and_the_body() {
         .unwrap();
 
     assert_eq!(response.status(), StatusCode::OK);
+}
+
+const DECLARATION: &str = r#"{"collection":"org.tangled.repo.declaration","rkey":"shell-cove","record":{"repo":"did:plc:reef"}}"#;
+
+#[tokio::test]
+async fn get_record_carries_its_query_and_the_token() {
+    let pocket = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path(format!("/xrpc/{GET_RECORD}")))
+        .and(header("authorization", TOKEN))
+        .and(query_param("collection", "org.tangled.repo.declaration"))
+        .and(query_param("rkey", "shell-cove"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(PREFS, "application/json"))
+        .mount(&pocket)
+        .await;
+
+    let nsid = format!("{GET_RECORD}?collection=org.tangled.repo.declaration&rkey=shell-cove");
+    let response = app(Some(&pocket))
+        .await
+        .oneshot(signed(&nsid, None))
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(text(response).await, PREFS);
+}
+
+#[tokio::test]
+async fn record_writes_carry_the_token_and_the_body() {
+    for nsid in [PUT_RECORD, DELETE_RECORD] {
+        let pocket = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path(format!("/xrpc/{nsid}")))
+            .and(header("authorization", TOKEN))
+            .and(body_json_string(DECLARATION))
+            .respond_with(ResponseTemplate::new(200))
+            .mount(&pocket)
+            .await;
+
+        let response = app(Some(&pocket))
+            .await
+            .oneshot(signed(nsid, Some(DECLARATION)))
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::OK, "{nsid}");
+    }
 }
 
 #[tokio::test]

@@ -4,10 +4,10 @@
 	import getCaretCoordinates from "textarea-caret";
 	import { resolve } from "$app/paths";
 	import { page } from "$app/state";
+	import { resolveActor } from "#lib/api/actorIdentity.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import { listCollaborators } from "#lib/api/collaborators.ts";
-	import { resolveMiniDoc } from "#lib/api/identity.ts";
-	import { resolveRepoByName } from "#lib/api/repo.ts";
+	import { httpStatusFor } from "#lib/api/load.ts";
 	import { didFromUri } from "#lib/api/uri.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import type { RepoInfo } from "#lib/components/repo/types.ts";
@@ -98,8 +98,13 @@
 	const otherRepoTickets = async (slug: string) => {
 		const [owner, name] = slug.split("/");
 		if (!bobbin) return [];
-		const doc = await resolveMiniDoc(bobbin, owner);
-		const view = await resolveRepoByName(bobbin, doc.did, name);
+		const view = await resolveActor(bobbin, owner, name).then(
+			({ repo }) => repo,
+			(cause) => {
+				if (httpStatusFor(cause) === 404) return undefined;
+				throw cause;
+			}
+		);
 		if (!view) return [];
 		return loadTickets(
 			bobbin,

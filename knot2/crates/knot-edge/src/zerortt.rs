@@ -1,10 +1,14 @@
 use axum::Router;
-use axum::extract::Request;
+use std::convert::Infallible;
+
+use axum::extract::{FromRequestParts, Request};
 use axum::handler::Handler;
 use axum::middleware::{Next, from_fn};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use http::StatusCode;
+use http::header::AUTHORIZATION;
+use http::request::Parts;
 
 use crate::protocol::NegotiatedProtocol;
 
@@ -46,6 +50,19 @@ impl EarlyData {
     }
 }
 
+// no tag counts as early so a missing tag fails closed
+impl<S: Send + Sync> FromRequestParts<S> for EarlyData {
+    type Rejection = Infallible;
+
+    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
+        Ok(parts
+            .extensions
+            .get::<EarlyData>()
+            .copied()
+            .unwrap_or(EarlyData::Yes))
+    }
+}
+
 const EARLY_DATA_HEADER: &str = "early-data";
 
 pub struct ZeroRttRoutes {
@@ -66,7 +83,10 @@ impl ZeroRttRoutes {
         H: Handler<T, ()>,
         T: 'static,
     {
-        self.router = self.router.route(path, get(handler.handler));
+        self.router = self.router.route(
+            path,
+            get(handler.handler).layer(from_fn(refuse_early_credentials)),
+        );
         self.count += 1;
         self
     }
@@ -139,6 +159,19 @@ async fn reject_early_writes(request: Request, next: Next) -> Response {
             path = %request.uri().path(),
             "refused an early-data request to a full-handshake route with 425"
         );
+        return too_early();
+    }
+    next.run(request).await
+}
+
+// a replayed early request would replay its credentials too
+async fn refuse_early_credentials(request: Request, next: Next) -> Response {
+    let early = request
+        .extensions()
+        .get::<EarlyData>()
+        .copied()
+        .unwrap_or(EarlyData::Yes);
+    if early.is_early() && request.headers().contains_key(AUTHORIZATION) {
         return too_early();
     }
     next.run(request).await

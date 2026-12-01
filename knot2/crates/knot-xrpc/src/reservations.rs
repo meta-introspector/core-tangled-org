@@ -1,5 +1,5 @@
 use knot_cache::{Admitted, Expiring, GroupQuota, Quotas, Rejected, TotalQuota};
-use knot_types::{AccountDid, RepoDid, UnixMicros, UnixSeconds};
+use knot_types::{AccountDid, RepoDid, UnixSeconds};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ReserveDecision {
@@ -21,10 +21,6 @@ pub struct Reservations {
     ttl: ReservationTtl,
 }
 
-fn micros(seconds: UnixSeconds) -> UnixMicros {
-    UnixMicros::new((seconds.get().max(0) as u64).saturating_mul(1_000_000))
-}
-
 impl Reservations {
     pub fn new(ttl: ReservationTtl, per_actor: PerActorQuota, global: GlobalQuota) -> Self {
         Self {
@@ -37,7 +33,7 @@ impl Reservations {
     }
 
     pub(crate) fn prune(&self, now: UnixSeconds) -> Vec<RepoDid> {
-        self.held.prune(micros(now))
+        self.held.prune(now.micros())
     }
 
     pub(crate) fn try_reserve(
@@ -46,13 +42,13 @@ impl Reservations {
         actor: &AccountDid,
         now: UnixSeconds,
     ) -> ReserveDecision {
-        let expires_at = micros(now.saturating_add_secs(self.ttl.get()));
+        let expires_at = now.saturating_add_secs(self.ttl.get()).micros();
         match self.held.admit_or_renew(
             repo.clone(),
             actor.clone(),
             actor.clone(),
             expires_at,
-            micros(now),
+            now.micros(),
         ) {
             Ok(Admitted::Inserted) => ReserveDecision::Fresh,
             Ok(Admitted::Occupied(holder)) if &holder == actor => ReserveDecision::Renewed,
@@ -64,7 +60,7 @@ impl Reservations {
 
     pub(crate) fn holder_is(&self, repo: &RepoDid, actor: &AccountDid, now: UnixSeconds) -> bool {
         self.held
-            .get(repo, micros(now))
+            .get(repo, now.micros())
             .is_some_and(|holder| &holder == actor)
     }
 

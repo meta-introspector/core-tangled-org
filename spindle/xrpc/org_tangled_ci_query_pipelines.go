@@ -14,9 +14,8 @@ func (x *Xrpc) handleOrgTangledCiQueryPipelines(w http.ResponseWriter, r *http.R
 		writeError(w, invalidRequest(err), http.StatusBadRequest)
 	}
 	q := r.URL.Query()
-	repo, xerr, ok := x.resolveKnownRepoDid(q.Get("repo"))
+	grant, ok := x.readGrant(w, r, org_tangled.CiQueryPipelinesNSID)
 	if !ok {
-		writeKnownRepoError(w, xerr)
 		return
 	}
 	limit := 50
@@ -29,7 +28,10 @@ func (x *Xrpc) handleOrgTangledCiQueryPipelines(w http.ResponseWriter, r *http.R
 		limit = parsed
 	}
 	cursor := q.Get("cursor")
-	pipelines, nextCursor, total, err := x.Db.QueryPipelines(r.Context(), repo.String(), q["commits"], cursor, normalizeOrgTriggerKinds(q["triggers"]), limit)
+	pipelines, nextCursor, total, err := x.Access.QueryPipelines(r.Context(), grant, q["commits"], cursor, normalizeOrgTriggerKinds(q["triggers"]), limit)
+	if writeRepoAccessError(w, err) {
+		return
+	}
 	if err != nil {
 		writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
 		return

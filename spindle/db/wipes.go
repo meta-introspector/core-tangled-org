@@ -34,6 +34,9 @@ func (d *DB) ClaimWipe(repoDid syntax.DID, reason string, steps []string, due ti
 	if _, err := tx.Exec(`delete from repo_pushes where repo_did = ?`, repoDid.String()); err != nil {
 		return err
 	}
+	if _, err := tx.Exec(`delete from declared_repos where repo_did = ?`, repoDid.String()); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(`delete from repos where repo_did = ?`, repoDid.String()); err != nil {
 		return err
 	}

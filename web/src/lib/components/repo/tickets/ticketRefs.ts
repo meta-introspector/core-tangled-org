@@ -1,29 +1,23 @@
 import { mount, unmount } from "svelte";
 import type { Action } from "svelte/action";
+import { cached } from "#lib/api/cache.ts";
 import type { TicketRefView } from "#lib/api/ticketRef.ts";
 import TicketRefChip from "#lib/components/repo/tickets/TicketRefChip.svelte";
 import TicketRefHover from "#lib/components/repo/tickets/TicketRefHover.svelte";
 import { parseTicketUrl, type TicketRefTarget } from "#lib/markup/ticketRef.ts";
 
-const views = new Map<string, Promise<TicketRefView | null>>();
+const VIEW_TTL_MS = 30_000;
 
 export const loadTicketRefView = ({
 	repoPath,
 	rkey
 }: TicketRefTarget): Promise<TicketRefView | null> => {
 	const url = `${repoPath}/ticket-ref/${rkey}`;
-	let view = views.get(url);
-	if (!view) {
-		view = fetch(url).then(
-			(response) => (response.ok ? (response.json() as Promise<TicketRefView>) : null),
-			() => null
-		);
-		views.set(url, view);
-		void view.then((resolved) => {
-			if (!resolved) views.delete(url);
-		});
-	}
-	return view;
+	return cached(url, VIEW_TTL_MS, async () => {
+		const response = await fetch(url);
+		if (!response.ok) throw new Error(`${url} answered ${response.status}`);
+		return (await response.json()) as TicketRefView;
+	}).catch(() => null);
 };
 
 export const ticketRefs: Action<HTMLElement, unknown> = (node) => {

@@ -7,6 +7,7 @@ import { nsidOf, recordKeyOf } from "#lib/api/syntax.ts";
 import { rkeyFromUri } from "#lib/api/uri.ts";
 import { createRecord, deleteRecord, putRecord, type WrittenRecord } from "#lib/api/write.ts";
 import type { VouchRecord } from "#lib/api/records.ts";
+import type { Public } from "#lib/api/public.ts";
 import type * as OrgTangledFeedGetStar from "#lib/api/lexicons/types/org/tangled/feed/getStar.ts";
 import type * as OrgTangledGraphFollow from "#lib/api/lexicons/types/org/tangled/graph/follow.ts";
 import type * as OrgTangledGraphGetFollow from "#lib/api/lexicons/types/org/tangled/graph/getFollow.ts";
@@ -84,7 +85,7 @@ export const deleteFollow = async (
 };
 
 export type StarSubject =
-	| { kind: "repo"; did: string; ownerHandle: string; name: string }
+	| Public<{ kind: "repo"; did: string; ownerHandle: string; name: string }>
 	| { kind: "string"; uri: string; cid?: string };
 
 export const createStar = async (
@@ -120,13 +121,13 @@ export const deleteStar = async (
 
 export const createSubscription = async (
 	agent: OAuthUserAgent,
-	repoDid: string
+	repo: Public<{ did: string }>
 ): Promise<WrittenRecord & { rkey: string }> => {
 	const written = await createRecord(agent, SUBSCRIPTION_COLLECTION, {
 		$type: SUBSCRIPTION_COLLECTION,
 		subject: {
 			$type: "org.tangled.feed.subscription#repo",
-			did: repoDid as Did
+			did: repo.did as Did
 		},
 		createdAt: new Date().toISOString()
 	});
@@ -172,8 +173,8 @@ const writeEntitySubscription = async (
 	return rkeyFromUri(uri);
 };
 
-export const createEntitySubscription = (agent: OAuthUserAgent, entityUri: string) =>
-	writeEntitySubscription(agent, entityUri, false);
+export const createEntitySubscription = (agent: OAuthUserAgent, entity: Public<{ uri: string }>) =>
+	writeEntitySubscription(agent, entity.uri, false);
 
 export const getEntitySubscription = async (
 	ctx: BobbinContext,
@@ -204,11 +205,11 @@ export const setEntitySubscribed = async (
 	agent: OAuthUserAgent,
 	ctx: BobbinContext,
 	actor: string,
-	entityUri: string,
+	entity: Public<{ uri: string }>,
 	subscribed: boolean
 ): Promise<string> => {
-	const existing = await getEntitySubscription(ctx, actor, entityUri);
-	return writeEntitySubscription(agent, entityUri, !subscribed, existing?.rkey);
+	const existing = await getEntitySubscription(ctx, actor, entity.uri);
+	return writeEntitySubscription(agent, entity.uri, !subscribed, existing?.rkey);
 };
 
 export const ENTITY_SUBSCRIBED = "entity-subscribed";
@@ -223,12 +224,12 @@ export const ensureEntitySubscription = async (
 	agent: OAuthUserAgent,
 	ctx: BobbinContext,
 	actor: string,
-	entityUri: string
+	entity: Public<{ uri: string }>
 ): Promise<string> => {
-	const existing = await getEntitySubscription(ctx, actor, entityUri);
+	const existing = await getEntitySubscription(ctx, actor, entity.uri);
 	if (existing && !existing.ignore) return existing.rkey;
-	const rkey = await writeEntitySubscription(agent, entityUri, false, existing?.rkey);
-	announceSubscribed(entityUri, rkey);
+	const rkey = await writeEntitySubscription(agent, entity.uri, false, existing?.rkey);
+	announceSubscribed(entity.uri, rkey);
 	return rkey;
 };
 

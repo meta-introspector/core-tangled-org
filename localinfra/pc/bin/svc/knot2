@@ -7,6 +7,10 @@ export KNOT_HOSTNAME=knot2.tngl.boltless.dev
 export KNOT_ADMINS=did:plc:igzuueb63dytyy3tpaweofuu
 export KNOT_CONTACT_EMAIL=admin@knot2.tngl.boltless.dev
 export KNOT_LISTEN_ADDR=127.0.0.1:$TNGL_KNOT_PORT
+if [ "${TNGL_E2E:-0}" = 1 ]; then
+	export KNOT_LISTEN_RATE_LIMIT_PER_SECOND=${KNOT_LISTEN_RATE_LIMIT_PER_SECOND:-200}
+	export KNOT_LISTEN_RATE_LIMIT_BURST=${KNOT_LISTEN_RATE_LIMIT_BURST:-800}
+fi
 export KNOT_INTERNAL_LISTEN_ADDR=127.0.0.1:$TNGL_KNOT_INTERNAL_PORT
 export KNOT_SSH_LISTEN_ADDR=127.0.0.1:$TNGL_KNOT_SSH_PORT
 export KNOT_SCAN_PATH=$data/repositories
@@ -34,6 +38,8 @@ export KNOT_LISTEN_REQUEST_TIMEOUT_MS=600000
 export KNOT_TLS_HTTP3=false
 export KNOT_CONTRIBUTION_POLICY=anyone
 export KNOT_ADMISSION=open
+# new private repos allow the mirror, which reads them for bobbin
+export KNOT_SYNC_INDEXERS='[{"did":"did:web:mirror.tngl.boltless.dev","lxm":["com.atproto.repo.describeRepo","com.atproto.repo.getRecord","com.atproto.repo.listRecords","com.atproto.sync.getBlocks","com.atproto.sync.getLatestCommit","com.atproto.sync.getRepo","org.tangled.space.listRepoOps","org.tangled.space.listSpaces","org.tangled.git.uploadPack"]}]'
 export RUST_LOG=${RUST_LOG:-info}
 
 default='exec "$KNOT2_BIN"'

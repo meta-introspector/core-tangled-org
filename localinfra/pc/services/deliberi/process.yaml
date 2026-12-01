@@ -11,6 +11,8 @@ processes:
         condition: process_healthy
       hydrant:
         condition: process_healthy
+      knotmirror:
+        condition: process_healthy
       init-data:
         condition: process_completed_successfully
     readiness_probe:

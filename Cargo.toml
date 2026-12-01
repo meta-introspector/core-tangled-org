@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["bobbin/crates/*", "crates/*", "shuttle", "knot2/crates/*", "knotmirror/crates/*"]
-default-members = ["bobbin/crates/*", "crates/*", "knot2/crates/*", "knotmirror/crates/*"]
+members = ["bobbin/crates/*", "crates/*", "shuttle", "knot2/crates/*", "knotmirror/crates/*", "netguard"]
+default-members = ["bobbin/crates/*", "crates/*", "knot2/crates/*", "knotmirror/crates/*", "netguard"]
 exclude = ["sites"]
 
 [workspace.package]
@@ -31,8 +31,10 @@ print_stderr = "warn"
 
 [workspace.dependencies]
 knot-capability = { path = "crates/knot-capability" }
+leak-testkit = { path = "crates/leak-testkit" }
 lexicons = { path = "crates/lexicons" }
-netguard = { path = "crates/netguard" }
+netguard = { path = "netguard" }
+service-jwt = { path = "crates/service-jwt" }
 tangled-axum = { path = "crates/tangled-axum" }
 trusted-proxies = { path = "crates/trusted-proxies" }
 gix-rebase = { path = "crates/gix-rebase" }
@@ -149,6 +151,7 @@ serde_bytes = "0.11"
 chrono = { version = "0.4", features = ["serde"] }
 cid = "0.11"
 url = { version = "2", features = ["serde"] }
+percent-encoding = "2"
 uuid = { version = "1", features = ["v5"] }
 bytes = "1"
 iroh-car = "0.5"
@@ -187,6 +190,7 @@ rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "
 hickory-resolver = "0.24"
 
 k256 = { version = "0.13", features = ["ecdsa"] }
+p256 = { version = "0.13", features = ["ecdsa"] }
 aes-gcm = "0.11.0-rc.4"
 hkdf = "0.13"
 sha2 = "0.11"
@@ -205,7 +209,8 @@ tempfile = "3"
 proptest = "1"
 divan = "0.1.21"
 
-tantivy = "0.26"
+# the repo index uses tantivy's hidden single segment writer
+tantivy = "=0.26.1"
 tantivy-fst = "0.5"
 levenshtein_automata = "0.2"
 nom = "7"

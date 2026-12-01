@@ -82,7 +82,7 @@ Output:
 
 - `status` (string, required, known values `indexed`, `deleted`, `rejected`): What bobbin did with the record.
 - `cid` (string, cid): CID of the revision this result is about.
-- `reason` (string, known values `unknownCollection`, `undecodable`, `invalid`, `missingBody`, `notIndexed`): Why a rejected record will not appear. `invalid` means the record decoded but breaks a lexicon constraint, such as a comment body past its length limit.
+- `reason` (string, known values `unknownCollection`, `undecodable`, `invalid`, `missingBody`, `notIndexed`): Why a rejected record will not appear.
 - `detail` (string): Opaque error message which can be more detailed than the reason.
 
 Errors:
@@ -481,14 +481,14 @@ Output:
 
 ## org.tangled.query.enrichResponse
 
-`POST`. Run an XRPC query and hydrate its response with a data sidecar: typed payloads for every did / at-uri / strong-ref found in the response.
+`POST`. Run an XRPC query and hydrate its response with a data sidecar: typed payloads for every did / at-uri / strong-ref found in the response. The query runs as the viewer that `x-tangled-viewer` or the viewer cookie names, under the same rules as a GET, never as the `Authorization` caller.
 
 Input:
 
 - `xrpc` (string, nsid, required): NSID of the inner query to run, e.g. org.tangled.repo.listRepos.
 - `params` (unknown): Parameters for the inner query, exactly as it declares them.
 - `enrich` (array of `linkDescriptor`, required): Payloads to compute for each found reference.
-- `viewer` (string, did): DID whose own relation to each reference is looked up for viewer payloads and views. Required when any descriptor requests a viewer payload.
+- `viewer` (string, did): DID whose own relation to each reference is looked up for viewer payloads and views. Required when any descriptor requests a viewer payload. Does not reveal private repos.
 
 Output:
 
@@ -871,6 +871,19 @@ Errors:
 
 - `InvalidQuery`: The query failed to parse.
 
+## org.tangled.space.confirmNotify
+
+`POST`. Confirm this instance issued the token to the caller. Service auth from the knot or mirror, addressed to the indexer.
+
+Input:
+
+- `token` (string, required)
+- `challenge` (string, required)
+
+Output:
+
+- `challenge` (string, required)
+
 ## org.tangled.string.countStrings
 
 `GET`.
@@ -938,6 +951,7 @@ Output:
 - `body` (`org.tangled.markup.markdown`)
 - `state` (`ticketState`, required)
 - `tangledLabels` (array of `org.tangled.label.defs#labelToken`)
+- `assignees` (array of string, did)
 - `targetBranch` (string): Present when the ticket is a pull request.
 - `createdAt` (string, datetime, required)
 

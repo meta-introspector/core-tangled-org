@@ -4,9 +4,12 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use axum::body::Body;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{AppendHeaders, IntoResponse as _, Response};
+use bobbin_runtime::visibility::Scope as VisibilityScope;
+use futures_lite::StreamExt as _;
 use gix::ObjectId;
 use gix::bstr::{BString, ByteSlice as _};
 use gix::objs::tree::EntryKind;
@@ -24,17 +27,17 @@ use sha2::{Digest as _, Sha256};
 use tracing::{error, warn};
 
 use crate::history::merge_base_before;
-use crate::routes::git::{GixSignature, find_commit};
+use crate::routes::git::GixSignature;
 use crate::{
     AppState,
     blocking::{BlockingKind, blocking},
     canonical_path::CanonicalPath,
     error::XrpcError,
+    gate::{CheckedCommit, Reader, Source, Watch},
     last_commit, sniff,
     walk_cache::{WalkKey, WalkKind, WalkResult},
 };
 use knot_git::limits::allocation_limited;
-use knotmirror_git::layout::Layout;
 
 #[cfg(test)]
 use crate::blocking::BlockingPool;
@@ -96,21 +99,6 @@ fn cache_header(value: &'static str) -> [(header::HeaderName, &'static str); 1] 
     [(header::CACHE_CONTROL, value)]
 }
 
-pub(crate) enum Repo {
-    Plain(gix::Repository),
-    Scratch(knotmirror_git::scratch::TempRepository),
-}
-
-impl std::ops::Deref for Repo {
-    type Target = gix::Repository;
-    fn deref(&self) -> &gix::Repository {
-        match self {
-            Self::Plain(repo) => repo,
-            Self::Scratch(repo) => repo,
-        }
-    }
-}
-
 pub(super) fn record_repos(repos: &[Did]) -> Result<(), XrpcError> {
     let (repo, base_repo) = match repos {
         [repo] => (repo, None),
@@ -129,26 +117,14 @@ fn invalid_repos() -> XrpcError {
     XrpcError::InvalidRequest("repos must name one or two repositories".to_owned())
 }
 
-pub(super) fn open_repos(layout: &Layout, repos: &[Did]) -> Result<Repo, XrpcError> {
-    match repos {
-        [repo] => Ok(Repo::Plain(layout.open(repo)?)),
-        [repo, other] => Ok(Repo::Scratch(layout.open_scratch(&[repo, other])?)),
-        _ => Err(invalid_repos()),
-    }
-}
-
 struct CappedBlobs {
     repo: gix::Repository,
     limit: u64,
 }
 
 impl CappedBlobs {
-    fn open(layout: &Layout, did: &Did, limit: u64) -> Result<Self, XrpcError> {
-        let repo = gix::open_opts(
-            layout.repo_path(did),
-            gix::open::Options::default()
-                .config_overrides([format!("gitoxide.objects.allocLimit={limit}")]),
-        )?;
+    fn open(source: &Source, did: &Did, limit: u64) -> Result<Self, XrpcError> {
+        let repo = source.open_capped(did, limit)?;
         Ok(Self { repo, limit })
     }
 
@@ -171,51 +147,18 @@ impl CappedBlobs {
     }
 }
 
-pub(super) struct CommitRef<'a>(&'a str);
-
-impl<'a> CommitRef<'a> {
-    pub(super) fn new(refspec: &'a str) -> Result<Self, XrpcError> {
-        if refspec.is_empty() || refspec.contains('\0') || refspec.starts_with('-') {
-            return Err(XrpcError::InvalidRequest(format!(
-                "invalid ref spec {refspec:?}"
-            )));
-        }
-        Ok(Self(refspec))
-    }
-
-    pub(super) fn resolve<'repo>(
-        self,
-        repo: &'repo gix::Repository,
-    ) -> Result<gix::Commit<'repo>, XrpcError> {
-        let refspec = self.0;
-        let not_found = |detail: String| XrpcError::RefNotFound {
-            rev: refspec.to_owned(),
-            detail,
-        };
-        let id = match repo.rev_parse_single(refspec.as_bytes()) {
-            Ok(id) => id,
-            Err(gix::revision::spec::parse::single::Error::RangedRev { spec }) => {
-                return Err(XrpcError::InvalidRequest(format!(
-                    "ref must resolve to a single revision, got a range: {spec}"
-                )));
-            }
-            Err(error) => return Err(not_found(error.to_string())),
-        };
-        id.object()
-            .and_then(|object| object.peel_tags_to_end())
-            .map_err(|e| not_found(e.to_string()))?
-            .try_into_commit()
-            .map_err(|_| not_found("revision does not point at a commit".to_owned()))
-    }
-
-    fn tree(self, repo: &gix::Repository) -> Result<(ObjectId, gix::Tree<'_>), XrpcError> {
-        let commit = self.resolve(repo)?;
-        Ok((commit.id, commit.tree().map_err(internal)?))
-    }
-}
-
-fn resolve_commit(repo: &gix::Repository, refspec: &str) -> Result<ObjectId, XrpcError> {
-    Ok(CommitRef::new(refspec)?.resolve(repo)?.id)
+fn revision_tree<'repo>(
+    source: &Source,
+    repo: &'repo gix::Repository,
+    rev: &str,
+) -> Result<(ObjectId, gix::Tree<'repo>), XrpcError> {
+    let commit = source.revisions(repo)?.rev(rev)?.id();
+    let tree = repo
+        .find_commit(commit)
+        .map_err(internal)?
+        .tree()
+        .map_err(internal)?;
+    Ok((commit, tree))
 }
 
 fn mode_of(kind: EntryKind) -> String {
@@ -269,7 +212,7 @@ fn hydrate_all(repo: &gix::Repository, walk: last_commit::Walk, deadline: Instan
 async fn last_commits(
     state: &AppState,
     repo: gix::Repository,
-    did: Did,
+    cache_repo: Option<Did>,
     head: ObjectId,
     path: &CanonicalPath,
     names: Option<Arc<Vec<BString>>>,
@@ -281,7 +224,8 @@ async fn last_commits(
     } else {
         WalkKind::Entry
     };
-    let key = WalkKey::new(&repo, did, head, path, kind);
+    // the same did and tip can be present in both layouts
+    let key = cache_repo.and_then(|did| WalkKey::new(&repo, did, head, path, kind));
     let path = path.clone();
     let compute = async move {
         blocking(&pool, BlockingKind::LongGit, move || {
@@ -300,7 +244,10 @@ async fn last_commits(
         .await
     };
     if let Some(key) = key {
-        state.walks.get_or_walk(key, deadline, compute).await
+        state
+            .walks
+            .get_or_walk(key, deadline, VisibilityScope::carry_future(compute))
+            .await
     } else {
         compute.await
     }
@@ -308,6 +255,7 @@ async fn last_commits(
 
 pub(crate) async fn get_merge_base(
     State(state): State<AppState>,
+    reader: Reader,
     ExtractXrpc(args): ExtractXrpc<get_merge_base::GetMergeBaseRequest>,
 ) -> Result<
     (
@@ -317,11 +265,20 @@ pub(crate) async fn get_merge_base(
     XrpcError,
 > {
     record_repos(&args.repos)?;
-    let layout = state.layout.clone();
+    let source = reader
+        .source(&state, &args.repos.iter().collect::<Vec<_>>())
+        .await;
     let deadline = Instant::now() + MERGE_BASE_BUDGET;
     let task = blocking(&state.blocking, BlockingKind::LongGit, move || {
-        let repo = open_repos(&layout, &args.repos)?;
-        merge_base_inner(&repo, &args.base, &args.head, deadline)
+        let repos: Vec<_> = args.repos.iter().collect();
+        let repo = source.open_repos(&repos)?;
+        let revisions = source.revisions(&repo)?;
+        merge_base_inner(
+            &repo,
+            revisions.sha(&args.base)?,
+            revisions.sha(&args.head)?,
+            deadline,
+        )
     });
     let commit = tokio::time::timeout_at(deadline.into(), task)
         .await
@@ -339,17 +296,15 @@ pub(crate) async fn get_merge_base(
 
 pub(super) fn merge_base_inner(
     repo: &gix::Repository,
-    base: &str,
-    head: &str,
+    base: CheckedCommit,
+    head: CheckedCommit,
     deadline: Instant,
 ) -> Result<SmolStr, XrpcError> {
-    let base_id = find_commit(repo, base)?;
-    let head_id = find_commit(repo, head)?;
-    merge_base_before(repo, base_id, head_id, deadline)?
+    merge_base_before(repo, base.id(), head.id(), deadline)?
         .map(|oid| oid.to_smolstr())
         .ok_or_else(|| XrpcError::NoMergeBase {
-            base: base.to_owned(),
-            head: head.to_owned(),
+            base: base.id().to_string(),
+            head: head.id().to_string(),
         })
 }
 
@@ -395,6 +350,7 @@ fn submodule_at(
 
 pub(crate) async fn get_entry(
     State(state): State<AppState>,
+    reader: Reader,
     ExtractXrpc(args): ExtractXrpc<get_entry::GetEntryRequest>,
 ) -> Result<
     (
@@ -413,13 +369,14 @@ pub(crate) async fn get_entry(
         ));
     }
 
-    let layout = state.layout.clone();
-    let did = args.repo.clone();
+    let source = reader.source(&state, &[&args.repo]).await;
+    let did = args.repo;
+    let cache_repo = matches!(source, Source::Public(_)).then(|| did.clone());
     let limit = state.max_blob_bytes;
     let path = entry_path.clone();
     let (repo, head, mut output) = blocking(&state.blocking, BlockingKind::Git, move || {
-        let repo = layout.open(&did)?;
-        let (head, tree) = CommitRef::new(&refspec)?.tree(&repo)?;
+        let repo = source.open(&did)?;
+        let (head, tree) = revision_tree(&source, &repo, &refspec)?;
         let path = path.as_str();
         let entry = tree
             .lookup_entry_by_path(path)
@@ -434,7 +391,7 @@ pub(crate) async fn get_entry(
         };
         let submodule = match kind {
             EntryKind::Commit => {
-                submodule_at(&tree, &CappedBlobs::open(&layout, &did, limit)?, path)?
+                submodule_at(&tree, &CappedBlobs::open(&source, &did, limit)?, path)?
             }
             _ => None,
         };
@@ -458,7 +415,7 @@ pub(crate) async fn get_entry(
 
     let pinned = pinned && !knot_git::has_replacements(&repo);
     let complete = if args.include_last_commit.unwrap_or(true) {
-        let found = last_commits(&state, repo, args.repo, head, &entry_path, None).await?;
+        let found = last_commits(&state, repo, cache_repo, head, &entry_path, None).await?;
         output.last_commit = found.get(entry_path.as_str());
         found.complete() && output.last_commit.is_some()
     } else {
@@ -473,6 +430,7 @@ pub(crate) async fn get_entry(
 
 pub(crate) async fn get_tree(
     State(state): State<AppState>,
+    reader: Reader,
     ExtractXrpc(args): ExtractXrpc<get_tree::GetTreeRequest>,
 ) -> Result<
     (
@@ -488,12 +446,13 @@ pub(crate) async fn get_tree(
     let include_last_commit = args.include_last_commit.unwrap_or(true);
 
     let path = tree_path.clone();
-    let layout = state.layout.clone();
-    let did = args.repo.clone();
+    let source = reader.source(&state, &[&args.repo]).await;
+    let did = args.repo;
+    let cache_repo = matches!(source, Source::Public(_)).then(|| did.clone());
     let (repo, head, tree) = blocking(&state.blocking, BlockingKind::Git, move || {
-        let repo = layout.open(&did)?;
+        let repo = source.open(&did)?;
         let (head, tree) = {
-            let (head, root) = CommitRef::new(&refspec)?.tree(&repo)?;
+            let (head, root) = revision_tree(&source, &repo, &refspec)?;
             let path = path.as_str();
             let subtree = if path.is_empty() {
                 root
@@ -549,7 +508,7 @@ pub(crate) async fn get_tree(
         let found = last_commits(
             &state,
             repo,
-            args.repo,
+            cache_repo,
             head,
             &tree_path,
             Some(names.clone()),
@@ -606,6 +565,7 @@ fn etag_matches(headers: &HeaderMap, etag: &str) -> bool {
 
 pub(crate) async fn get_blob(
     State(state): State<AppState>,
+    reader: Reader,
     headers: HeaderMap,
     ExtractXrpc(args): ExtractXrpc<get_blob::GetBlobRequest>,
 ) -> Result<Response, XrpcError> {
@@ -625,13 +585,15 @@ pub(crate) async fn get_blob(
         .unwrap_or(false)
         .then(|| content_disposition(path.rsplit('/').next().unwrap_or(&path)));
     let lookup = path.clone();
-    let layout = state.layout.clone();
+    let source = reader.source(&state, &[&args.repo]).await;
     let did = args.repo;
     let contents = blocking(&state.blocking, BlockingKind::Git, move || {
-        let blobs = CappedBlobs::open(&layout, &did, limit)?;
+        let blobs = CappedBlobs::open(&source, &did, limit)?;
         let repo = &blobs.repo;
-        let entry = CommitRef::new(&refspec)?
-            .resolve(repo)?
+        let commit = source.revisions(repo)?.rev(&refspec)?;
+        let entry = repo
+            .find_commit(commit.id())
+            .map_err(|e| blobs.error(e))?
             .tree()
             .map_err(|e| blobs.error(e))?
             .lookup_entry_by_path(&lookup)
@@ -736,15 +698,16 @@ fn summarize(
 
 pub(crate) async fn list_branches(
     State(state): State<AppState>,
+    reader: Reader,
     ExtractXrpc(args): ExtractXrpc<list_branches::ListBranchesRequest>,
 ) -> Result<XrpcResponse<list_branches::ListBranchesRequest>, XrpcError> {
     tracing::Span::current().record("repo", args.repo.as_str());
     let (offset, limit) = page(args.limit, args.cursor.as_deref())?;
 
-    let layout = state.layout.clone();
+    let source = reader.source(&state, &[&args.repo]).await;
     let did = args.repo;
     blocking(&state.blocking, BlockingKind::LongGit, move || {
-        let repo = layout.open(&did)?;
+        let repo = source.open(&did)?;
         let platform = repo.references().map_err(internal)?;
         let mut rows = Vec::new();
         let mut total = 0;
@@ -881,14 +844,15 @@ fn tag_info(
 
 pub(crate) async fn list_tags(
     State(state): State<AppState>,
+    reader: Reader,
     ExtractXrpc(args): ExtractXrpc<list_tags::ListTagsRequest>,
 ) -> Result<XrpcResponse<list_tags::ListTagsRequest>, XrpcError> {
     tracing::Span::current().record("repo", args.repo.as_str());
     let (offset, limit) = page(args.limit, args.cursor.as_deref())?;
 
-    let layout = state.layout.clone();
+    let source = reader.source(&state, &[&args.repo]).await;
     blocking(&state.blocking, BlockingKind::LongGit, move || {
-        let repo = layout.open(&args.repo)?;
+        let repo = source.open(&args.repo)?;
         list_tags_inner(&repo, offset, limit).map(XrpcResponse)
     })
     .await?
@@ -925,16 +889,16 @@ fn list_tags_inner(
 
 pub(crate) async fn get_ref(
     State(state): State<AppState>,
+    reader: Reader,
     ExtractXrpc(args): ExtractXrpc<get_ref::GetRefRequest>,
 ) -> Result<XrpcResponse<get_ref::GetRefRequest>, XrpcError> {
     tracing::Span::current().record("repo", args.repo.as_str());
-    let path = state.layout.repo_path(&args.repo);
     let name = args.r#ref.to_string();
 
-    let layout = state.layout.clone();
+    let source = reader.source(&state, &[&args.repo]).await;
     let did = args.repo;
     blocking(&state.blocking, BlockingKind::LongGit, move || {
-        let repo = layout.open(&did)?;
+        let repo = source.open(&did)?;
         let not_found = |detail: &str| XrpcError::RefNotFound {
             rev: name.clone(),
             detail: detail.to_owned(),
@@ -945,14 +909,17 @@ pub(crate) async fn get_ref(
             .ok_or_else(|| not_found("the mirror holds no such reference"))?;
         let (_, target) = tag_target(&repo, &reference)?
             .ok_or_else(|| not_found("reference does not point at a commit"))?;
-        let tip = target.commit;
+        let tip = source
+            .revisions(&repo)?
+            .named_tip(target.commit, &name)?
+            .id();
         let info = tag_info(
             &repo,
             reference.name().shorten().to_str_lossy().as_ref().into(),
             target,
         )?;
         let counted = knot_git::count_commits(
-            &knot_git::Repo::open(path).map_err(internal)?,
+            &source.open_knot(&did)?,
             knot_types::Oid::from(tip),
             Instant::now() + TOTAL_COMMITS_BUDGET,
         )
@@ -1030,8 +997,27 @@ fn content_disposition(filename: &str) -> String {
     format!("attachment; filename=\"{fallback}\"; filename*=utf-8''{encoded}")
 }
 
+fn lease_body(body: Body, watch: Option<Watch>) -> Body {
+    let Some(watch) = watch else {
+        return body;
+    };
+    Body::from_stream(futures_lite::stream::unfold(
+        Some((body.into_data_stream(), watch)),
+        |state| async move {
+            let (mut stream, watch) = state?;
+            let chunk = stream.next().await?;
+            if !watch.live() {
+                let expired = std::io::Error::other("private repo lease ended");
+                return Some((Err(axum::Error::new(expired)), None));
+            }
+            Some((chunk, Some((stream, watch))))
+        },
+    ))
+}
+
 pub(crate) async fn get_archive(
     State(state): State<AppState>,
+    reader: Reader,
     headers: HeaderMap,
     ExtractXrpc(args): ExtractXrpc<get_archive::GetArchiveRequest>,
 ) -> Result<Response, XrpcError> {
@@ -1064,12 +1050,12 @@ pub(crate) async fn get_archive(
     let limit = state.max_archive_bytes;
     let filename = format!("{}.{ext}", prefix.as_str().replace(['/', '\\'], "-"));
     let did = args.repo;
-    let path = state.layout.repo_path(&did);
+    let source = reader.source_at(&state, &[&did], Some(&refspec)).await;
+    let watch = source.watch();
     spool::spooled(&state.blocking, state.spools, limit, move |spool| {
-        let repo = knot_git::Repo::open(path).map_err(|e| XrpcError::RepoNotFound {
-            detail: e.to_string(),
-        })?;
-        let commit = CommitRef::new(&refspec)?.resolve(repo.git())?;
+        let repo = source.open_knot(&did)?;
+        let commit = source.revisions(repo.git())?.rev(&refspec)?;
+        let commit = repo.git().find_commit(commit.id()).map_err(internal)?;
         let etag = archive_etag(did.as_str(), commit.id, &ext, prefix.as_str());
         if etag_matches(&headers, &etag) {
             return Ok((
@@ -1108,7 +1094,7 @@ pub(crate) async fn get_archive(
                 (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_owned()),
                 (header::CONTENT_SECURITY_POLICY, SANDBOX_CSP.to_owned()),
             ],
-            body,
+            lease_body(body, watch),
         )
             .into_response())
     })
@@ -1137,6 +1123,7 @@ fn patch_write_error(error: anyhow::Error, max_blob_bytes: u64) -> XrpcError {
 
 pub(crate) async fn format_patch(
     State(state): State<AppState>,
+    reader: Reader,
     ExtractXrpc(args): ExtractXrpc<format_patch::FormatPatchRequest>,
 ) -> Result<Response, XrpcError> {
     tracing::Span::current().record("repo", args.repo.as_str());
@@ -1145,18 +1132,26 @@ pub(crate) async fn format_patch(
     let max_blob_bytes = state.max_blob_bytes;
     let limit = state.max_archive_bytes;
     let did = args.repo;
+    let source = reader.source(&state, &[&did]).await;
+    let watch = source.watch();
     let deadline = Instant::now() + crate::format_patch::PATCH_RANGE_BUDGET;
     let task = spool::spooled(&state.blocking, state.spools, limit, move |spool| {
         spool.write(
             |limit| XrpcError::PatchBytesTooLarge { limit },
             |out| {
-                let blobs = CappedBlobs::open(&state.layout, &did, max_blob_bytes)?;
+                let blobs = CappedBlobs::open(&source, &did, max_blob_bytes)?;
                 let repo = &blobs.repo;
+                let revisions = source.revisions(repo)?;
                 let revision = |rev: &str| {
-                    resolve_commit(repo, rev).map_err(|error| match error {
-                        XrpcError::RefNotFound { rev, .. } => XrpcError::RevisionNotFound { rev },
-                        error => error,
-                    })
+                    revisions
+                        .rev(rev)
+                        .map(CheckedCommit::id)
+                        .map_err(|error| match error {
+                            XrpcError::RefNotFound { rev, .. } => {
+                                XrpcError::RevisionNotFound { rev }
+                            }
+                            error => error,
+                        })
                 };
                 let (from, to) = (revision(&from)?, revision(&to)?);
                 let commits = crate::format_patch::series(
@@ -1187,7 +1182,7 @@ pub(crate) async fn format_patch(
             (header::CONTENT_TYPE, "text/plain; charset=utf-8"),
             (header::CACHE_CONTROL, cache),
         ],
-        body,
+        lease_body(body, watch),
     )
         .into_response())
 }
@@ -1200,11 +1195,12 @@ pub(crate) async fn list_languages(
     let refspec = args.r#ref.as_deref().unwrap_or("HEAD").to_owned();
 
     let spec = refspec.clone();
-    let layout = state.layout.clone();
+    let source = Source::Public(state.layout.clone());
+    let language_source = source.clone();
     let did = args.repo.clone();
     let commit = blocking(&state.blocking, BlockingKind::Git, move || {
-        let repo = layout.open(&did)?;
-        resolve_commit(&repo, &spec)
+        let repo = source.open(&did)?;
+        source.revisions(&repo)?.rev(&spec).map(CheckedCommit::id)
     })
     .await??;
 
@@ -1221,9 +1217,8 @@ pub(crate) async fn list_languages(
             return Err(XrpcError::NotIndexed { commit: commit_hex });
         }
         None => {
-            let path = state.layout.repo_path(&did);
             blocking(&state.blocking, BlockingKind::LongGit, move || {
-                let repo = knot_git::Repo::open(path).map_err(internal)?;
+                let repo = language_source.open_knot(&did)?;
                 let sizes = knot_langs::analyze(
                     repo.reads(),
                     knot_types::Oid::from(commit),
@@ -1927,13 +1922,13 @@ mod format_patch_tests {
     ) {
         let root = tempfile::tempdir().unwrap();
         git(root.path(), &["init", "--bare", "-q", REPO]);
-        let layout = super::Layout::new(root.path().to_owned());
+        let layout = Arc::new(knotmirror_git::layout::Layout::new(root.path().to_owned()));
         let did = super::Did::raw(REPO.into());
         let bare = layout.repo_path(&did);
         let open = move || {
             [
                 layout.open(&did).unwrap(),
-                super::CappedBlobs::open(&layout, &did, 1 << 20)
+                super::CappedBlobs::open(&super::Source::Public(layout.clone()), &did, 1 << 20)
                     .unwrap()
                     .repo,
             ]

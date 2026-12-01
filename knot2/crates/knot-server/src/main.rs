@@ -37,8 +37,10 @@ use tower_http::services::ServeFile;
 
 const MAINTENANCE_SHUTDOWN_DRAIN: Duration = Duration::from_secs(30);
 const KEYFILL_SHUTDOWN_DRAIN: Duration = Duration::from_secs(10);
+const SWEEPER_SHUTDOWN_DRAIN: Duration = Duration::from_secs(10);
 const EDGE_SHUTDOWN_DRAIN: Duration = Duration::from_secs(40);
 const SEQ_PERSIST_INTERVAL_SECS: u64 = 10;
+const UNREADABLE_RETRY: Duration = Duration::from_secs(60);
 
 // Let's see in practice if this needs some sorta auto-tune. For now KISS.
 const CRAWL_RETRY_PAUSE: Duration = Duration::from_secs(30);
@@ -87,6 +89,38 @@ impl<H: HttpTransport, C: Clock> knot_maintenance::GrantSync for GrantSweeper<H,
             }
         }
     }
+}
+
+// nothing else reopens a repo the knot couldn't read, so its collaborators stay locked out
+async fn retry_unreadable(index: Arc<Index>) {
+    let mut tick = tokio::time::interval(UNREADABLE_RETRY);
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tick.tick().await;
+        let index = Arc::clone(&index);
+        let _ = tokio::task::spawn_blocking(move || index.retry_unreadable()).await;
+    }
+}
+
+async fn materialize_surfaces<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) {
+    let boot = Arc::clone(&state);
+    let _ =
+        tokio::task::spawn_blocking(move || knot_xrpc::materialize::enable_surfaces(&boot)).await;
+    loop {
+        tokio::time::sleep(UNREADABLE_RETRY).await;
+        let retry = Arc::clone(&state);
+        if let Ok(false) =
+            tokio::task::spawn_blocking(move || knot_xrpc::materialize::retry_spindles(&retry))
+                .await
+        {
+            return;
+        }
+    }
+}
+
+fn persist_durable<H: HttpTransport, C: Clock>(state: &XrpcState<H, C>) {
+    knot_xrpc::persist_seq(&state.firehose, &state.repos, &state.knot_did);
+    knot_xrpc::persist_leases(&state.index, &state.repos, &state.knot_did, state.now());
 }
 
 fn init_tracing() {
@@ -273,17 +307,25 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         .map(|rkey| knot_types::RepoDid::from(&rkey))?;
 
     let key_pace = keyfill_pace(&config.keyfill);
-    let budget = knot_index::KeyBudget::from_mib(config.keyfill.key_budget_mib as usize);
-    let index = Arc::new(Index::with_key_budget(
-        meta_path.clone(),
-        layout.clone(),
-        budget,
-    ));
+    let index_config = knot_index::IndexConfig {
+        key_budget: knot_index::KeyBudget::from_mib(config.keyfill.key_budget_mib as usize),
+        lease_ttl: knot_index::LeaseTtl::from_days(config.leases.ttl_days),
+        lease_bounds: knot_index::LeaseBounds {
+            min: knot_index::LeaseTtl::from_days(config.leases.min_days),
+            max: knot_index::LeaseTtl::from_days(config.leases.max_days),
+        },
+        ..knot_index::IndexConfig::default()
+    };
+    let repos = knot_acl::Repos::new(layout.clone());
+    let (index, social) =
+        Index::with_config(meta_path.clone(), layout.clone(), index_config).split_social();
+    let index = Arc::new(index);
     index.rebuild().context("rebuild index from meta-repo")?;
     tracing::info!(coverage = ?index.coverage(), "index ready");
 
     let warm = Arc::clone(&index);
     tokio::task::spawn_blocking(move || warm.warm_collaborators());
+    tokio::spawn(retry_unreadable(Arc::clone(&index)));
 
     let http = ReqwestHttp::new(config.http_limits()).context("build outbound HTTP client")?;
     let git_http: Arc<dyn knot_runtime::HttpTransport> = Arc::new(
@@ -297,6 +339,16 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
             .context("atproto.plc_directory isn't a valid PLC base URL")?,
     ));
     let admins: BTreeSet<_> = config.server.admins.iter().cloned().collect();
+    let indexers = config.indexers()?;
+    if let Some(method) = indexers
+        .iter()
+        .flat_map(|indexer| indexer.lxm())
+        .find(|method| !knot_xrpc::indexer_may_call(method.as_str()))
+    {
+        anyhow::bail!(
+            "sync.indexers lists {method}, and an indexer may only be given read methods"
+        );
+    }
     let admission = config.acl.admission;
     let contribution_policy = config.repo.contribution_policy;
     let write_limits = knot_resource::RateLimit {
@@ -510,8 +562,9 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
             .context("xrpc.events_replay_bytes must be greater than zero")?,
     );
     let firehose_floor = knot_git::Repo::open(&meta_path)
-        .map(|meta| knot_xrpc::firehose_floor(&meta, &layout, &index.hosted_repos()))
-        .context("open the meta repo to seed the firehose seq floor")?;
+        .map(|meta| knot_xrpc::firehose_floor(&meta, &repos, &index))
+        .context("open the meta repo to seed the firehose seq floor")?
+        .context("the rebuilt index doesn't know which repos are public")?;
     let subscriber_admission = Arc::new(knot_events::SubscriberAdmission::new(
         knot_events::GlobalSubscriberLimit::new(config.xrpc.events_max_subscribers as usize),
         knot_events::PerPeerSubscriberLimit::new(config.xrpc.events_max_per_peer as usize),
@@ -594,7 +647,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
             ),
         );
         let scheduler = scheduler.with_attachment_roots(Arc::new(knot_xrpc::RepoAttachments::new(
-            layout.clone(),
+            repos.clone(),
             Arc::clone(&blob_views),
         )));
         (Some(scheduler), handle)
@@ -604,9 +657,10 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
 
     let slots = knot_resource::Slots::for_machine();
     let (imports, import_jobs) = knot_xrpc::imports::ImportQueue::channel();
+    let (notify, notices) = knot_xrpc::notify::NotifyQueue::channel();
 
     let ssh_base = knot_ssh::SshState::new(knot_ssh::SshConfig {
-        layout: layout.clone(),
+        repos: repos.clone(),
         index: Arc::clone(&index),
         atproto: Arc::clone(&atproto),
         knot_actor,
@@ -625,10 +679,12 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
     .with_slots(slots.clone())
     .with_key_ttl(key_pace.ttl)
     .with_proxy_protocol_from(ssh_proxy_protocol_from)
+    .with_indexers(indexers.clone())
     .with_catalog(Arc::clone(&catalog));
     let xrpc_state = Arc::new(XrpcState {
-        layout: layout.clone(),
+        repos: repos.clone(),
         index: Arc::clone(&index),
+        social: knot_acl::Social::new(social),
         atproto: Arc::clone(&atproto),
         secrets,
         entropy: Arc::new(OsEntropy),
@@ -663,11 +719,16 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         firehose: Arc::new(
             knot_events::EventLog::new(SystemClock, replay_bounds).with_boot_floor(firehose_floor),
         ),
-        lfs: knot_xrpc::LfsWeb::new(lfs_handle.clone(), lfs_max_http_downloads),
+        lfs: knot_xrpc::LfsWeb::new(
+            knot_acl::Lfs::new(lfs_handle.clone()),
+            lfs_max_http_downloads,
+        ),
         blobs: Arc::clone(&blob_views),
         catalog: Arc::clone(&catalog),
         rkeys: Default::default(),
         outbox,
+        indexers,
+        notify,
     });
     let ssh_state = Arc::new(
         ssh_base.with_ref_surface(Arc::new(knot_xrpc::RefProjection {
@@ -697,37 +758,30 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
             tracing::info!(swept, "legacy sh.tangled refs and records swept on boot");
         }
     }
-    {
-        let state = Arc::clone(&xrpc_state);
-        tokio::task::spawn_blocking(move || knot_xrpc::materialize::enable_surfaces(&state));
-    }
+    index.defer_boot_spindles();
+    tokio::spawn(materialize_surfaces(Arc::clone(&xrpc_state)));
     let seq_state = Arc::clone(&xrpc_state);
-    let seq_meta_path = seq_state.meta_path.clone();
-    let resolver: Arc<dyn knot_pack::RepoResolver> = {
-        let index = Arc::clone(&index);
-        Arc::new(move |target: &knot_pack::RepoTarget| match target {
-            knot_pack::RepoTarget::Did(did) => {
-                knot_pack::RepoLookup::from_resolved(index.owner_of(did), |_| did.clone())
-            }
-            knot_pack::RepoTarget::OwnerPath(owner, path) => knot_pack::RepoLookup::from_resolved(
-                index.resolve_clone_path(owner, path),
-                |found| found,
-            ),
-        })
-    };
+    knot_xrpc::load_leases(
+        &index,
+        &seq_state.repos,
+        &seq_state.knot_did,
+        seq_state.now(),
+    );
+    let resolver = knot_pack::index_resolver(Arc::clone(&index));
     let receive_advertiser = knot_xrpc::receive_advertiser(Arc::clone(&xrpc_state));
     let handle_resolver: Arc<dyn knot_pack::HandleResolver> = Arc::new(AtprotoHandleResolver {
         atproto: Arc::clone(&atproto),
     });
     let (write_routes, early_data_safe) = knot_pack::edge_routes(knot_pack::EdgeConfig {
         receive: Some(receive_advertiser),
+        authenticator: Some(knot_xrpc::read_authenticator(Arc::clone(&xrpc_state))),
         handle_resolver: Some(handle_resolver),
         pack_slots: slots.pack.clone(),
         cache: pack_cache_config,
         catalog: Arc::clone(&catalog),
         hostname: xrpc_state.knot_hostname.clone(),
         archive_limit: byte_limits.archive,
-        ..knot_pack::EdgeConfig::serving(layout, resolver, Arc::new(SystemClock))
+        ..knot_pack::EdgeConfig::serving(repos, resolver, Arc::new(SystemClock))
     });
     let legacy_admin_routes = legacy_admin.as_ref().map(|_| {
         tracing::warn!(
@@ -756,7 +810,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
     let base_router = write_routes
         .merge(knot_xrpc::router(Arc::clone(&xrpc_state)))
         .route(
-            "/.well-known/did.json",
+            knot_edge::DID_DOCUMENT_PATH,
             get(move || {
                 let document = did_document.clone();
                 async move { Json(document) }
@@ -812,17 +866,34 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
             knot_xrpc::keep_sweep::run(state, shutdown, boot_width).await;
         });
     }
+    let sweeper_task = {
+        let (notify_stop, notify_stop_rx) = tokio::sync::watch::channel(false);
+        let notify_shutdown = shutdown.clone();
+        tokio::spawn(async move {
+            notify_shutdown.cancelled().await;
+            let _ = notify_stop.send(true);
+        });
+        tokio::spawn(knot_xrpc::notify::run(
+            Arc::clone(&xrpc_state),
+            notices,
+            notify_stop_rx,
+        ));
+        tokio::spawn(knot_xrpc::notify::run_sweeper(
+            Arc::clone(&xrpc_state),
+            shutdown.clone(),
+        ))
+    };
     tokio::spawn(allocator::govern_decay(shutdown.clone()));
     let keyfill_task = knot_keyfill::spawn(
         Arc::clone(&index),
         Arc::clone(&atproto),
         slots.clone(),
         key_pace,
+        xrpc_state.indexers.clone(),
         shutdown.clone(),
     );
     {
-        let firehose = Arc::clone(&seq_state.firehose);
-        let seq_meta = seq_meta_path.clone();
+        let state = Arc::clone(&seq_state);
         let seq_shutdown = shutdown.clone();
         tokio::spawn(async move {
             let mut tick = tokio::time::interval(Duration::from_secs(SEQ_PERSIST_INTERVAL_SECS));
@@ -831,15 +902,16 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
                     _ = tick.tick() => {}
                     () = seq_shutdown.cancelled() => break,
                 }
-                let (firehose, seq_meta) = (Arc::clone(&firehose), seq_meta.clone());
-                let _ = tokio::task::spawn_blocking(move || {
-                    knot_xrpc::persist_seq(&firehose, &seq_meta)
-                })
-                .await;
+                let state = Arc::clone(&state);
+                let _ = tokio::task::spawn_blocking(move || persist_durable(&state)).await;
             }
         });
     }
     tokio::spawn(knot_xrpc::outbox::run(
+        Arc::clone(&xrpc_state),
+        shutdown.clone(),
+    ));
+    tokio::spawn(knot_xrpc::blocklist::run_cascade(
         Arc::clone(&xrpc_state),
         shutdown.clone(),
     ));
@@ -912,12 +984,16 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
             "aborting key fill drain after timeout"
         );
     }
+    if tokio::time::timeout(SWEEPER_SHUTDOWN_DRAIN, sweeper_task)
+        .await
+        .is_err()
     {
-        let firehose = Arc::clone(&seq_state.firehose);
-        let seq_meta = seq_meta_path.clone();
-        let _ =
-            tokio::task::spawn_blocking(move || knot_xrpc::persist_seq(&firehose, &seq_meta)).await;
+        tracing::warn!(
+            timeout_secs = SWEEPER_SHUTDOWN_DRAIN.as_secs(),
+            "aborting notify sweeper drain after timeout"
+        );
     }
+    let _ = tokio::task::spawn_blocking(move || persist_durable(&seq_state)).await;
     if let Some(shutdown) = maintenance_shutdown {
         let _ = shutdown.send(true);
     }
@@ -1154,6 +1230,56 @@ async fn shutdown_signal() {
     tokio::select! {
         () = interrupt => {}
         () = terminate => {}
+    }
+}
+
+#[cfg(test)]
+mod retry_tests {
+    use super::*;
+    use knot_index::Resolved;
+    use knot_types::RepoDid;
+
+    #[tokio::test(start_paused = true)]
+    async fn retry_reopens_repos_at_start_and_after_a_minute() {
+        let dir = tempfile::tempdir().unwrap();
+        let layout = knot_git::Layout::new(dir.path().join("repos"));
+        let index = Arc::new(Index::new(dir.path().join("meta"), layout.clone()));
+        let first = RepoDid::new("did:plc:first").unwrap();
+        let second = RepoDid::new("did:plc:second").unwrap();
+        for repo in [&first, &second] {
+            index.refresh_collaborators(repo).unwrap_err();
+            assert_eq!(index.effective_collaborators(repo), Resolved::Warming);
+        }
+
+        let retry = retry_unreadable(Arc::clone(&index));
+        tokio::pin!(retry);
+        let mut run_for = async |seconds| {
+            tokio::time::timeout(Duration::from_secs(seconds), retry.as_mut())
+                .await
+                .expect_err("the reopen loop must keep running");
+        };
+
+        layout.create(&first).unwrap();
+        run_for(1).await;
+        assert_eq!(
+            index.effective_collaborators(&first),
+            Resolved::Ready(vec![]),
+            "the first pass should reopen a repo as soon as the loop starts"
+        );
+
+        layout.create(&second).unwrap();
+        run_for(58).await;
+        assert_eq!(
+            index.effective_collaborators(&second),
+            Resolved::Warming,
+            "the retry must wait a minute"
+        );
+        run_for(2).await;
+        assert_eq!(
+            index.effective_collaborators(&second),
+            Resolved::Ready(vec![]),
+            "the next pass should reopen a repo that the first pass couldn't read"
+        );
     }
 }
 

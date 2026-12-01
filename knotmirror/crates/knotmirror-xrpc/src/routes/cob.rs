@@ -1,7 +1,3 @@
-use std::collections::BTreeMap;
-use std::collections::btree_map::Entry;
-use std::path::Path;
-
 use axum::extract::State;
 use gix::bstr::ByteSlice as _;
 use jacquard_axum::{ExtractXrpc, XrpcResponse};
@@ -13,11 +9,14 @@ use knot_cobs::{Social as _, SocialChange};
 use knot_types::{ChangeId, CobId, Oid, SubjectNumber, TypeName, UnixSeconds};
 use lexicons::org_tangled::temp::repo::list_record_origins;
 use lexicons::sh_tangled::repo::list_cob_versions;
+use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
 
 use crate::{
     AppState,
     blocking::{BlockingKind, blocking},
     error::XrpcError,
+    gate::Reader,
 };
 
 const DEFAULT_LIMIT: i64 = 100;
@@ -31,6 +30,7 @@ fn internal(e: impl std::fmt::Display) -> XrpcError {
 
 pub(crate) async fn list_cob_versions(
     State(state): State<AppState>,
+    reader: Reader,
     ExtractXrpc(args): ExtractXrpc<list_cob_versions::ListCobVersionsRequest>,
 ) -> Result<XrpcResponse<list_cob_versions::ListCobVersionsRequest>, XrpcError> {
     let uri = args.uri;
@@ -67,17 +67,9 @@ pub(crate) async fn list_cob_versions(
         })
         .transpose()?
         .unwrap_or(0);
-    let path = state.layout.repo_path(&did);
-    if !path.exists() {
-        return Err(XrpcError::RepoNotFound {
-            detail: format!("no mirror at {}", path.display()),
-        });
-    }
-
+    let source = reader.source(&state, &[&did]).await;
     blocking(&state.blocking, BlockingKind::Git, move || {
-        let repo = knot_git::Repo::open(&path).map_err(|e| XrpcError::RepoNotFound {
-            detail: e.to_string(),
-        })?;
+        let repo = source.open_knot(&did)?;
         let object = object_at(&repo, &type_name, &rkey)?
             .ok_or_else(|| XrpcError::NotFound(format!("no record at {}", uri.as_str())))?;
         let changes = CobStore::new(&repo)
@@ -118,6 +110,7 @@ pub(crate) async fn list_cob_versions(
 
 pub(crate) async fn list_record_origins(
     State(state): State<AppState>,
+    reader: Reader,
     ExtractXrpc(args): ExtractXrpc<list_record_origins::ListRecordOriginsRequest>,
 ) -> Result<XrpcResponse<list_record_origins::ListRecordOriginsRequest>, XrpcError> {
     let did = Did::new_owned(args.repo.as_str())
@@ -139,10 +132,10 @@ pub(crate) async fn list_record_origins(
                 .map_err(|_| XrpcError::InvalidRequest(format!("invalid cursor {cursor:?}")))
         })
         .transpose()?;
-    let path = state.layout.repo_path(&did);
-
+    let source = reader.source(&state, &[&did]).await;
     blocking(&state.blocking, BlockingKind::Git, move || {
-        let (page, more) = origins_page(&path, &type_name, limit as usize, after.as_deref())?;
+        let repo = source.open_knot(&did)?;
+        let (page, more) = origins_page(&repo, &type_name, limit as usize, after.as_deref())?;
         let cursor = more
             .then(|| page.last().map(|(rkey, _)| rkey.to_smolstr()))
             .flatten();
@@ -188,20 +181,12 @@ fn versioned_type(collection: &str) -> Result<TypeName, XrpcError> {
 }
 
 fn origins_page(
-    path: &Path,
+    repo: &knot_git::Repo,
     type_name: &TypeName,
     limit: usize,
     after: Option<&str>,
 ) -> Result<(Vec<(String, SettledRoot)>, bool), XrpcError> {
-    if !path.exists() {
-        return Err(XrpcError::RepoNotFound {
-            detail: format!("no mirror at {}", path.display()),
-        });
-    }
-    let repo = knot_git::Repo::open(path).map_err(|e| XrpcError::RepoNotFound {
-        detail: e.to_string(),
-    })?;
-    let mut page: Vec<_> = settled_roots(&repo, type_name, None, after)?
+    let mut page: Vec<_> = settled_roots(repo, type_name, None, after)?
         .into_iter()
         .take(limit + 1)
         .collect();
@@ -442,7 +427,13 @@ mod tests {
         }
 
         fn origins(&self, limit: usize, after: Option<&str>) -> (Vec<(String, SettledRoot)>, bool) {
-            origins_page(&self.path(), &ticket_type(), limit, after).unwrap()
+            origins_page(
+                &knot_git::Repo::open(self.path()).unwrap(),
+                &ticket_type(),
+                limit,
+                after,
+            )
+            .unwrap()
         }
     }
 
@@ -575,9 +566,12 @@ mod tests {
     #[test]
     fn unmirrored_repo_is_not_found() {
         let fixture = Fixture::new();
-        let missing = fixture.path().with_file_name("absent");
+        let source = crate::gate::Source::Public(std::sync::Arc::new(
+            knotmirror_git::layout::Layout::new(fixture.path()),
+        ));
+        let missing = Did::new_owned("did:plc:absent").unwrap();
         assert!(matches!(
-            origins_page(&missing, &ticket_type(), 10, None),
+            source.open_knot(&missing),
             Err(XrpcError::RepoNotFound { .. })
         ));
     }

@@ -36,6 +36,8 @@ func TestPausedOwnersPushFiresNoWebhookUntilReAdded(t *testing.T) {
 	pushOf := func(sha string) *org_tangled.EventNotifyEvent_Input_Event {
 		event := pushEvent("refs/heads/main", "skip-ci")
 		event.EventPush.NewSha = strings.Repeat(sha, 40)
+		owner := testOwner.String()
+		event.EventPush.Actor = &owner
 		return event
 	}
 

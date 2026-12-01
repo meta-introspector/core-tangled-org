@@ -4,6 +4,7 @@ import { cached } from "#lib/api/cache.ts";
 import type { BobbinContext, XrpcRequestInit } from "#lib/api/client.ts";
 import { jsonGet } from "#lib/api/_request.ts";
 import { didTag, handleTag, identifierTag, lookups } from "#lib/api/lookupCache.ts";
+import { INVALID_HANDLE } from "#lib/api/profileIdentifier.ts";
 
 export type MiniDoc = BlueMicrocosmIdentityResolveMiniDoc.$output;
 
@@ -26,7 +27,10 @@ export const resolveMiniDoc = (
 			`minidoc:${ctx.serviceUrl}:${identifier.toLowerCase()}`,
 			[identifierTag(identifier)],
 			() => fetchMiniDoc(ctx, identifier, init),
-			(doc) => [didTag(doc.did), handleTag(doc.handle)]
+			(doc) =>
+				doc.handle === INVALID_HANDLE
+					? [didTag(doc.did)]
+					: [didTag(doc.did), handleTag(doc.handle)]
 		)
 	);
 
@@ -43,7 +47,8 @@ export class IdentityCache {
 
 	prime(doc: MiniDoc): void {
 		this.#byDid.set(doc.did, doc);
-		this.#byHandle.set(doc.handle, doc);
+		// dids with no handle share the invalid handle, and caching it pins that to one did
+		if (doc.handle !== INVALID_HANDLE) this.#byHandle.set(doc.handle, doc);
 	}
 
 	didFor(handle: string): string | undefined {

@@ -1,0 +1,58 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("$app/env", () => ({ browser: true }));
+
+const { clearActive, persistActive } = await import("./accounts");
+
+const alice = "did:plc:alice";
+
+let written: string[] = [];
+
+const on = (protocol: string) => vi.stubGlobal("location", { protocol });
+
+beforeEach(() => {
+	written = [];
+	vi.stubGlobal("localStorage", { setItem: () => {}, removeItem: () => {} });
+	vi.stubGlobal("document", {
+		set cookie(line: string) {
+			written.push(line);
+		}
+	});
+});
+
+afterEach(() => {
+	vi.unstubAllGlobals();
+});
+
+describe("the current account cookies", () => {
+	it("are host prefixed and secure on https, and drop any plain cookies left from before", () => {
+		on("https:");
+		persistActive(alice, "alice.test");
+		expect(written).toEqual([
+			"__Host-tangled.currentDid=did%3Aplc%3Aalice; path=/; max-age=31536000; samesite=lax; secure",
+			"__Host-tangled.currentHandle=alice.test; path=/; max-age=31536000; samesite=lax; secure",
+			"tangled.currentDid=; path=/; max-age=0; samesite=lax; secure",
+			"tangled.currentHandle=; path=/; max-age=0; samesite=lax; secure"
+		]);
+	});
+
+	it("keep the plain names on plain http, where the prefix can't be set", () => {
+		on("http:");
+		persistActive(alice, "alice.test");
+		expect(written).toEqual([
+			"tangled.currentDid=did%3Aplc%3Aalice; path=/; max-age=31536000; samesite=lax",
+			"tangled.currentHandle=alice.test; path=/; max-age=31536000; samesite=lax"
+		]);
+	});
+
+	it("both go at sign out on https", () => {
+		on("https:");
+		clearActive();
+		expect(written).toEqual([
+			"__Host-tangled.currentDid=; path=/; max-age=0; samesite=lax; secure",
+			"__Host-tangled.currentHandle=; path=/; max-age=0; samesite=lax; secure",
+			"tangled.currentDid=; path=/; max-age=0; samesite=lax; secure",
+			"tangled.currentHandle=; path=/; max-age=0; samesite=lax; secure"
+		]);
+	});
+});

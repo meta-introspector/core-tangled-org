@@ -34,19 +34,25 @@
 		branches={refs.branches}
 		tags={refs.tags}
 		defaultBranch={repo.git.defaultBranch}
-		search
+		search={repo.private === false}
 	/>
 
-	<form class="hidden md:block md:w-64" method="GET" action={resolve(`${base}/search` as "/")}>
-		<Input
-			class="w-full"
-			type="text"
-			name="q"
-			placeholder="Find files or code..."
-			aria-label="Search this repository"
-			iconLeft={SearchCode}
-		/>
-	</form>
+	{#if repo.private === false}
+		<form
+			class="hidden md:block md:w-64"
+			method="GET"
+			action={resolve(`${base}/search` as "/")}
+		>
+			<Input
+				class="w-full"
+				type="text"
+				name="q"
+				placeholder="Find files or code..."
+				aria-label="Search this repository"
+				iconLeft={SearchCode}
+			/>
+		</form>
+	{/if}
 
 	<div class="flex w-full items-center justify-between gap-sm md:w-auto">
 		<div class="flex items-center gap-xl pl-2xs md:hidden">

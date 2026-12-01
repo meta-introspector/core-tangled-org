@@ -16,6 +16,11 @@ import (
 
 const DefaultReturnPath = "/repo/migrate"
 
+const (
+	defaultPocketServiceDid = "did:web:tangled.org"
+	defaultBobbinURL        = "https://next.tangled.org"
+)
+
 type Config struct {
 	ListenAddr string `env:"MIGRATOR_LISTEN_ADDR, default=:6767"`
 	DbPath     string `env:"MIGRATOR_DB_PATH, default=migrator.db"`
@@ -28,6 +33,9 @@ type Config struct {
 	AppURL string `env:"MIGRATOR_APP_URL, default="`
 
 	PlcUrl string `env:"MIGRATOR_PLC_URL, default=https://plc.directory"`
+
+	PocketServiceDid string `env:"MIGRATOR_POCKET_SERVICE_DID, default=did:web:tangled.org"`
+	BobbinURL        string `env:"MIGRATOR_BOBBIN_URL, default=https://next.tangled.org"`
 
 	GitHubHost string `env:"MIGRATOR_GITHUB_HOST, default=github.com"`
 
@@ -143,6 +151,22 @@ func (c *Config) Validate() error {
 		}
 	} else {
 		c.AppURL = strings.TrimSuffix(c.ServiceURL(), "/")
+	}
+
+	if c.PocketServiceDid == "" {
+		c.PocketServiceDid = defaultPocketServiceDid
+	}
+	if _, err := syntax.ParseDID(c.PocketServiceDid); err != nil {
+		return fmt.Errorf("MIGRATOR_POCKET_SERVICE_DID: %w", err)
+	}
+	c.BobbinURL = strings.TrimSuffix(strings.TrimSpace(c.BobbinURL), "/")
+	if c.BobbinURL == "" {
+		c.BobbinURL = defaultBobbinURL
+	}
+	u, err := url.Parse(c.BobbinURL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" ||
+		u.Path != "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		return fmt.Errorf("MIGRATOR_BOBBIN_URL must be a bare origin (scheme://host), got %q", c.BobbinURL)
 	}
 
 	mk, err := crypto.ParseMasterKey(c.MasterKey)

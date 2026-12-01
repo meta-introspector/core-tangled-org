@@ -57,7 +57,7 @@ const _mainSchema = /*#__PURE__*/ v.procedure(
          */
         params: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.unknown()),
         /**
-         * DID whose own relation to each reference is looked up for viewer payloads and views. Required when any descriptor requests a viewer payload.
+         * DID whose own relation to each reference is looked up for viewer payloads and views. Required when any descriptor requests a viewer payload. Does not reveal private repos.
          */
         viewer: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.didString()),
         /**

@@ -5,12 +5,13 @@ use knot_cob::{ChangePayload, CobHome, CobStore, KnotAuthored, Record};
 use knot_cobs::{CollaboratorsChange, MembersChange, RegistryChange, Removal, Rename, RepoRef};
 use knot_git::{RefUpdate, Repo};
 use knot_index::{
-    Coverage, HostedCoverage, IndexError, KeptAccounts, KeyBudget, KeyRecord, KeyReprieve,
-    KeyReprieved, KeyTtl, Resolved, SocialEntryState, SocialResidencyBytes, SweepInterval,
+    Coverage, HostedCoverage, IndexConfig, IndexError, KeptAccounts, KeyBudget, KeyRecord,
+    KeyReprieve, KeyReprieved, KeyTtl, Resolved, SocialEntryState, SocialResidencyBytes,
+    SweepInterval,
 };
 use knot_types::{
     ClonePath, CobId, OfferedKey, RecordAddress, RecordCid, RefName, RepoDid, RepoName,
-    SubjectNumber,
+    SubjectNumber, Visibility,
 };
 use serde::{Deserialize, Serialize};
 
@@ -106,6 +107,7 @@ fn a_concurrent_reader_never_sees_a_net_absent_subject() {
 fn a_concurrent_reader_never_sees_a_collaborator_grant_list_emptied_mid_refresh() {
     let world = World::new();
     let repo = repo_did("squid");
+    world.seed_registry(&repo);
     let git = world.layout.create(&repo).unwrap();
     let store = CobStore::new(&git);
     let object = store
@@ -174,6 +176,7 @@ fn cob_ref(type_name: &str, object: CobId) -> RefName {
 fn a_diverged_collaborators_tip_purges_the_grant_list_instead_of_serving_it_stale() {
     let world = World::new();
     let repo = repo_did("squid");
+    world.seed_registry(&repo);
     let git = world.layout.create(&repo).unwrap();
     let store = CobStore::new(&git);
     let created = store
@@ -324,6 +327,89 @@ fn an_undecodable_change_fails_closed_with_no_partial_apply() {
 }
 
 #[test]
+fn neither_registry_replay_hosts_a_deleted_did_again() {
+    use knot_cob::Checkpoint;
+    use knot_cobs::{RegistryError, RepoRegistryCob, mark_repo_deleted, register_repo};
+
+    let world = World::new();
+    let did = repo_did("clam");
+    let meta = Repo::open(&world.meta_path).unwrap();
+    let store = CobStore::new(&meta);
+    let home = meta_home();
+    let object = world.seed_registry(&did);
+    let live = world.index();
+    live.rebuild().unwrap();
+    assert_eq!(live.owner_of(&did), Resolved::Ready(Some(own("nel"))));
+
+    mark_repo_deleted(
+        &store,
+        &home,
+        object,
+        RepoRef {
+            owner: own("nel"),
+            rkey: rkey("anemone"),
+        },
+        did.clone(),
+        &world.signer,
+        at(2),
+    )
+    .unwrap();
+    let rename = RegistryChange::Rename(Rename {
+        owner: own("nel"),
+        rkey: rkey("anemone"),
+        name: RepoName::new("anemone").unwrap(),
+        repo: did.clone(),
+    });
+    let later = RepoRegistryCob::SNAPSHOT_STRIDE.get() as i64 + 2;
+    for n in 3..later {
+        store
+            .update(&home, object, &rename, &world.signer, at(n))
+            .unwrap();
+    }
+    let (snapshot, _) = store.materialize::<RepoRegistryCob>(object).unwrap();
+    assert!(snapshot.was_deleted(&did));
+    let checkpoint = knot_cob::checkpoint_ref_name(&RegistryChange::type_name(), object).unwrap();
+    assert!(meta.find_ref(&checkpoint).unwrap().is_some());
+
+    let reused = registration("nel", "anemone", &did, later);
+    assert!(matches!(
+        register_repo(
+            &store,
+            &home,
+            object,
+            reused.clone(),
+            &world.signer,
+            at(later)
+        ),
+        Err(RegistryError::RepoDeleted)
+    ));
+    store
+        .update(
+            &home,
+            object,
+            &RegistryChange::Register(reused),
+            &world.signer,
+            at(later),
+        )
+        .unwrap();
+
+    let (folded, _) = store.materialize::<RepoRegistryCob>(object).unwrap();
+    assert!(folded.was_deleted(&did));
+    assert!(folded.record_of(&did).is_none());
+    live.refresh_registry().unwrap();
+    let cold = world.index();
+    cold.rebuild().unwrap();
+    for index in [live, cold] {
+        assert_eq!(index.was_deleted(&did), Resolved::Ready(true));
+        assert_eq!(index.owner_of(&did), Resolved::Ready(None));
+        assert_eq!(
+            index.resolve_repo(&own("nel"), &rkey("anemone")),
+            Resolved::Ready(None)
+        );
+    }
+}
+
+#[test]
 fn deregister_purges_collaborators_fail_closed() {
     let world = World::new();
     let repo = repo_did("clam");
@@ -363,10 +449,13 @@ fn deregister_purges_collaborators_fail_closed() {
         .update(
             &meta_home(),
             registry,
-            &RegistryChange::Deregister(RepoRef {
-                owner: own("nel"),
-                rkey: rkey("anemone"),
-            }),
+            &RegistryChange::Deregister(
+                RepoRef {
+                    owner: own("nel"),
+                    rkey: rkey("anemone"),
+                }
+                .into(),
+            ),
             &world.signer,
             at(2),
         )
@@ -456,10 +545,13 @@ fn a_renamed_repo_keeps_both_rkeys_and_its_collaborators() {
         .update(
             &meta_home(),
             registry,
-            &RegistryChange::Deregister(RepoRef {
-                owner: own("nel"),
-                rkey: rkey("anemone"),
-            }),
+            &RegistryChange::Deregister(
+                RepoRef {
+                    owner: own("nel"),
+                    rkey: rkey("anemone"),
+                }
+                .into(),
+            ),
             &world.signer,
             at(3),
         )
@@ -516,10 +608,13 @@ fn a_repo_moved_within_one_delta_is_not_evacuated() {
         .update(
             &meta_home(),
             registry,
-            &RegistryChange::Deregister(RepoRef {
-                owner: own("nel"),
-                rkey: rkey("anemone"),
-            }),
+            &RegistryChange::Deregister(
+                RepoRef {
+                    owner: own("nel"),
+                    rkey: rkey("anemone"),
+                }
+                .into(),
+            ),
             &world.signer,
             at(2),
         )
@@ -830,7 +925,7 @@ fn an_acl_write_puts_the_key_set_back_to_warming_even_mid_pass() {
         panic!("The registry is materialized, so the knot knows who may push");
     };
     assert!(work.complete, "The one pusher's keys are on file");
-    index.keys().mark_ready(work.generation);
+    assert!(index.keys().claim_ready(&work, at(0)));
     assert_eq!(index.keys().coverage(), Coverage::Ready);
 
     let members = world.seed_members();
@@ -847,12 +942,39 @@ fn an_acl_write_puts_the_key_set_back_to_warming_even_mid_pass() {
     };
     world.add_member(members, "teq", 5);
     index.refresh_members().unwrap();
-    index.keys().mark_ready(rereading.generation);
+    assert!(index.keys().claim_ready(&rereading, at(0)));
     assert_eq!(
         index.keys().coverage(),
         Coverage::Warming,
         "a pass claims the grant set it read, so a grant written while it was reading keys \
             mustn't count as covered, or whoever it grants is refused at the handshake"
+    );
+}
+
+#[test]
+fn a_social_refresh_leaves_the_key_set_covered() {
+    let (world, repo, _) = kelp_ticket();
+    world.seed_registry(&repo);
+    let (index, social) = world.index().split_social();
+    index.refresh_registry().unwrap();
+    index.warm_collaborators();
+    index
+        .keys()
+        .record(&acc("nel"), vec![OfferedKey::from_bytes(vec![7])], hour(0));
+    claim_ready(&index);
+    let before = index.generation();
+    social.for_repo(&repo).refresh().unwrap();
+    social.for_repo(&repo).ensure().unwrap();
+    assert_ne!(
+        index.generation(),
+        before,
+        "a social refresh still counts as the index changing"
+    );
+    assert_eq!(
+        index.keys().coverage(),
+        Coverage::Ready,
+        "tickets and comments don't change who may push, so they mustn't send the key set back \
+            to warming and wake keyfill"
     );
 }
 
@@ -1145,6 +1267,16 @@ fn sweep() -> SweepInterval {
     SweepInterval::from_secs(60)
 }
 
+fn claim_ready(index: &knot_index::Index) {
+    let Resolved::Ready(work) = index.keys().work(at(0), sweep()) else {
+        panic!("The registry is materialized, so the knot knows who may push");
+    };
+    assert!(
+        index.keys().claim_ready(&work, at(0)),
+        "every pusher's keys are on file"
+    );
+}
+
 fn pushers_complete(index: &knot_index::Index, now: knot_types::UnixSeconds) -> bool {
     matches!(index.keys().work(now, sweep()), Resolved::Ready(work) if work.complete)
 }
@@ -1196,6 +1328,59 @@ fn a_clone_path_resolves_by_name_when_the_record_key_is_a_tid() {
     assert_eq!(
         index.resolve_clone_path(&own("nel"), &path("periwinkle")),
         Resolved::Ready(None)
+    );
+}
+
+#[test]
+fn a_private_repo_is_hosted_but_not_public() {
+    let world = World::new();
+    let open = repo_did("limpet");
+    let hidden = repo_did("mussel");
+    let missing = repo_did("whelk");
+
+    let meta = Repo::open(&world.meta_path).unwrap();
+    let store = CobStore::new(&meta);
+    let object = store
+        .create(
+            &meta_home(),
+            &RegistryChange::Register(registration("nel", "limpet", &open, 1)),
+            &world.signer,
+            at(1),
+        )
+        .unwrap()
+        .object;
+    store
+        .update(
+            &meta_home(),
+            object,
+            &RegistryChange::Register(
+                registration("nel", "mussel", &hidden, 2).with_visibility(Visibility::Private),
+            ),
+            &world.signer,
+            at(2),
+        )
+        .unwrap();
+
+    let index = world.index();
+    assert_eq!(index.visibility_of(&open), Resolved::Warming);
+    index.rebuild().unwrap();
+
+    assert_eq!(
+        index.visibility_of(&open),
+        Resolved::Ready(Some(Visibility::Public))
+    );
+    assert_eq!(
+        index.visibility_of(&hidden),
+        Resolved::Ready(Some(Visibility::Private))
+    );
+    assert_eq!(index.visibility_of(&missing), Resolved::Ready(None));
+    assert_eq!(index.hosted_repos(), vec![open.clone(), hidden.clone()]);
+    assert_eq!(
+        index.public_repos().map(|repos| repos
+            .iter()
+            .map(|public| public.repo().clone())
+            .collect::<Vec<_>>()),
+        Resolved::Ready(vec![open])
     );
 }
 
@@ -1430,10 +1615,13 @@ fn deregistering_the_older_registration_moves_a_shared_name_to_the_survivor() {
         .update(
             &meta_home(),
             object,
-            &RegistryChange::Deregister(RepoRef {
-                owner: own("nel"),
-                rkey: rkey("3lubrptx57d22"),
-            }),
+            &RegistryChange::Deregister(
+                RepoRef {
+                    owner: own("nel"),
+                    rkey: rkey("3lubrptx57d22"),
+                }
+                .into(),
+            ),
             &world.signer,
             at(3),
         )
@@ -1670,20 +1858,21 @@ fn kelp_ticket() -> (World, RepoDid, CobId) {
     (world, repo, object)
 }
 
-fn materialized_kelp() -> (World, RepoDid, CobId, knot_index::Index) {
+fn materialized_kelp() -> (World, RepoDid, CobId, knot_index::SocialIndex) {
     let (world, repo, object) = kelp_ticket();
-    let index = world.index();
-    index.refresh_social(&repo).unwrap();
+    let index = world.social();
+    index.for_repo(&repo).refresh().unwrap();
     (world, repo, object, index)
 }
 
 fn assert_projections_agree(
-    incremental: &knot_index::Index,
-    cold: &knot_index::Index,
+    incremental: &knot_index::SocialIndex,
+    cold: &knot_index::SocialIndex,
     repo: &RepoDid,
     objects: &[CobId],
     addresses: &[RecordAddress],
 ) {
+    let (incremental, cold) = (incremental.for_repo(repo), cold.for_repo(repo));
     [
         ticket_collection(),
         comment_collection(),
@@ -1694,46 +1883,43 @@ fn assert_projections_agree(
     .into_iter()
     .for_each(|collection| {
         assert_eq!(
-            incremental.social_of_kind(repo, &collection),
-            cold.social_of_kind(repo, &collection),
+            incremental.of_kind(&collection),
+            cold.of_kind(&collection),
             "Incremental replay and cold rebuild mustn't disagree about which {collection} objects exist"
         );
         assert_eq!(
-            incremental.next_subject_number(repo, &collection),
-            cold.next_subject_number(repo, &collection),
+            incremental.next_subject_number(&collection),
+            cold.next_subject_number(&collection),
             "nor must they disagree about the next number {collection} hands out"
         );
     });
     assert_eq!(
-        incremental.social_structure(repo),
-        cold.social_structure(repo),
+        incremental.structure(),
+        cold.structure(),
         "bytes repository has are the same, whichever way projection got there"
     );
     assert_eq!(
-        incremental.social_entries(repo),
-        cold.social_entries(repo),
+        incremental.entries(),
+        cold.entries(),
         "and so should every object's address and serving state"
     );
     objects.iter().for_each(|object| {
-        assert_eq!(
-            incremental.social_address_of(repo, *object),
-            cold.social_address_of(repo, *object)
-        );
+        assert_eq!(incremental.address_of(*object), cold.address_of(*object));
     });
     addresses.iter().for_each(|at| {
         assert_eq!(
-            incremental.social_object_at(repo, at),
-            cold.social_object_at(repo, at),
+            incremental.object_at(at),
+            cold.object_at(at),
             "incremental replay, and cold replay, disagree about which object serves at {at}"
         );
         assert_eq!(
-            incremental.social_children_of(repo, at),
-            cold.social_children_of(repo, at),
+            incremental.children_of(at),
+            cold.children_of(at),
             "Incremental replay and cold replay disagree about children of {at}"
         );
         assert_eq!(
-            incremental.social_labels_of(repo, at),
-            cold.social_labels_of(repo, at),
+            incremental.labels_of(at),
+            cold.labels_of(at),
             "Incremental replay and cold replay disagree about the current labels on {at}"
         );
         [
@@ -1745,8 +1931,8 @@ fn assert_projections_agree(
         .into_iter()
         .for_each(|collection| {
             assert_eq!(
-                incremental.social_latest_child(repo, at, &collection),
-                cold.social_latest_child(repo, at, &collection),
+                incremental.latest_child(at, &collection),
+                cold.latest_child(at, &collection),
                 "Incremental replay and cold rebuild mustn't disagree about the latest \
                         {collection} under {at}"
             );
@@ -1768,47 +1954,55 @@ fn social_projection_answers_by_address_by_kind_and_by_parent() {
         30,
     );
 
-    let index = world.index();
-    index.refresh_social(&repo).unwrap();
+    let index = world.social();
+    index.for_repo(&repo).refresh().unwrap();
 
     assert_eq!(
-        index.social_object_at(&repo, &ticket_at("3lubrptx57d22")),
+        index.for_repo(&repo).object_at(&ticket_at("3lubrptx57d22")),
         Resolved::Ready(Some(issue_object)),
         "Rkey resolves to object that materializes there"
     );
     assert_eq!(
-        index.social_address_of(&repo, issue_object),
+        index.for_repo(&repo).address_of(issue_object),
         Resolved::Ready(Some(ticket_at("3lubrptx57d22"))),
         "and object resolves back to its address"
     );
     assert_eq!(
-        index.social_of_kind(&repo, &ticket_collection()),
+        index.for_repo(&repo).of_kind(&ticket_collection()),
         Resolved::Ready(vec![issue_object, second_object]),
         "Kind must read in write order: number first, then createdAt"
     );
     assert_eq!(
-        index.social_of_kind(&repo, &comment_collection()),
+        index.for_repo(&repo).of_kind(&comment_collection()),
         Resolved::Ready(vec![comment_object]),
         "under its own collection, never the ticket's, a comment should read"
     );
     assert_eq!(
-        index.social_children_of(&repo, &ticket_at("3lubrptx57d22")),
+        index
+            .for_repo(&repo)
+            .children_of(&ticket_at("3lubrptx57d22")),
         Resolved::Ready(vec![comment_object]),
         "child names its parent's address, and parent reads its children back"
     );
     assert_eq!(
-        index.social_latest_child(&repo, &ticket_at("3lubrptx57d22"), &comment_collection()),
+        index
+            .for_repo(&repo)
+            .latest_child(&ticket_at("3lubrptx57d22"), &comment_collection()),
         Resolved::Ready(Some(comment_at("3lubrptx57d44"))),
         "Latest comment is the one replay's order puts last"
     );
     assert_eq!(
-        index.social_latest_child(&repo, &ticket_at("3lubrptx57d22"), &ticket_collection()),
+        index
+            .for_repo(&repo)
+            .latest_child(&ticket_at("3lubrptx57d22"), &ticket_collection()),
         Resolved::Ready(None),
         "asking under a kind without children under this parent shouldn't hand back the \
             comment either"
     );
     assert_eq!(
-        index.social_children_of(&repo, &ticket_at("3lubrptx57d33")),
+        index
+            .for_repo(&repo)
+            .children_of(&ticket_at("3lubrptx57d33")),
         Resolved::Ready(Vec::new()),
         "Object nobody answered has no children"
     );
@@ -1820,10 +2014,12 @@ fn backdated_comment_still_ranks_latest_by_write_order() {
     let parent = ticket_at("3lubrptx57d22");
     world.comment(&repo, "3lubrptx57d44", &acc("nel"), 1, &parent, "first", 30);
     world.comment(&repo, "3lubrptx57d55", &acc("nel"), 2, &parent, "second", 5);
-    let index = world.index();
-    index.refresh_social(&repo).unwrap();
+    let index = world.social();
+    index.for_repo(&repo).refresh().unwrap();
     assert_eq!(
-        index.social_latest_child(&repo, &parent, &comment_collection()),
+        index
+            .for_repo(&repo)
+            .latest_child(&parent, &comment_collection()),
         Resolved::Ready(Some(comment_at("3lubrptx57d55"))),
         "the third write must be current even though its clock read earlier than the second's"
     );
@@ -1842,15 +2038,17 @@ fn erased_subject_stops_answering_children_and_comment_keeps_serving() {
         "kelp reply",
         20,
     );
-    let index = world.index();
-    index.refresh_social(&repo).unwrap();
+    let index = world.social();
+    index.for_repo(&repo).refresh().unwrap();
     assert_eq!(
-        index.social_children_of(&repo, &parent),
+        index.for_repo(&repo).children_of(&parent),
         Resolved::Ready(vec![comment_object]),
         "while the issue exists, comments on it ought to be listed under it"
     );
     assert_eq!(
-        index.social_latest_child(&repo, &parent, &comment_collection()),
+        index
+            .for_repo(&repo)
+            .latest_child(&parent, &comment_collection()),
         Resolved::Ready(Some(comment_at("3lubrptx57d33"))),
         "the newest comment under the issue should probably come back too"
     );
@@ -1863,15 +2061,17 @@ fn erased_subject_stops_answering_children_and_comment_keeps_serving() {
         version_of(&index, &repo, issue_object).expect("Issue should probably have a version"),
         30,
     );
-    index.refresh_social(&repo).unwrap();
+    index.for_repo(&repo).refresh().unwrap();
 
     assert_eq!(
-        index.social_children_of(&repo, &parent),
+        index.for_repo(&repo).children_of(&parent),
         Resolved::Ready(Vec::new()),
         "comments on a deleted issue mustn't be listed"
     );
     assert_eq!(
-        index.social_latest_child(&repo, &parent, &comment_collection()),
+        index
+            .for_repo(&repo)
+            .latest_child(&parent, &comment_collection()),
         Resolved::Ready(None),
         "nor should the newest comment be listed"
     );
@@ -1881,7 +2081,9 @@ fn erased_subject_stops_answering_children_and_comment_keeps_serving() {
         "deleting the issue shouldn't change the comment's own record"
     );
     assert_eq!(
-        index.social_object_at(&repo, &comment_at("3lubrptx57d33")),
+        index
+            .for_repo(&repo)
+            .object_at(&comment_at("3lubrptx57d33")),
         Resolved::Ready(Some(comment_object)),
         "the comment should still be findable by address"
     );
@@ -1918,10 +2120,10 @@ fn reaction_index_answers_live_reactions_only() {
         ReactionKind::new("❤️").unwrap(),
         40,
     );
-    let index = world.index();
-    index.refresh_social(&repo).unwrap();
-    let cold = world.index();
-    cold.refresh_social(&repo).unwrap();
+    let index = world.social();
+    index.for_repo(&repo).refresh().unwrap();
+    let cold = world.social();
+    cold.for_repo(&repo).refresh().unwrap();
 
     for (actor, kind, expected) in [
         (
@@ -1943,13 +2145,13 @@ fn reaction_index_answers_live_reactions_only() {
         (&acc("nel"), ReactionKind::new("👀").unwrap(), None),
     ] {
         assert_eq!(
-            index.social_live_reaction(&repo, &parent, actor, kind),
+            index.for_repo(&repo).live_reaction(&parent, actor, kind),
             Resolved::Ready(expected),
             "existing reactions have to be found by actor, subject, & kind"
         );
         assert_eq!(
-            index.social_live_reaction(&repo, &parent, actor, kind),
-            cold.social_live_reaction(&repo, &parent, actor, kind),
+            index.for_repo(&repo).live_reaction(&parent, actor, kind),
+            cold.for_repo(&repo).live_reaction(&parent, actor, kind),
             "an index rebuilt from scratch must match the incrementally updated index"
         );
     }
@@ -1961,20 +2163,16 @@ fn reaction_index_answers_live_reactions_only() {
         version_of(&index, &repo, nels_like).expect("Reaction should have a version"),
         50,
     );
-    index.refresh_social(&repo).unwrap();
+    index.for_repo(&repo).refresh().unwrap();
     assert_eq!(
-        index.social_live_reaction(
-            &repo,
-            &parent,
-            &acc("nel"),
-            ReactionKind::new("👍").unwrap()
-        ),
+        index
+            .for_repo(&repo)
+            .live_reaction(&parent, &acc("nel"), ReactionKind::new("👍").unwrap()),
         Resolved::Ready(None),
         "a deleted reaction should probably stop being found"
     );
     assert_eq!(
-        index.social_live_reaction(
-            &repo,
+        index.for_repo(&repo).live_reaction(
             &parent,
             &acc("olaren"),
             ReactionKind::new("👍").unwrap()
@@ -1987,21 +2185,25 @@ fn reaction_index_answers_live_reactions_only() {
 #[test]
 fn untouched_repo_stays_warming_until_write_reaches_answer() {
     let (world, repo, object) = kelp_ticket();
-    let index = world.index();
+    let index = world.social();
 
     assert_eq!(
-        index.social_object_at(&repo, &ticket_at("3lubrptx57d22")),
+        index.for_repo(&repo).object_at(&ticket_at("3lubrptx57d22")),
         Resolved::Warming,
         "unmaterialized repository fails closed, turning away write that reads it"
     );
     assert_eq!(
-        index.next_subject_number(&repo, &ticket_collection()),
+        index
+            .for_repo(&repo)
+            .next_subject_number(&ticket_collection()),
         Resolved::Warming
     );
 
-    index.ensure_social(&repo).unwrap();
+    index.for_repo(&repo).ensure().unwrap();
     assert_eq!(
-        index.next_subject_number(&repo, &ticket_collection()),
+        index
+            .for_repo(&repo)
+            .next_subject_number(&ticket_collection()),
         Resolved::Ready(SubjectNumber::new(2)),
         "Next number is one past the highest the projection has"
     );
@@ -2015,7 +2217,7 @@ fn untouched_repo_stays_warming_until_write_reaches_answer() {
         None,
         20,
     );
-    index.refresh_social(&repo).unwrap();
+    index.for_repo(&repo).refresh().unwrap();
     assert_eq!(
         version_of(&index, &repo, object),
         Some(note_record("kelp forest").1),
@@ -2023,21 +2225,27 @@ fn untouched_repo_stays_warming_until_write_reaches_answer() {
     );
 
     world.erase::<knot_cobs::Ticket>(&repo, object, &acc("nel"), note_record("kelp forest").1, 30);
-    index.refresh_social(&repo).unwrap();
+    index.for_repo(&repo).refresh().unwrap();
     assert_eq!(
         state_of(&index, &repo, object),
         Some(SocialEntryState::Erased),
         "Erased object doesn't have version"
     );
     assert_eq!(
-        index.next_subject_number(&repo, &ticket_collection()),
+        index
+            .for_repo(&repo)
+            .next_subject_number(&ticket_collection()),
         Resolved::Ready(SubjectNumber::new(2)),
         "Deletion leaves its number spent, as every forge does"
     );
 }
 
-fn state_of(index: &knot_index::Index, repo: &RepoDid, object: CobId) -> Option<SocialEntryState> {
-    let Resolved::Ready(entries) = index.social_entries(repo) else {
+fn state_of(
+    index: &knot_index::SocialIndex,
+    repo: &RepoDid,
+    object: CobId,
+) -> Option<SocialEntryState> {
+    let Resolved::Ready(entries) = index.for_repo(repo).entries() else {
         return None;
     };
     entries
@@ -2046,7 +2254,7 @@ fn state_of(index: &knot_index::Index, repo: &RepoDid, object: CobId) -> Option<
         .map(|entry| entry.state)
 }
 
-fn version_of(index: &knot_index::Index, repo: &RepoDid, object: CobId) -> Option<RecordCid> {
+fn version_of(index: &knot_index::SocialIndex, repo: &RepoDid, object: CobId) -> Option<RecordCid> {
     state_of(index, repo, object).and_then(SocialEntryState::serving)
 }
 
@@ -2065,8 +2273,8 @@ fn git_rebuild_and_lone_rebuilds_agree_with_incremental_replay() {
         16,
     );
 
-    let replayed = world.index();
-    replayed.refresh_social(&repo).unwrap();
+    let replayed = world.social();
+    replayed.for_repo(&repo).refresh().unwrap();
     world.edit_ticket(
         &repo,
         object,
@@ -2077,7 +2285,8 @@ fn git_rebuild_and_lone_rebuilds_agree_with_incremental_replay() {
         20,
     );
     replayed
-        .refresh_social_object(&repo, &ticket_type_name(), object)
+        .for_repo(&repo)
+        .refresh_object(&ticket_type_name(), object)
         .unwrap();
 
     let reopened_object = world.comment(
@@ -2090,26 +2299,32 @@ fn git_rebuild_and_lone_rebuilds_agree_with_incremental_replay() {
         21,
     );
     replayed
-        .refresh_social_object(&repo, &comment_type_name(), reopened_object)
+        .for_repo(&repo)
+        .refresh_object(&comment_type_name(), reopened_object)
         .unwrap();
     assert_eq!(
-        replayed.social_latest_child(&repo, &parent, &comment_collection()),
+        replayed
+            .for_repo(&repo)
+            .latest_child(&parent, &comment_collection()),
         Resolved::Ready(Some(comment_at("3lubrptx57d55"))),
         "a comment replayed on its own must still become the ticket's latest child"
     );
 
     let patch_object = world.patch(&repo, "3lubrptx57d66", &acc("nel"), 1, &parent, 22);
     replayed
-        .refresh_social_object(&repo, &patch_type_name(), patch_object)
+        .for_repo(&repo)
+        .refresh_object(&patch_type_name(), patch_object)
         .unwrap();
     assert_eq!(
-        replayed.social_latest_child(&repo, &parent, &patch_collection()),
+        replayed
+            .for_repo(&repo)
+            .latest_child(&parent, &patch_collection()),
         Resolved::Ready(Some(patch_at("3lubrptx57d66"))),
         "a patch replayed on its own must still become the ticket's latest patch"
     );
 
-    let cold = world.index();
-    cold.refresh_social(&repo).unwrap();
+    let cold = world.social();
+    cold.for_repo(&repo).refresh().unwrap();
     assert_projections_agree(
         &replayed,
         &cold,
@@ -2130,7 +2345,7 @@ fn git_rebuild_and_lone_rebuilds_agree_with_incremental_replay() {
         ],
     );
     assert_eq!(
-        cold.social_children_of(&repo, &parent),
+        cold.for_repo(&repo).children_of(&parent),
         Resolved::Ready(vec![reply_object, patch_object, reopened_object]),
         "in the child index, each reply oughtta list under the object it answered"
     );
@@ -2140,7 +2355,7 @@ fn git_rebuild_and_lone_rebuilds_agree_with_incremental_replay() {
         "the tree is missing the record blob, so the version ought to come off the signed payload"
     );
     assert_eq!(
-        cold.social_entries(&repo).map(|entries| entries
+        cold.for_repo(&repo).entries().map(|entries| entries
             .into_iter()
             .filter(|entry| entry.state.serving().is_some())
             .count()),
@@ -2163,15 +2378,17 @@ fn ticket_labels_serve_the_tangled_set_and_an_unlabeled_ticket_serves_none() {
     );
     world.ticket(&repo, "3lubrptx57d22z", &acc("nel"), 2, "kelp", 11);
 
-    let index = world.index();
-    index.refresh_social(&repo).unwrap();
+    let index = world.social();
+    index.for_repo(&repo).refresh().unwrap();
     assert_eq!(
-        index.social_labels_of(&repo, &ticket_at("3lubrptx57d22")),
+        index.for_repo(&repo).labels_of(&ticket_at("3lubrptx57d22")),
         Resolved::Ready(label_set(&["wontfix", "reviewer"])),
         "the ticket's tangledLabels is the live set"
     );
     assert_eq!(
-        index.social_labels_of(&repo, &ticket_at("3lubrptx57d22z")),
+        index
+            .for_repo(&repo)
+            .labels_of(&ticket_at("3lubrptx57d22z")),
         Resolved::Ready(Vec::new()),
         "a ticket without tangledLabels serves an empty set"
     );
@@ -2185,13 +2402,13 @@ fn incremental_label_refresh_matches_a_cold_replay() {
     let object = world.labeled_ticket(&repo, "3lubrptx57d22", &acc("nel"), 1, labels, "kelp", 10);
     let subject = ticket_at("3lubrptx57d22");
 
-    let warmed = world.index();
-    warmed.refresh_social(&repo).unwrap();
-    let cold = world.index();
-    cold.refresh_social(&repo).unwrap();
+    let warmed = world.social();
+    warmed.for_repo(&repo).refresh().unwrap();
+    let cold = world.social();
+    cold.for_repo(&repo).refresh().unwrap();
     assert_eq!(
-        cold.social_labels_of(&repo, &subject),
-        warmed.social_labels_of(&repo, &subject),
+        cold.for_repo(&repo).labels_of(&subject),
+        warmed.for_repo(&repo).labels_of(&subject),
         "a ticket replayed incrementally onto a warm projection serves the same tangled set \
          as a cold replay from the git history"
     );
@@ -2207,18 +2424,19 @@ fn incremental_label_refresh_matches_a_cold_replay() {
         20,
     );
     warmed
-        .refresh_social_object(&repo, &ticket_type_name(), object)
+        .for_repo(&repo)
+        .refresh_object(&ticket_type_name(), object)
         .unwrap();
-    let replayed = world.index();
-    replayed.refresh_social(&repo).unwrap();
+    let replayed = world.social();
+    replayed.for_repo(&repo).refresh().unwrap();
     let edited = Resolved::Ready(label_set(&["reviewer"]));
     assert_eq!(
-        warmed.social_labels_of(&repo, &subject),
+        warmed.for_repo(&repo).labels_of(&subject),
         edited,
         "an edit's tangledLabels replaces the opened set on a warm projection"
     );
     assert_eq!(
-        replayed.social_labels_of(&repo, &subject),
+        replayed.for_repo(&repo).labels_of(&subject),
         edited,
         "and a cold replay off the git history serves the edited set too"
     );
@@ -2239,10 +2457,10 @@ fn edit_omitting_tangled_labels_clears_existing_set() {
     );
     let subject = ticket_at("3lubrptx57d22");
 
-    let index = world.index();
-    index.refresh_social(&repo).unwrap();
+    let index = world.social();
+    index.for_repo(&repo).refresh().unwrap();
     assert_eq!(
-        index.social_labels_of(&repo, &subject),
+        index.for_repo(&repo).labels_of(&subject),
         Resolved::Ready(label_set(&["wontfix", "reviewer"])),
         "The indexed ticket serves its labels."
     );
@@ -2257,10 +2475,10 @@ fn edit_omitting_tangled_labels_clears_existing_set() {
         20,
     );
 
-    let edited = world.index();
-    edited.refresh_social(&repo).unwrap();
+    let edited = world.social();
+    edited.for_repo(&repo).refresh().unwrap();
     assert_eq!(
-        edited.social_labels_of(&repo, &subject),
+        edited.for_repo(&repo).labels_of(&subject),
         Resolved::Ready(Vec::new()),
         "An edit that omits tangledLabels clears the existing set, so a client \
          must send the full live set on every ticket put."
@@ -2275,10 +2493,10 @@ fn deleted_subject_stops_serving_its_labels() {
     let issue = world.labeled_ticket(&repo, "3lubrptx57d22", &acc("nel"), 1, labels, "kelp", 10);
 
     let subject = ticket_at("3lubrptx57d22");
-    let index = world.index();
-    index.refresh_social(&repo).unwrap();
+    let index = world.social();
+    index.for_repo(&repo).refresh().unwrap();
     assert_eq!(
-        index.social_labels_of(&repo, &subject),
+        index.for_repo(&repo).labels_of(&subject),
         Resolved::Ready(label_set(&["wontfix"])),
         "while the ticket stands, so does the label"
     );
@@ -2286,10 +2504,11 @@ fn deleted_subject_stops_serving_its_labels() {
     let (_, live) = note_record("kelp");
     world.erase::<knot_cobs::Ticket>(&repo, issue, &acc("nel"), live, 30);
     index
-        .refresh_social_object(&repo, &ticket_type_name(), issue)
+        .for_repo(&repo)
+        .refresh_object(&ticket_type_name(), issue)
         .unwrap();
     assert_eq!(
-        index.social_labels_of(&repo, &subject),
+        index.for_repo(&repo).labels_of(&subject),
         Resolved::Ready(Vec::new()),
         "a deleted subject stops serving the label set along with the children"
     );
@@ -2315,8 +2534,8 @@ impl ChangePayload for BadNote {
 }
 impl KnotAuthored for BadNote {}
 
-fn served(index: &knot_index::Index, repo: &RepoDid) -> u64 {
-    match index.social_serving_bytes(repo) {
+fn served(index: &knot_index::SocialIndex, repo: &RepoDid) -> u64 {
+    match index.for_repo(repo).serving_bytes() {
         Resolved::Ready(bytes) => bytes.get(),
         Resolved::Warming => panic!("Projection oughtta be built"),
     }
@@ -2325,12 +2544,13 @@ fn served(index: &knot_index::Index, repo: &RepoDid) -> u64 {
 #[test]
 fn serving_bytes_answer_live_versions_and_erasure_frees_them() {
     let (world, repo, object) = kelp_ticket();
-    let index = world.index();
-    index.refresh_social(&repo).unwrap();
+    let index = world.social();
+    index.for_repo(&repo).refresh().unwrap();
 
     let urchin = world.ticket(&repo, "3lubrptx57d33", &acc("olaren"), 2, "urchin", 15);
     index
-        .refresh_social_object(&repo, &ticket_type_name(), urchin)
+        .for_repo(&repo)
+        .refresh_object(&ticket_type_name(), urchin)
         .unwrap();
 
     let kelp = note_record("kelp").0.len() as u64;
@@ -2352,7 +2572,8 @@ fn serving_bytes_answer_live_versions_and_erasure_frees_them() {
         20,
     );
     index
-        .refresh_social_object(&repo, &ticket_type_name(), object)
+        .for_repo(&repo)
+        .refresh_object(&ticket_type_name(), object)
         .unwrap();
     assert_eq!(
         served(&index, &repo),
@@ -2362,7 +2583,8 @@ fn serving_bytes_answer_live_versions_and_erasure_frees_them() {
 
     world.erase::<knot_cobs::Ticket>(&repo, object, &acc("nel"), note_record("kelp forest").1, 30);
     index
-        .refresh_social_object(&repo, &ticket_type_name(), object)
+        .for_repo(&repo)
+        .refresh_object(&ticket_type_name(), object)
         .unwrap();
     assert_eq!(
         served(&index, &repo),
@@ -2370,7 +2592,7 @@ fn serving_bytes_answer_live_versions_and_erasure_frees_them() {
         "erasure frees the bytes"
     );
 
-    index.refresh_social(&repo).unwrap();
+    index.for_repo(&repo).refresh().unwrap();
     assert_eq!(
         served(&index, &repo),
         urchin_bytes,
@@ -2385,8 +2607,8 @@ fn contested_claims_stop_counting_toward_serving_bytes() {
     world.ticket(&repo, "3lubrptx57d22", &acc("nel"), 1, "kelp", 10);
 
     world.ticket(&repo, "3lubrptx57d22", &acc("olaren"), 2, "urchin", 20);
-    let index = world.index();
-    index.refresh_social(&repo).unwrap();
+    let index = world.social();
+    index.for_repo(&repo).refresh().unwrap();
     assert_eq!(
         served(&index, &repo),
         note_record("kelp").0.len() as u64,
@@ -2398,30 +2620,34 @@ fn contested_claims_stop_counting_toward_serving_bytes() {
 fn unreadable_social_change_answers_warming_until_repo_or_object_refresh() {
     let (world, repo, object, index) = materialized_kelp();
     assert_eq!(
-        index.social_object_at(&repo, &ticket_at("3lubrptx57d22")),
+        index.for_repo(&repo).object_at(&ticket_at("3lubrptx57d22")),
         Resolved::Ready(Some(object))
     );
 
     world.on_repo(&repo, object, &BadIssue::Explode(0), 11);
     assert!(matches!(
-        index.refresh_social(&repo),
+        index.for_repo(&repo).refresh(),
         Err(IndexError::Decode { .. })
     ));
     assert_eq!(
-        index.social_object_at(&repo, &ticket_at("3lubrptx57d22")),
+        index.for_repo(&repo).object_at(&ticket_at("3lubrptx57d22")),
         Resolved::Warming,
         "object projection can't read, whole repository goes unanswered, and nobody else gets handed address it claimed"
     );
     assert_eq!(
-        index.next_subject_number(&repo, &ticket_collection()),
+        index
+            .for_repo(&repo)
+            .next_subject_number(&ticket_collection()),
         Resolved::Warming
     );
     assert!(matches!(
-        index.refresh_social_object(&repo, &ticket_type_name(), object),
+        index
+            .for_repo(&repo)
+            .refresh_object(&ticket_type_name(), object),
         Err(IndexError::Decode { .. })
     ));
     assert_eq!(
-        index.social_object_at(&repo, &ticket_at("3lubrptx57d22")),
+        index.for_repo(&repo).object_at(&ticket_at("3lubrptx57d22")),
         Resolved::Warming,
         "an object refresh that can't read git shouldn't leave a stale answer behind for the next write"
     );
@@ -2447,23 +2673,25 @@ fn unprojected_cob_skips_without_failing_repository() {
     let foreign = world.open_cob::<NoteCob>(&repo, &note, Record::version(note_body), 11);
     world.on_repo(&repo, foreign, &BadNote::Explode(0), 12);
 
-    let index = world.index();
-    index.refresh_social(&repo).unwrap();
+    let index = world.social();
+    index.for_repo(&repo).refresh().unwrap();
     assert_eq!(
-        index.social_of_kind(&repo, &ticket_collection()),
+        index.for_repo(&repo).of_kind(&ticket_collection()),
         Resolved::Ready(vec![object]),
         "without becoming social objects, a grant list and a COB of a type this crate doesn't project \
             ought to share the repository, and an unreadable one of them shouldn't take the \
             repository down"
     );
     assert_eq!(
-        index.social_object_at(&repo, &note_address(&tid("3lubrptx57d33"))),
+        index
+            .for_repo(&repo)
+            .object_at(&note_address(&tid("3lubrptx57d33"))),
         Resolved::Ready(None),
         "the foreign object shouldn't claim an address here either"
     );
 }
 
-fn resident(multiple: u64) -> (World, Vec<RepoDid>, knot_index::Index) {
+fn resident(multiple: u64) -> (World, Vec<RepoDid>, knot_index::SocialIndex) {
     let world = World::new();
     let repos: Vec<_> = ["squid", "anemone", "barnacle"]
         .into_iter()
@@ -2472,14 +2700,18 @@ fn resident(multiple: u64) -> (World, Vec<RepoDid>, knot_index::Index) {
     repos.iter().for_each(|repo| {
         world.ticket(repo, "3lubrptx57d22", &acc("nel"), 1, "kelp", 10);
     });
-    let measured = world.index();
-    measured.ensure_social(&repos[0]).unwrap();
-    let Resolved::Ready(one) = measured.social_structure(&repos[0]) else {
+    let measured = world.social();
+    measured.for_repo(&repos[0]).ensure().unwrap();
+    let Resolved::Ready(one) = measured.for_repo(&repos[0]).structure() else {
         panic!("Projection oughtta be built");
     };
     let index = world
-        .index()
-        .with_social_residency(SocialResidencyBytes::new(one.get() * multiple));
+        .index_with(IndexConfig {
+            social_residency: SocialResidencyBytes::new(one.get() * multiple),
+            ..IndexConfig::default()
+        })
+        .split_social()
+        .1;
     (world, repos, index)
 }
 
@@ -2488,51 +2720,51 @@ fn eviction_past_residency_forgets_coldest_and_skips_guarded_repo() {
     let (_world, repos, index) = resident(2);
     repos
         .iter()
-        .for_each(|repo| index.ensure_social(repo).unwrap());
+        .for_each(|repo| index.for_repo(repo).ensure().unwrap());
     assert_eq!(
-        index.social_of_kind(&repos[0], &ticket_collection()),
+        index.for_repo(&repos[0]).of_kind(&ticket_collection()),
         Resolved::Warming,
         "repository rebuilt longest ago ought to make room for a newcomer"
     );
     assert!(matches!(
-        index.social_of_kind(&repos[2], &ticket_collection()),
+        index.for_repo(&repos[2]).of_kind(&ticket_collection()),
         Resolved::Ready(_)
     ));
-    index.ensure_social(&repos[0]).unwrap();
+    index.for_repo(&repos[0]).ensure().unwrap();
     assert!(
         matches!(
-            index.social_of_kind(&repos[0], &ticket_collection()),
+            index.for_repo(&repos[0]).of_kind(&ticket_collection()),
             Resolved::Ready(_)
         ),
         "touch must rebuild an evicted repository"
     );
 
     let (_world, repos, index) = resident(1);
-    let guard = index.guard_social(&repos[0]).unwrap();
-    index.ensure_social(&repos[1]).unwrap();
+    let guard = index.for_repo(&repos[0]).guard().unwrap();
+    index.for_repo(&repos[1]).ensure().unwrap();
     assert!(
         matches!(
-            index.social_of_kind(&repos[0], &ticket_collection()),
+            index.for_repo(&repos[0]).of_kind(&ticket_collection()),
             Resolved::Ready(_)
         ),
         "a write keeping its repository resident oughtn't lose it to somebody else's publish"
     );
     assert!(
         matches!(
-            index.social_of_kind(&repos[1], &ticket_collection()),
+            index.for_repo(&repos[1]).of_kind(&ticket_collection()),
             Resolved::Ready(_)
         ),
         "the publish that couldn't make room should still serve what it rebuilt"
     );
 
     drop(guard);
-    index.ensure_social(&repos[2]).unwrap();
+    index.for_repo(&repos[2]).ensure().unwrap();
     assert_eq!(
-        index.social_of_kind(&repos[0], &ticket_collection()),
+        index.for_repo(&repos[0]).of_kind(&ticket_collection()),
         Resolved::Warming
     );
     assert_eq!(
-        index.social_of_kind(&repos[1], &ticket_collection()),
+        index.for_repo(&repos[1]).of_kind(&ticket_collection()),
         Resolved::Warming,
         "once the guard drops, eviction should run until the resident bytes fit"
     );
@@ -2551,15 +2783,17 @@ fn two_creates_racing_on_one_repo_both_take_the_same_number() {
                 let (index, world, repo, read, write) = (&index, &world, &repo, &read, &write);
                 scope.spawn(move || {
                     read.wait();
-                    let Resolved::Ready(Some(number)) =
-                        index.next_subject_number(repo, &ticket_collection())
+                    let Resolved::Ready(Some(number)) = index
+                        .for_repo(repo)
+                        .next_subject_number(&ticket_collection())
                     else {
                         panic!("Projection is materialized before either create reads it");
                     };
                     write.wait();
                     let object = world.ticket(repo, key, &acc("nel"), number.get(), "raced", 20);
                     index
-                        .refresh_social_object(repo, &ticket_type_name(), object)
+                        .for_repo(repo)
+                        .refresh_object(&ticket_type_name(), object)
                         .unwrap();
                     number
                 })
@@ -2580,14 +2814,17 @@ fn two_creates_racing_on_one_repo_both_take_the_same_number() {
         "both creates read projection before either refreshed it: label #2 went"
     );
     assert_eq!(
-        index.next_subject_number(&repo, &ticket_collection()),
+        index
+            .for_repo(&repo)
+            .next_subject_number(&ticket_collection()),
         Resolved::Ready(SubjectNumber::new(3)),
         "Projection that took both refreshes counts past the shared label once"
     );
-    index.refresh_social(&repo).unwrap();
+    index.for_repo(&repo).refresh().unwrap();
     assert_eq!(
         index
-            .social_of_kind(&repo, &ticket_collection())
+            .for_repo(&repo)
+            .of_kind(&ticket_collection())
             .map(|objects| objects.len()),
         Resolved::Ready(3),
         "both raced objects exist, each with its own address, and only label collides"
@@ -2598,15 +2835,15 @@ fn two_creates_racing_on_one_repo_both_take_the_same_number() {
 fn two_objects_claiming_one_address_leave_one_reachable() {
     let (world, repo, first_object, index) = materialized_kelp();
     let second_object = world.ticket(&repo, "3lubrptx57d22", &acc("olaren"), 2, "squatting", 20);
-    index.refresh_social(&repo).unwrap();
+    index.for_repo(&repo).refresh().unwrap();
 
     assert_eq!(
-        index.social_object_at(&repo, &ticket_at("3lubrptx57d22")),
+        index.for_repo(&repo).object_at(&ticket_at("3lubrptx57d22")),
         Resolved::Ready(Some(first_object)),
         "Object that took its address first keeps said address, whatever order git lists refs in"
     );
     assert_eq!(
-        index.social_of_kind(&repo, &ticket_collection()),
+        index.for_repo(&repo).of_kind(&ticket_collection()),
         Resolved::Ready(vec![first_object]),
         "lookup by address, and one by kind, agree, loser doesn't answer listings"
     );
@@ -2616,23 +2853,25 @@ fn two_objects_claiming_one_address_leave_one_reachable() {
         "the loser stays in the projection as contested"
     );
     assert_eq!(
-        index.social_address_of(&repo, second_object),
+        index.for_repo(&repo).address_of(second_object),
         Resolved::Ready(None),
         "but it doesn't answer its address, which keeps address_of and object_at one-to-one"
     );
     assert_eq!(
-        index.social_address_of(&repo, first_object),
+        index.for_repo(&repo).address_of(first_object),
         Resolved::Ready(Some(ticket_at("3lubrptx57d22")))
     );
     assert_eq!(
-        index.next_subject_number(&repo, &ticket_collection()),
+        index
+            .for_repo(&repo)
+            .next_subject_number(&ticket_collection()),
         Resolved::Ready(SubjectNumber::new(3)),
         "still keeping its number, the loser of an address mustn't answer any listing, or the \
             next create numbers two objects the same"
     );
 
-    let cold = world.index();
-    cold.refresh_social(&repo).unwrap();
+    let cold = world.social();
+    cold.for_repo(&repo).refresh().unwrap();
     assert_projections_agree(
         &index,
         &cold,
@@ -2646,32 +2885,33 @@ fn two_objects_claiming_one_address_leave_one_reachable() {
 fn refreshing_one_object_leaves_other_answers_where_cold_rebuild_puts_them() {
     let (world, repo, incumbent, index) = materialized_kelp();
     let untouched = world.ticket(&repo, "3lubrptx57d33", &acc("nel"), 2, "shell", 20);
-    index.refresh_social(&repo).unwrap();
-    let before = index.social_of_kind(&repo, &ticket_collection());
+    index.for_repo(&repo).refresh().unwrap();
+    let before = index.for_repo(&repo).of_kind(&ticket_collection());
 
     let loser = world.ticket(&repo, "3lubrptx57d22", &acc("olaren"), 3, "squatting", 30);
     index
-        .refresh_social_object(&repo, &ticket_type_name(), loser)
+        .for_repo(&repo)
+        .refresh_object(&ticket_type_name(), loser)
         .unwrap();
 
     assert_eq!(
-        index.social_object_at(&repo, &ticket_at("3lubrptx57d22")),
+        index.for_repo(&repo).object_at(&ticket_at("3lubrptx57d22")),
         Resolved::Ready(Some(incumbent)),
         "replaying the latecomer alone doesn't hand it incumbent's address"
     );
     assert_eq!(
-        index.social_of_kind(&repo, &ticket_collection()),
+        index.for_repo(&repo).of_kind(&ticket_collection()),
         before,
         "contested arrival leaves listing alone, and sibling's order where it was"
     );
     assert_eq!(
-        index.social_object_at(&repo, &ticket_at("3lubrptx57d33")),
+        index.for_repo(&repo).object_at(&ticket_at("3lubrptx57d33")),
         Resolved::Ready(Some(untouched)),
         "and object nobody contested answers for itself"
     );
 
-    let cold = world.index();
-    cold.refresh_social(&repo).unwrap();
+    let cold = world.social();
+    cold.for_repo(&repo).refresh().unwrap();
     assert_projections_agree(
         &index,
         &cold,
@@ -2684,7 +2924,7 @@ fn refreshing_one_object_leaves_other_answers_where_cold_rebuild_puts_them() {
 #[test]
 fn a_change_that_opens_no_object_still_costs_the_repository_its_bytes() {
     let (world, repo, object, index) = materialized_kelp();
-    let Resolved::Ready(opened) = index.social_structure(&repo) else {
+    let Resolved::Ready(opened) = index.for_repo(&repo).structure() else {
         panic!("Projection must be built");
     };
 
@@ -2694,8 +2934,8 @@ fn a_change_that_opens_no_object_still_costs_the_repository_its_bytes() {
         Record::Tombstone,
         20,
     );
-    index.refresh_social(&repo).unwrap();
-    let Resolved::Ready(both) = index.social_structure(&repo) else {
+    index.for_repo(&repo).refresh().unwrap();
+    let Resolved::Ready(both) = index.for_repo(&repo).structure() else {
         panic!("Projection must be built");
     };
     assert!(
@@ -2704,8 +2944,31 @@ fn a_change_that_opens_no_object_still_costs_the_repository_its_bytes() {
             that skipped them wouldn't bound anything"
     );
     assert_eq!(
-        index.social_of_kind(&repo, &ticket_collection()),
+        index.for_repo(&repo).of_kind(&ticket_collection()),
         Resolved::Ready(vec![object]),
         "it shouldn't read as an object either"
+    );
+}
+
+#[test]
+fn a_repo_the_knot_couldnt_open_lets_its_collaborators_back_in_once_it_opens_again() {
+    let world = World::new();
+    let repo = repo_did("squid");
+    world.seed_registry(&repo);
+    world.seed_collaborator(&repo, "lyna");
+    let path = world.layout.repo_path(&repo).unwrap();
+    let away = path.with_extension("away");
+    std::fs::rename(&path, &away).unwrap();
+
+    let index = world.index();
+    index.rebuild().unwrap();
+    assert_eq!(index.warm_collaborators(), 1);
+    std::fs::rename(&away, &path).unwrap();
+
+    assert_eq!(index.retry_unreadable(), 0);
+    assert_eq!(
+        index.effective_collaborator(&repo, &acc("lyna")),
+        Resolved::Ready(true),
+        "nobody may write to the repo again, so the retry is all that reads it back in"
     );
 }

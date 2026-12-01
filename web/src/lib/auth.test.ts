@@ -13,6 +13,7 @@ import {
 import { type Mock, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAuth, refreshSessionCandidates, resumeSignIn } from "#lib/auth.svelte.ts";
 import { consumePendingCallback } from "#lib/auth/pending.ts";
+import { hasPinnedRpc } from "#lib/auth/scopes.ts";
 
 interface MockAgent {
 	sub: string;
@@ -190,7 +191,9 @@ describe("startAuthorization", () => {
 		mockedCreateAuthorizationUrl.mockResolvedValue(
 			new URL("https://pds.example/oauth/authorize?client_id=c&request_uri=urn%3Areq")
 		);
-		const auth = createAuth("http://127.0.0.1:1", null);
+		const auth = createAuth("http://127.0.0.1:1", null, {
+			pocketServiceDid: "did:web:pocket.dev.test"
+		});
 
 		await expect(auth.startAuthorization("https://pds.example", "/welcome")).resolves.toBe(
 			"urn:req"
@@ -199,6 +202,14 @@ describe("startAuthorization", () => {
 			target: { type: "pds", serviceUrl: "https://pds.example" },
 			state: { returnTo: "/welcome" }
 		});
+		const scope = mockedCreateAuthorizationUrl.mock.calls[0][0].scope ?? "";
+		expect(
+			hasPinnedRpc(
+				scope,
+				"com.bad-example.pocket.putPreferences",
+				"did:web:pocket.dev.test#tangled_pocket"
+			)
+		).toBe(true);
 	});
 });
 

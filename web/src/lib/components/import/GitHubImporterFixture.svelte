@@ -8,9 +8,10 @@
 		repos: GitHubRepo[];
 		knots: string[];
 		tasks: MigrationTask[];
+		canBePrivate?: boolean;
 	}
 
-	let { repos, knots, tasks }: Props = $props();
+	let { repos, knots, tasks, canBePrivate }: Props = $props();
 
 	const account = $derived({
 		publicOrigin: "https://github.com",
@@ -53,4 +54,4 @@
 	});
 </script>
 
-<GitHubImporter {knots} migratorUrl="https://migrator.example.test" {fetcher} />
+<GitHubImporter {knots} {canBePrivate} migratorUrl="https://migrator.example.test" {fetcher} />

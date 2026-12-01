@@ -116,6 +116,11 @@ create table if not exists entity_titles (
 	kind text not null default ''
 );
 
+-- repos the mirror holds privately, whose notifications only members get
+create table if not exists private_spaces (
+	repo_did text primary key
+);
+
 create table if not exists jetstream_cursor (
 	id integer primary key check (id = 0),
 	last_time_us integer not null
@@ -316,6 +321,32 @@ func runMigrations(conn *sql.Conn, logger *slog.Logger) error {
 	}
 	if err := orm.RunMigration(conn, logger, "notification-body", func(tx *sql.Tx) error {
 		if _, err := tx.Exec(`alter table notifications add column body text not null default ''`); err != nil && !isColumnExistsErr(err) {
+			return err
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	if err := orm.RunMigration(conn, logger, "private-space-watermark", func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`alter table private_spaces add column watermark text`); err != nil && !isColumnExistsErr(err) {
+			return err
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	if err := orm.RunMigration(conn, logger, "private-space-claim", func(tx *sql.Tx) error {
+		for _, col := range []string{"claimed_owner text not null default ''", "claimed_slug text not null default ''", "claim_retry_at integer not null default 0"} {
+			if _, err := tx.Exec(`alter table private_spaces add column ` + col); err != nil && !isColumnExistsErr(err) {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	if err := orm.RunMigration(conn, logger, "private-space-published", func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`alter table private_spaces add column published integer not null default 0`); err != nil && !isColumnExistsErr(err) {
 			return err
 		}
 		return nil

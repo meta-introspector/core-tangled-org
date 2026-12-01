@@ -11,7 +11,7 @@ import (
 	"tangled.org/core/spindle/config"
 )
 
-func serveLogStream(t *testing.T, x *Xrpc) (wsURL string, released chan struct{}) {
+func serveLogStream(t *testing.T, x *testXrpc) (wsURL string, released chan struct{}) {
 	t.Helper()
 	x.Config = &config.Config{}
 	x.Config.Server.LogDir = t.TempDir()

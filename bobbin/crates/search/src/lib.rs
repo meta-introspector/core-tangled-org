@@ -20,7 +20,7 @@ use jacquard_common::types::recordkey::Rkey;
 use jacquard_common::types::string::{AtUri, Did};
 use tantivy::collector::sort_key::{SortByStaticFastValue, SortByString};
 use tantivy::collector::{Count, TopDocs};
-use tantivy::directory::{Directory, WatchCallback};
+use tantivy::directory::{Directory, RamDirectory, WatchCallback};
 use tantivy::query::{
     AllQuery, BooleanQuery, BoostQuery, ConstScoreQuery, EmptyQuery, Occur, PhrasePrefixQuery,
     PhraseQuery, Query, RangeQuery, TermQuery, TermSetQuery,
@@ -40,6 +40,8 @@ use tokio::time::Instant;
 use tracing::warn;
 
 pub const DEFAULT_WRITER_HEAP_BYTES: usize = 20_000_000;
+/// only sizes the initial hash table because `single_segment_index_writer` grows instead of flushing
+const REPO_WRITER_BYTES: usize = 1 << 20;
 /// the maximum of offset plus limit
 pub const MAX_WINDOW: usize = 10_000;
 const BATCH_INTERVAL: Duration = Duration::from_millis(250);
@@ -268,10 +270,115 @@ pub struct SearchIndex {
 }
 
 struct Inner {
-    fields: Fields,
+    engine: Engine,
     reader: IndexReader,
-    analyzer: TextAnalyzer,
     tx: mpsc::Sender<WriteOp>,
+}
+
+pub struct RepoIndex {
+    engine: Engine,
+    searcher: Searcher,
+}
+
+impl RepoIndex {
+    pub fn build(docs: impl IntoIterator<Item = SearchDoc>) -> Result<Self, SearchError> {
+        let (schema, fields) = schema();
+        let mut docs = docs.into_iter().peekable();
+        // tantivy panics querying a zero-doc segment, but an index with no segments works
+        let index = match docs.peek() {
+            None => Index::builder().schema(schema).create_in_ram()?,
+            Some(_) => {
+                let mut writer = Index::builder()
+                    .schema(schema)
+                    .single_segment_index_writer::<TantivyDocument>(
+                        RamDirectory::create(),
+                        REPO_WRITER_BYTES,
+                    )?;
+                for doc in docs {
+                    writer.add_document(document(fields, &doc))?;
+                }
+                writer.finalize()?
+            }
+        };
+        let reader: IndexReader = index
+            .reader_builder()
+            .reload_policy(ReloadPolicy::Manual)
+            .try_into()?;
+        Ok(Self {
+            engine: Engine::of(&index, fields)?,
+            searcher: reader.searcher(),
+        })
+    }
+
+    pub fn search(&self, request: &SearchRequest) -> Result<SearchPage, SearchError> {
+        if request.filters.never_match() {
+            return Ok(SearchPage::empty(request.state_counts));
+        }
+        self.engine.search(&self.searcher, request)
+    }
+
+    pub fn label_keys(
+        &self,
+        repo: &Did<DefaultStr>,
+        names: &[String],
+    ) -> Result<HashMap<String, Vec<Rkey<DefaultStr>>>, SearchError> {
+        self.engine.label_keys(&self.searcher, repo, names)
+    }
+}
+
+struct Engine {
+    fields: Fields,
+    analyzer: TextAnalyzer,
+}
+
+impl Engine {
+    fn of(index: &Index, fields: Fields) -> Result<Self, SearchError> {
+        let analyzer = index.tokenizer_for_field(fields.title)?;
+        Ok(Self { fields, analyzer })
+    }
+}
+
+fn schema() -> (Schema, Fields) {
+    let mut sb = Schema::builder();
+    let exact = TextOptions::default().set_indexing_options(
+        TextFieldIndexing::default()
+            .set_tokenizer("raw")
+            .set_index_option(IndexRecordOption::Basic)
+            .set_fieldnorms(false),
+    );
+    let uri = sb.add_text_field(URI, exact.clone() | STORED | FAST);
+    let nsid = sb.add_text_field("nsid", exact.clone() | STORED);
+    let title = sb.add_text_field("title", TEXT);
+    let label_name = sb.add_text_field("label_name", STORED);
+    let body = sb.add_text_field("body", TEXT);
+    let topics = sb.add_text_field("topics", TEXT);
+    let website = sb.add_text_field("website", TEXT);
+    let author = sb.add_text_field("author", exact.clone());
+    let created_at = sb.add_i64_field(CREATED_AT, FAST);
+    let repo = sb.add_text_field("repo", exact.clone());
+    let kind = sb.add_text_field("kind", exact.clone());
+    let state = sb.add_text_field("state", exact.clone());
+    let label = sb.add_text_field("label", exact.clone());
+    let assignee = sb.add_text_field("assignee", exact);
+    let is_fork = sb.add_bool_field(IS_FORK, FAST);
+    let fields = Fields {
+        uri,
+        nsid,
+        title,
+        label_name,
+        body,
+        topics,
+        website,
+        author,
+        created_at,
+        repo,
+        kind,
+        state,
+        label,
+        assignee,
+        is_fork,
+    };
+    (sb.build(), fields)
 }
 
 #[derive(Clone, Copy)]
@@ -302,30 +409,9 @@ impl SearchIndex {
             ))
             .into());
         }
-        let mut sb = Schema::builder();
-        let exact = TextOptions::default().set_indexing_options(
-            TextFieldIndexing::default()
-                .set_tokenizer("raw")
-                .set_index_option(IndexRecordOption::Basic)
-                .set_fieldnorms(false),
-        );
-        let uri = sb.add_text_field(URI, exact.clone() | STORED | FAST);
-        let nsid = sb.add_text_field("nsid", exact.clone() | STORED);
-        let title = sb.add_text_field("title", TEXT);
-        let label_name = sb.add_text_field("label_name", STORED);
-        let body = sb.add_text_field("body", TEXT);
-        let topics = sb.add_text_field("topics", TEXT);
-        let website = sb.add_text_field("website", TEXT);
-        let author = sb.add_text_field("author", exact.clone());
-        let created_at = sb.add_i64_field(CREATED_AT, FAST);
-        let repo = sb.add_text_field("repo", exact.clone());
-        let kind = sb.add_text_field("kind", exact.clone());
-        let state = sb.add_text_field("state", exact.clone());
-        let label = sb.add_text_field("label", exact.clone());
-        let assignee = sb.add_text_field("assignee", exact);
-        let is_fork = sb.add_bool_field(IS_FORK, FAST);
+        let (schema, fields) = schema();
         let index = Index::builder()
-            .schema(sb.build())
+            .schema(schema)
             .settings(IndexSettings {
                 docstore_compression: Compressor::Zstd(ZstdCompressor {
                     compression_level: Some(1),
@@ -333,29 +419,12 @@ impl SearchIndex {
                 ..IndexSettings::default()
             })
             .create_in_ram()?;
-        let analyzer = index.tokenizer_for_field(title)?;
+        let engine = Engine::of(&index, fields)?;
         let reader = index
             .reader_builder()
             .reload_policy(ReloadPolicy::Manual)
             .doc_store_cache_num_blocks(DOCSTORE_CACHE_BLOCKS_PER_SEGMENT)
             .try_into()?;
-        let fields = Fields {
-            uri,
-            nsid,
-            title,
-            label_name,
-            body,
-            topics,
-            website,
-            author,
-            created_at,
-            repo,
-            kind,
-            state,
-            label,
-            assignee,
-            is_fork,
-        };
         let (tx, rx) = mpsc::channel(WRITE_QUEUE_CAPACITY);
         let metadata_changed = Arc::new(Notify::new());
         let notify = metadata_changed.clone();
@@ -378,12 +447,7 @@ impl SearchIndex {
         });
         let slots = std::thread::available_parallelism().map_or(1, |n| n.get()) * SEARCHES_PER_CORE;
         Ok(Self {
-            inner: Arc::new(Inner {
-                fields,
-                reader,
-                analyzer,
-                tx,
-            }),
+            inner: Arc::new(Inner { engine, reader, tx }),
             slots: Arc::new(Semaphore::new(slots)),
         })
     }
@@ -428,7 +492,7 @@ impl SearchIndex {
         // the blocking task keeps running after the caller hangs up and holds the slot until it's done
         blocking(move || {
             let _slot = slot;
-            inner.search_blocking(&request)
+            inner.engine.search(&inner.reader.searcher(), &request)
         })
         .await
     }
@@ -440,7 +504,11 @@ impl SearchIndex {
         names: Vec<String>,
     ) -> Result<HashMap<String, Vec<Rkey<DefaultStr>>>, SearchError> {
         let inner = Arc::clone(&self.inner);
-        blocking(move || inner.label_keys_blocking(&repo, &names)).await
+        blocking(move || {
+            let searcher = inner.reader.searcher();
+            inner.engine.label_keys(&searcher, &repo, &names)
+        })
+        .await
     }
 }
 
@@ -520,8 +588,8 @@ impl SearchReader for SearchIndex {
 
 type Clauses = Vec<(Occur, Box<dyn Query>)>;
 
-impl Inner {
-    fn search_blocking(&self, req: &SearchRequest) -> Result<SearchPage, SearchError> {
+impl Engine {
+    fn search(&self, searcher: &Searcher, req: &SearchRequest) -> Result<SearchPage, SearchError> {
         let limit = req.limit as usize;
         let offset = req.cursor.offset() as usize;
         if offset.saturating_add(limit) > MAX_WINDOW {
@@ -536,17 +604,16 @@ impl Inner {
         if !positive && req.filters.is_empty() {
             return Ok(SearchPage::empty(req.state_counts));
         }
-        let searcher = self.reader.searcher();
         let state_counts = if req.state_counts {
-            Some(self.state_counts(&searcher, &text, &req.filters)?)
+            Some(self.state_counts(searcher, &text, &req.filters)?)
         } else {
             None
         };
         let base = self.query(&text, &req.filters, false);
         let (total, hits, next) = match req.sort {
-            Sort::Relevance => self.by_score(&searcher, &base, offset, limit)?,
-            Sort::CreatedDesc => self.by_created(&searcher, base, req, Order::Desc)?,
-            Sort::CreatedAsc => self.by_created(&searcher, base, req, Order::Asc)?,
+            Sort::Relevance => self.by_score(searcher, &base, offset, limit)?,
+            Sort::CreatedDesc => self.by_created(searcher, base, req, Order::Desc)?,
+            Sort::CreatedAsc => self.by_created(searcher, base, req, Order::Asc)?,
         };
         Ok(SearchPage {
             hits,
@@ -881,8 +948,9 @@ impl Inner {
         Box::new(RangeQuery::new(lower, upper))
     }
 
-    fn label_keys_blocking(
+    fn label_keys(
         &self,
+        searcher: &Searcher,
         repo: &Did<DefaultStr>,
         names: &[String],
     ) -> Result<HashMap<String, Vec<Rkey<DefaultStr>>>, SearchError> {
@@ -898,7 +966,6 @@ impl Inner {
             ),
             (Occur::Must, self.any_of(self.fields.repo, [repo.as_str()])),
         ]);
-        let searcher = self.reader.searcher();
         let collector = TopDocs::with_limit(MAX_LABEL_DEFINITIONS).order_by_score();
         for (_, addr) in searcher.search(&query, &collector)? {
             let doc: TantivyDocument = searcher.doc(addr)?;
@@ -1129,6 +1196,12 @@ fn reload_after_merge(index: &Index, reader: &IndexReader) {
 fn apply_upsert(writer: &mut IndexWriter, fields: Fields, doc: SearchDoc) {
     let uri_term = Term::from_field_text(fields.uri, doc.uri.as_ref());
     writer.delete_term(uri_term);
+    if let Err(e) = writer.add_document(document(fields, &doc)) {
+        warn!(?e, "search add_document failed");
+    }
+}
+
+fn document(fields: Fields, doc: &SearchDoc) -> TantivyDocument {
     let mut td = TantivyDocument::default();
     td.add_text(fields.uri, doc.uri.as_ref());
     td.add_text(fields.nsid, doc.nsid.as_ref());
@@ -1165,9 +1238,7 @@ fn apply_upsert(writer: &mut IndexWriter, fields: Fields, doc: SearchDoc) {
             td.add_text(fields.assignee, assignee.as_ref());
         }
     }
-    if let Err(e) = writer.add_document(td) {
-        warn!(?e, "search add_document failed");
-    }
+    td
 }
 
 fn apply_remove(writer: &mut IndexWriter, fields: Fields, uri: &AtUri<DefaultStr>) {
@@ -1340,6 +1411,70 @@ mod tests {
 
     fn build() -> SearchIndex {
         SearchIndex::new(DEFAULT_WRITER_HEAP_BYTES, Arc::new(SystemClock::new())).unwrap()
+    }
+
+    #[test]
+    fn a_repo_index_of_nothing_answers_a_query() {
+        let index = RepoIndex::build([]).unwrap();
+        let page = index.search(&SearchRequest::words("kelp", 10)).unwrap();
+        assert_eq!((page.total, page.hits.len()), (0, 0));
+        let deep = SearchRequest {
+            cursor: SearchCursor::At(SearchOffset::new(MAX_WINDOW as u32)),
+            ..SearchRequest::words("kelp", 10)
+        };
+        assert!(matches!(
+            index.search(&deep),
+            Err(SearchError::WindowTooLarge)
+        ));
+    }
+
+    #[test]
+    fn a_repo_index_answers_like_the_shared_one() {
+        let bug = format!("at://{REPO}/{LABEL_DEFINITION_NSID}/3lbug");
+        let label = SearchDoc {
+            repo: Some(did(REPO)),
+            ..doc(at(&bug), nsid(LABEL_DEFINITION_NSID), "Bug", "")
+        };
+        let index = RepoIndex::build([
+            ticket(T {
+                rkey: "a",
+                title: "kelp forest",
+                labels: &["3lbug"],
+                ..T::default()
+            }),
+            ticket(T {
+                rkey: "b",
+                title: "kelp bed",
+                state: "closed",
+                ..T::default()
+            }),
+            ticket(T {
+                rkey: "c",
+                title: "tide pools",
+                ..T::default()
+            }),
+            label,
+        ])
+        .unwrap();
+        let mut request = SearchRequest::words("kelp", 10);
+        request.filters.repo = Some(did(REPO));
+        request.filters.facets = vec![Facet::is(FacetKind::State(vec![TicketState::Open]))];
+        request.state_counts = true;
+        let page = index.search(&request).unwrap();
+        let found: Vec<_> = page.hits.iter().map(|hit| hit.uri.as_ref()).collect();
+        assert_eq!(found, [format!("at://{REPO}/{TICKET}/a")]);
+        assert_eq!(
+            page.state_counts,
+            Some(StateCounts {
+                open: 1,
+                closed: 1,
+                completed: 0
+            })
+        );
+        assert_eq!(
+            index.label_keys(&did(REPO), &["bug".to_owned()]).unwrap(),
+            HashMap::from([("bug".to_owned(), vec![rkey("3lbug")])])
+        );
     }
 
     #[tokio::test(start_paused = true)]
@@ -2334,7 +2469,7 @@ mod tests {
         let task = tokio::spawn(writer_loop(
             index.clone(),
             DEFAULT_WRITER_HEAP_BYTES,
-            template.inner.fields,
+            template.inner.engine.fields,
             reader.clone(),
             rx,
             clock.clone(),

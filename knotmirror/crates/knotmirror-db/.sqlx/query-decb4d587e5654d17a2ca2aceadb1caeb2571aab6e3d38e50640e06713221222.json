@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update private_repos set retry_after_us = $3, updated_at = now()\n             where did = $1 and version = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "decb4d587e5654d17a2ca2aceadb1caeb2571aab6e3d38e50640e06713221222"
+}

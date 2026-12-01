@@ -1,6 +1,9 @@
 <script module lang="ts">
+	import { PDS } from "#lib/api/cob.ts";
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import { expect, userEvent, waitFor, within } from "storybook/test";
+	import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+	import { installFetch } from "#storybook/installFetch.ts";
+	import { knotOf } from "#lib/api/syntax.ts";
 	import MessageSquarePlus from "$icon/message-square-plus";
 	import Pencil from "$icon/pencil";
 	import CommentEditor from "#lib/components/comment/CommentEditor.svelte";
@@ -23,6 +26,46 @@
 		oncancel: () => undefined
 	};
 
+	const created: string[] = [];
+	const pds = (pathname: string, init: RequestInit) => {
+		if (pathname.includes("getServiceAuth"))
+			return Response.json({ token: "service-auth-jwt" });
+		if (!pathname.includes("createRecord")) return new Response(null, { status: 404 });
+		const { collection } = JSON.parse(String(init.body)) as { collection: string };
+		created.push(collection);
+		return Response.json({
+			uri: `at://did:plc:alice/${collection}/3lknew`,
+			cid: "bafyreibfko5xzzdptcimcaql4tmsaffgr6jhreyjz3tv6nlh34si6k4u7e"
+		});
+	};
+	const servers = () => {
+		created.length = 0;
+		return installFetch((url) => {
+			if (url.host === "bobbin.test")
+				return url.pathname.endsWith("awaitRecord")
+					? Response.json({ status: "indexed" })
+					: Response.json({ error: "NotFound" }, { status: 404 });
+			if (url.host !== "knot.test") return undefined;
+			return Response.json({
+				uri: "at://did:plc:repo/org.tangled.comment/3lkcomment",
+				cid: "bafyreibfko5xzzdptcimcaql4tmsaffgr6jhreyjz3tv6nlh34si6k4u7e"
+			});
+		});
+	};
+	const posting = {
+		auth: { respond: pds },
+		sveltekit_experimental: {
+			state: { page: { data: { publicConfig: { bobbinUrl: "https://bobbin.test" } } } }
+		}
+	};
+
+	const comment = async (canvasElement: HTMLElement, onsubmitted: unknown) => {
+		const canvas = within(canvasElement);
+		await userEvent.type(canvas.getByPlaceholderText(/add to the discussion/i), "hi");
+		await userEvent.click(canvas.getByRole("button", { name: "Comment" }));
+		await waitFor(() => expect(onsubmitted).toHaveBeenCalled());
+	};
+
 	const { Story } = defineMeta({
 		title: "Comment/CommentEditor",
 		component: CommentEditor,
@@ -36,7 +79,8 @@
 			rows: 4,
 			placeholder: "Add to the discussion. Markdown is supported.",
 			submitLabel: "Comment",
-			submitIcon: MessageSquarePlus
+			submitIcon: MessageSquarePlus,
+			target: PDS
 		}
 	});
 </script>
@@ -55,6 +99,28 @@
 	}}
 />
 
+<Story
+	name="Commenting subscribes the author"
+	args={{ onsubmitted: fn(), target: { knot: knotOf("knot.test"), private: false } }}
+	parameters={posting}
+	beforeEach={servers}
+	play={async ({ canvasElement, args }) => {
+		await comment(canvasElement, args.onsubmitted!);
+		await waitFor(() => expect(created).toContain("org.tangled.feed.subscription"));
+	}}
+/>
+
+<Story
+	name="Commenting in a private repo subscribes nobody"
+	args={{ onsubmitted: fn(), target: { knot: knotOf("knot.test"), private: true } }}
+	parameters={posting}
+	beforeEach={servers}
+	play={async ({ canvasElement, args }) => {
+		await comment(canvasElement, args.onsubmitted!);
+		await new Promise((resolve) => setTimeout(resolve, 200));
+		await expect(created).toEqual([]);
+	}}
+/>
 <!-- editing an existing comment: prefilled body, "Save" label, cancel available -->
 <Story name="Editing" args={editArgs} />
 

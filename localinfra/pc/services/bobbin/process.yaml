@@ -9,6 +9,8 @@ processes:
         condition: process_healthy
       pocket:
         condition: process_healthy
+      knotmirror:
+        condition: process_healthy
     readiness_probe:
       http_get:
         host: 127.0.0.1

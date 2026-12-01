@@ -14,13 +14,13 @@ import {
 	sealState,
 	sessionToken
 } from "#lib/server/github/index.ts";
-import { CURRENT_DID_KEY } from "#lib/auth/accounts.ts";
+import { currentAccount } from "#lib/server/account.ts";
 import type { GitHubError } from "#lib/github.ts";
 
 export const GET: RequestHandler = async ({ url, request, cookies, platform, fetch }) => {
 	const landing = landingFrom(url.searchParams.get("return_to"));
 	const failure = (error: GitHubError) => redirectTo(landingHref(landing, error));
-	const did = cookies.get(CURRENT_DID_KEY);
+	const did = currentAccount({ cookies, url, request })?.did;
 	if (!did) return failure("signed_out");
 	const env = githubEnv(platform);
 	if (!env.clientId || !env.clientSecret || !env.secret) return failure("unavailable");
@@ -28,7 +28,7 @@ export const GET: RequestHandler = async ({ url, request, cookies, platform, fet
 	const state = await sealState(env.secret, { landing, did, verifier });
 	githubCookies(cookies, url, request.headers).state.write(state);
 
-	const token = await sessionToken(cookies, platform);
+	const token = await sessionToken({ cookies, url, request }, platform);
 	const installed = token ? await hasInstallations(env, token, fetch).catch(() => false) : false;
 	return redirectTo(
 		env.appSlug && token && !installed

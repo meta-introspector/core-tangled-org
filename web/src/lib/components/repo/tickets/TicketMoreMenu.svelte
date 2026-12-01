@@ -7,12 +7,12 @@
 	import MoreMenu from "#lib/components/ui/MoreMenu.svelte";
 	import Separator from "#lib/components/ui/Separator.svelte";
 	import ReportItems from "#lib/components/moderation/ReportItems.svelte";
-	import { createReporting } from "#lib/components/moderation/reporting.svelte.ts";
 	import type { ButtonVariants } from "#lib/components/ui/Button.svelte";
 
 	interface Props {
 		subject: { uri: string; cid: string; author: { did: string; handle?: string } };
 		isPull: boolean;
+		privateRepo: boolean;
 		canEdit?: boolean;
 		editing?: boolean;
 		onedit?: () => void;
@@ -26,6 +26,7 @@
 	let {
 		subject,
 		isPull,
+		privateRepo,
 		canEdit = false,
 		editing = false,
 		onedit,
@@ -35,8 +36,6 @@
 		size,
 		menuItems
 	}: Props = $props();
-
-	const reporting = createReporting();
 </script>
 
 <MoreMenu
@@ -54,10 +53,9 @@
 	<DropdownItem icon={Globe} onclick={() => navigator.clipboard.writeText(subject.uri)}>
 		Copy AT URI
 	</DropdownItem>
-	{#if reporting.canReport(subject.author.did)}
-		<Separator />
-	{/if}
 	<ReportItems
+		separate
+		subjectPrivate={privateRepo}
 		subjectUri={subject.uri}
 		subjectCid={subject.cid}
 		subjectNoun={isPull ? "pull request" : "issue"}

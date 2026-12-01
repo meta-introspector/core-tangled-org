@@ -43,6 +43,7 @@ type Job struct {
 	SourceURL       string
 	Description     string
 	Private         bool
+	PrivateTarget   bool
 	CapabilityToken *string
 	Status          JobStatus
 	Attempts        int

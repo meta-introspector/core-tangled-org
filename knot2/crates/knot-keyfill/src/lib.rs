@@ -7,13 +7,12 @@ use futures::future::OptionFuture;
 use futures::{FutureExt, StreamExt};
 use knot_atproto::{Atproto, AtprotoError};
 use knot_index::{
-    Coverage, HostedCoverage, Index, IndexGeneration, KeyLease, KeyRecord, KeyReprieve,
-    KeyReprieved, KeyTtl, MemberWork, Pushers, Resolved, StalePushers, SuspectPushers,
-    SweepInterval,
+    Coverage, GrantGeneration, HostedCoverage, Index, KeyLease, KeyRecord, KeyReprieve,
+    KeyReprieved, KeyTtl, KeyWork, MemberWork, Resolved, SuspectPushers, SweepInterval,
 };
 use knot_resource::{Burst, HostKey, HostPacer, RateLimit, RefillMicros, SlotPermit, Slots};
 use knot_runtime::{Clock, HttpTransport};
-use knot_types::{AccountDid, OfferedKey, UnixMicros, UnixSeconds};
+use knot_types::{AccountDid, Indexers, OfferedKey, UnixMicros, UnixSeconds};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 use url::Url;
@@ -141,17 +140,19 @@ pub fn spawn<H: HttpTransport, C: Clock>(
     atproto: Arc<Atproto<H, C>>,
     slots: Slots,
     pace: Pace,
+    indexers: Indexers,
     shutdown: CancellationToken,
 ) -> tokio::task::JoinHandle<()> {
     let stop = shutdown.clone();
     let driver = Driver {
-        generations: index.generations(),
+        generations: index.grant_generations(),
         pacer: HostPacer::new(pace.host),
         cursors: Cursors::default(),
         index,
         atproto,
         slots,
         pace,
+        indexers,
         shutdown,
     };
     tokio::spawn(async move {
@@ -173,8 +174,9 @@ struct Driver<H, C> {
     pacer: HostPacer,
     cursors: Cursors,
     pace: Pace,
+    indexers: Indexers,
     shutdown: CancellationToken,
-    generations: watch::Receiver<IndexGeneration>,
+    generations: watch::Receiver<GrantGeneration>,
 }
 
 impl<H: HttpTransport, C: Clock> Driver<H, C> {
@@ -186,6 +188,7 @@ impl<H: HttpTransport, C: Clock> Driver<H, C> {
             &self.slots,
             &self.pacer,
             self.pace,
+            &self.indexers,
             &self.cursors,
         );
         let pause = tokio::select! {
@@ -210,7 +213,7 @@ async fn guarded(pass: impl Future<Output = Duration>, pace: Pace) -> Duration {
 }
 
 async fn settle(
-    generations: &mut watch::Receiver<IndexGeneration>,
+    generations: &mut watch::Receiver<GrantGeneration>,
     pause: Duration,
     floor: SettleFloor,
 ) {
@@ -225,6 +228,7 @@ struct Pass<'a, H, C> {
     slots: &'a Slots,
     pacer: &'a HostPacer,
     pace: Pace,
+    indexers: &'a Indexers,
     now: UnixSeconds,
     lease: KeyLease,
     reprieve: KeyReprieve,
@@ -236,6 +240,7 @@ pub async fn fill_once<H: HttpTransport, C: Clock>(
     slots: &Slots,
     pacer: &HostPacer,
     pace: Pace,
+    indexers: &Indexers,
     cursors: &Cursors,
 ) -> Duration {
     fold_hosted(index).await;
@@ -250,7 +255,7 @@ pub async fn fill_once<H: HttpTransport, C: Clock>(
             "partial grant set, a repo was registered while this pass was working out who may push"
         );
     }
-    let members = match (work.hosted, work.members) {
+    let members = match (work.hosted, &work.members) {
         (HostedCoverage::Whole, Resolved::Ready(members)) => {
             index.keys().retain(&members.kept);
             Some(members)
@@ -272,34 +277,14 @@ pub async fn fill_once<H: HttpTransport, C: Clock>(
         slots,
         pacer,
         pace,
+        indexers,
         now,
         lease: ttl.lease_from(now),
         reprieve: pace.reprieve.budgeted_for(ttl),
     };
-    let pause = fill_pushers(
-        &pass,
-        PushWork {
-            generation: work.generation,
-            hosted: work.hosted,
-            pushers: work.pushers,
-            due: work.due,
-            suspected: work.suspected,
-            complete: work.complete,
-        },
-        &cursors.suspected,
-    )
-    .await;
+    let pause = fill_pushers(&pass, &work, &cursors.suspected).await;
     OptionFuture::from(members.map(|work| fill_members(&pass, work, &cursors.members))).await;
     pause
-}
-
-struct PushWork {
-    generation: IndexGeneration,
-    hosted: HostedCoverage,
-    pushers: Pushers,
-    due: StalePushers,
-    suspected: SuspectPushers,
-    complete: bool,
 }
 
 async fn fold_hosted(index: &Arc<Index>) {
@@ -316,33 +301,25 @@ async fn fold_hosted(index: &Arc<Index>) {
 
 async fn fill_pushers<H: HttpTransport, C: Clock>(
     pass: &Pass<'_, H, C>,
-    work: PushWork,
+    work: &KeyWork,
     cursor: &Cursor,
 ) -> Duration {
-    let PushWork {
-        generation,
-        hosted,
-        pushers,
-        due,
-        suspected,
-        complete,
-    } = work;
-    if !complete {
+    if !work.complete {
         pass.index.keys().mark_warming();
     }
-    let wanted = due.len();
+    let wanted = work.due.len();
     let recorded = match wanted {
         0 => 0,
         _ => {
-            let recorded = record_each(pass, due.into_vec()).await;
+            let recorded = record_each(pass, work.due.as_slice().to_vec()).await;
             tracing::debug!(wanted, recorded, "pusher key fill pass");
             recorded
         }
     };
-    recheck_suspected(pass, &suspected, cursor).await;
+    recheck_suspected(pass, &work.suspected, cursor).await;
     match recorded < wanted {
         true => pass.pace.stalled.get(),
-        false => claim_ready(pass, generation, hosted, &pushers),
+        false => claim_ready(pass, work),
     }
 }
 
@@ -365,19 +342,11 @@ async fn recheck_suspected<H: HttpTransport, C: Clock>(
     );
 }
 
-fn claim_ready<H: HttpTransport, C: Clock>(
-    pass: &Pass<'_, H, C>,
-    generation: IndexGeneration,
-    hosted: HostedCoverage,
-    pushers: &Pushers,
-) -> Duration {
+fn claim_ready<H: HttpTransport, C: Clock>(pass: &Pass<'_, H, C>, work: &KeyWork) -> Duration {
     let keys = pass.index.keys();
-    let settled =
-        hosted == HostedCoverage::Whole && keys.all_live(pushers, pass.atproto.now().seconds());
-    if !settled {
+    if !keys.claim_ready(work, pass.atproto.now().seconds()) {
         return pass.pace.stalled.get();
     }
-    keys.mark_ready(generation);
     match keys.coverage() {
         Coverage::Ready => pass.pace.settled.get(),
         Coverage::Warming => pass.pace.stalled.get(),
@@ -386,12 +355,12 @@ fn claim_ready<H: HttpTransport, C: Clock>(
 
 async fn fill_members<H: HttpTransport, C: Clock>(
     pass: &Pass<'_, H, C>,
-    work: MemberWork,
+    work: &MemberWork,
     cursor: &Cursor,
 ) {
     if !work.unread.is_empty() {
         let wanted = work.unread.len();
-        let recorded = record_each(pass, work.unread.into_vec()).await;
+        let recorded = record_each(pass, work.unread.as_slice().to_vec()).await;
         tracing::debug!(wanted, recorded, "member key first-read pass");
     }
     if work.due.is_empty() {
@@ -491,7 +460,11 @@ async fn published_keys<H: HttpTransport, C: Clock>(
         let _permit = idle_permit(pass.slots, pass.pace).await;
         atproto.resolve_identity(did).await?
     };
-    wait_for_turn(pass.pacer, identity.pds.url(), atproto.now()).await;
+    // an indexer's keys never enter the key set, so none can stand for an account
+    if knot_acl::knot_indexer(did, identity.listens_as_indexer(), pass.indexers) {
+        return Ok(Vec::new());
+    }
+    wait_for_turn(pass.pacer, identity.pds()?.url(), atproto.now()).await;
     let _permit = idle_permit(pass.slots, pass.pace).await;
     atproto.pubkeys_at(&identity, did).await
 }

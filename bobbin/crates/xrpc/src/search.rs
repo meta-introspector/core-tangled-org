@@ -1,11 +1,12 @@
 use std::collections::HashMap;
+use std::sync::{Arc, OnceLock};
 
 use axum::extract::{RawQuery, State};
 use axum::response::Response;
 use bobbin_query::{Term, Text};
 use bobbin_resolver::{NormalizeRepoRefs, decode_record};
 use bobbin_search::{
-    Facet, FacetKind, SearchCursor, SearchError, SearchFilters, SearchHit, SearchOffset,
+    Facet, FacetKind, RepoIndex, SearchCursor, SearchError, SearchFilters, SearchHit, SearchOffset,
     SearchRequest, Sort, StateCounts, TextTerm, TicketKind,
 };
 use bobbin_types::edges::ticket_editor;
@@ -19,6 +20,8 @@ use jacquard_common::types::string::{AtUri, Cid};
 use serde::Serialize;
 use url::form_urlencoded;
 
+use crate::auth::{OptionalAuth, Verified};
+use crate::copy::PrivateCopy;
 use crate::{
     AppState, HitProvenance, XrpcError, authors, drop_unhydratable, hydrate_stream, json_stream,
     parse_limit, resolve_for_view,
@@ -110,15 +113,27 @@ impl SearchParams {
 
 pub(crate) async fn search_query(
     State(state): State<AppState>,
+    OptionalAuth(auth): OptionalAuth,
     RawQuery(raw): RawQuery,
 ) -> Result<Response, XrpcError> {
     let params = SearchParams::parse(raw.as_deref())?;
     let permit = state.heavy_permit()?;
-    let request = build_request(&state, params).await?;
-    let page = state.search.search(request).await.map_err(map_search_err)?;
+    let verified = crate::auth_did(&auth);
+    let scope = Scope::of(&state, params.repo.as_ref(), verified.as_ref()).await?;
+    let request = build_request(&state, &scope, params).await?;
+    let page = match &scope {
+        Scope::Shared => state.search.search(request).await.map_err(map_search_err)?,
+        Scope::Refused => nothing().search(&request).map_err(map_search_err)?,
+        Scope::Copy(copy) => {
+            let copy = Arc::clone(copy);
+            blocking(move || index_of(&copy)?.search(&request).map_err(map_search_err)).await?
+        }
+    };
     let next = page.next.as_ref().and_then(SearchCursor::encode_token);
     let tail = search_tail(next.as_deref(), page.total, page.state_counts);
-    let owned = state.clone();
+    // drop the viewer outside Scope::Copy because hits hydrate after no-store is decided
+    let reader = verified.filter(|_| matches!(scope, Scope::Copy(_)));
+    let owned = state.seen_by(reader.as_ref());
     let hits = hydrate_stream(page.hits, move |hit| {
         let owned = owned.clone();
         let uri = hit.uri.clone();
@@ -131,13 +146,66 @@ pub(crate) async fn search_query(
     Ok(json_stream::<SearchHitView, _>("hits", hits, tail, permit))
 }
 
+enum Scope {
+    Shared,
+    Refused,
+    Copy(Arc<PrivateCopy>),
+}
+
+impl Scope {
+    async fn of(
+        state: &AppState,
+        repo: Option<&Did<DefaultStr>>,
+        viewer: Option<&Verified>,
+    ) -> Result<Self, XrpcError> {
+        let Some(repo) = repo else {
+            return Ok(Self::Shared);
+        };
+        if state.private.refuses(repo, viewer) {
+            return Ok(Self::Refused);
+        }
+        let Some(copy) = state.private.copy(repo, viewer) else {
+            if state.claims.repo(repo).is_some() {
+                bobbin_runtime::visibility::Visibility::Public.resolve();
+            }
+            return Ok(Self::Shared);
+        };
+        let built = Arc::clone(&copy);
+        blocking(move || index_of(&built).map(|_| ())).await?;
+        Ok(Self::Copy(copy))
+    }
+}
+
+/// refused searches use an empty index to match a missing repo's errors
+fn nothing() -> &'static RepoIndex {
+    static NOTHING: OnceLock<RepoIndex> = OnceLock::new();
+    NOTHING.get_or_init(|| RepoIndex::build([]).expect("an empty index builds"))
+}
+
+fn index_of(copy: &PrivateCopy) -> Result<&RepoIndex, XrpcError> {
+    copy.search()
+        .map_err(|e| XrpcError::Internal(format!("search: {e}")))
+}
+
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, XrpcError> + Send + 'static,
+) -> Result<T, XrpcError> {
+    tokio::task::spawn_blocking(bobbin_runtime::visibility::Scope::carry_blocking(work))
+        .await
+        .map_err(|e| XrpcError::Internal(format!("search: {e}")))?
+}
+
 /// the label names of one facet before resolution
 struct PendingLabels {
     negated: bool,
     names: Vec<String>,
 }
 
-async fn build_request(state: &AppState, p: SearchParams) -> Result<SearchRequest, XrpcError> {
+async fn build_request(
+    state: &AppState,
+    scope: &Scope,
+    p: SearchParams,
+) -> Result<SearchRequest, XrpcError> {
     let query = bobbin_query::parse(p.q.as_deref().unwrap_or_default())
         .map_err(|e| XrpcError::InvalidQuery(e.to_string()))?;
     let cursor = match (p.cursor.as_deref(), p.offset.as_deref()) {
@@ -254,15 +322,15 @@ async fn build_request(state: &AppState, p: SearchParams) -> Result<SearchReques
                 "label names need a repo to resolve against".into(),
             ));
         };
-        let names = labels
+        let names: Vec<String> = labels
             .iter()
             .flat_map(|l| l.names.iter().cloned())
             .collect();
-        let keys = state
-            .search
-            .label_keys(repo, names)
-            .await
-            .map_err(map_search_err)?;
+        let keys = match scope {
+            Scope::Copy(copy) => index_of(copy)?.label_keys(&repo, &names),
+            Scope::Shared | Scope::Refused => state.search.label_keys(repo, names).await,
+        }
+        .map_err(map_search_err)?;
         for PendingLabels { negated, names } in labels {
             filters.facets.push(Facet {
                 negated,
@@ -396,7 +464,7 @@ async fn hydrate_search_hit(
     hit: SearchHit,
 ) -> Result<Option<SearchHitView>, XrpcError> {
     let SearchHit { uri, nsid, score } = hit;
-    let body = resolve_for_view(state, None, &nsid, uri).await?;
+    let body = resolve_for_view(state, &nsid, uri).await?;
     let record = decode_record(&nsid, &body.value)
         .map_err(|err| XrpcError::InvalidRecord(err.to_string()))?;
     let Some(value) = SearchableRecord::try_from_record(record) else {

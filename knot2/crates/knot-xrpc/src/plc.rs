@@ -48,7 +48,10 @@ struct DeletedAccount {
     deleted_at_micros: u64,
 }
 
-fn load<T: for<'de> Deserialize<'de>>(repo: &Repo, name: &RefName) -> Result<Option<T>, XrpcError> {
+pub(crate) fn load<T: for<'de> Deserialize<'de>>(
+    repo: &Repo,
+    name: &RefName,
+) -> Result<Option<T>, XrpcError> {
     let Some(oid) = repo.find_ref(name).map_err(XrpcError::from)? else {
         return Ok(None);
     };
@@ -61,7 +64,11 @@ fn load<T: for<'de> Deserialize<'de>>(repo: &Repo, name: &RefName) -> Result<Opt
         .map_err(|error| XrpcError::internal(error.to_string()))
 }
 
-fn store<T: Serialize>(repo: &Repo, name: &RefName, value: Option<&T>) -> Result<(), XrpcError> {
+pub(crate) fn store<T: Serialize>(
+    repo: &Repo,
+    name: &RefName,
+    value: Option<&T>,
+) -> Result<(), XrpcError> {
     let new = value
         .map(|value| {
             serde_json::to_vec(value)
@@ -170,7 +177,7 @@ pub fn deleted_accounts(meta: &Repo) -> Result<Vec<(RepoDid, UnixMicros)>, XrpcE
         .map_err(|_| XrpcError::internal("Deletion tombstone has a did that won't parse"))
 }
 
-async fn with_meta<T, Q>(
+pub(crate) async fn with_meta<T, Q>(
     state: &XrpcState<impl HttpTransport, impl Clock>,
     query: Q,
 ) -> Result<T, XrpcError>
@@ -179,10 +186,10 @@ where
     Q: FnOnce(&Repo) -> Result<T, XrpcError> + Send + 'static,
 {
     let cob_locks = Arc::clone(&state.cob_locks);
-    let meta_path = state.meta_path.clone();
+    let (repos, knot) = (state.repos.clone(), state.knot_did.clone());
     crate::run_blocking(move || {
         let _guard = cob_locks.meta();
-        query(&Repo::open(&meta_path)?)
+        query(&repos.open_meta(&knot)?)
     })
     .await
 }

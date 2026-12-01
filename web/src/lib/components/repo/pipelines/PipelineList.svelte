@@ -4,8 +4,8 @@
 	import PipelineEmptyState from "#lib/components/repo/pipelines/PipelineEmptyState.svelte";
 	import type { PipelineSummary } from "#lib/components/repo/types.ts";
 	import {
-		createSpindleClient,
 		queryPipelines,
+		spindleReader,
 		toPipelineSummary,
 		triggersOf
 	} from "#lib/api/spindle.ts";
@@ -21,6 +21,7 @@
 		repoName: string;
 		spindle?: string;
 		repoDid?: string;
+		access?: { knot?: string; private: boolean };
 		filter?: PipelineFilter;
 		pipelines: PipelineSummary[];
 		filtered?: boolean;
@@ -35,6 +36,7 @@
 		pipelines,
 		spindle,
 		repoDid,
+		access = { private: false },
 		filter = "all",
 		filtered = false,
 		forkLabels
@@ -45,10 +47,13 @@
 		current = pipelines;
 		if (!spindle || !repoDid) return;
 
-		const ctx = createSpindleClient(spindle, fetch);
+		const repo = { ...access, repoDid };
+		let reader: ReturnType<typeof spindleReader> | undefined;
 		return pollPipelineCollection(
 			pipelines,
 			async (shown, signal) => {
+				const ctx = await (reader ??= spindleReader(spindle, repo, fetch));
+				if (!ctx) throw new Error("only the browser reads this spindle");
 				const page = await queryPipelines(
 					ctx,
 					{

@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ClientResponseError } from "#lib/api/client.ts";
-import { createRequestCache, httpStatusFor, parallel, toHttpError } from "#lib/api/load.ts";
+import {
+	createRequestCache,
+	errorMessage,
+	httpStatusFor,
+	parallel,
+	toHttpError
+} from "#lib/api/load.ts";
 
 vi.mock("$app/env", () => ({ browser: true }));
 
@@ -35,7 +41,48 @@ describe("httpStatusFor", () => {
 	});
 });
 
+describe("errorMessage", () => {
+	it("explains a private repository update", () => {
+		expect(
+			errorMessage(cre(503, "SpaceUpdating", "this repository is updating, try again"))
+		).toBe("Access to this repository is changing. Try again in a moment.");
+		expect(errorMessage(cre(404, "SpaceUpdating", "record not found"))).toBe(
+			"record not found"
+		);
+	});
+
+	it("explains spindle authority outages without relabeling other errors", () => {
+		expect(errorMessage(cre(503, "AuthorityUnavailable"))).toBe(
+			"Couldn't confirm your access with the knot. Try again in a moment."
+		);
+		expect(errorMessage(cre(404, "AuthorityUnavailable", "repository not found"))).toBe(
+			"repository not found"
+		);
+		const oldProse = "repo authority temporarily unavailable";
+		expect(errorMessage(cre(503, "Unavailable", oldProse))).toBe(oldProse);
+		expect(errorMessage(cre(404, "RepoNotFound", "repository not found"))).toBe(
+			"repository not found"
+		);
+		expect(errorMessage(cre(503, "Unavailable", "spindle is offline"))).toBe(
+			"spindle is offline"
+		);
+	});
+});
+
 describe("toHttpError", () => {
+	it("preserves the update state in the page error body without changing the status", () => {
+		expect(() => toHttpError(cre(503, "SpaceUpdating"))).toThrow(
+			expect.objectContaining({
+				status: 503,
+				body: {
+					status: 503,
+					code: "SpaceUpdating",
+					message: "Access to this repository is changing. Try again in a moment."
+				}
+			})
+		);
+	});
+
 	it("throws a SvelteKit error with the mapped status and the XRPC description", () => {
 		let thrown: unknown;
 		try {

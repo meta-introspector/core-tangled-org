@@ -7,6 +7,7 @@ import {
 	type Route
 } from "@playwright/test";
 
+import { notesPublication } from "./attestations";
 import { authFile, isSeeded, type Account } from "./config";
 import { parseBody, sleep, type Reply } from "./net";
 import { watchBrowser } from "./record";
@@ -36,6 +37,7 @@ const SUBMIT_PATCH = "org.tangled.review.submitPatch";
 
 const holdWrites = async (where: Page | BrowserContext) => {
 	const parked: Write[] = [];
+	const history: Omit<Write, "route">[] = [];
 	const waiting: (() => void)[] = [];
 	// a parked write is the test's to release, so it doesn't count as busy
 	const inflight = new Map<Request, number>();
@@ -64,7 +66,9 @@ const holdWrites = async (where: Page | BrowserContext) => {
 		inflight.delete(route.request());
 		const host = new URL(route.request().url()).host;
 		const body = route.request().postDataJSON();
-		parked.push({ method, collection: collection ?? body.collection, host, body, route });
+		const write = { method, collection: collection ?? body.collection, host, body };
+		parked.push({ ...write, route });
+		history.push(write);
 		waiting.splice(0).forEach((wake) => wake());
 	};
 	for (const method of ["create", "put", "delete"] as const)
@@ -140,7 +144,7 @@ const holdWrites = async (where: Page | BrowserContext) => {
 
 	const sent = (collection: string) => parked.some((w) => w.collection === collection);
 
-	return { next, expectNoOthers, quiet, sent };
+	return { next, expectNoOthers, quiet, sent, history };
 };
 
 interface Tab {
@@ -229,6 +233,7 @@ export class Tabs {
 				`${held.method} ${slot.nsid} answered ${reply.status} ${JSON.stringify(reply.body)}, expected ${expected}`
 			);
 		}
+		if (reply.status === 200) notesPublication(held);
 		return reply.body;
 	}
 
@@ -241,6 +246,16 @@ export class Tabs {
 		const { writes } = this.of(account);
 		await writes.quiet();
 		if (writes.sent(slot.nsid)) throw new Error(`the page sent a write to ${slot.nsid}`);
+	}
+
+	async sentTo(host: string) {
+		const tabs = [...this.tabs.values()];
+		if (tabs.some((tab) => tab.devices.length))
+			throw new Error(
+				"a device's writes aren't held, so a run with one can't list what it sent"
+			);
+		await Promise.all(tabs.map((tab) => tab.writes.quiet()));
+		return tabs.flatMap((tab) => tab.writes.history.filter((write) => write.host === host));
 	}
 
 	async expectQuiet() {

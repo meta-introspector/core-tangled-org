@@ -1,8 +1,8 @@
-use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use k256::ecdsa::{Signature, SigningKey, signature::Signer};
+use bobbin_runtime::{Entropy as _, OsEntropy};
+use k256::ecdsa::SigningKey;
 use serde::Deserialize;
 use serde_json::json;
-use std::time::{SystemTime, UNIX_EPOCH};
+use service_jwt::{Bound, Claims, Jti, mint};
 
 use crate::{Error, now, relay};
 use axum::http::StatusCode;
@@ -22,6 +22,7 @@ pub struct Gate {
     deliberi_url: String,
     deliberi_did: String,
     require_verified_email: bool,
+    jti: Jti,
 }
 
 pub struct GateBuilder {
@@ -79,17 +80,18 @@ impl Gate {
     }
 
     fn resolver_token(&self) -> String {
-        let timestamp = now();
-        let claims = json!({"iss": self.gate_did, "aud": self.deliberi_did, "iat": timestamp,
-            "exp": timestamp + 60, "lxm": "sh.tangled.identity.resolveCommitters",
-            "jti": format!("{}", SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos())});
-        let input = format!(
-            "{}.{}",
-            URL_SAFE_NO_PAD.encode(br#"{"alg":"ES256K","typ":"JWT"}"#),
-            URL_SAFE_NO_PAD.encode(serde_json::to_vec(&claims).unwrap())
-        );
-        let signature: Signature = self.signing_key.sign(input.as_bytes());
-        format!("{input}.{}", URL_SAFE_NO_PAD.encode(signature.to_bytes()))
+        let iat = now();
+        let jti = self.jti.next();
+        let claims = Claims {
+            iss: &self.gate_did,
+            aud: &self.deliberi_did,
+            sub: None,
+            lxm: Some("sh.tangled.identity.resolveCommitters"),
+            iat,
+            exp: iat + 60,
+            jti: Some(&jti),
+        };
+        mint(&self.signing_key, &claims, &Bound::default())
     }
 }
 
@@ -107,6 +109,8 @@ impl GateBuilder {
             deliberi_url: self.deliberi_url,
             deliberi_did: self.deliberi_did,
             require_verified_email: self.require_verified_email,
+            // a restarted gate must not repeat an id deliberi already saw
+            jti: Jti::seeded(OsEntropy.next_u64()),
         }
     }
 }

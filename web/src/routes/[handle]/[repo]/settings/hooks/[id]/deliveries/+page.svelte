@@ -74,7 +74,7 @@
 	{#if deliveries.loading}
 		<Bones capture={settingsSettingspanelContentSkeletonFixture} />
 	{:else if deliveries.error}
-		<SettingsEmpty message="Couldn't load webhook deliveries" />
+		<Button onclick={deliveries.run}>Try again</Button>
 	{:else if (deliveries.data ?? []).length === 0}
 		<SettingsEmpty message="No deliveries yet" />
 	{:else}

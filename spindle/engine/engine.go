@@ -18,6 +18,7 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
+	"tangled.org/core/log"
 	"tangled.org/core/notifier"
 	"tangled.org/core/spindle/artifactstore"
 	"tangled.org/core/spindle/config"
@@ -184,7 +185,7 @@ type WorkflowQuotaStoreBinder interface {
 
 // the executor has no repo rows to judge a debug key by, so it hands the engine a check that asks the mill
 type WorkflowDebugKeyBinder interface {
-	BindWorkflowDebugKeys(wf *models.Workflow, check func(ctx context.Context, key []byte) bool) error
+	BindWorkflowDebugKeys(wf *models.Workflow, check func(ctx context.Context, key []byte) error) error
 }
 
 type EngineIDTokenAudiencer interface {
@@ -247,18 +248,30 @@ func truncateRunes(s string, n int) string {
 	return string(r[:n]) + "…"
 }
 
-func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, qm *quota.Manager, stores *artifactstore.Stores, db *db.DB, n *notifier.Notifier, cacheStore storage.Storage, cacheController CacheController, ctx context.Context, pipeline *models.Pipeline, pipelineId models.PipelineId) {
+func StartWorkflows(l *slog.Logger, cfg *config.Config, qm *quota.Manager, stores *artifactstore.Stores, db *db.DB, n *notifier.Notifier, cacheStore storage.Storage, cacheController CacheController, ctx context.Context, pipeline *models.Pipeline, pipelineId models.PipelineId) {
+	visibility := observability.VisibilityFromContext(ctx)
+	if pipeline.RepoPrivate {
+		visibility = observability.VisibilityPrivate
+	}
+	ctx = observability.WithVisibility(ctx, visibility)
+	l = l.With(observability.VisibilityKey, visibility)
+	ctx = log.IntoContext(ctx, l)
 	l.Info("starting all workflows in parallel", "pipeline", pipelineId)
 
 	isTrustedRepo := pipeline.TrustedSource && pipeline.RepoDid != ""
 	var allSecrets []secrets.UnlockedSecret
-	// never pass secrets to pipelines that run untrusted (e.g. fork) code
-	if isTrustedRepo {
-		if res, err := vault.GetSecretsUnlocked(ctx, secrets.RepoIdentifier(pipeline.RepoDid.String())); err == nil {
-			allSecrets = res
+	if isTrustedRepo && pipeline.OpenSecrets != nil {
+		var err error
+		allSecrets, err = pipeline.OpenSecrets(ctx)
+		if err != nil {
+			for _, wfs := range pipeline.Workflows {
+				for _, wf := range wfs {
+					wid := models.WorkflowId{PipelineId: pipelineId, Name: wf.Name}
+					_ = db.StatusFailed(wid, "run inputs unavailable", -1, n)
+				}
+			}
+			return
 		}
-	} else if !pipeline.TrustedSource {
-		l.Info("skipping secrets for untrusted pipeline source", "pipeline", pipelineId)
 	}
 	cacheEnabled := cacheStore != nil && cacheController != nil && isTrustedRepo
 	if cacheStore != nil && !pipeline.TrustedSource {
@@ -291,6 +304,7 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 		for _, w := range wfs {
 			w := w
 			w.TrustedSource = isTrustedRepo
+			w.RepoPrivate = pipeline.RepoPrivate
 			wid := models.WorkflowId{
 				PipelineId: pipelineId,
 				Name:       w.Name,
@@ -303,6 +317,7 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 					l.Error("failed to set workflow status to failed", "wid", wid, "err", dbErr)
 				}
 				observability.GetMetrics(ctx).RecordWorkflowTerminal(
+					visibility,
 					engineName(eng),
 					"failure",
 					string(FailureClassUser),
@@ -346,11 +361,11 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 				reqCacheBytes := requestedResources[quota.ResourceCacheStorageBytes]
 
 				var err error
-				var wfCtx context.Context = ctx
+				wfCtx := log.IntoContext(ctx, wl)
 				engName := engineName(eng)
 
 				var span trace.Span
-				wfCtx, span = observability.Tracer().Start(wfCtx, "workflow.run", trace.WithAttributes(
+				wfCtx, span = observability.StartRepoSpan(wfCtx, "workflow.run", trace.WithAttributes(
 					attribute.String(observability.WorkflowEngineKey, engName),
 				))
 				if span.IsRecording() {
@@ -372,7 +387,7 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 				_, remoteStatus := eng.(RemoteStatusEngine)
 				metrics := observability.GetMetrics(ctx)
 				if !remoteStatus {
-					metrics.RecordWorkflowStart(engName)
+					metrics.RecordWorkflowStart(wfCtx, engName)
 				}
 				startTime := time.Now()
 				var runStart time.Time
@@ -466,7 +481,7 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 
 					if remoteStatus {
 						if !remoteExecutionStarted {
-							metrics.RecordWorkflowTerminal(engName, resStr, failureClass, failureReason)
+							metrics.RecordWorkflowTerminal(visibility, engName, resStr, failureClass, failureReason)
 						}
 						return
 					}
@@ -483,7 +498,9 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 				var closeLog func()
 				defer func() {
 					if closeLog != nil {
-						archiveWorkflowLog(wl, stores, db, cfg.Server.LogDir, wid, repoDID)
+						if w.CheckAuthority == nil || w.CheckAuthority(ctx) == nil {
+							archiveWorkflowLog(wl, stores, db, cfg.Server.LogDir, wid, repoDID)
+						}
 					}
 				}()
 
@@ -552,6 +569,15 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 					}
 				}
 
+				w.CheckAuthority = pipeline.CheckAuthority
+				w.MintCloneToken = pipeline.MintCloneToken
+				if w.CheckAuthority != nil {
+					if err := w.CheckAuthority(wfCtx); err != nil {
+						setTerminalError("authorizing workflow", err)
+						return
+					}
+				}
+
 				if a, ok := eng.(EngineIDTokenAudiencer); ok && pipeline.MintIDToken != nil && isTrustedRepo {
 					token, mintErr := pipeline.MintIDToken(workflowTimeout, a.EngineIDTokenAudience(), engineName(eng))
 					if mintErr != nil {
@@ -589,6 +615,14 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 						// nothing ran remotely, so the terminal metric is still ours to record
 						remoteExecutionStarted = false
 						setTerminalError("checking ci minutes", err)
+						return
+					}
+				}
+
+				if w.CheckAuthority != nil {
+					if err := w.CheckAuthority(wfCtx); err != nil {
+						remoteExecutionStarted = false
+						setTerminalError("authorizing workflow", err)
 						return
 					}
 				}
@@ -704,7 +738,7 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 
 				var bindings []models.CacheBinding
 				var trackedStore *trackedCacheStore
-				if cacheEnabled && len(w.Caches) > 0 {
+				if cacheEnabled && len(w.Caches) > 0 && (w.CheckAuthority == nil || w.CheckAuthority(wfCtx) == nil) {
 					bindings, err = cacheController.Plan(wfCtx, pipeline, &w)
 					if err != nil {
 						l.Warn("cache planning failed", "wid", wid, "err", err)
@@ -731,7 +765,7 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 					}
 				}
 				saveCaches := func(ctx context.Context, failed bool) {
-					if trackedStore == nil || !cachesSupported {
+					if trackedStore == nil || !cachesSupported || (w.CheckAuthority != nil && w.CheckAuthority(ctx) != nil) {
 						return
 					}
 					toSave := make([]models.CacheBinding, 0, len(bindings))
@@ -757,13 +791,13 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 					}
 
 					if !remoteStatus {
-						metrics.RecordStepStart(engName)
+						metrics.RecordStepStart(wfCtx, engName)
 					}
 					stepStart := time.Now()
 
 					var stepSpan trace.Span
 					var stepCtx context.Context
-					stepCtx, stepSpan = observability.Tracer().Start(wfCtx, "step.run")
+					stepCtx, stepSpan = observability.StartRepoSpan(wfCtx, "step.run")
 					if stepSpan.IsRecording() {
 						attrs := []attribute.KeyValue{
 							attribute.String(observability.WorkflowEngineKey, engName),
@@ -781,7 +815,11 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 						stepSpan.SetAttributes(attrs...)
 					}
 
-					err = eng.RunStep(stepCtx, wid, &w, stepIdx, stepSecrets, wfLogger)
+					runSecrets := stepSecrets
+					if _, clone := step.(models.CloneStep); clone && pipeline.MintCloneToken != nil && isTrustedRepo {
+						runSecrets = withCloneToken(stepCtx, wl, pipeline.MintCloneToken, stepSecrets, wfLogger)
+					}
+					err = eng.RunStep(stepCtx, wid, &w, stepIdx, runSecrets, wfLogger)
 
 					if wfLogger != nil {
 						wfLogger.
@@ -912,4 +950,20 @@ func archiveLogTo(l *slog.Logger, stores logStores, database *db.DB, logDir stri
 	if err := os.Remove(logPath); err != nil {
 		l.Warn("remove archived workflow log", "wid", wid, "err", err)
 	}
+}
+
+// a failed mint clones anonymously, which only breaks private repos
+func withCloneToken(ctx context.Context, l *slog.Logger, mint func(context.Context) (string, error), base []secrets.UnlockedSecret, wfLogger models.WorkflowLogger) []secrets.UnlockedSecret {
+	token, err := mint(ctx)
+	if err != nil {
+		l.WarnContext(ctx, "cloning without a token", "err", err)
+		return base
+	}
+	if token == "" {
+		return base
+	}
+	if fileLogger, ok := wfLogger.(*models.FileWorkflowLogger); ok {
+		fileLogger.AddSecretValues(token)
+	}
+	return slices.Concat(base, []secrets.UnlockedSecret{{Key: models.CloneTokenEnvVar, Value: token}})
 }

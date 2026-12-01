@@ -338,7 +338,7 @@ func TestDBQueuedCredentialExpiry(t *testing.T) {
 	}
 }
 
-func TestExistingJobsTableGainsCapabilityColumn(t *testing.T) {
+func TestExistingJobsTableGainsNewColumns(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "existing.db")
 	old, err := coresqlite.Open(path)
 	if err != nil {
@@ -348,6 +348,9 @@ func TestExistingJobsTableGainsCapabilityColumn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := old.Exec(`insert into jobs (id, name, private) values (1, 'repo', 1)`); err != nil {
+		t.Fatal(err)
+	}
 	_ = old.Close()
 
 	database, err := Make(context.Background(), path)
@@ -355,6 +358,13 @@ func TestExistingJobsTableGainsCapabilityColumn(t *testing.T) {
 		t.Fatalf("additive migration failed: %v", err)
 	}
 	defer database.Close()
+	var privateSource, privateTarget bool
+	if err := database.QueryRow(`select private, private_target from jobs where id = 1`).Scan(&privateSource, &privateTarget); err != nil {
+		t.Fatal(err)
+	}
+	if !privateSource || privateTarget {
+		t.Fatal("existing private sources must keep their public destinations")
+	}
 	rows, err := database.Query("pragma table_info(jobs)")
 	if err != nil {
 		t.Fatal(err)
@@ -397,11 +407,11 @@ func TestCapabilityResolutionRequiresTokenAndName(t *testing.T) {
 	if _, err := database.ResolveJobCapability(context.Background(), token, "other"); err != ErrNotFound {
 		t.Fatalf("wrong name: %v", err)
 	}
-	if err := database.RevokeJobCapability(context.Background(), jobs[0].ID); err != nil {
+	if err := database.UpdateJobStatus(context.Background(), jobs[0].ID, StatusFailed, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := database.ResolveJobCapability(context.Background(), token, "repo"); err != ErrNotFound {
-		t.Fatalf("revoked token: %v", err)
+		t.Fatalf("settled job's token: %v", err)
 	}
 }
 

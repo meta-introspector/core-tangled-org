@@ -61,23 +61,26 @@ pub(crate) async fn set_default_branch<H: HttpTransport, C: Clock>(
     body: Bytes,
 ) -> Result<Response, XrpcError> {
     let input: SetDefaultBranchInput = decode(&body)?;
-    let actor = state
-        .authenticate_write_for_repo(&headers, &method, &input.repo)
-        .await?;
-    let repo_did = require_hosted(&state, input.repo)?;
-    crate::authorize_settings(&state, &actor, &repo_did).await?;
+    let (actor, viewer) = crate::actor_and_viewer(
+        state
+            .authenticate_write_for_repo(&headers, &method, &input.repo)
+            .await?,
+    );
+    let grant = require_hosted(&state, input.repo, &viewer)?;
+    crate::authorize_settings(&state, &actor, &grant).await?;
     let worker = Arc::clone(&state);
     let output = run_blocking(move || {
-        let refs = RepoRefs::shared(worker.layout.open(&repo_did)?);
+        let repo_did = grant.repo();
+        let refs = RepoRefs::shared(worker.repos.open(&grant)?);
         // TODO: ensure `git.refs/self` record exists after the move.
         set_default_head(&refs, &input.branch)?;
         let rkey = RecordRkey::new(git_refs::SELF_RKEY).expect("the refs self key is a valid rkey");
         let record = refs.with_repo(|repo| {
-            crate::refrecords::sync_refs(&worker, repo, &repo_did, &[]);
+            crate::refrecords::sync_refs(&worker, repo, repo_did, &[]);
             git_refs::desired_record(repo)
         })?;
         Ok(SetDefaultBranchOutput {
-            uri: RecordAddress::new(git_refs::git_refs_collection(), rkey).at_uri(&repo_did),
+            uri: RecordAddress::new(git_refs::git_refs_collection(), rkey).at_uri(repo_did),
             cid: record
                 .into_values()
                 .next()
@@ -96,16 +99,17 @@ pub(crate) async fn delete_branch<H: HttpTransport, C: Clock>(
     method: crate::Method,
     body: Bytes,
 ) -> Result<Response, XrpcError> {
-    let actor = state.authenticate_write(&headers, &method).await?;
+    let (actor, viewer) =
+        crate::actor_and_viewer(state.authenticate_write(&headers, &method).await?);
     let input: DeleteBranchInput = decode(&body)?;
-    let repo_did = require_hosted(&state, input.repo)?;
-    crate::authorize_push(&state, &actor, &repo_did, BRANCH_DENIED).await?;
+    let hosted = require_hosted(&state, input.repo, &viewer)?;
+    let pushing = crate::authorize_push(&state, &actor, &hosted, BRANCH_DENIED).await?;
     let refname = input.branch.head_ref();
 
-    let layout = state.layout.clone();
-    let target = repo_did.clone();
+    let repos = state.repos.clone();
+    let target = pushing.read().clone();
     let update = run_blocking(move || {
-        let refs = RepoRefs::shared(layout.open(&target)?);
+        let refs = RepoRefs::shared(repos.open(&target)?);
         let store: &dyn RefStore = &refs;
         if store.default_branch()?.head_ref() == refname {
             return Err(XrpcError::invalid_request(
@@ -128,7 +132,7 @@ pub(crate) async fn delete_branch<H: HttpTransport, C: Clock>(
     })
     .await?;
 
-    crate::refrecords::sync_after(&state, &repo_did, update).await;
+    crate::refrecords::sync_after(&state, pushing.read(), update).await;
 
     Ok(ok_empty())
 }

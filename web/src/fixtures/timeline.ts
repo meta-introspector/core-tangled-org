@@ -71,6 +71,7 @@ export const trending: RepoCardData[] = [
 		ownerHandle: "tangled.org",
 		description: "The knot server, appview, and everything that makes tangled tick.",
 		createdAt: "2025-06-01T10:30:00Z",
+		private: false,
 		stars: 1234
 	},
 	{
@@ -79,6 +80,7 @@ export const trending: RepoCardData[] = [
 		ownerHandle: "alice.tngl.sh",
 		description: "A tiny CI runner that speaks the pipeline lexicon.",
 		createdAt: "2025-05-20T08:00:00Z",
+		private: false,
 		stars: 87
 	},
 	{
@@ -86,6 +88,7 @@ export const trending: RepoCardData[] = [
 		repoDid: "did:plc:6qtmvlpvcgwuemcxjbfvnpxg",
 		ownerHandle: "someone-with-a-rather-long-handle.example.com",
 		createdAt: "2025-05-18T08:00:00Z",
+		private: false,
 		stars: 9
 	}
 ];
@@ -98,5 +101,6 @@ export const trendingSkeleton: RepoCardData[] = Array.from({ length: 5 }, (_, i)
 	ownerHandle: trending[i % trending.length]!.ownerHandle,
 	description: trending[i % trending.length]!.description ?? "A tiny CI runner.",
 	createdAt: trending[i % trending.length]!.createdAt,
+	private: false,
 	stars: trending[i % trending.length]!.stars
 }));

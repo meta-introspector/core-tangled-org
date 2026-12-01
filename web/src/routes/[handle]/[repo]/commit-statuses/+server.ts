@@ -1,14 +1,15 @@
-import { json } from "@sveltejs/kit";
-import { createSpindleClient, queryPipelines, toPipelineSummary } from "#lib/api/spindle.ts";
+import { error, json } from "@sveltejs/kit";
+import { createSpindleClient, queryPipelines } from "#lib/api/spindle.ts";
 import { tryHostForKnot } from "#lib/api/_request.ts";
 import { didOf } from "#lib/api/syntax.ts";
 import { resolveRepoFromParams } from "#lib/server/repo.ts";
-import type { CommitStatuses } from "#lib/api/commitStatuses.ts";
+import { statusesOf } from "#lib/api/commitStatuses.ts";
 import type { RequestHandler } from "./$types";
 import { didFromUri } from "#lib/api/index.ts";
 
 export const GET: RequestHandler = async (event) => {
 	const { view } = await resolveRepoFromParams(event);
+	if (view.value.visibility === "private") error(404, "Not found");
 	const repoDid = didFromUri(view.uri);
 	const spindle = tryHostForKnot(view.value.spindle);
 
@@ -24,16 +25,5 @@ export const GET: RequestHandler = async (event) => {
 	// don't fail whole commit list page if we fail statuses
 	if (!page) return json({});
 
-	const statuses: CommitStatuses = {};
-	// the lexicon says pipelines is required, but the spindle sends null for an
-	// empty result
-	for (const pipeline of page.pipelines ?? []) {
-		// a spindle answering for another repo is misconfigured or lying
-		if (pipeline.repo !== repoDid) continue;
-		const summary = toPipelineSummary(pipeline, repoDid);
-		// NOTE: a commit can have several runs; this keeps the first, which is the newest only
-		// because spindles return newest first. org.tangled.ci.queryPipelines doesn't promise that.
-		statuses[summary.sha] ??= summary;
-	}
-	return json(statuses);
+	return json(statusesOf(page, repoDid));
 };

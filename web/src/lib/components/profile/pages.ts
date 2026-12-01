@@ -1,4 +1,5 @@
 import type { BobbinContext } from "#lib/api/client.ts";
+import { ifPublic } from "#lib/api/public.ts";
 import { isDid, isResourceUri, type Did } from "@atcute/lexicons/syntax";
 import {
 	enrich,
@@ -102,7 +103,8 @@ const toRepoCard = (item: ListItem, ownerHandle: string): RepoCardData => {
 		repoDid: didFromUri(view.uri),
 		ownerHandle,
 		description: value.description,
-		createdAt: value.createdAt
+		createdAt: value.createdAt,
+		private: value.visibility === "private"
 	};
 };
 
@@ -117,7 +119,9 @@ const resolveRepoCard = (item: ListItem, ownerHandle: string, data: Sidecar): Re
 		...repo,
 		...card,
 		ownerHandle,
-		viewerStarRkey: view.viewer ? card.viewerStarRkey : undefined
+		viewerStarRkey: view.viewer ? card.viewerStarRkey : undefined,
+		// bobbin only sets view.private for members, but the record has it for everyone
+		private: repo.private || card.private
 	};
 };
 
@@ -603,7 +607,8 @@ export const fetchPinSuggestions = async (
 	];
 	const shared = keys.length > 0 ? await fetchPinned(ctx, { keys, did, handle, viewerDid }) : [];
 	const cards = new Map<string, RepoCardData>();
-	for (const card of [...own.items, ...shared]) cards.set(repoKey(card), card);
+	for (const card of [...own.items, ...shared])
+		if (ifPublic(card)) cards.set(repoKey(card), card);
 	return [...cards.values()].slice(0, limit);
 };
 

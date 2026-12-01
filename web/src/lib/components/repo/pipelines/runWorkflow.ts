@@ -1,4 +1,5 @@
 import { ClientResponseError } from "@atcute/client";
+import { repoAccessErrorMessage } from "#lib/api/load.ts";
 import type * as CiDefs from "#lib/api/lexicons/types/org/tangled/ci/defs.ts";
 
 export const MANUAL_TRIGGER = "org.tangled.ci.trigger.manual";
@@ -60,6 +61,8 @@ export interface Problem {
 }
 
 export const runError = (cause: unknown, branch: string): Problem => {
+	const accessMessage = repoAccessErrorMessage(cause);
+	if (accessMessage) return { message: accessMessage };
 	if (!(cause instanceof ClientResponseError))
 		return { message: cause instanceof Error ? cause.message : "Couldn't reach the spindle" };
 	const message = cause.description ?? "";

@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -36,12 +37,13 @@ var errImportFailed = errors.New("the knot couldn't import the repository from i
 const (
 	partialImportMessage = "the repository was imported, but its Git LFS files weren't, so files tracked with Git LFS are missing on the knot"
 	unsourcedRepoMessage = "the knot has no import record for this repository, so the migrator can't tell whether its content arrived"
+	deletedRepoMessage   = "the repository this job imported into was deleted from the knot"
 )
 
 type KnotClient interface {
-	CreateRepo(ctx context.Context, ownerDid, knotDid, name, description, sourceURL string) (string, error)
-	ImportStatus(ctx context.Context, knotDid, repoDid string) (string, error)
-	PutRepoRecord(ctx context.Context, ownerDid, name, repoDid string) error
+	CreateRepo(ctx context.Context, ownerDid, knotDid, name, description, sourceURL string, privateTarget bool) (string, error)
+	ImportStatus(ctx context.Context, ownerDid, knotDid, repoDid string, privateTarget bool) (string, error)
+	PutRepoRecord(ctx context.Context, ownerDid, name, repoDid string, privateTarget bool) error
 }
 
 type WorkerPool struct {
@@ -107,7 +109,7 @@ func (p *WorkerPool) startupRecovery(ctx context.Context) error {
 	entries, err := os.ReadDir(p.cfg.WorkDir)
 	if err == nil {
 		for _, entry := range entries {
-			if jobDirPattern.MatchString(entry.Name()) {
+			if jobDirPattern.MatchString(entry.Name()) && !p.servesMirror(ctx, entry.Name()) {
 				_ = os.RemoveAll(filepath.Join(p.cfg.WorkDir, entry.Name()))
 			}
 		}
@@ -120,6 +122,16 @@ func (p *WorkerPool) startupRecovery(ctx context.Context) error {
 		p.logger.Info("recovered inflight jobs to queued", "count", resetCount)
 	}
 	return nil
+}
+
+// keep mirrors with a capability across restarts because the knot may still be fetching
+func (p *WorkerPool) servesMirror(ctx context.Context, dir string) bool {
+	id, err := strconv.ParseInt(strings.TrimPrefix(dir, "job-"), 10, 64)
+	if err != nil {
+		return false
+	}
+	job, _, err := p.db.GetJob(ctx, id)
+	return err == nil && job.CapabilityToken != nil && !job.Status.IsTerminal()
 }
 
 func (p *WorkerPool) workerLoop(ctx context.Context, id int) {
@@ -189,7 +201,7 @@ func (p *WorkerPool) executeJob(ctx context.Context, job *db.Job, batch *db.Batc
 			p.handleJobFailure(ctx, job, batch, err, "resuming", githubToken, capability)
 			return
 		}
-		status, err := p.knot.ImportStatus(jobCtx, job.KnotDid, job.RepoDid)
+		status, err := p.knot.ImportStatus(jobCtx, batch.OwnerDid, job.KnotDid, job.RepoDid, job.PrivateTarget)
 		if err != nil {
 			p.handleJobFailure(ctx, job, batch, err, "resuming", githubToken, capability)
 			return
@@ -257,7 +269,7 @@ func (p *WorkerPool) executeJob(ctx context.Context, job *db.Job, batch *db.Batc
 		return
 	}
 
-	repoDid, err := p.knot.CreateRepo(jobCtx, batch.OwnerDid, job.KnotDid, job.Name, job.Description, source)
+	repoDid, err := p.knot.CreateRepo(jobCtx, batch.OwnerDid, job.KnotDid, job.Name, job.Description, source, job.PrivateTarget)
 	if err != nil {
 		if errors.Is(err, migratoroauth.ErrRepoExists) && p.settleConflictRepo(ctx, jobCtx, job, batch, githubToken, capability) {
 			return
@@ -275,7 +287,7 @@ func (p *WorkerPool) executeJob(ctx context.Context, job *db.Job, batch *db.Batc
 }
 
 func (p *WorkerPool) adoptableRepoDid(ctx context.Context, ownerDid string, job *db.Job) (string, bool, error) {
-	attempts, err := p.db.EarlierRepoAttemptsFor(ctx, ownerDid, job.KnotDid, job.Name)
+	attempts, err := p.db.EarlierRepoAttemptsFor(ctx, ownerDid, job.KnotDid, job.Name, job.PrivateTarget)
 	if err != nil {
 		return "", false, err
 	}
@@ -297,7 +309,11 @@ func (p *WorkerPool) settleExistingRepo(ctx, jobCtx context.Context, job *db.Job
 			return false
 		}
 	}
-	status, err := p.knot.ImportStatus(jobCtx, job.KnotDid, repoDid)
+	status, err := p.knot.ImportStatus(jobCtx, batch.OwnerDid, job.KnotDid, repoDid, job.PrivateTarget)
+	// fall through to create a fresh repo when an earlier job's repo was deleted
+	if errors.Is(err, migratoroauth.ErrRepoNotFound) {
+		return false
+	}
 	if err != nil {
 		p.handleJobFailure(ctx, job, batch, err, "checking", githubToken, capability)
 		return true
@@ -325,12 +341,12 @@ func (p *WorkerPool) settleConflictRepo(ctx, jobCtx context.Context, job *db.Job
 			return false
 		}
 		if !found {
-			msg := fmt.Sprintf("a repository named %q already exists on %s and was not created from %s", job.Name, job.KnotDid, job.SourceURL)
+			msg := fmt.Sprintf("a repository named %q already exists on %s and was not created from %s with the requested visibility", job.Name, job.KnotDid, job.SourceURL)
 			p.terminal(ctx, job, batch, db.StatusFailed, strPtr(msg))
 			return true
 		}
 	}
-	status, err := p.knot.ImportStatus(jobCtx, job.KnotDid, repoDid)
+	status, err := p.knot.ImportStatus(jobCtx, batch.OwnerDid, job.KnotDid, repoDid, job.PrivateTarget)
 	if err != nil {
 		return false
 	}
@@ -346,7 +362,7 @@ func (p *WorkerPool) settleConflictRepo(ctx, jobCtx context.Context, job *db.Job
 func (p *WorkerPool) settleImport(jobCtx, ctx context.Context, job *db.Job, batch *db.Batch, status, githubToken, capability string) {
 	if status == migratoroauth.ImportFetching {
 		var err error
-		if status, err = p.waitForImport(jobCtx, job.KnotDid, job.RepoDid); err != nil {
+		if status, err = p.waitForImport(jobCtx, batch.OwnerDid, job); err != nil {
 			p.handleJobFailure(ctx, job, batch, err, "waiting", githubToken, capability)
 			return
 		}
@@ -355,7 +371,7 @@ func (p *WorkerPool) settleImport(jobCtx, ctx context.Context, job *db.Job, batc
 	case migratoroauth.ImportPresent:
 		p.recordCompleted(jobCtx, ctx, job, batch, githubToken, capability)
 	case migratoroauth.ImportPartial:
-		if err := p.knot.PutRepoRecord(jobCtx, batch.OwnerDid, job.Name, job.RepoDid); err != nil {
+		if err := p.knot.PutRepoRecord(jobCtx, batch.OwnerDid, job.Name, job.RepoDid, job.PrivateTarget); err != nil {
 			p.handleJobFailure(ctx, job, batch, err, "recording", githubToken, capability)
 			return
 		}
@@ -370,7 +386,7 @@ func (p *WorkerPool) settleImport(jobCtx, ctx context.Context, job *db.Job, batc
 }
 
 func (p *WorkerPool) recordCompleted(jobCtx, ctx context.Context, job *db.Job, batch *db.Batch, githubToken, capability string) {
-	if err := p.knot.PutRepoRecord(jobCtx, batch.OwnerDid, job.Name, job.RepoDid); err != nil {
+	if err := p.knot.PutRepoRecord(jobCtx, batch.OwnerDid, job.Name, job.RepoDid, job.PrivateTarget); err != nil {
 		p.handleJobFailure(ctx, job, batch, err, "recording", githubToken, capability)
 		return
 	}
@@ -381,9 +397,6 @@ func (p *WorkerPool) terminal(ctx context.Context, job *db.Job, batch *db.Batch,
 	ctx = context.WithoutCancel(ctx)
 	if err := p.db.UpdateJobStatus(ctx, job.ID, status, errMsg); err != nil {
 		p.logger.Error("marking job terminal", "jobId", job.ID, "status", status, "err", err)
-	}
-	if err := p.db.RevokeJobCapability(ctx, job.ID); err != nil {
-		p.logger.Error("revoking git capability", "jobId", job.ID, "err", err)
 	}
 	if err := os.RemoveAll(filepath.Join(p.cfg.WorkDir, fmt.Sprintf("job-%d", job.ID))); err != nil {
 		p.logger.Error("removing scratch directory", "jobId", job.ID, "err", err)
@@ -516,11 +529,13 @@ func mirrorPackBytes(mirror string) (int64, error) {
 	return total, nil
 }
 
-func (p *WorkerPool) waitForImport(ctx context.Context, knotDid, repoDid string) (string, error) {
+func (p *WorkerPool) waitForImport(ctx context.Context, ownerDid string, job *db.Job) (string, error) {
 	var lastErr error
 	for {
-		status, err := p.knot.ImportStatus(ctx, knotDid, repoDid)
+		status, err := p.knot.ImportStatus(ctx, ownerDid, job.KnotDid, job.RepoDid, job.PrivateTarget)
 		switch {
+		case errors.Is(err, migratoroauth.ErrGrantRequired), errors.Is(err, migratoroauth.ErrRepoNotFound):
+			return "", err
 		case err != nil:
 			lastErr = err
 		case status != migratoroauth.ImportFetching:
@@ -593,6 +608,10 @@ func (p *WorkerPool) handleJobFailure(ctx context.Context, job *db.Job, batch *d
 	}
 	if errors.Is(err, git.ErrDiskLimitExceeded) || errors.Is(err, git.ErrPackLimitExceeded) {
 		p.terminal(ctx, job, batch, db.StatusFailed, &safeErr)
+		return
+	}
+	if errors.Is(err, migratoroauth.ErrRepoNotFound) {
+		p.terminal(ctx, job, batch, db.StatusFailed, strPtr(deletedRepoMessage))
 		return
 	}
 	if stopping {

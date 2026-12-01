@@ -172,17 +172,16 @@ async fn main() {
     CobStore::new(&meta)
         .create(
             &CobHome::from(&KnotId::new("did:web:nel.pet").unwrap()),
-            &RegistryChange::Register(Registration {
-                owner: OwnerDid::new(OWNER_DID).unwrap(),
-                rkey: RepoRkey::new(REPO_NAME).unwrap(),
-                name: RepoName::new(REPO_NAME).unwrap(),
-                repo: repo_did.clone(),
-                created_at: UnixSeconds::new(1),
-                policy: knot_types::ContributionPolicy::default(),
-                fostered: false,
-
-                retired_at: None,
-            }),
+            &RegistryChange::Register(Registration::new(
+                OwnerDid::new(OWNER_DID).unwrap(),
+                RepoRkey::new(REPO_NAME).unwrap(),
+                RepoName::new(REPO_NAME).unwrap(),
+                repo_did.clone(),
+                UnixSeconds::new(1),
+                knot_types::ContributionPolicy::default(),
+                knot_types::Visibility::default(),
+                None,
+            )),
             &signer,
             UnixSeconds::new(1),
         )
@@ -218,7 +217,7 @@ async fn main() {
         .unwrap()
     };
     let state = Arc::new(knot_ssh::SshState::new(knot_ssh::SshConfig {
-        layout,
+        repos: knot_acl::Repos::new(layout),
         index,
         atproto,
         knot_actor: actor,

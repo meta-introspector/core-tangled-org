@@ -11,6 +11,7 @@
 		ownerHandle: "david.tngl.sh",
 		description: "A representative repository description that exercises normal wrapping.",
 		createdAt: "2026-08-01T00:00:00Z",
+		private: false,
 		language: index % 2 === 0 ? "Rust" : "TypeScript",
 		stars: 10 + index,
 		forks: index % 5,

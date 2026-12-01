@@ -7,12 +7,10 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/models"
 	xrpcerr "tangled.org/core/xrpc/errors"
-	"tangled.org/core/xrpc/serviceauth"
 )
 
 func (x *Xrpc) handleOrgTangledCiRetryPipeline(w http.ResponseWriter, r *http.Request) {
@@ -20,12 +18,6 @@ func (x *Xrpc) handleOrgTangledCiRetryPipeline(w http.ResponseWriter, r *http.Re
 	fail := func(e xrpcerr.XrpcError) {
 		l.ErrorContext(r.Context(), "failed", "kind", e.Tag, "error", e.Message)
 		writeRepoRequestError(w, e)
-	}
-
-	actorDid, ok := r.Context().Value(ActorDid).(syntax.DID)
-	if !ok {
-		fail(xrpcerr.MissingActorDidError)
-		return
 	}
 
 	var input org_tangled.CiRetryPipeline_Input
@@ -38,33 +30,19 @@ func (x *Xrpc) handleOrgTangledCiRetryPipeline(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	repoDid, xerr, ok := x.resolveOwnedRepo(r, input.Repo)
+	grant, ok := x.pushGrant(w, r, input.Repo, org_tangled.CiRetryPipelineNSID)
 	if !ok {
-		fail(xerr)
 		return
 	}
-	pipelineId := models.PipelineId(input.Pipeline)
-	// the actor is only authorized against input.Repo, so the pipeline has to belong to it
-	p, err := x.Db.GetPipeline(r.Context(), pipelineId)
+	pipelineID := models.PipelineId(input.Pipeline)
+	retryId, err := x.Access.Retry(r.Context(), grant, pipelineID, input.Workflows)
+	if writeRepoAccessError(w, err) {
+		return
+	}
 	if errors.Is(err, sql.ErrNoRows) {
-		writeError(w, xrpcerr.NewXrpcError(xrpcerr.WithTag("PipelineNotFound"), xrpcerr.WithError(err)), http.StatusNotFound)
+		writeError(w, pipelineNotFound(err), http.StatusNotFound)
 		return
 	}
-	if err != nil {
-		fail(xrpcerr.GenericError(fmt.Errorf("failed to get pipeline: %w", err)))
-		return
-	}
-	if p.RepoDID != repoDid.String() {
-		fail(xrpcerr.AccessControlError(actorDid.String()))
-		return
-	}
-	attribution, ok := serviceauth.Attribution(r, repoDid)
-	if !ok {
-		fail(xrpcerr.MissingActorDidError)
-		return
-	}
-
-	retryId, err := x.Trigger.RetryPipeline(r.Context(), attribution, repoDid, pipelineId, input.Workflows)
 	switch {
 	case errors.Is(err, ErrNotRetryable):
 		writeError(w, xrpcerr.NewXrpcError(xrpcerr.WithTag("PipelineNotRetryable"), xrpcerr.WithError(err)), http.StatusBadRequest)
@@ -82,6 +60,5 @@ func (x *Xrpc) handleOrgTangledCiRetryPipeline(w http.ResponseWriter, r *http.Re
 		fail(xrpcerr.GenericError(fmt.Errorf("failed to retry pipeline: %w", err)))
 		return
 	}
-	l.InfoContext(r.Context(), "pipeline retried", "pipeline", pipelineId, "retry", retryId, "actor", attribution)
 	x.writeResponse(w, r, http.StatusOK, org_tangled.CiRetryPipeline_Output{Pipeline: retryId.String()})
 }

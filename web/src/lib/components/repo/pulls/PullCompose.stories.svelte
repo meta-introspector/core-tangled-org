@@ -62,6 +62,7 @@
 		ownerHandle: "tangled.org",
 		repoDid: "did:plc:wshs7t2adsemcrrd4snkeqli",
 		knot: "knot.example.test",
+		private: false,
 		git: { defaultBranch: "main", isEmpty: false }
 	};
 

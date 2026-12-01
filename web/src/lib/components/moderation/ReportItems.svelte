@@ -3,6 +3,7 @@
 	import MessageSquareWarning from "$icon/message-square-warning";
 	import UserX from "$icon/user-x";
 	import type { ReportSubject } from "#lib/api/moderation.ts";
+	import Separator from "#lib/components/ui/Separator.svelte";
 	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
 	import { tick } from "svelte";
 	import ReportDialog from "#lib/components/moderation/ReportDialog.svelte";
@@ -15,6 +16,8 @@
 		authorHandle: string;
 		subjectUri?: string;
 		subjectCid?: string;
+		subjectPrivate?: boolean;
+		separate?: boolean;
 		subjectNoun?: SubjectNoun;
 		labelerDid?: string;
 	}
@@ -24,13 +27,17 @@
 		authorHandle,
 		subjectUri,
 		subjectCid,
+		subjectPrivate,
+		separate = false,
 		subjectNoun = "comment",
 		labelerDid
 	}: Props = $props();
 
 	const reporting = createReporting(() => labelerDid);
 	const record = $derived<ReportSubject | null>(
-		subjectUri && subjectCid ? { kind: "record", uri: subjectUri, cid: subjectCid } : null
+		subjectUri && subjectCid
+			? { kind: "record", uri: subjectUri, cid: subjectCid, private: subjectPrivate }
+			: null
 	);
 
 	let open = $state(false);
@@ -56,7 +63,8 @@
 	};
 </script>
 
-{#if reporting.canReport(authorDid)}
+{#if (subjectPrivate === false || (subjectPrivate === undefined && !subjectUri)) && reporting.canReport(authorDid)}
+	{#if separate}<Separator />{/if}
 	{#if record}
 		<DropdownItem {icon} onclick={() => openWith(record, `this ${subjectNoun}`)} danger={true}>
 			Report {subjectNoun}

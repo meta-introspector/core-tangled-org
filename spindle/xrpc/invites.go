@@ -27,7 +27,7 @@ func (x *Xrpc) CreateInviteCode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	code, expires, err := x.Db.MintInvite(admin.String(), x.now())
+	code, expires, err := x.Admin.MintInvite(admin.String(), x.now())
 	if err != nil {
 		writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
 		return
@@ -53,7 +53,7 @@ func (x *Xrpc) RedeemInviteCode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err := x.Db.RedeemInvite(input.Code, actor, x.now())
+	err := x.Admin.RedeemInvite(input.Code, actor, x.now())
 	switch {
 	case errors.Is(err, db.ErrInviteNotFound):
 		writeError(w, xrpcerr.NewXrpcError(

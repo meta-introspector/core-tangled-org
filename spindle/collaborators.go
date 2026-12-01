@@ -7,7 +7,6 @@ import (
 	"github.com/bluesky-social/indigo/atproto/syntax"
 
 	"tangled.org/core/api/org_tangled"
-	"tangled.org/core/rbac"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/knotclient"
 )
@@ -34,9 +33,9 @@ func (s *Spindle) applyCollaboratorMark(ctx context.Context, m db.RecordMark) bo
 	// keep the knot read out of the lock, it can hang
 	err = s.whileServed(repo, func() error {
 		if exists {
-			return s.trackCollaborator(repo.RepoDid, subject)
+			return s.db.AddKnotCollaborator(repo.RepoDid, subject)
 		}
-		return s.untrackCollaborator(repo.RepoDid, subject)
+		return s.db.DeleteRepoCollaboratorBySubjectRepo(subject, repo.RepoDid)
 	})
 	if err != nil {
 		return s.failCollaboratorMark(ctx, m, err)
@@ -58,22 +57,4 @@ func (s *Spindle) clearRecordMark(m db.RecordMark) bool {
 		return false
 	}
 	return true
-}
-
-// db row first, otherwise a revoke can't find it, and a failed policy add takes it back out
-func (s *Spindle) trackCollaborator(repoDid, subject syntax.DID) error {
-	if err := s.db.AddKnotCollaborator(repoDid, subject); err != nil {
-		return err
-	}
-	if err := s.e.AddCollaborator(subject.String(), rbac.ThisServer, repoDid.String()); err != nil {
-		return errors.Join(err, s.db.DeleteRepoCollaboratorBySubjectRepo(subject, repoDid))
-	}
-	return nil
-}
-
-func (s *Spindle) untrackCollaborator(repoDid, subject syntax.DID) error {
-	if err := s.e.RemoveCollaborator(subject.String(), rbac.ThisServer, repoDid.String()); err != nil {
-		return err
-	}
-	return s.db.DeleteRepoCollaboratorBySubjectRepo(subject, repoDid)
 }

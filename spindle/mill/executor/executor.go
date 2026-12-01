@@ -31,6 +31,7 @@ import (
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/spindle/observability"
 	"tangled.org/core/spindle/quota"
+	"tangled.org/core/spindle/secrets"
 	"tangled.org/core/spindle/storage"
 	"tangled.org/core/workflow"
 )
@@ -74,17 +75,20 @@ type Executor struct {
 	enc           messageEncoder
 	sessionCancel context.CancelFunc
 
-	mu             sync.Mutex
-	active         map[string]*reservation
-	cleanupPending int
-	draining       bool
-	idleCh         chan struct{}
+	mu                 sync.Mutex
+	active             map[string]*reservation
+	recoveringArchives map[string]struct{}
+	cleanupPending     int
+	draining           bool
+	idleCh             chan struct{}
 
 	snapshotMu sync.Mutex
 	nextSeqno  uint64
 
 	quotaClient *QuotaClient
 	debugKeys   *DebugKeyClient
+	gitTokens   *GitTokenClient
+	archiveAuth *millAsker[*millv1.AuthorizeArchiveResponse]
 
 	lifecycleCtx context.Context
 	jobsWG       sync.WaitGroup
@@ -112,6 +116,7 @@ type reservation struct {
 	failureReason              string
 	millRecordsTerminalMetrics bool
 	millAcceptsOutcome         bool
+	authorizePrivateArchive    bool
 	reportedStatus             string
 }
 
@@ -153,6 +158,8 @@ func New(cfg *config.Config, engines map[string]models.Engine, d *db.DB, n *noti
 		active:         make(map[string]*reservation),
 		maxOutboxBytes: 10 * 1024 * 1024,
 		debugKeys:      NewDebugKeyClient(),
+		gitTokens:      NewGitTokenClient(),
+		archiveAuth:    newMillAsker[*millv1.AuthorizeArchiveResponse](),
 	}
 	if err := e.initOutbox(); err != nil {
 		return nil, fmt.Errorf("initialize executor outbox: %w", err)
@@ -162,14 +169,6 @@ func New(cfg *config.Config, engines map[string]models.Engine, d *db.DB, n *noti
 
 func (e *Executor) Connect(ctx context.Context) {
 	e.lifecycleCtx = ctx
-	recoveryDone := make(chan struct{})
-	go func() {
-		defer close(recoveryDone)
-		if err := e.recoverPendingArtifacts(ctx); err != nil && ctx.Err() == nil {
-			e.l.Warn("recover pending artifacts failed", "err", err)
-		}
-	}()
-	defer func() { <-recoveryDone }()
 
 	sub := e.n.Subscribe()
 	cursor, err := e.db.EventHighWater()
@@ -281,6 +280,13 @@ func (e *Executor) runSession(ctx context.Context) error {
 	if e.debugKeys != nil {
 		e.debugKeys.SetSendFn(e.sendQuota)
 	}
+	if e.gitTokens != nil {
+		e.gitTokens.SetSendFn(e.sendQuota)
+	}
+	if e.archiveAuth != nil {
+		e.archiveAuth.SetSendFn(e.sendQuota)
+		defer e.archiveAuth.OnDisconnect()
+	}
 	defer func() {
 		e.connMu.Lock()
 		e.enc = nil
@@ -291,6 +297,9 @@ func (e *Executor) runSession(ctx context.Context) error {
 		}
 		if e.debugKeys != nil {
 			e.debugKeys.OnDisconnect()
+		}
+		if e.gitTokens != nil {
+			e.gitTokens.OnDisconnect()
 		}
 	}()
 
@@ -311,11 +320,41 @@ func (e *Executor) runSession(ctx context.Context) error {
 		<-readErr
 		return fmt.Errorf("replay failed: %w", err)
 	}
+	var pending []db.PendingArtifact
+	if resume.GetAuthorizeArchiveRecovery() {
+		pending, err = e.db.ListPendingArtifacts()
+	}
+	if err != nil {
+		e.l.Warn("list pending archives", "err", err)
+	}
+	e.mu.Lock()
+	e.recoveringArchives = make(map[string]struct{}, len(pending))
+	for _, p := range pending {
+		e.recoveringArchives[p.LeaseID] = struct{}{}
+	}
+	e.mu.Unlock()
 	e.pushSnapshot()
 	e.l.Info("connected to mill", "node", e.nodeID, "resumeFrom", resume.GetAckSeqno())
-
+	recoveryDone := make(chan struct{})
+	if len(pending) == 0 {
+		close(recoveryDone)
+	} else {
+		go func() {
+			defer close(recoveryDone)
+			if err := e.recoverPendingArtifacts(sessionCtx); err != nil && sessionCtx.Err() == nil {
+				e.l.Warn("recover pending artifacts failed", "err", err)
+			}
+			e.mu.Lock()
+			e.recoveringArchives = nil
+			e.mu.Unlock()
+			e.pushSnapshot()
+		}()
+	}
 	go e.snapshotLoop(sessionCtx, enc)
-	return <-readErr
+	err = <-readErr
+	cancelSession()
+	<-recoveryDone
+	return err
 }
 func (e *Executor) send(msg *millproto.Message) {
 	e.connMu.Lock()
@@ -372,6 +411,14 @@ func (e *Executor) dispatch(ctx context.Context, msg *millproto.Message) {
 	case msg.GetDebugKeyResp() != nil:
 		if e.debugKeys != nil {
 			e.debugKeys.HandleResponse(msg.GetDebugKeyResp())
+		}
+	case msg.GetGitTokenResp() != nil:
+		if e.gitTokens != nil {
+			e.gitTokens.HandleResponse(msg.GetGitTokenResp())
+		}
+	case msg.GetAuthorizeArchiveResp() != nil:
+		if e.archiveAuth != nil {
+			e.archiveAuth.HandleResponse(msg.GetAuthorizeArchiveResp())
 		}
 	default:
 		e.l.Warn("unhandled incoming message", "type", fmt.Sprintf("%T", msg))
@@ -438,7 +485,8 @@ func (e *Executor) handleReserve(ctx context.Context, rs *millv1.ReserveSeat) {
 		parentCtx = context.Background()
 	}
 	reserveCtx := observability.ExtractFromTraceparentAndTracestate(parentCtx, rs.GetTraceparent(), rs.GetTracestate())
-	reserveCtx, span := observability.Tracer().Start(reserveCtx, "executor.assignment")
+	reserveCtx = observability.WithVisibility(reserveCtx, observability.ParseVisibility(rs.GetTelemetryVisibility()))
+	reserveCtx, span := observability.StartRepoSpan(reserveCtx, "executor.assignment")
 	if span.IsRecording() {
 		span.SetAttributes(
 			attribute.String(observability.LeaseIDKey, rs.GetLeaseId()),
@@ -533,7 +581,7 @@ func (e *Executor) handleReserve(ctx context.Context, rs *millv1.ReserveSeat) {
 		}
 	}
 	if binder, ok := realEngine.(engine.WorkflowDebugKeyBinder); ok && e.debugKeys != nil {
-		if err := binder.BindWorkflowDebugKeys(wf, e.debugKeys.ForLease(rs.GetLeaseId())); err != nil {
+		if err := binder.BindWorkflowDebugKeys(wf, e.debugKeys.LeaseCheck(rs.GetLeaseId())); err != nil {
 			rejectError("bind workflow debug keys: ", err, millv1.RejectClass_REJECT_CLASS_INCOMPATIBLE)
 			return
 		}
@@ -577,6 +625,9 @@ func (e *Executor) handleReserve(ctx context.Context, rs *millv1.ReserveSeat) {
 			TrustedSource:   trustedSource,
 			TriggerMetadata: tpl.TriggerMetadata,
 		},
+	}
+	if e.gitTokens != nil {
+		res.pipeline.MintCloneToken = e.gitTokens.ForLease(res.leaseID)
 	}
 
 	e.snapshotMu.Lock()
@@ -654,9 +705,11 @@ func (e *Executor) handleCommit(ctx context.Context, cl *millv1.CommitLease) {
 	}
 	res.wf.CacheBindings = bindings
 	res.wf.NixCache = nixCacheFromProto(cl.GetNixCache(), res.pipeline.TrustedSource)
+	res.pipeline.RepoPrivate = cl.GetRepoPrivate()
 	res.committed = true
 	res.millRecordsTerminalMetrics = cl.GetMillRecordsTerminalMetrics()
 	res.millAcceptsOutcome = cl.GetAcceptsAttemptOutcome()
+	res.authorizePrivateArchive = cl.GetAuthorizePrivateArchive()
 	if res.ttlTimer != nil {
 		res.ttlTimer.Stop()
 	}
@@ -679,7 +732,15 @@ func (e *Executor) handleCommit(ctx context.Context, cl *millv1.CommitLease) {
 		parentCtx = trace.ContextWithSpanContext(parentCtx, res.traceParent)
 	}
 	commitCtx := observability.ExtractFromTraceparentAndTracestate(parentCtx, cl.GetTraceparent(), cl.GetTracestate())
-	runCtx, runSpan := observability.Tracer().Start(commitCtx, "executor.run")
+	visibility := observability.VisibilityFromPrivate(cl.RepoPrivate)
+	if wire := observability.ParseVisibility(cl.GetTelemetryVisibility()); wire == observability.VisibilityPrivate {
+		visibility = wire
+	}
+	commitCtx = observability.WithVisibility(commitCtx, visibility)
+	if visibility == observability.VisibilityPrivate && ctx != nil {
+		commitCtx = observability.WithVisibility(observability.ExtractFromTraceparentAndTracestate(ctx, cl.GetTraceparent(), cl.GetTracestate()), visibility)
+	}
+	runCtx, runSpan := observability.StartRepoSpan(commitCtx, "executor.run")
 	if runSpan.IsRecording() {
 		attrs := []attribute.KeyValue{
 			attribute.String(observability.WorkflowIDKey, res.wid.String()),
@@ -712,7 +773,9 @@ func (e *Executor) handleCommit(ctx context.Context, cl *millv1.CommitLease) {
 	res.runDone = make(chan struct{})
 	e.mu.Unlock()
 
-	vault := res.vault
+	res.pipeline.OpenSecrets = func(ctx context.Context) ([]secrets.UnlockedSecret, error) {
+		return res.vault.GetSecretsUnlocked(ctx, secrets.RepoIdentifier(res.pipeline.RepoDid.String()))
+	}
 	re := newReservedEngine(res.realEngine, res.slot)
 	res.pipeline.Workflows = map[models.Engine][]models.Workflow{re: {*res.wf}}
 	cacheController := engine.NewPreplannedCacheController(func(ctx context.Context, update engine.CacheUpdate) error {
@@ -730,7 +793,7 @@ func (e *Executor) handleCommit(ctx context.Context, cl *millv1.CommitLease) {
 			"lease_id", res.leaseID,
 			"node_id", e.nodeID,
 		)
-		engine.StartWorkflows(el, vault, e.cfg, nil, nil, e.db, e.n, e.cache, cacheController, jobCtx, res.pipeline, res.wid.PipelineId)
+		engine.StartWorkflows(el, e.cfg, nil, nil, e.db, e.n, e.cache, cacheController, jobCtx, res.pipeline, res.wid.PipelineId)
 	}()
 	e.sendCommitted(cl.GetLeaseId())
 }
@@ -845,6 +908,11 @@ func (e *Executor) pushSnapshotLocked() {
 	activeLeases := make([]string, 0, len(e.active))
 	for leaseID := range e.active {
 		activeLeases = append(activeLeases, leaseID)
+	}
+	for leaseID := range e.recoveringArchives {
+		if e.active[leaseID] == nil {
+			activeLeases = append(activeLeases, leaseID)
+		}
 	}
 	draining := e.draining
 	e.mu.Unlock()

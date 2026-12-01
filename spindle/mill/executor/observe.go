@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -174,7 +175,7 @@ func (e *Executor) finishJob(res *reservation, st *db.StatusRow) error {
 	ref := "logs/" + res.leaseID + ".log"
 
 	// persist pending artifact state so a restart can retry the upload
-	if e.db != nil {
+	if e.db != nil && !res.authorizePrivateArchive {
 		_ = e.db.SavePendingArtifact(
 			res.leaseID, res.wid, terminalStatus, errStr, exitCode, ref, hash,
 			failureClass, failureReason, millRecordsTerminalMetrics,
@@ -188,7 +189,9 @@ func (e *Executor) finishJob(res *reservation, st *db.StatusRow) error {
 	if e.writer != nil {
 		if f, err := os.Open(logPath); err == nil {
 			defer f.Close()
-			if uploadErr := e.writer.Put(cleanupCtx, ref, f); uploadErr != nil {
+			if res.authorizePrivateArchive && e.authorizeArchive(cleanupCtx, res.leaseID, false) != nil {
+				ref, hash = "", ""
+			} else if uploadErr := e.writer.Put(cleanupCtx, ref, f); uploadErr != nil {
 				e.l.Error("artifact upload failed", "lease", res.leaseID, "err", uploadErr)
 				return fmt.Errorf("artifact upload: %w", uploadErr)
 			}
@@ -323,3 +326,15 @@ func (v *memVault) RemoveAllSecrets(ctx context.Context, repo secrets.RepoIdenti
 }
 
 var _ secrets.Manager = (*memVault)(nil)
+
+func (e *Executor) authorizeArchive(ctx context.Context, leaseID string, recovery bool) error {
+	if e.archiveAuth == nil {
+		return errors.New("archive authorization unavailable")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	_, err := e.archiveAuth.ask(ctx, func(id string) *millproto.Message {
+		return &millproto.Message{AuthorizeArchiveReq: &millv1.AuthorizeArchiveRequest{RequestId: id, LeaseId: leaseID, Recovery: recovery}}
+	})
+	return err
+}

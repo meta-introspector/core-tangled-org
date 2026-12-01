@@ -79,15 +79,25 @@
 		deploys: DeployHistoryEntry[];
 	}
 
+	const siteTarget = async () => {
+		const url = sitesUrl;
+		const { agent: currentAgent } = auth;
+		const { actAs } = data;
+		if (!owner || !url) return null;
+		const repo = await data.repo;
+		if (repo.private !== false || !repo.repoDid) return null;
+		const agent = await agentActingAs(currentAgent, actAs);
+		if (!agent) return null;
+		return { ctx: createAppviewClient({ apiUrl: url, agent }), repo, repoDid: repo.repoDid };
+	};
+
 	const loaded = createLoad(
 		async (): Promise<SitesState | null> => {
-			const agent = await agentActingAs(auth.agent, data.actAs);
-			const url = sitesUrl;
-			const repo = await data.repo;
-			if (!agent || !url || !repo.repoDid) return null;
-			const ctx = createAppviewClient({ apiUrl: url, agent });
+			const target = await siteTarget();
+			if (!target) return null;
+			const { ctx, repo, repoDid } = target;
 			const defaultBranch = repo.git?.defaultBranch;
-			const panel = await loadSitePanel(ctx, repo.repoDid);
+			const panel = await loadSitePanel(ctx, repoDid);
 			return {
 				...panel,
 				defaultBranch: typeof defaultBranch === "string" ? defaultBranch : null
@@ -121,14 +131,13 @@
 
 	const save = createAction(
 		async () => {
-			const agent = await agentActingAs(auth.agent, data.actAs);
-			const url = sitesUrl;
-			const repo = await data.repo;
+			const target = await siteTarget();
+			if (!target) return;
+			const { ctx, repo, repoDid } = target;
 			const branch = form.branch.trim();
-			if (!agent || !url || !repo.repoDid || !repo.rkey || !repo.knot || !branch) return;
-			const ctx = createAppviewClient({ apiUrl: url, agent });
+			if (!repo.rkey || !repo.knot || !branch) return;
 			await updateSiteConfig(ctx, {
-				repoDid: repo.repoDid,
+				repoDid,
 				name: repo.name,
 				rkey: repo.rkey,
 				knot: repo.knot,
@@ -144,12 +153,9 @@
 
 	const disable = createAction(
 		async () => {
-			const agent = await agentActingAs(auth.agent, data.actAs);
-			const url = sitesUrl;
-			const repo = await data.repo;
-			if (!agent || !url || !repo.repoDid) return;
-			const ctx = createAppviewClient({ apiUrl: url, agent });
-			await disableSite(ctx, repo.repoDid);
+			const target = await siteTarget();
+			if (!target) return;
+			await disableSite(target.ctx, target.repoDid);
 			await loaded.run();
 		},
 		(cause) => errMessage(cause, "Failed to disable site.")
@@ -160,12 +166,9 @@
 	// the deploy only queues; outcomes land in the deploy history
 	const redeploy = createAction(
 		async (): Promise<boolean> => {
-			const agent = await agentActingAs(auth.agent, data.actAs);
-			const url = sitesUrl;
-			const repo = await data.repo;
-			if (!agent || !url || !repo.repoDid) return false;
-			const ctx = createAppviewClient({ apiUrl: url, agent });
-			await deploySite(ctx, repo.repoDid);
+			const target = await siteTarget();
+			if (!target) return false;
+			await deploySite(target.ctx, target.repoDid);
 			await loaded.run();
 			return true;
 		},

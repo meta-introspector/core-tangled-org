@@ -86,6 +86,18 @@ in
         description = "plc directory the migrator resolves the dids it authenticates against";
       };
 
+      pocketServiceDid = mkOption {
+        type = types.str;
+        default = "did:web:tangled.org";
+        description = "pocket's did for private repo declarations, the same as the web's POCKET_SERVICE_DID";
+      };
+
+      bobbinUrl = mkOption {
+        type = types.str;
+        default = "https://next.tangled.org";
+        description = "bobbin origin the migrator reaches pocket through for private repo declarations";
+      };
+
       masterKeyFile = mkOption {
         type = types.path;
         description = "file holding MIGRATOR_MASTER_KEY, the base64 32-byte credential key";
@@ -124,6 +136,8 @@ in
               "MIGRATOR_MAX_DISK_BYTES=${toString cfg.maxDiskBytes}"
               "MIGRATOR_MAX_PACK_BYTES=${toString cfg.maxPackBytes}"
               "MIGRATOR_PLC_URL=${cfg.plcUrl}"
+              "MIGRATOR_POCKET_SERVICE_DID=${cfg.pocketServiceDid}"
+              "MIGRATOR_BOBBIN_URL=${cfg.bobbinUrl}"
             ]
             ++ lib.optionals (cfg.appUrl != null) [
               "MIGRATOR_APP_URL=${cfg.appUrl}"

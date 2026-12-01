@@ -1,16 +1,21 @@
 package mill
 
-import "tangled.org/core/spindle/observability"
+import (
+	"context"
+
+	"tangled.org/core/spindle/observability"
+)
 
 // a workflow waiting in place for a seat. when a seat frees up, waiters bid
 // one at a time, starting with the owner that has the fewest workflows on
 // the fleet, so one owner's burst can't take every seat
 type placeWaiter struct {
-	owner     string
-	repo      string
-	engine    string
-	seq       uint64
-	admitting bool
+	owner      string
+	repo       string
+	engine     string
+	visibility observability.Visibility
+	seq        uint64
+	admitting  bool
 	// set when a bid in triedGen found no seat. the waiter then sits out and
 	// stops blocking the ones behind it until something changes
 	tried    bool
@@ -21,11 +26,11 @@ func (w *placeWaiter) triedSince(gen uint64) bool {
 	return w.tried && w.triedGen == gen
 }
 
-func (m *Mill) joinPlacement(owner, repo, engine string) *placeWaiter {
+func (m *Mill) joinPlacement(ctx context.Context, owner, repo, engine string) *placeWaiter {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.waiterSeq++
-	w := &placeWaiter{owner: owner, repo: repo, engine: engine, seq: m.waiterSeq}
+	w := &placeWaiter{owner: owner, repo: repo, engine: engine, visibility: observability.VisibilityFromContext(ctx), seq: m.waiterSeq}
 	m.waiters[w] = struct{}{}
 	return w
 }
@@ -90,18 +95,21 @@ func (m *Mill) runningByOwnerLocked() map[string]int {
 
 // what each repo has leased or waiting right now, for the dashboard
 func (m *Mill) workflowCounts() []observability.MillWorkflows {
-	type key struct{ state, owner, repo string }
+	type key struct {
+		state, owner, repo string
+		visibility         observability.Visibility
+	}
 	counts := make(map[key]int)
 	m.mu.Lock()
 	for _, lease := range m.leases {
-		counts[key{"running", lease.ownerDID, lease.repoDID}]++
+		counts[key{"running", lease.ownerDID, lease.repoDID, lease.telemetryVisibility()}]++
 	}
 	for w := range m.waiters {
 		state := "waiting_seat"
 		if w.admitting {
 			state = "waiting_quota"
 		}
-		counts[key{state, w.owner, w.repo}]++
+		counts[key{state, w.owner, w.repo, w.visibility}]++
 	}
 	m.mu.Unlock()
 
@@ -113,7 +121,10 @@ func (m *Mill) workflowCounts() []observability.MillWorkflows {
 			name = m.db.RepoName(k.repo)
 			names[k.repo] = name
 		}
-		out = append(out, observability.MillWorkflows{State: k.state, OwnerDID: k.owner, RepoDID: k.repo, Repo: name, Count: n})
+		out = append(out, observability.MillWorkflows{
+			State: k.state, OwnerDID: k.owner, RepoDID: k.repo, Repo: name, Count: n,
+			Visibility: k.visibility,
+		})
 	}
 	return out
 }

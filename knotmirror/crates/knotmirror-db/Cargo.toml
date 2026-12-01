@@ -5,15 +5,20 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
+[features]
+test-support = ["dep:tokio", "dep:url"]
+
 [dependencies]
 chrono = { workspace = true }
 jacquard-common = { workspace = true }
 sqlx = { workspace = true }
 thiserror = { workspace = true }
+tokio = { workspace = true, features = ["time"], optional = true }
 tracing = { workspace = true }
+url = { workspace = true, optional = true }
 
 [dev-dependencies]
-url = { workspace = true }
+knotmirror-db = { path = ".", features = ["test-support"] }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 
 [lints]

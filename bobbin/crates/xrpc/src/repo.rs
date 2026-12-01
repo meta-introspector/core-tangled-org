@@ -1,10 +1,16 @@
+use axum::{
+    Json,
+    response::{IntoResponse, Response},
+};
+use bobbin_resolver::MiniDoc;
+use http::{HeaderValue, header::CACHE_CONTROL};
+use jacquard_common::{DefaultStr, types::ident::AtIdentifier};
+use serde::Serialize;
+
 use crate::{
-    AppState, XrpcError,
-    auth::ExtractOptionalServiceAuth,
-    authors, fetch,
+    AppState, Seen, XrpcError, authors, fetch,
     view::{self, build_profile_basic, build_repo_view_basic},
 };
-use axum::extract::State;
 use bobbin_types::record::RecordBody;
 use bobbin_types::{
     edges::ticket_editor,
@@ -15,6 +21,7 @@ use bobbin_types::{
             Language,
             manifest::{Manifest, ManifestRecord},
         },
+        temp::identity::resolve_actor::ResolveActorRequest,
         temp::repo::get_repo_by_name::{self, GitInfo},
         track::{
             TicketViewDetailed, TicketViewDetailedBody, TicketViewDetailedTangledLabelsItem,
@@ -28,24 +35,29 @@ use jacquard_common::types::did::Did;
 use jacquard_common::types::value::to_data;
 
 pub(crate) async fn get_repo_by_name(
-    State(state): State<AppState>,
-    ExtractOptionalServiceAuth(auth): ExtractOptionalServiceAuth,
+    Seen(state): Seen,
     ExtractXrpc(params): ExtractXrpc<get_repo_by_name::GetRepoByNameRequest>,
 ) -> Result<XrpcResponse<get_repo_by_name::GetRepoByNameRequest>, XrpcError> {
-    let verified = crate::auth_did(&auth);
     let repo_did = crate::repo_did(
         &state.claims,
-        &state.private,
+        &state.edges,
         &params.owner,
         params.name.as_str(),
-        verified.as_ref(),
     )
     .ok_or(XrpcError::NotFound)?;
-    let (manifest_uri, refs_uri) = (view::manifest_uri(&repo_did), view::refs_uri(&repo_did));
+    let (repo, _) = repo_view(&state, &repo_did).await?;
+    Ok(XrpcResponse(repo))
+}
+
+async fn repo_view(
+    state: &AppState,
+    repo_did: &Did<DefaultStr>,
+) -> Result<(get_repo_by_name::GetRepoByNameOutput, Did<DefaultStr>), XrpcError> {
+    let (manifest_uri, refs_uri) = (view::manifest_uri(repo_did), view::refs_uri(repo_did));
     let (manifest, knot, refs) = tokio::join!(
-        fetch::<ManifestRecord, Manifest>(&state, verified.as_ref(), &manifest_uri),
-        state.identity.repo_knot(&repo_did),
-        fetch::<RefsRecord, Refs>(&state, verified.as_ref(), &refs_uri),
+        fetch::<ManifestRecord, Manifest>(state, &manifest_uri),
+        state.identity.repo_knot(repo_did),
+        fetch::<RefsRecord, Refs>(state, &refs_uri),
     );
     let (body, manifest) = manifest?;
     let refs = match refs {
@@ -53,9 +65,11 @@ pub(crate) async fn get_repo_by_name(
         Err(XrpcError::NotFound) => None,
         Err(e) => return Err(e),
     };
-    Ok(XrpcResponse(repo_name_output(
-        &state, &repo_did, &body, &manifest, knot, refs,
-    )?))
+    let owner = manifest.declaration.owner.clone();
+    Ok((
+        repo_name_output(state, repo_did, &body, &manifest, knot, refs)?,
+        owner,
+    ))
 }
 
 pub(super) fn repo_name_output(
@@ -81,6 +95,101 @@ pub(super) fn repo_name_output(
     })
 }
 
+#[derive(Serialize)]
+struct ResolvedActor {
+    actor: MiniDoc,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    repo: Option<get_repo_by_name::GetRepoByNameOutput>,
+}
+
+pub(crate) async fn resolve_actor(
+    Seen(state): Seen,
+    ExtractXrpc(params): ExtractXrpc<ResolveActorRequest>,
+) -> Result<Response, XrpcError> {
+    if let AtIdentifier::Did(did) = &params.identifier
+        && catalogued_repo(&state, did)
+    {
+        if params.name.is_none() && shown(&state, did) {
+            let (repo, owner, private) = visible_repo_view(&state, did).await?;
+            let actor = actor_doc(&state, &AtIdentifier::Did(owner)).await?;
+            return Ok(actor_response(actor, Some(repo), private));
+        }
+        // a hidden repo still resolves its did first. an upstream outage
+        // errors out instead of saying not found
+        actor_doc(&state, &params.identifier).await?;
+        return Err(XrpcError::NotFound);
+    }
+
+    let actor = actor_doc(&state, &params.identifier).await?;
+    if catalogued_repo(&state, &actor.did) {
+        return Err(XrpcError::NotFound);
+    }
+    let Some(name) = params.name else {
+        // repo dids have no handle, so a handle-less did hydrant can't place counts as a repo
+        if actor.handle.as_str() == "handle.invalid"
+            && state.identity.is_repo_did(&actor.did).await != Some(false)
+        {
+            return Err(XrpcError::NotFound);
+        }
+        return Ok(actor_response(actor, None, false));
+    };
+    let did = crate::repo_did(&state.claims, &state.edges, &actor.did, name.as_str())
+        .ok_or(XrpcError::NotFound)?;
+    let (repo, _, private) = visible_repo_view(&state, &did).await?;
+    Ok(actor_response(actor, Some(repo), private))
+}
+
+async fn actor_doc(
+    state: &AppState,
+    identifier: &AtIdentifier<DefaultStr>,
+) -> Result<MiniDoc, XrpcError> {
+    state
+        .identity
+        .resolve_minidoc(identifier)
+        .await
+        .map_err(XrpcError::from)
+}
+
+fn catalogued_repo(state: &AppState, did: &Did<DefaultStr>) -> bool {
+    state.private.knot(did).is_some() || state.claims.is_claimed(&view::manifest_uri(did))
+}
+
+fn shown(state: &AppState, did: &Did<DefaultStr>) -> bool {
+    match state.private.knot(did) {
+        Some(_) => state.private.permits(did, state.edges.viewer().as_ref()),
+        None => state.claims.is_claimed(&view::manifest_uri(did)),
+    }
+}
+
+async fn visible_repo_view(
+    state: &AppState,
+    did: &Did<DefaultStr>,
+) -> Result<(get_repo_by_name::GetRepoByNameOutput, Did<DefaultStr>, bool), XrpcError> {
+    if !shown(state, did) {
+        return Err(XrpcError::NotFound);
+    }
+    let private = state.private.knot(did).is_some();
+    let (repo, owner) = repo_view(state, did).await.map_err(|error| match error {
+        XrpcError::Refused => XrpcError::NotFound,
+        error => error,
+    })?;
+    Ok((repo, owner, private))
+}
+
+fn actor_response(
+    actor: MiniDoc,
+    repo: Option<get_repo_by_name::GetRepoByNameOutput>,
+    private: bool,
+) -> Response {
+    let mut response = Json(ResolvedActor { actor, repo }).into_response();
+    if private {
+        response
+            .headers_mut()
+            .insert(CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
+    }
+    response
+}
+
 fn repo_languages(state: &AppState, repo_did: &Did) -> Option<Vec<Language>> {
     let languages = state.languages.languages(repo_did)?;
     Some(
@@ -96,19 +205,16 @@ fn repo_languages(state: &AppState, repo_did: &Did) -> Option<Vec<Language>> {
 }
 
 pub(crate) async fn get_ticket_view(
-    State(state): State<AppState>,
-    ExtractOptionalServiceAuth(auth): ExtractOptionalServiceAuth,
+    Seen(state): Seen,
     ExtractXrpc(params): ExtractXrpc<get_ticket_view::GetTicketViewRequest>,
 ) -> Result<XrpcResponse<get_ticket_view::GetTicketViewRequest>, XrpcError> {
-    let verified = crate::auth_did(&auth);
-    let (body, ticket) =
-        fetch::<TicketRecord, Ticket>(&state, verified.as_ref(), &params.uri).await?;
+    let (body, ticket) = fetch::<TicketRecord, Ticket>(&state, &params.uri).await?;
 
     let viewer = None;
 
     let repo_did = owner_did_from_aturi(&params.uri)
         .ok_or_else(|| XrpcError::InvalidParams("ticket uri authority must be a did".into()))?;
-    let repo = build_repo_view_basic(&state, viewer, verified.as_ref(), &repo_did).await?;
+    let repo = build_repo_view_basic(&state, viewer, &repo_did).await?;
 
     let author_did = authors::ticket_author(&state, &params.uri, ticket_editor(&ticket))
         .await

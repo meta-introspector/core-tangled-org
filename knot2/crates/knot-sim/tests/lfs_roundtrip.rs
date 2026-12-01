@@ -10,6 +10,7 @@ use std::sync::Arc;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use bytes::Bytes;
+use common::keygen;
 use http::Method;
 use knot_atproto::Atproto;
 use knot_cob::{CobHome, CobStore};
@@ -22,8 +23,8 @@ use knot_runtime::{
 };
 use knot_secrets::{MasterKey, SealedStore};
 use knot_types::{
-    AccountDid, ActorId, AdmissionPolicy, Did, KnotHostname, KnotId, KnotServiceUrl, Nsid,
-    OwnerDid, RepoDid, RepoName, RepoRkey, ServiceDid, UnixSeconds,
+    AccountDid, AdmissionPolicy, Did, KnotHostname, KnotId, KnotServiceUrl, Nsid, OwnerDid,
+    RepoDid, RepoName, RepoRkey, ServiceDid, UnixSeconds,
 };
 use tempfile::TempDir;
 use tokio::net::TcpListener;
@@ -122,55 +123,8 @@ fn git(cwd: &Path, env: &[(String, String)], args: &[&str]) -> (bool, String) {
     )
 }
 
-fn keygen(dir: &Path) -> (String, String) {
-    let path = dir.join("client");
-    let out = Command::new("ssh-keygen")
-        .args([
-            "-t",
-            "ed25519",
-            "-N",
-            "",
-            "-C",
-            "nel@oyster.cafe",
-            "-f",
-            path.to_str().unwrap(),
-        ])
-        .output()
-        .expect("ssh-keygen runs");
-    assert!(out.status.success());
-    let public_line = std::fs::read_to_string(dir.join("client.pub"))
-        .unwrap()
-        .trim()
-        .to_string();
-    (path.to_str().unwrap().to_string(), public_line)
-}
-
 fn actor_signer() -> K256Signer {
     K256Signer::from_slice(&[9u8; 32]).unwrap()
-}
-
-fn did_document(did: &Did, pds: &KnotServiceUrl) -> Vec<u8> {
-    let multikey = ActorId::new(knot_types::crypto::multikey(
-        0xe7,
-        actor_signer().public_key().as_bytes(),
-    ))
-    .unwrap();
-    serde_json::to_vec(&serde_json::json!({
-        "id": did.as_str(),
-        "alsoKnownAs": ["at://nel.pet"],
-        "verificationMethod": [{
-            "id": format!("{}#atproto", did.as_str()),
-            "type": "Multikey",
-            "controller": did.as_str(),
-            "publicKeyMultibase": multikey.as_str()
-        }],
-        "service": [{
-            "id": "#atproto_pds",
-            "type": "AtprotoPersonalDataServer",
-            "serviceEndpoint": pds.as_str()
-        }]
-    }))
-    .unwrap()
 }
 
 fn list_records_body(public_line: &str) -> Vec<u8> {
@@ -210,7 +164,7 @@ fn fake_http(
                 true => &knot_pds,
                 false => &foreign_pds,
             };
-            did_document(&did, pds)
+            common::did_document(&actor_signer(), &did, pds.as_str())
         } else {
             return Ok(HttpResponse {
                 status: http::StatusCode::NOT_FOUND,
@@ -276,13 +230,15 @@ async fn spawn_world(published_line: String) -> World {
 
 async fn spawn(published_line: String, with_h3: bool) -> World {
     let scan = tempfile::tempdir().unwrap();
-    let meta_path = scan.path().join("meta");
-    Repo::create(&meta_path).unwrap();
-    let layout = Layout::new(scan.path().join("repos"));
+    let knot = KnotId::new(KNOT_DID).unwrap();
+    let layout = Layout::new(scan.path().join("repos"))
+        .reserving_meta(&knot)
+        .unwrap();
+    layout.bootstrap_meta(&knot).unwrap();
+    let meta_path = layout.meta_path(&knot).unwrap();
     let repo_did = repo_did();
     layout.create(&repo_did).unwrap();
 
-    let knot = KnotId::new(KNOT_DID).unwrap();
     let secrets = Arc::new(
         SealedStore::open(
             scan.path().join("keys.sealed"),
@@ -298,22 +254,23 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
     CobStore::new(&meta)
         .create(
             &CobHome::from(&knot),
-            &RegistryChange::Register(Registration {
-                owner: OwnerDid::new(OWNER_DID).unwrap(),
-                rkey: RepoRkey::new(REPO_NAME).unwrap(),
-                name: RepoName::new(REPO_NAME).unwrap(),
-                repo: repo_did.clone(),
-                created_at: UnixSeconds::new(1),
-                policy: knot_types::ContributionPolicy::default(),
-                fostered: false,
-                retired_at: None,
-            }),
+            &RegistryChange::Register(Registration::new(
+                OwnerDid::new(OWNER_DID).unwrap(),
+                RepoRkey::new(REPO_NAME).unwrap(),
+                RepoName::new(REPO_NAME).unwrap(),
+                repo_did.clone(),
+                UnixSeconds::new(1),
+                knot_types::ContributionPolicy::default(),
+                knot_types::Visibility::default(),
+                None,
+            )),
             &knot_signer,
             UnixSeconds::new(1),
         )
         .unwrap();
 
-    let index = Arc::new(knot_index::Index::new(meta_path.clone(), layout.clone()));
+    let (index, social) = knot_index::Index::new(meta_path.clone(), layout.clone()).split_social();
+    let index = Arc::new(index);
     index.rebuild().unwrap();
 
     let http_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -342,7 +299,7 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
     std::fs::create_dir_all(&key_dir).unwrap();
     let host_key = knot_ssh::load_or_create_host_key(&key_dir.join("host")).unwrap();
     let ssh_state = Arc::new(knot_ssh::SshState::new(knot_ssh::SshConfig {
-        layout: layout.clone(),
+        repos: knot_acl::Repos::new(layout.clone()),
         index: Arc::clone(&index),
         atproto: Arc::clone(&atproto),
         knot_actor: knot_types::ActorId::from_secp256k1(actor_signer().public_key().as_bytes()),
@@ -367,8 +324,9 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
     let xrpc_state = Arc::new(knot_xrpc::XrpcState {
         imports,
         handover_sessions: Arc::new(knot_xrpc::handover::HandoverSessions::default()),
-        layout: layout.clone(),
+        repos: knot_acl::Repos::new(layout.clone()),
         index: Arc::clone(&index),
+        social: knot_acl::Social::new(social),
         atproto,
         secrets,
         entropy: Arc::new(OsEntropy),
@@ -424,11 +382,13 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
         maintenance: knot_maintenance::MaintenanceHandle::disabled(),
         appview: knot_types::AppviewEndpoint::new("https://tangled.test").unwrap(),
         slots: knot_resource::Slots::testing(8),
-        lfs: knot_xrpc::LfsWeb::new(lfs.clone(), 8),
+        lfs: knot_xrpc::LfsWeb::new(knot_acl::Lfs::new(lfs.clone()), 8),
         blobs: Default::default(),
         catalog: Arc::new(knot_messages::Catalog::defaults()),
         rkeys: Default::default(),
         outbox,
+        indexers: Default::default(),
+        notify: knot_xrpc::notify::NotifyQueue::channel().0,
     });
 
     let (_imports_stop, imports_halt) = tokio::sync::watch::channel(false);
@@ -438,31 +398,14 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
         imports_halt,
     ));
 
-    let resolver: Arc<dyn knot_pack::RepoResolver> = {
-        let index = Arc::clone(&index);
-        Arc::new(move |target: &knot_pack::RepoTarget| match target {
-            knot_pack::RepoTarget::Did(did) => match index.owner_of(did) {
-                knot_index::Resolved::Ready(Some(_)) => knot_pack::RepoLookup::Hosted(did.clone()),
-                knot_index::Resolved::Ready(None) => knot_pack::RepoLookup::Unhosted,
-                knot_index::Resolved::Warming => knot_pack::RepoLookup::Unavailable,
-            },
-            knot_pack::RepoTarget::OwnerPath(owner, path) => {
-                match index.resolve_clone_path(owner, path) {
-                    knot_index::Resolved::Ready(Some(found)) => {
-                        knot_pack::RepoLookup::Hosted(found)
-                    }
-                    knot_index::Resolved::Ready(None) => knot_pack::RepoLookup::Unhosted,
-                    knot_index::Resolved::Warming => knot_pack::RepoLookup::Unavailable,
-                }
-            }
-        })
-    };
+    let resolver = knot_pack::index_resolver(Arc::clone(&index));
     let advertiser = knot_xrpc::receive_advertiser(Arc::clone(&xrpc_state));
     let (write_routes, advertisement) = knot_pack::edge_routes(knot_pack::EdgeConfig {
         receive: Some(Arc::clone(&advertiser)),
+        authenticator: Some(knot_xrpc::read_authenticator(Arc::clone(&xrpc_state))),
         pack_slots: knot_resource::PackSlots::new(4),
         ..knot_pack::EdgeConfig::serving(
-            layout.clone(),
+            knot_acl::Repos::new(layout.clone()),
             Arc::clone(&resolver),
             Arc::new(knot_runtime::SystemClock),
         )
@@ -470,7 +413,12 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
     let router = write_routes
         .merge(advertisement.into_router())
         .merge(knot_xrpc::router(Arc::clone(&xrpc_state)));
-    let served = router.clone();
+    let served = router.clone().layer(axum::middleware::from_fn(
+        |mut request: axum::extract::Request, next: axum::middleware::Next| async move {
+            request.extensions_mut().insert(knot_pack::EarlyData::No);
+            next.run(request).await
+        },
+    ));
     tokio::spawn(async move {
         let _ = axum::serve(http_listener, served).await;
     });
@@ -481,9 +429,10 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
             let edge = common::serve_edge(certdir.path(), || {
                 let (write_routes, advertisement) = knot_pack::edge_routes(knot_pack::EdgeConfig {
                     receive: Some(Arc::clone(&advertiser)),
+                    authenticator: Some(knot_xrpc::read_authenticator(Arc::clone(&xrpc_state))),
                     pack_slots: knot_resource::PackSlots::new(4),
                     ..knot_pack::EdgeConfig::serving(
-                        layout.clone(),
+                        knot_acl::Repos::new(layout.clone()),
                         Arc::clone(&resolver),
                         Arc::new(knot_runtime::SystemClock),
                     )

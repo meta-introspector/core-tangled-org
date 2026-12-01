@@ -57,9 +57,9 @@ cache:
       - target
 
 steps:
-  - name: knotmirror tests
+  - name: knotmirror and leak-testkit tests
     command: |
-      cargo test --locked -p 'knotmirror*'
+      cargo test --locked -p 'knotmirror*' -p leak-testkit
 
   - name: drop test executables before caching
     command: |

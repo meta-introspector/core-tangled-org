@@ -5,7 +5,9 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"fmt"
+	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/bluesky-social/indigo/atproto/identity"
@@ -15,6 +17,7 @@ import (
 	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/db"
+	"tangled.org/core/spindle/models"
 )
 
 type debugKeyEnv struct {
@@ -82,6 +85,59 @@ func TestDebugKeyOfACollaboratorGetsIn(t *testing.T) {
 	e.giveKey(testBob, "k1", key)
 	if !e.allowed(key) {
 		t.Fatal("a collaborator's key was refused")
+	}
+}
+
+func TestPrivateDebugKeysFollowTheKnot(t *testing.T) {
+	e := newDebugKeyEnv(t, testBob, testCarol)
+	e.privateManifest(e.spindleDid())
+	e.declarePrivateFixture(t)
+	e.revoke(testBob)
+	e.revoke(testCarol)
+	const added = syntax.DID("did:plc:added")
+	dir := e.s.res.Directory().(*identity.MockDirectory)
+	dir.Insert(identity.Identity{
+		DID: added,
+		Services: map[string]identity.ServiceEndpoint{
+			"atproto_pds": {Type: "AtprotoPersonalDataServer", URL: e.knot.srv.URL},
+		},
+	})
+	e.grant(added)
+	cases := []struct {
+		who  syntax.DID
+		want bool
+		key  gossh.PublicKey
+	}{{testOwner, true, newSSHKey(t)}, {testBob, false, newSSHKey(t)}, {added, true, newSSHKey(t)}}
+	for _, tc := range cases {
+		e.giveKey(tc.who, "k1", tc.key)
+	}
+	for _, tc := range cases {
+		if got := e.allowed(tc.key); got != tc.want {
+			t.Errorf("debug key for %s allowed = %v, want %v", tc.who, got, tc.want)
+		}
+	}
+}
+
+func TestPrivateDebugKeyOwnerComesFromTheManifest(t *testing.T) {
+	e := newDebugKeyEnv(t)
+	e.privateManifest(e.spindleDid())
+	e.declarePrivateFixture(t)
+	m := manifestRecord(testNewOwner, "secret", e.spindleDid())
+	private := "private"
+	m.Visibility = &private
+	e.knot.put(testRepoDid, org_tangled.RepoManifestNSID, "self", m)
+	oldKey, newKey := newSSHKey(t), newSSHKey(t)
+	e.giveKey(testOwner, "old", oldKey)
+	e.giveKey(testNewOwner, "new", newKey)
+	if e.allowed(oldKey) {
+		t.Error("the stored owner's key still got in")
+	}
+	if e.allowed(newKey) {
+		t.Error("new owner gained access before declaring")
+	}
+	declareRunFixture(t, e.s, testNewOwner)
+	if !e.allowed(newKey) {
+		t.Error("the declared owner's key was refused")
 	}
 }
 
@@ -168,19 +224,27 @@ func TestDebugKeysAreCachedPerDidForAMoment(t *testing.T) {
 	if !e.allowed(key) {
 		t.Fatal("the owner's key was refused")
 	}
-	before := e.knot.count()
+	// the owner's manifest is read from the knot every time and only key records are cached,
+	// which is why this counts key reads alone
+	var keyReads atomic.Int32
+	e.knot.beforeAnswer = func(r *http.Request) {
+		if r.URL.Query().Get("collection") == org_tangled.KeySshKeyNSID {
+			keyReads.Add(1)
+		}
+	}
 	for range 5 {
 		if !e.allowed(key) {
 			t.Fatal("the owner's key was refused on a repeat")
 		}
 	}
-	if got := e.knot.count(); got != before {
-		t.Fatalf("%d pds requests for repeats inside the cache window, want none", got-before)
+	if got := keyReads.Load(); got != 0 {
+		t.Fatalf("%d pds requests for repeats inside the cache window, want none", got)
 	}
 }
 
 func TestDebugKeyLookupStopsAfterAFewHolders(t *testing.T) {
 	var collaborators []syntax.DID
+	const debugKeyHolderCap = 20
 	for i := range 3 * debugKeyHolderCap {
 		collaborators = append(collaborators, syntax.DID(fmt.Sprintf("did:plc:collab%03d", i)))
 	}
@@ -191,5 +255,56 @@ func TestDebugKeyLookupStopsAfterAFewHolders(t *testing.T) {
 	}
 	if got := e.knot.count() - before; got > debugKeyHolderCap {
 		t.Fatalf("%d pds requests for one check, want at most %d", got, debugKeyHolderCap)
+	}
+}
+
+func TestDebugKeyStopsWorkingWhenPrivateRepoSwitchesSpindles(t *testing.T) {
+	e := newDebugKeyEnv(t)
+	e.privateManifest(e.spindleDid())
+	declareRunFixture(t, e.s, testOwner)
+	key := newSSHKey(t)
+	e.giveKey(testOwner, "key", key)
+	if !e.allowed(key) {
+		t.Fatal("owner's key was refused before the switch")
+	}
+	e.privateManifest("did:web:elsewhere")
+	if e.allowed(key) {
+		t.Fatal("old spindle still accepts the owner's key")
+	}
+}
+
+func TestPrivateDebugRunDoesNotBecomePublic(t *testing.T) {
+	e := newDebugKeyEnv(t, testBob)
+	e.privateManifest(e.spindleDid())
+	e.declarePrivateFixture(t)
+	key := newSSHKey(t)
+	e.giveKey(testBob, "key", key)
+	run := models.DebugRun{Repo: testRepoDid, Owner: testOwner, Private: true}
+	if _, err := e.s.AuthorizeRunDebugKey(t.Context(), run, key); err != nil {
+		t.Fatalf("live private run: %v", err)
+	}
+	e.serve("secret", testBob)
+	e.ensure(t)
+	if !e.allowed(key) {
+		t.Fatal("public collaborator should still have ordinary debug access")
+	}
+	if _, err := e.s.AuthorizeRunDebugKey(t.Context(), run, key); err == nil {
+		t.Fatal("a formerly private run was reclassified as public")
+	}
+}
+
+func TestAnUnmatchedDebugKeyCannotStartAnAuthorityObservation(t *testing.T) {
+	e := newDebugKeyEnv(t, testBob)
+	e.privateManifest(e.spindleDid())
+	e.declarePrivateFixture(t)
+	e.giveKey(testBob, "bob", newSSHKey(t))
+	var reads atomic.Int32
+	e.knot.beforeAnswer = func(r *http.Request) {
+		if r.URL.Query().Get("collection") == org_tangled.RepoManifestNSID {
+			reads.Add(1)
+		}
+	}
+	if e.allowed(newSSHKey(t)) || reads.Load() != 0 {
+		t.Fatalf("unmatched key used %d manifest observations", reads.Load())
 	}
 }

@@ -8,6 +8,7 @@ license.workspace = true
 [dependencies]
 knot-config = { workspace = true }
 knot-record = { workspace = true }
+knot-acl = { workspace = true }
 knot-types = { workspace = true }
 knot-git = { workspace = true }
 knot-lfs = { workspace = true }

@@ -168,7 +168,56 @@ describe("repository layout", () => {
 		});
 		await expect(load(makeEvent(fetch))).rejects.toMatchObject({ status: 404 });
 		expect(fetch).toHaveBeenCalledTimes(2);
-		expect(fetch.mock.calls[0][1]).toMatchObject({ credentials: "omit" });
+		expect(new URL(String(fetch.mock.calls[0][0])).searchParams.get("viewer")).toBe(OWNER_DID);
+	});
+
+	it("loads private chrome and syncing status without sharing it", async () => {
+		const uri = fixture.repo.uri;
+		const fetch = vi.fn<Fetch>(async (input) => {
+			const url = new URL(String(input));
+			if (url.pathname.endsWith("/org.tangled.query.enrichResponse")) {
+				return Response.json({
+					output: { items: [{ uri }] },
+					data: {
+						[uri]: {
+							"org.tangled.repo.manifest:.": {
+								"org.tangled.repo.defs#repoViewBasic": {
+									private: true,
+									syncing: true
+								}
+							}
+						}
+					}
+				});
+			}
+			if (url.searchParams.get("viewer") !== OWNER_DID) {
+				return Response.json({ error: "RecordNotFound" }, { status: 404 });
+			}
+			return Response.json({ ...fixture, public: false, viewer: { role: "owner" } });
+		});
+		const data = await result(fetch, { viewer: OWNER_DID });
+		expect(data.repo).toMatchObject({ private: true });
+		expect(data.viewerAccess).toMatchObject({ canAdminister: true });
+		expect(await data.syncing).toBe(true);
+		await expect(load(makeEvent(fetch))).rejects.toMatchObject({ status: 404 });
+		expect(fetch).toHaveBeenCalledTimes(3);
+	});
+
+	it("shows its owner a repo the knot already published as public", async () => {
+		const published = { ...fixture.repo.value, visibility: "public" };
+		const fetch = vi.fn<Fetch>(async (input) => {
+			if (new URL(String(input)).searchParams.get("viewer") !== OWNER_DID) {
+				return Response.json({ error: "RecordNotFound" }, { status: 404 });
+			}
+			return Response.json({
+				...fixture,
+				repo: { ...fixture.repo, value: published },
+				public: false,
+				viewer: { role: "owner" }
+			});
+		});
+		expect((await result(fetch, { viewer: OWNER_DID })).repo).toMatchObject({ private: false });
+		await expect(load(makeEvent(fetch))).rejects.toMatchObject({ status: 404 });
 	});
 
 	it("does not retain an unexpectedly private response", async () => {

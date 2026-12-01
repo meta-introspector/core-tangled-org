@@ -7,61 +7,15 @@ import (
 	"net"
 	"net/http"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
-	"github.com/golang-jwt/jwt/v5"
-	"github.com/hashicorp/golang-lru/v2/expirable"
 	"tangled.org/core/api/org_tangled"
-	"tangled.org/core/spindle/knotclient"
+	"tangled.org/core/spindle/internal/repoaccess"
 	"tangled.org/core/workflow"
 	xrpcerr "tangled.org/core/xrpc/errors"
 	"tangled.org/core/xrpc/serviceauth"
 )
-
-const (
-	// knots mint 60s tokens, anything that outlives the cache could be replayed after it forgot
-	notifyTokenMaxLife = 5 * time.Minute
-	notifyReplayMax    = 1 << 16
-)
-
-func (x *Xrpc) seenNotifyTokens() *expirable.LRU[string, struct{}] {
-	x.replayOnce.Do(func() {
-		x.replay = expirable.NewLRU[string, struct{}](notifyReplayMax, nil, notifyTokenMaxLife)
-	})
-	return x.replay
-}
-
-// false when the jti was seen before
-func (x *Xrpc) claimNotifyToken(jti string) bool {
-	seen := x.seenNotifyTokens()
-	x.replayMu.Lock()
-	defer x.replayMu.Unlock()
-	if seen.Contains(jti) {
-		return false
-	}
-	seen.Add(jti, struct{}{})
-	return true
-}
-
-// the signature is already checked, so this only reads the claims back
-func claimJTI(r *http.Request) (string, error) {
-	token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-	claims := jwt.MapClaims{}
-	if _, _, err := jwt.NewParser().ParseUnverified(token, claims); err != nil {
-		return "", err
-	}
-	jti, _ := claims["jti"].(string)
-	if jti == "" {
-		return "", errors.New("token has no jti")
-	}
-	exp, err := claims.GetExpirationTime()
-	if err != nil || exp == nil || time.Until(exp.Time) > notifyTokenMaxLife {
-		return "", errors.New("token lives too long to track")
-	}
-	return jti, nil
-}
 
 // service auth already checked aud, lxm and exp, so only the issuer is checked here
 func (x *Xrpc) handleOrgTangledEventNotifyEvent(w http.ResponseWriter, r *http.Request) {
@@ -81,9 +35,7 @@ func (x *Xrpc) handleOrgTangledEventNotifyEvent(w http.ResponseWriter, r *http.R
 	}
 	// a manual trigger comes from a user, so it takes the user auth path instead of the knot's
 	if manual := input.Event.CiTriggerManual; manual != nil {
-		x.refuseBanned(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			x.notifyManual(w, r, input.Repo, manual)
-		})).ServeHTTP(w, r)
+		x.notifyManual(w, r, input.Repo, manual)
 		return
 	}
 	if push := input.Event.EventPush; push != nil {
@@ -102,44 +54,27 @@ func (x *Xrpc) handleOrgTangledEventNotifyEvent(w http.ResponseWriter, r *http.R
 		}
 	}
 
-	issuer, _ := r.Context().Value(ActorDid).(syntax.DID)
-	if issuer.Method() != "web" {
-		x.Logger.Warn("refusing event from an issuer that isn't a knot", "issuer", issuer)
-		writeError(w, xrpcerr.AuthError(fmt.Errorf("%s is not a knot", issuer)), http.StatusForbidden)
+	notice, err := x.Access.KnotNotice(r.Context(), repo, serviceauth.VerifiedFromContext(r.Context()), input.Event.EventPush)
+	if errors.Is(err, repoaccess.ErrAuthorityUnavailable) {
+		writeAuthorityUnavailable(w)
 		return
 	}
-	knot, err := x.Knots.KnotOf(r.Context(), repo)
-	if err == nil && issuer != knot.Did {
-		knot, err = x.Knots.KnotOfFresh(r.Context(), repo)
-	}
 	if err != nil {
-		x.Logger.Warn("cannot find the knot of a notified repo", "repo", repo, "err", err)
-		// 503 lets the knot retry, while a 4xx makes it drop the event
-		if errors.Is(err, knotclient.ErrNoKnot) {
+		writeRepoAccessError(w, err)
+		return
+	}
+
+	// a replay would redo the sync and fire the webhook again
+	if err := x.notifyReplay.Claim(r); err != nil {
+		if errors.Is(err, serviceauth.ErrReplayGuardFull) {
 			writeError(w, xrpcerr.GenericError(err), http.StatusServiceUnavailable)
 			return
 		}
-		writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
-		return
-	}
-	if issuer != knot.Did {
-		x.Logger.Warn("refusing event from a knot that does not host the repo", "repo", repo, "issuer", issuer, "knot", knot.Did)
-		writeError(w, xrpcerr.AuthError(fmt.Errorf("%s does not host %s", issuer, repo)), http.StatusForbidden)
-		return
-	}
-
-	jti, err := claimJTI(r)
-	if err != nil {
 		writeError(w, xrpcerr.AuthError(err), http.StatusForbidden)
 		return
 	}
-	// a replay would redo the sync and fire the webhook again
-	if !x.claimNotifyToken(jti) {
-		writeError(w, xrpcerr.AuthError(errors.New("token was already used")), http.StatusForbidden)
-		return
-	}
 
-	result, err := x.Events.NotifyEvent(r.Context(), knot, repo, input.Event)
+	result, err := x.Events.NotifyKnot(r.Context(), notice)
 	if errors.Is(err, ErrNotifyBusy) {
 		writeError(w, xrpcerr.GenericError(err), http.StatusServiceUnavailable)
 		return
@@ -150,7 +85,9 @@ func (x *Xrpc) handleOrgTangledEventNotifyEvent(w http.ResponseWriter, r *http.R
 		return
 	}
 	if err != nil {
-		writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
+		if !writeRepoAccessError(w, err) {
+			writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
+		}
 		return
 	}
 	logsAddr := ""
@@ -249,9 +186,8 @@ func clipBytes(s string, n int) string {
 }
 
 func (x *Xrpc) notifyManual(w http.ResponseWriter, r *http.Request, repo string, manual *org_tangled.CiTriggerManual) {
-	repoDid, xerr, ok := x.resolveOwnedRepo(r, repo)
+	grant, ok := x.pushGrant(w, r, repo, org_tangled.EventNotifyEventNSID)
 	if !ok {
-		writeRepoRequestError(w, xerr)
 		return
 	}
 	// the trigger names a repo of its own and a mismatch would run one repo under another's auth
@@ -261,11 +197,6 @@ func (x *Xrpc) notifyManual(w http.ResponseWriter, r *http.Request, repo string,
 	}
 	if err := requireSha(manual.Commit); err != nil {
 		writeRepoRequestError(w, invalidRequest(err))
-		return
-	}
-	attribution, ok := serviceauth.Attribution(r, repoDid)
-	if !ok {
-		writeRepoRequestError(w, xrpcerr.MissingActorDidError)
 		return
 	}
 	ref := ""
@@ -279,7 +210,10 @@ func (x *Xrpc) notifyManual(w http.ResponseWriter, r *http.Request, repo string,
 		}
 	}
 
-	pipeline, err := x.Trigger.TriggerManual(r.Context(), attribution, repoDid, manual.Commit, ref, manual.Workflows, inputs)
+	pipeline, err := x.Access.Trigger(r.Context(), grant, manual.Commit, ref, manual.Workflows, inputs)
+	if writeRepoAccessError(w, err) {
+		return
+	}
 	switch {
 	case errors.Is(err, ErrOwnerPaused):
 		writeOwnerPaused(w)

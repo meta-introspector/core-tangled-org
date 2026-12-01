@@ -3,24 +3,38 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
+use knot_acl::{ReadGrant, Viewer};
 use knot_git::{Filter, Haves, RefUpdate, Repo, Wants};
+use knot_index::Resolved;
 use knot_pack::{FetchError, HaveOids, MaxWireBytes, UpstreamRefs, WantOids};
 use knot_runtime::{Clock, HttpTransport};
-use knot_types::{ObjectFormat, Oid, OriginUrl, OwnerDid, RefName, RepoDid, RepoName, RepoRkey};
+use knot_types::{
+    ObjectFormat, Oid, OriginUrl, OwnerDid, RefName, RepoDid, RepoName, RepoRkey, Visibility,
+};
 
-use crate::body::SourceUrl;
+use crate::body::{Source, SourceUrl};
 use crate::error::XrpcError;
+use crate::git_credentials::GitCredentials;
 use crate::query::RepoArg;
-use crate::reads::{HostedRepo, repo_not_found, require_hosted, resolve_repo};
+use crate::reads::{repo_not_found, require_hosted, resolve_repo, warming};
 use crate::{XrpcState, run_blocking};
 
 #[derive(Clone)]
 pub(crate) enum Upstream {
-    Local(HostedRepo),
-    Remote(Url),
+    Local(ReadGrant, Visibility),
+    Remote(Url, Option<Box<GitCredentials>>),
 }
 
-pub(crate) enum LocalPath {
+impl Upstream {
+    pub(crate) fn into_credentials(self) -> Option<GitCredentials> {
+        match self {
+            Self::Remote(_, credentials) => credentials.map(|auth| *auth),
+            Self::Local(..) => None,
+        }
+    }
+}
+
+enum LocalPath {
     Did(RepoDid),
     Named { owner: OwnerDid, name: RepoName },
 }
@@ -50,25 +64,43 @@ pub(crate) fn resolve_by_name<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     owner: &OwnerDid,
     name: &RepoName,
-) -> Result<HostedRepo, XrpcError> {
+    viewer: &Viewer,
+) -> Result<ReadGrant, XrpcError> {
     let rkey = RepoRkey::new(name.as_str()).map_err(|_| repo_not_found())?;
     let owner = owner.clone();
-    resolve_repo(state, &RepoArg::OwnerRkey { owner, rkey })
+    resolve_repo(state, &RepoArg::OwnerRkey { owner, rkey }, viewer)
 }
 
 fn resolve_local<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     path: &LocalPath,
-) -> Result<HostedRepo, XrpcError> {
-    match path {
-        LocalPath::Did(did) => require_hosted(state, did.clone()),
-        LocalPath::Named { owner, name } => resolve_by_name(state, owner, name),
+    viewer: &Viewer,
+) -> Result<Upstream, XrpcError> {
+    let grant = match path {
+        LocalPath::Did(did) => require_hosted(state, did.clone(), viewer),
+        LocalPath::Named { owner, name } => resolve_by_name(state, owner, name, viewer),
+    }?;
+    match state.index.visibility_of(grant.repo()) {
+        Resolved::Ready(Some(visibility)) => Ok(Upstream::Local(grant, visibility)),
+        Resolved::Ready(_) => Err(repo_not_found()),
+        Resolved::Warming => Err(warming()),
     }
 }
 
-pub(crate) fn resolve_upstream<H: HttpTransport, C: Clock>(
+pub(crate) fn resolve_public_upstream<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     source: &SourceUrl,
+) -> Result<Upstream, XrpcError> {
+    match resolve_upstream(state, source, &Viewer::anonymous())? {
+        Upstream::Local(_, Visibility::Private) => Err(repo_not_found()),
+        upstream => Ok(upstream),
+    }
+}
+
+fn resolve_upstream<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    source: &SourceUrl,
+    viewer: &Viewer,
 ) -> Result<Upstream, XrpcError> {
     let url = source.as_url();
     let authority = state.knot_authority();
@@ -87,10 +119,24 @@ pub(crate) fn resolve_upstream<H: HttpTransport, C: Clock>(
             .unwrap_or_default();
         return LocalPath::from_segments(&segments)
             .map_err(|reason| XrpcError::invalid_request(format!("fork source {reason}")))
-            .and_then(|path| resolve_local(state, &path))
-            .map(Upstream::Local);
+            .and_then(|path| resolve_local(state, &path, viewer));
     }
-    Ok(Upstream::Remote(url.clone()))
+    Ok(Upstream::Remote(url.clone(), None))
+}
+
+pub(crate) fn authenticated_upstream(
+    source: &SourceUrl,
+    credentials: Option<GitCredentials>,
+) -> Result<Upstream, XrpcError> {
+    let auth = credentials
+        .filter(|auth| auth.is_for(source.as_url()))
+        .ok_or_else(|| {
+            XrpcError::invalid_request("the source needs a fresh git url with credentials")
+        })?;
+    Ok(Upstream::Remote(
+        source.as_url().clone(),
+        Some(Box::new(auth)),
+    ))
 }
 
 pub(crate) struct ForkSource {
@@ -102,9 +148,43 @@ pub(crate) struct ForkSource {
 impl ForkSource {
     pub(crate) async fn resolve<H: HttpTransport, C: Clock>(
         state: &XrpcState<H, C>,
-        origin: &SourceUrl,
+        source: &Source,
+        viewer: &Viewer,
+        destination: Visibility,
     ) -> Result<Self, XrpcError> {
-        let upstream = resolve_upstream(state, origin)?;
+        let upstream = match source.kind {
+            SourceKind::Fork => resolve_upstream(state, &source.url, viewer),
+            SourceKind::Import => resolve_public_upstream(state, &source.url),
+            SourceKind::Authenticated if destination == Visibility::Private => {
+                authenticated_upstream(&source.url, source.credentials.clone())
+            }
+            SourceKind::Authenticated => Err(XrpcError::invalid_request(
+                crate::repos::PRIVATE_CREDENTIALS_REQUIRED,
+            )),
+        }?;
+        let private = matches!(&upstream, Upstream::Local(_, Visibility::Private));
+        if private && destination != Visibility::Private {
+            return Err(XrpcError::invalid_request(
+                "a fork of a private repository has to be private",
+            ));
+        }
+        Self::discover(state, &source.url, upstream)
+            .await
+            .map_err(|error| if private { repo_not_found() } else { error })
+    }
+
+    pub(crate) fn private_source(&self) -> Option<&RepoDid> {
+        match &self.upstream {
+            Upstream::Local(grant, Visibility::Private) => Some(grant.repo()),
+            _ => None,
+        }
+    }
+
+    pub(crate) async fn discover<H: HttpTransport, C: Clock>(
+        state: &XrpcState<H, C>,
+        origin: &SourceUrl,
+        upstream: Upstream,
+    ) -> Result<Self, XrpcError> {
         let prefixes = ["HEAD", "refs/heads/", "refs/tags/"]
             .iter()
             .map(|prefix| prefix.to_string())
@@ -138,27 +218,41 @@ fn pack_too_large(byte_limit: MaxWireBytes) -> XrpcError {
     ))
 }
 
+fn remote_fetch_error(credentialed: bool, error: FetchError) -> XrpcError {
+    if credentialed && !matches!(error, FetchError::PackTooLarge { .. }) {
+        XrpcError::bad_gateway(
+            "the authenticated source could not be read; retry with fresh credentials",
+        )
+    } else {
+        map_fetch(error)
+    }
+}
+
 pub(crate) async fn upstream_refs<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     upstream: &Upstream,
     prefixes: Vec<String>,
 ) -> Result<UpstreamRefs, XrpcError> {
     match upstream {
-        Upstream::Local(did) => {
-            let layout = state.layout.clone();
-            let did = did.clone();
+        Upstream::Local(grant, _) => {
+            let repos = state.repos.clone();
+            let grant = grant.clone();
             run_blocking(move || {
-                let repo = layout.open(&did)?;
+                let repo = repos.open(&grant)?;
                 let prefixes: Vec<&str> = prefixes.iter().map(String::as_str).collect();
                 knot_pack::local_refs(&repo, &prefixes).map_err(XrpcError::from)
             })
             .await
         }
-        Upstream::Remote(url) => {
+        Upstream::Remote(url, credentials) => {
             let prefixes: Vec<&str> = prefixes.iter().map(String::as_str).collect();
-            knot_pack::remote_refs(state.git_http.as_ref(), url, &prefixes)
+            let http = credentials.as_ref().map_or_else(
+                || std::sync::Arc::clone(&state.git_http),
+                |auth| auth.transport(std::sync::Arc::clone(&state.git_http)),
+            );
+            knot_pack::remote_refs(http.as_ref(), url, &prefixes)
                 .await
-                .map_err(map_fetch)
+                .map_err(|error| remote_fetch_error(credentials.is_some(), error))
         }
     }
 }
@@ -174,12 +268,12 @@ pub(crate) async fn fetch_pack_into<H: HttpTransport, C: Clock>(
     pack_path: &Path,
 ) -> Result<(), XrpcError> {
     match upstream {
-        Upstream::Local(did) => {
-            let layout = state.layout.clone();
-            let did = did.clone();
+        Upstream::Local(grant, _) => {
+            let repos = state.repos.clone();
+            let grant = grant.clone();
             let pack_path = pack_path.to_path_buf();
             run_blocking(move || {
-                let repo = layout.open(&did)?;
+                let repo = repos.open(&grant)?;
                 let mut out = std::fs::File::create(&pack_path)
                     .map_err(|error| XrpcError::internal(error.to_string()))?;
                 knot_pack::local_pack_to(&repo, &wants, &haves, byte_limit, &mut out).map_err(
@@ -191,11 +285,15 @@ pub(crate) async fn fetch_pack_into<H: HttpTransport, C: Clock>(
             })
             .await
         }
-        Upstream::Remote(url) => {
+        Upstream::Remote(url, credentials) => {
+            let http = credentials.as_ref().map_or_else(
+                || std::sync::Arc::clone(&state.git_http),
+                |auth| auth.transport(std::sync::Arc::clone(&state.git_http)),
+            );
             let mut out = std::fs::File::create(pack_path)
                 .map_err(|error| XrpcError::internal(error.to_string()))?;
             knot_pack::remote_pack_streamed(
-                state.git_http.as_ref(),
+                http.as_ref(),
                 url,
                 &wants,
                 &haves,
@@ -204,7 +302,7 @@ pub(crate) async fn fetch_pack_into<H: HttpTransport, C: Clock>(
                 &mut out,
             )
             .await
-            .map_err(map_fetch)
+            .map_err(|error| remote_fetch_error(credentials.is_some(), error))
         }
     }
 }
@@ -247,12 +345,12 @@ pub(crate) fn ingest_pack(
 pub(crate) async fn pull_objects<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     upstream: &Upstream,
-    repo: &RepoDid,
+    grant: &ReadGrant,
     wants: Vec<Oid>,
     haves: Vec<Oid>,
     object_format: ObjectFormat,
 ) -> Result<(), XrpcError> {
-    let scratch = state.layout.scratch_dir().to_path_buf();
+    let scratch = state.repos.scratch_dir().to_path_buf();
     std::fs::create_dir_all(&scratch).map_err(|error| XrpcError::internal(error.to_string()))?;
     let pack = tempfile::Builder::new()
         .prefix("pull-pack.")
@@ -268,14 +366,14 @@ pub(crate) async fn pull_objects<H: HttpTransport, C: Clock>(
         pack.path(),
     )
     .await?;
-    let layout = state.layout.clone();
-    let target = repo.clone();
-    run_blocking(move || ingest_pack(&layout.open(&target)?, pack.path(), &wants, &haves)).await
+    let repos = state.repos.clone();
+    let target = grant.clone();
+    run_blocking(move || ingest_pack(&repos.open(&target)?, pack.path(), &wants, &haves)).await
 }
 
 pub(crate) async fn fetch_commit<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
-    repo: &RepoDid,
+    grant: &ReadGrant,
     source: &RepoDid,
     commit: Oid,
 ) -> Result<(), XrpcError> {
@@ -287,11 +385,11 @@ pub(crate) async fn fetch_commit<H: HttpTransport, C: Clock>(
     )
     .await?
     .url;
-    let upstream = resolve_upstream(state, &origin)?;
-    let layout = state.layout.clone();
-    let target = repo.clone();
+    let upstream = resolve_public_upstream(state, &origin)?;
+    let repos = state.repos.clone();
+    let target = grant.clone();
     let (haves, object_format) = run_blocking(move || {
-        let repo = layout.open(&target)?;
+        let repo = repos.open(&target)?;
         let haves: Vec<Oid> = repo
             .branches()?
             .into_iter()
@@ -300,7 +398,7 @@ pub(crate) async fn fetch_commit<H: HttpTransport, C: Clock>(
         Ok((haves, repo.object_format()))
     })
     .await?;
-    pull_objects(state, &upstream, repo, vec![commit], haves, object_format).await
+    pull_objects(state, &upstream, grant, vec![commit], haves, object_format).await
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize, Serialize)]
@@ -308,6 +406,8 @@ pub(crate) async fn fetch_commit<H: HttpTransport, C: Clock>(
 pub(crate) enum SourceKind {
     Fork,
     Import,
+    #[serde(alias = "linked")]
+    Authenticated,
 }
 
 pub(crate) fn apply_source_refs(

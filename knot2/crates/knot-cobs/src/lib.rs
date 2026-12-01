@@ -4,6 +4,7 @@ mod collaborators;
 mod comment;
 mod grant;
 mod import;
+mod indexers;
 mod label;
 mod manifest;
 mod members;
@@ -14,6 +15,10 @@ mod social;
 mod ticket;
 pub use artifact::{Artifact, ArtifactChange, ArtifactCob};
 pub use blocklist::{Blocklist, BlocklistChange, BlocklistCob};
+pub use indexers::{
+    IndexerAllow, IndexerAllowChange, IndexerAllowCob, IndexerBlocks, IndexerBlocksChange,
+    IndexerBlocksCob,
+};
 pub use label::{LabelDef, LabelDefChange, LabelDefCob};
 pub use manifest::{Manifest, ManifestChange, ManifestCob};
 
@@ -25,17 +30,18 @@ pub use members::{Members, MembersChange, MembersCob};
 pub use pull::{Patch, PatchChange, PatchCob};
 pub use reaction::{Reaction, ReactionChange, ReactionCob, ReactionKind};
 pub use registry::{
-    Policy, Registration, RegistrationField, Registry, RegistryChange, RegistryError, Rename,
-    RepoRecord, RepoRef, RepoRegistryCob, Retired, deregister_repo, register_repo, rename_repo,
-    retire_repo, set_repo_policy,
+    Deregistration, Policy, Publish, Registration, RegistrationField, Registry, RegistryChange,
+    RegistryError, Rename, RepoRecord, RepoRef, RepoRegistryCob, Retired, Spindle, deregister_repo,
+    mark_repo_deleted, publish_repo, register_repo, rename_repo, retire_repo, set_repo_policy,
+    set_repo_spindle,
 };
 pub use social::{
     AnyBody, AnySocialChange, Creation, Editing, Emission, Erasure, Opening, SettleError, Settled,
     Social, SocialBody, SocialChange, SocialCob, SocialObject, SocialState, decode_social,
 };
 pub use ticket::{
-    Ticket, TicketChange, TicketCob, history_model_of, settle_stored, social_collections,
-    social_root_address, social_state, validate_stored,
+    Ticket, TicketChange, TicketCob, history_model_of, reserves_erased_key, settle_stored,
+    social_collections, social_root_address, social_state, validate_stored,
 };
 
 #[doc(hidden)]
@@ -55,6 +61,8 @@ pub mod fuzz {
         let _ = crate::LabelDefChange::decode(data);
         let _ = crate::PatchChange::decode(data);
         let _ = crate::ManifestChange::decode(data);
+        let _ = crate::IndexerAllowChange::decode(data);
+        let _ = crate::IndexerBlocksChange::decode(data);
         let _ = crate::ArtifactChange::decode(data);
     }
 

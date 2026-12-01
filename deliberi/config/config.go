@@ -3,6 +3,7 @@ package config
 import (
 	"context"
 	"fmt"
+	"net/url"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/sethvargo/go-envconfig"
@@ -24,6 +25,14 @@ type Config struct {
 
 	BaseURL string `env:"DELIBERI_BASE_URL, default=https://tangled.org"`
 
+	ServicePrivateKey string `env:"DELIBERI_SERVICE_PRIVATE_KEY"`
+	MirrorDid         string `env:"DELIBERI_MIRROR_DID"`
+	MirrorUrl         string `env:"DELIBERI_MIRROR_URL"`
+	PocketUrl         string `env:"DELIBERI_POCKET_URL"`
+	NotifyEndpoint    string `env:"DELIBERI_NOTIFY_ENDPOINT"`
+	// the web's POCKET_SERVICE_DID, which pocket keeps owners' declarations under
+	PocketServiceDid string `env:"DELIBERI_POCKET_SERVICE_DID, default=did:web:tangled.org"`
+
 	Pds     PdsConfig     `env:",prefix=DELIBERI_PDS_"`
 	Resend  ResendConfig  `env:",prefix=DELIBERI_RESEND_"`
 	Posthog PosthogConfig `env:",prefix=DELIBERI_POSTHOG_"`
@@ -37,7 +46,8 @@ type Config struct {
 	TurnstileVerifyURL string   `env:"DELIBERI_TURNSTILE_VERIFY_URL, default=https://challenges.cloudflare.com/turnstile/v0/siteverify"`
 	TrustedServiceDIDs []string `env:"DELIBERI_TRUSTED_SERVICE_DIDS"`
 
-	Dev bool `env:"DELIBERI_DEV, default=false"`
+	Dev           bool   `env:"DELIBERI_DEV, default=false"`
+	IngestedToken string `env:"DELIBERI_INGESTED_TOKEN"`
 }
 
 type PdsConfig struct {
@@ -85,5 +95,37 @@ func Load(ctx context.Context) (*Config, error) {
 		}
 		cfg.TrustedServiceDIDs[i] = did.String()
 	}
+	if cfg.MirrorDid != "" {
+		if _, err := syntax.ParseDID(cfg.MirrorDid); err != nil {
+			return nil, fmt.Errorf("DELIBERI_MIRROR_DID: %w", err)
+		}
+	}
+	if _, err := syntax.ParseDID(cfg.PocketServiceDid); err != nil {
+		return nil, fmt.Errorf("DELIBERI_POCKET_SERVICE_DID: %w", err)
+	}
+	for name, value := range map[string]string{"DELIBERI_MIRROR_URL": cfg.MirrorUrl, "DELIBERI_POCKET_URL": cfg.PocketUrl} {
+		if err := checkHTTPUrl(name, value); err != nil {
+			return nil, err
+		}
+	}
+	if cfg.NotifyEndpoint == "" {
+		cfg.NotifyEndpoint = "https://" + cfg.Hostname
+	}
+	u, err := url.Parse(cfg.NotifyEndpoint)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" ||
+		u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		return nil, fmt.Errorf("DELIBERI_NOTIFY_ENDPOINT: expected an https base url")
+	}
 	return &cfg, nil
+}
+
+func checkHTTPUrl(name, raw string) error {
+	if raw == "" {
+		return nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return fmt.Errorf("%s: %q isn't an http or https url", name, raw)
+	}
+	return nil
 }

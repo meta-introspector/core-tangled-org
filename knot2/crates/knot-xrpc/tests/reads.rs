@@ -1645,6 +1645,7 @@ async fn service_metadata_endpoints_answer() {
         Capability::RepoDidInput,
         Capability::AtprotoFirehose,
         Capability::RepoTokenMint,
+        Capability::Link,
         Capability::SocialWrites,
         Capability::Tfm,
     ]

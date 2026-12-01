@@ -9,14 +9,11 @@ use base64::engine::general_purpose::STANDARD;
 use knot_cob::{CobHome, CobStore};
 use knot_cobs::{Registration, RegistryChange};
 use knot_git::{Layout, Repo};
-use knot_index::{Coverage, Index, Resolved};
+use knot_index::{Coverage, Index, Resolved, SocialIndex};
 use knot_record::chain;
-use knot_runtime::OsEntropy;
-use knot_secrets::{MasterKey, SealedStore};
+use knot_secrets::MasterKey;
 use knot_sim::write_pull;
-use knot_types::{
-    KnotId, ObjectFormat, OwnerDid, RepoDid, RepoName, RepoRkey, TypeName, UnixSeconds,
-};
+use knot_types::{KnotId, OwnerDid, RepoDid, RepoName, RepoRkey, TypeName, UnixSeconds};
 
 const KNOT_HOST: &str = "knot.nel.pet";
 const ADMIN_DID: &str = "did:web:admin.nel.pet";
@@ -40,19 +37,8 @@ fn master() -> MasterKey {
 }
 
 fn build_target(root: &Path) {
-    let repos = root.join("repos");
-    std::fs::create_dir_all(&repos).unwrap();
-    let layout = Layout::new(&repos)
-        .with_object_format(ObjectFormat::SHA1)
-        .reserving_meta(&knot())
-        .unwrap();
-    layout.bootstrap_meta(&knot()).unwrap();
+    let (layout, signer) = common::bootstrap_target(root, &knot(), &master());
     let meta_path = layout.meta_path(&knot()).unwrap();
-
-    let secrets =
-        SealedStore::open(root.join("sealed-keys"), &master(), Box::new(OsEntropy)).unwrap();
-    secrets.ensure(&knot()).unwrap();
-    let signer = secrets.signer(&knot()).unwrap();
 
     let repo = layout.create(&did()).unwrap();
     write_pull(&repo, &did());
@@ -71,16 +57,16 @@ fn build_target(root: &Path) {
     store
         .create(
             &CobHome::from(&knot()),
-            &RegistryChange::Register(Registration {
-                owner: OwnerDid::new(OWNER_DID).unwrap(),
-                rkey: RepoRkey::new(REPO_NAME).unwrap(),
-                name: RepoName::new(REPO_NAME).unwrap(),
-                repo: did(),
-                created_at: UnixSeconds::new(1),
-                policy: knot_types::ContributionPolicy::default(),
-                fostered: false,
-                retired_at: None,
-            }),
+            &RegistryChange::Register(Registration::new(
+                OwnerDid::new(OWNER_DID).unwrap(),
+                RepoRkey::new(REPO_NAME).unwrap(),
+                RepoName::new(REPO_NAME).unwrap(),
+                did(),
+                UnixSeconds::new(1),
+                knot_types::ContributionPolicy::default(),
+                knot_types::Visibility::default(),
+                None,
+            )),
             &signer,
             UnixSeconds::new(1),
         )
@@ -140,9 +126,9 @@ async fn social_chaos_worker() {
         .unwrap();
 }
 
-fn serving_records(index: &Index, layout: &Layout, repo: &RepoDid, when: &str) -> usize {
-    index.refresh_social(repo).unwrap();
-    let entries = match index.social_entries(repo) {
+fn serving_records(social: &SocialIndex, layout: &Layout, repo: &RepoDid, when: &str) -> usize {
+    social.for_repo(repo).refresh().unwrap();
+    let entries = match social.for_repo(repo).entries() {
         Resolved::Ready(entries) => entries,
         Resolved::Warming => panic!("social projection must be ready after rebuild"),
     };
@@ -196,12 +182,12 @@ fn social_chaos() {
 
     let warm_layout = Layout::new(warm.join("repos"));
     let warm_meta = warm_layout.meta_path(&knot()).unwrap();
-    let warm_index = Index::new(warm_meta, warm_layout.clone());
+    let (warm_index, warm_social) = Index::new(warm_meta, warm_layout.clone()).split_social();
     warm_index.rebuild().unwrap();
     let full_records: usize = warm_index
         .hosted_repos()
         .iter()
-        .map(|repo| serving_records(&warm_index, &warm_layout, repo, "warm"))
+        .map(|repo| serving_records(&warm_social, &warm_layout, repo, "warm"))
         .sum();
 
     let delays = common::kill_delays(full);
@@ -220,7 +206,7 @@ fn social_chaos() {
 
             let layout = Layout::new(target.join("repos"));
             let meta = layout.meta_path(&knot()).unwrap();
-            let index = Index::new(meta, layout.clone());
+            let (index, social) = Index::new(meta, layout.clone()).split_social();
             index
                 .rebuild()
                 .unwrap_or_else(|error| panic!("trial {trial}: index must rebuild: {error}"));
@@ -233,7 +219,7 @@ fn social_chaos() {
             index
                 .hosted_repos()
                 .iter()
-                .map(|repo| serving_records(&index, &layout, repo, &trial_tag))
+                .map(|repo| serving_records(&social, &layout, repo, &trial_tag))
                 .sum()
         })
         .collect();

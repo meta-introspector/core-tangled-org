@@ -1,7 +1,7 @@
 use knot_cob::{Checkpoint, CobHome, CobStore, Evaluate, KnotAuthored, Materialized};
 use knot_cobs::{GrantChange, GrantList};
 use knot_runtime::Signer;
-use knot_types::{AccountDid, UnixSeconds};
+use knot_types::UnixSeconds;
 
 use crate::error::XrpcError;
 
@@ -10,10 +10,6 @@ pub(crate) struct Authorized<C>(C);
 impl<C: GrantChange> Authorized<C> {
     pub(crate) fn by_decree(change: C) -> Self {
         Self(change)
-    }
-
-    pub(crate) fn subject(&self) -> &AccountDid {
-        self.0.subject()
     }
 }
 

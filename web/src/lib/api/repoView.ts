@@ -10,6 +10,7 @@ export type RepoViewData = Pick<View.$output, "source" | "viewer" | "repoPds"> &
 	owner: View.Owner;
 	repo: RepoView;
 	counts: View.Counts;
+	public: boolean;
 	complete: boolean;
 };
 
@@ -20,16 +21,19 @@ export const getRepoView = async (
 	fetch: Fetch,
 	params: RepoViewParams
 ): Promise<RepoViewResult> => {
-	const result = await jsonGet<RepoViewResult & { public?: boolean }>(
+	const result = await jsonGet<RepoViewResult>(
 		createBobbinClient({
 			serviceUrl,
-			fetch: (input, init) => fetch(input, { ...init, credentials: "omit" })
+			fetch: params.viewer
+				? fetch
+				: (input, init) => fetch(input, { ...init, credentials: "omit" })
 		}),
 		"org.tangled.temp.repo.getRepoView",
 		{ ...params }
 	);
 	if ("redirect" in result) return { redirect: result.redirect };
-	if (result.public !== true) {
+	const member = result.viewer?.role === "owner" || result.viewer?.role === "collaborator";
+	if (result.public !== true && !(result.public === false && params.viewer && member)) {
 		throw new ClientResponseError({
 			status: 404,
 			data: { error: "RecordNotFound", message: "Not found" }

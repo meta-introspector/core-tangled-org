@@ -3,18 +3,24 @@
 	import Box from "$icon/box";
 	import { formatBytes } from "#lib/api/blob.ts";
 	import { rkeyFromUri } from "#lib/api/uri.ts";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import { createArtifactDownload } from "#lib/components/repo/artifactDownload.svelte.ts";
+	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import Tag from "#lib/components/ui/Tag.svelte";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
 	import { pluralize } from "#lib/format.ts";
-	import type { TagSummary } from "#lib/components/repo/types.ts";
+	import type { RepoInfo, TagSummary } from "#lib/components/repo/types.ts";
 
 	interface Props {
 		ownerHandle: string;
 		repoName: string;
 		tags: TagSummary[];
+		repo?: Pick<RepoInfo, "knot" | "private" | "repoDid">;
 	}
 
-	let { ownerHandle, repoName, tags }: Props = $props();
+	let { ownerHandle, repoName, tags, repo }: Props = $props();
+
+	const download = createArtifactDownload(getAuth(), () => repo);
 
 	const MAX_ARTIFACTS = 3;
 	const TAIL = 16;
@@ -62,6 +68,7 @@
 				<li>
 					<a
 						href={resolve(`${base}/artifacts/${rkeyFromUri(artifact.uri)}` as "/")}
+						onclick={(event) => download.click(event, artifact)}
 						download={artifact.name}
 						title={artifact.name}
 						class="group flex min-w-0 items-center gap-xs px-1.5 py-2xs text-foreground-default no-underline hover:no-underline"
@@ -80,6 +87,7 @@
 				</li>
 			{/each}
 		</ul>
+		<ErrorAlert label={download.error} />
 		{#if hidden > 0}
 			<a
 				href={tagHref(tags[0])}

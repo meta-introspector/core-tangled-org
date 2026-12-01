@@ -1,17 +1,15 @@
 import { parseCanonicalResourceUri } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { mintServiceAuth, serviceDidForHost } from "#lib/auth/agent.ts";
-import { attested, knotProcedure, type CobRef, type KnotWrite } from "#lib/api/cob.ts";
-import { createTicket, eraseTicket, type TicketProse } from "#lib/api/ticket.ts";
 import {
-	didOf,
-	nsidOf,
-	type AtUri,
-	type Did,
-	type GitOid,
-	type KnotOrigin,
-	type Nsid
-} from "#lib/api/syntax.ts";
+	attested,
+	knotProcedure,
+	type CobRef,
+	type CobTarget,
+	type KnotWrite
+} from "#lib/api/cob.ts";
+import { createTicket, eraseTicket, type TicketProse } from "#lib/api/ticket.ts";
+import { didOf, nsidOf, type AtUri, type Did, type GitOid, type Nsid } from "#lib/api/syntax.ts";
 import { buildUrl, toResponseError } from "#lib/api/_request.ts";
 import type { Fetch } from "#lib/fetch.ts";
 
@@ -29,7 +27,7 @@ const SUBMIT_PATCH_NSID = nsidOf("org.tangled.review.submitPatch");
 
 export const createPatch = async (
 	agent: OAuthUserAgent,
-	knot: KnotOrigin,
+	target: CobTarget,
 	ticket: AtUri,
 	{ base, head }: PatchRange,
 	source: PatchSource
@@ -44,26 +42,28 @@ export const createPatch = async (
 	};
 	return attested(
 		agent,
-		knot,
-		await knotProcedure<KnotWrite>(agent, knot, didOf(repo), SUBMIT_PATCH_NSID, { patch })
+		target,
+		await knotProcedure<KnotWrite>(agent, target.knot, didOf(repo), SUBMIT_PATCH_NSID, {
+			patch
+		})
 	);
 };
 
 // if the knot refuses the patch, erase the ticket again so there's no pull without a diff
 export const openPull = async (
 	agent: OAuthUserAgent,
-	knot: KnotOrigin,
+	target: CobTarget,
 	repo: Did,
 	prose: TicketProse,
 	targetBranch: string,
 	range: PatchRange,
 	source: PatchSource
 ): Promise<CobRef> => {
-	const ticket = await createTicket(agent, knot, repo, { ...prose, targetBranch });
+	const ticket = await createTicket(agent, target, repo, { ...prose, targetBranch });
 	try {
-		await createPatch(agent, knot, ticket.uri, range, source);
+		await createPatch(agent, target, ticket.uri, range, source);
 	} catch (cause) {
-		await eraseTicket(agent, knot, ticket).catch(() => {});
+		await eraseTicket(agent, target, ticket).catch(() => {});
 		throw cause;
 	}
 	return ticket;

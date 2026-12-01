@@ -1,10 +1,17 @@
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import * as v from "@atcute/lexicons/validations";
 import type { BobbinContext, XrpcRequestInit } from "#lib/api/client.ts";
-import { createCob, eraseCob, uploadBlobToKnot, type CobRef } from "#lib/api/cob.ts";
+import {
+	createCob,
+	eraseCob,
+	uploadBlobToKnot,
+	type CobRef,
+	type CobTarget
+} from "#lib/api/cob.ts";
 import { jsonGet } from "#lib/api/_request.ts";
 import * as RepoArtifact from "#lib/api/lexicons/types/org/tangled/repo/artifact.ts";
 import type * as ListArtifacts from "#lib/api/lexicons/types/org/tangled/repo/listArtifacts.ts";
+import { mintLink } from "#lib/api/knotLink.ts";
 import { datetimeOf, nsidOf, type Did, type KnotOrigin } from "#lib/api/syntax.ts";
 
 export const ARTIFACT_COLLECTION = nsidOf("org.tangled.repo.artifact");
@@ -69,16 +76,50 @@ export const listArtifacts = async (
 	return page.items.flatMap(toArtifactSummary);
 };
 
+export const artifactBlobUrl = (knot: KnotOrigin, repoDid: Did, blobCid: string): URL => {
+	const url = new URL(`https://${knot}/xrpc/com.atproto.sync.getBlob`);
+	url.searchParams.set("did", repoDid);
+	url.searchParams.set("cid", blobCid);
+	return url;
+};
+
+const GET_BLOB_NSID = nsidOf("com.atproto.sync.getBlob");
+
+const MAX_LINK_NAME_BYTES = 255;
+
+// mintLink returns 400 if download isn't 1 to 255 bytes, and getBlob opens inline without one
+const savedName = ({ name, blobCid }: Pick<ArtifactSummary, "blobCid" | "name">): string => {
+	const bytes = new TextEncoder().encode(name).length;
+	return bytes > 0 && bytes <= MAX_LINK_NAME_BYTES ? name : blobCid;
+};
+
+export const openPrivateArtifact = async (
+	agent: OAuthUserAgent,
+	target: { knot: KnotOrigin; repoDid: Did },
+	artifact: Pick<ArtifactSummary, "blobCid" | "name">,
+	navigate: (url: string) => void = (url) => location.assign(url)
+): Promise<void> => {
+	const { url } = await mintLink(
+		agent,
+		target.knot,
+		target.repoDid,
+		GET_BLOB_NSID,
+		{ did: target.repoDid, cid: artifact.blobCid },
+		savedName(artifact)
+	);
+	navigate(url);
+};
+
 export const uploadArtifact = async (
 	agent: OAuthUserAgent,
-	knot: KnotOrigin,
+	target: CobTarget,
 	repo: Did,
 	{ file, oid }: { file: File; oid: string }
 ): Promise<CobRef & { summary: ArtifactSummary }> => {
 	if (file.size > MAX_ARTIFACT_BYTES) throw new Error("Artifacts can be at most 50 MB.");
 	const blob = await uploadBlobToKnot(
 		agent,
-		knot,
+		target.knot,
 		repo,
 		await file.arrayBuffer(),
 		file.type || "application/octet-stream"
@@ -90,7 +131,7 @@ export const uploadArtifact = async (
 		artifact: blob,
 		createdAt: datetimeOf(new Date().toISOString())
 	};
-	const ref = await createCob(agent, knot, repo, ARTIFACT_COLLECTION, record);
+	const ref = await createCob(agent, target, repo, ARTIFACT_COLLECTION, record);
 	return {
 		...ref,
 		summary: {
@@ -105,5 +146,5 @@ export const uploadArtifact = async (
 	};
 };
 
-export const deleteArtifact = (agent: OAuthUserAgent, knot: KnotOrigin, artifact: CobRef) =>
-	eraseCob(agent, knot, artifact);
+export const deleteArtifact = (agent: OAuthUserAgent, target: CobTarget, artifact: CobRef) =>
+	eraseCob(agent, target, artifact);

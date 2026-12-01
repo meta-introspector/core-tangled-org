@@ -4,9 +4,10 @@ import {
 	importState,
 	refNamesByCommitHash,
 	resolveForkRepoLabels,
-	resolveRepoByName,
+	fetchRepoByName,
 	resolveRepoByRepoDid,
 	resolveRepoKnot,
+	repoSyncing,
 	sortTreeEntries,
 	toBranchSummary,
 	toTagSummary,
@@ -17,6 +18,15 @@ import {
 import { ClientResponseError, createBobbinClient, type BobbinContext } from "#lib/api/client.ts";
 import { didOf } from "#lib/api/syntax.ts";
 import type { Fetch } from "#lib/fetch.ts";
+import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
+
+const { mintServiceAuth } = vi.hoisted(() => ({
+	mintServiceAuth: vi.fn(async (_agent: unknown, { aud }: { aud: string }) => `token-for-${aud}`)
+}));
+vi.mock("#lib/auth/agent.ts", async (original) => ({
+	...(await original<typeof import("#lib/auth/agent.ts")>()),
+	mintServiceAuth
+}));
 
 const jsonResponse = (body: unknown): Response =>
 	new Response(JSON.stringify(body), {
@@ -80,6 +90,7 @@ describe("coAuthorsFrom", () => {
 });
 
 describe("importState", () => {
+	const agent = { sub: "did:plc:owner" } as unknown as OAuthUserAgent;
 	const repo = { knot: "knot.nel.pet", repoDid: "did:plc:repo" };
 	const statusFetch = (body: Record<string, string>) =>
 		vi.fn<Fetch>().mockResolvedValue(jsonResponse(body));
@@ -111,15 +122,33 @@ describe("importState", () => {
 		expect(fetchMock).not.toHaveBeenCalled();
 	});
 
-	it("rejects on a knot error so the caller can drop the banner", async () => {
+	it("asks again as the viewer when a private repo answers like a missing one", async () => {
+		const fetchMock = vi
+			.fn<Fetch>()
+			.mockResolvedValueOnce(
+				new Response(JSON.stringify({ error: "RepoNotFound" }), { status: 404 })
+			)
+			.mockResolvedValueOnce(jsonResponse({ status: "fetching" }));
+		const state = await importState({ ...repo, private: true }, { fetch: fetchMock, agent });
+		expect(state).toEqual({ content: "fetching" });
+		expect(mintServiceAuth).toHaveBeenCalledWith(agent, {
+			aud: repo.repoDid,
+			lxm: "org.tangled.repo.getImportStatus"
+		});
+		const headers = new Headers(fetchMock.mock.calls[1][1]?.headers);
+		expect(headers.get("authorization")).toBe(`Bearer token-for-${repo.repoDid}`);
+	});
+
+	it("reports public knot errors without retrying as the viewer", async () => {
 		const fetchMock = vi
 			.fn<Fetch>()
 			.mockResolvedValue(
 				new Response(JSON.stringify({ error: "RepoNotFound" }), { status: 404 })
 			);
-		await expect(importState(repo, { fetch: fetchMock })).rejects.toBeInstanceOf(
+		await expect(importState(repo, { fetch: fetchMock, agent })).rejects.toBeInstanceOf(
 			ClientResponseError
 		);
+		expect(fetchMock).toHaveBeenCalledTimes(1);
 	});
 });
 
@@ -221,7 +250,7 @@ describe("toTreeEntrySummary", () => {
 	});
 });
 
-describe("resolveRepoByName", () => {
+describe("fetchRepoByName", () => {
 	const owner = "did:plc:owner";
 
 	it("asks bobbin for the owner and name", async () => {
@@ -231,7 +260,7 @@ describe("resolveRepoByName", () => {
 				value: { $type: "sh.tangled.repo", knot: "knot.test", name: "infra" }
 			})
 		);
-		const view = await resolveRepoByName(makeCtx(fetchMock), owner, "infra");
+		const view = await fetchRepoByName(makeCtx(fetchMock), owner, "infra");
 		expect(view?.uri).toBe(`at://${owner}/sh.tangled.repo/3lzg6enurmo22`);
 		const url = new URL(String(fetchMock.mock.calls[0][0]));
 		expect(url.pathname).toBe("/xrpc/org.tangled.temp.repo.getRepoByName");
@@ -246,7 +275,7 @@ describe("resolveRepoByName", () => {
 				headers: { "content-type": "application/json" }
 			})
 		);
-		expect(await resolveRepoByName(makeCtx(fetchMock), owner, "missing")).toBeNull();
+		expect(await fetchRepoByName(makeCtx(fetchMock), owner, "missing")).toBeNull();
 	});
 
 	it("propagates anything that is not a miss", async () => {
@@ -256,7 +285,7 @@ describe("resolveRepoByName", () => {
 				headers: { "content-type": "application/json" }
 			})
 		);
-		await expect(resolveRepoByName(makeCtx(fetchMock), owner, "infra")).rejects.toBeInstanceOf(
+		await expect(fetchRepoByName(makeCtx(fetchMock), owner, "infra")).rejects.toBeInstanceOf(
 			ClientResponseError
 		);
 	});
@@ -406,5 +435,36 @@ describe("resolveRepoKnot", () => {
 		await expect(
 			resolveRepoKnot(makeCtx(fetchMock), didOf("did:plc:urchin"))
 		).resolves.toBeUndefined();
+	});
+});
+
+describe("repoSyncing", () => {
+	const secret = { repoDid: "did:plc:secret", private: true };
+	const answer = (view: Record<string, unknown>) =>
+		vi.fn<Fetch>(async () =>
+			jsonResponse({
+				output: { items: [{ uri: "at://did:plc:secret/org.tangled.repo.manifest/self" }] },
+				data: {
+					"at://did:plc:secret/org.tangled.repo.manifest/self": {
+						"org.tangled.repo.manifest:.": {
+							"org.tangled.repo.defs#repoViewBasic": view
+						}
+					}
+				}
+			})
+		);
+
+	it("reports whether bobbin is still syncing the member's private copy", async () => {
+		const fetchMock = answer({ private: true, syncing: true });
+		await expect(repoSyncing(makeCtx(fetchMock), secret, "did:plc:alice")).resolves.toBe(true);
+		const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+		expect(body).toMatchObject({
+			xrpc: "org.tangled.repo.getReposByRepoDids",
+			params: { dids: ["did:plc:secret"] },
+			viewer: "did:plc:alice"
+		});
+		await expect(
+			repoSyncing(makeCtx(answer({ private: true })), secret, "did:plc:alice")
+		).resolves.toBe(false);
 	});
 });

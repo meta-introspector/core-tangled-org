@@ -8,7 +8,7 @@ use anyhow::{Context, anyhow};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as Base64;
 use bobbin_knot_proxy::Scheme;
-use bobbin_xrpc::Cors;
+use bobbin_xrpc::{Cors, ViewerOrigins};
 use confique::Config;
 use jacquard_common::types::did::Did;
 use serde::Deserialize;
@@ -24,6 +24,7 @@ const KNOWN_KEYS: &[&str] = &[
     "server.debug_bind",
     "server.trusted_proxies",
     "server.cors_origins",
+    "server.viewer_origins",
     "hydrant.url",
     "hydrant.start_cursor",
     "hydrant.chunks",
@@ -42,13 +43,16 @@ const KNOWN_KEYS: &[&str] = &[
     "slingshot.url",
     "slingshot.http2",
     "service_auth.did",
+    "service_auth.viewer_ttl_secs",
     "record_cache.lru_bytes",
     "search.heap_bytes",
     "codesearch.zoekt_url",
     "codesearch.zoekt_auth",
     "mirror.url",
+    "mirror.did",
     "mirror.public_url",
     "pocket.url",
+    "pocket.service_did",
     "moderation.labeler_did",
     "moderation.labeler_url",
     "log.format",
@@ -61,6 +65,7 @@ const KNOWN_KEYS: &[&str] = &[
     "posthog.environment",
     "private_sync.private_key",
     "private_sync.service_endpoint",
+    "private_sync.notify_endpoint",
     "private_sync.poll_secs",
     "private_sync.scheme",
     "private_sync.allow_private_hosts",
@@ -73,6 +78,7 @@ const KNOWN_ENVS: &[&str] = &[
     "BOBBIN_DEBUG_BIND",
     "BOBBIN_TRUSTED_PROXIES",
     "BOBBIN_CORS_ORIGINS",
+    "BOBBIN_VIEWER_ORIGINS",
     "BOBBIN_HYDRANT_URL",
     "BOBBIN_START_CURSOR",
     "BOBBIN_HYDRANT_CHUNKS",
@@ -91,13 +97,16 @@ const KNOWN_ENVS: &[&str] = &[
     "BOBBIN_SLINGSHOT_URL",
     "BOBBIN_SLINGSHOT_HTTP2",
     "BOBBIN_SERVICE_DID",
+    "BOBBIN_VIEWER_TTL_SECS",
     "BOBBIN_RECORD_LRU_BYTES",
     "BOBBIN_SEARCH_HEAP_BYTES",
     "BOBBIN_CODESEARCH_ZOEKT_URL",
     "BOBBIN_CODESEARCH_ZOEKT_AUTH",
     "BOBBIN_MIRROR_URL",
+    "BOBBIN_MIRROR_DID",
     "BOBBIN_MIRROR_PUBLIC_URL",
     "BOBBIN_POCKET_URL",
+    "BOBBIN_POCKET_SERVICE_DID",
     "BOBBIN_MODERATION_LABELER_DID",
     "BOBBIN_MODERATION_LABELER_URL",
     "BOBBIN_LOG_FORMAT",
@@ -110,6 +119,7 @@ const KNOWN_ENVS: &[&str] = &[
     "BOBBIN_POSTHOG_ENV",
     "BOBBIN_PRIVATE_SYNC_PRIVATE_KEY",
     "BOBBIN_PRIVATE_SYNC_SERVICE_ENDPOINT",
+    "BOBBIN_PRIVATE_SYNC_NOTIFY_ENDPOINT",
     "BOBBIN_PRIVATE_SYNC_POLL_SECS",
     "BOBBIN_PRIVATE_SYNC_SCHEME",
     "BOBBIN_PRIVATE_SYNC_ALLOW_PRIVATE_HOSTS",
@@ -209,6 +219,11 @@ pub struct ServerConfig {
     /// Empty disables CORS. When using as an env var, comma-separated.
     #[config(env = "BOBBIN_CORS_ORIGINS", parse_env = Cors::parse_env, default = [])]
     pub cors_origins: Cors,
+
+    /// Exact browser origins whose pages may sign their viewer in with bobbin's own cookie.
+    /// Empty means no cookie ever counts. When using as an env var, comma-separated.
+    #[config(env = "BOBBIN_VIEWER_ORIGINS", parse_env = ViewerOrigins::parse_env, default = [])]
+    pub viewer_origins: ViewerOrigins,
 }
 
 impl ServerConfig {
@@ -350,6 +365,11 @@ pub struct SlingshotConfig {
 pub struct ServiceAuthConfig {
     #[config(env = "BOBBIN_SERVICE_DID")]
     pub did: Did,
+
+    /// How long a viewer token stays valid, from `org.tangled.temp.viewer.createToken` or
+    /// as the `org.tangled.temp.viewer.createSession` cookie.
+    #[config(env = "BOBBIN_VIEWER_TTL_SECS", default = 604_800)]
+    pub viewer_ttl_secs: u64,
 }
 
 #[derive(Debug, Config)]
@@ -386,6 +406,11 @@ pub struct MirrorConfig {
     /// Origin of the knotmirror XRPC server.
     #[config(env = "BOBBIN_MIRROR_URL")]
     pub url: Option<Url>,
+    /// did the mirror signs as. with it and `url` set, private sync reads knots through the
+    /// mirror and follows the knot notices it passes on instead of polling. knots then only need
+    /// to allow the mirror.
+    #[config(env = "BOBBIN_MIRROR_DID")]
+    pub did: Option<Did>,
     /// Origin browsers reach the mirror by redirection.
     /// Unset uses `url`, so set it when `url` is an internal address.
     #[config(env = "BOBBIN_MIRROR_PUBLIC_URL")]
@@ -394,10 +419,15 @@ pub struct MirrorConfig {
 
 #[derive(Debug, Config)]
 pub struct PocketConfig {
-    /// Origin of a pocket instance holding per-account preferences.
-    /// Unset disables `com.bad-example.pocket.{get,put}Preferences`.
+    /// pocket url for preferences and private repo declarations. unset answers 501 on
+    /// `com.bad-example.pocket.*` and leaves every private repo unreadable.
     #[config(env = "BOBBIN_POCKET_URL")]
     pub url: Option<Url>,
+
+    /// did pocket keeps the web's records under, the web's `POCKET_SERVICE_DID`.
+    /// declarations written for any other did are never found.
+    #[config(env = "BOBBIN_POCKET_SERVICE_DID", default = "did:web:tangled.org")]
+    pub service_did: Did,
 }
 
 #[derive(Debug, Config)]
@@ -418,11 +448,15 @@ pub struct PrivateSyncConfig {
     #[config(env = "BOBBIN_PRIVATE_SYNC_PRIVATE_KEY")]
     pub private_key: Option<String>,
 
-    /// Service endpoint of the entry for `#tangled_indexer` in the bobin DID doc.
+    /// the public base url in bobbin's did doc, the same for every instance.
     #[config(env = "BOBBIN_PRIVATE_SYNC_SERVICE_ENDPOINT")]
     pub service_endpoint: Option<Url>,
 
-    /// Number of seconds that we wait between poll requests.
+    /// where the mirror reaches this instance. defaults to `service_endpoint`.
+    #[config(env = "BOBBIN_PRIVATE_SYNC_NOTIFY_ENDPOINT")]
+    pub notify_endpoint: Option<Url>,
+
+    /// Number of seconds that we wait between poll requests. Unused when `mirror.did` is set.
     #[config(env = "BOBBIN_PRIVATE_SYNC_POLL_SECS", default = 60)]
     pub poll_secs: u64,
 
@@ -431,7 +465,7 @@ pub struct PrivateSyncConfig {
     #[config(env = "BOBBIN_PRIVATE_SYNC_SCHEME", default = "https")]
     pub scheme: Scheme,
 
-    /// For localinfra; allowing local knot hosts.
+    /// For localinfra; allows knots and did:web issuers on private hosts.
     #[config(env = "BOBBIN_PRIVATE_SYNC_ALLOW_PRIVATE_HOSTS", default = false)]
     pub allow_private_hosts: bool,
 
@@ -732,6 +766,7 @@ mod tests {
         PrivateSyncConfig {
             private_key: None,
             service_endpoint: None,
+            notify_endpoint: None,
             poll_secs,
             scheme,
             allow_private_hosts: false,

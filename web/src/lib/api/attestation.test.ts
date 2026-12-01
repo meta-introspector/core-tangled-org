@@ -1,6 +1,7 @@
+import { now } from "@atcute/tid";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import type { AttestationSubject } from "#lib/api/attestation.ts";
+import type { AttestationSubject, PendingAttestation } from "#lib/api/attestation.ts";
 import { atUriOf, cidOf, didOf, gitOidOf, knotOf } from "#lib/api/syntax.ts";
 
 vi.mock("$app/env", () => ({ browser: true }));
@@ -36,9 +37,12 @@ interface Written {
 
 type PutRecord = (rkey?: string, record?: unknown) => Promise<unknown>;
 
-const loadWith = async (putRecord: PutRecord) => {
+const succeed: PutRecord = async () => undefined;
+
+const loadWith = async (putRecord: PutRecord, putPocket: PutRecord = succeed) => {
 	vi.resetModules();
 	const writes: Written[] = [];
+	const pocketWrites: Written[] = [];
 	const attempts = { count: 0 };
 	vi.doMock("#lib/api/write.ts", () => ({
 		putRecord: vi.fn(
@@ -52,17 +56,24 @@ const loadWith = async (putRecord: PutRecord) => {
 			}
 		)
 	}));
+	vi.doMock("#lib/api/pocket.ts", () => ({
+		putPocketRecord: vi.fn(
+			async (_ctx: unknown, _collection: unknown, rkey: string, record: unknown) => {
+				await putPocket(rkey, record);
+				pocketWrites.push({ rkey, record: record as Record<string, unknown> });
+			}
+		)
+	}));
 	vi.doMock("#lib/api/cache.ts", () => ({ clear: () => {} }));
 	const attestation = await import("./attestation");
+	attestation.attestToPocketAt("https://bobbin.test");
 	const queued = async (count: number) => {
 		await vi.waitFor(() => {
 			expect(attestation.pendingAttestations(didOf(agent.sub)).length).toBe(count);
 		});
 	};
-	return { attestation, writes, attempts, queued };
+	return { attestation, writes, pocketWrites, attempts, queued };
 };
-
-const succeed: PutRecord = async () => undefined;
 const fail: PutRecord = async () => {
 	throw new Error("The PDS is unreachable.");
 };
@@ -259,6 +270,67 @@ describe("attest and flushAttestations", () => {
 		expect(asked).not.toHaveBeenCalled();
 	});
 
+	it("drops an entry queued before it recorded that the repo is public", async () => {
+		const rkey = now();
+		store.set(
+			`tangled:attestations:did:plc:writer:${rkey}`,
+			JSON.stringify({ rkey, subject, createdAt: new Date().toISOString() })
+		);
+		const { attestation, attempts, queued } = await loadWith(succeed);
+
+		await attestation.flushAttestations(agent);
+		await queued(0);
+
+		expect(attempts.count).toBe(0);
+	});
+
+	describe("for a private repo", () => {
+		it("saves the attestation to pocket, not the pds", async () => {
+			const change = gitOidOf("3".repeat(40));
+			const { attestation, writes, pocketWrites, queued } = await loadWith(succeed);
+
+			attestation.attest(agent, subject, knotOf("knot.test"), change, true);
+			await queued(0);
+
+			expect(writes).toEqual([]);
+			expect(pocketWrites).toHaveLength(1);
+			expect(pocketWrites[0].record).toMatchObject({
+				$type: "org.tangled.graph.attestation",
+				subject: { uri: subject.uri, cid: subject.cid },
+				change
+			});
+			expect([...store.keys()].filter((key) => key.startsWith(settledPrefix))).toHaveLength(
+				1
+			);
+		});
+
+		it("doesn't ask the knot for a change it wasn't handed", async () => {
+			const asked = vi.fn(async () => ({ ok: false }) as unknown as Response);
+			vi.stubGlobal("fetch", asked);
+			const { attestation, pocketWrites, queued } = await loadWith(succeed);
+
+			attestation.attest(agent, subject, knotOf("knot.test"), undefined, true);
+			await queued(0);
+
+			expect(asked).not.toHaveBeenCalled();
+			expect(pocketWrites[0].record).not.toHaveProperty("change");
+		});
+
+		it("keeps it queued and reports the failure when pocket refuses", async () => {
+			const { attestation, writes, queued } = await loadWith(succeed, async () => {
+				throw new Error("pocket is down");
+			});
+			attestation.attest(agent, subject, undefined, undefined, true);
+			await queued(1);
+
+			const failures = await attestation.flushAttestations(agent);
+
+			expect(failures).toEqual(["pocket is down"]);
+			expect(attestation.failedAttestations(didOf(agent.sub))).toHaveLength(1);
+			expect(writes).toEqual([]);
+		});
+	});
+
 	it("dismissal mid-flush drops queued entries and lets in-flight writes finish", async () => {
 		let go: (() => void) | undefined;
 		const until = new Promise<void>((resolve) => {
@@ -278,5 +350,37 @@ describe("attest and flushAttestations", () => {
 		go?.();
 		await queued(0);
 		await vi.waitFor(() => expect(writes).toHaveLength(1));
+	});
+});
+
+describe("attestationPermissions", () => {
+	const entry = (flag: "public" | "private") =>
+		({
+			rkey: now(),
+			subject,
+			createdAt: "2026-11-19T00:00:00.000Z",
+			[flag]: true
+		}) as unknown as PendingAttestation;
+
+	it("wants the repo grant for a public repo's entry and the pocket one for a private repo's", async () => {
+		const { attestation } = await loadWith(succeed);
+
+		expect(attestation.attestationPermissions([entry("public")])).toEqual([
+			{
+				resource: "repo",
+				collection: attestation.ATTESTATION_COLLECTION,
+				actions: ["create", "update"]
+			}
+		]);
+		expect(attestation.attestationPermissions([entry("private")])).toEqual([
+			{
+				resource: "rpc",
+				lxm: "com.bad-example.pocket.putRecord",
+				aud: "did:web:tangled.org#tangled_pocket"
+			}
+		]);
+		expect(
+			attestation.attestationPermissions([entry("public"), entry("private")])
+		).toHaveLength(2);
 	});
 });

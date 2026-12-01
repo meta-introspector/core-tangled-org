@@ -1,4 +1,5 @@
 <script module lang="ts">
+	import { PDS } from "#lib/api/cob.ts";
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, userEvent, waitFor, within } from "storybook/test";
 	import CommentBox from "#lib/components/comment/CommentBox.svelte";
@@ -18,7 +19,8 @@
 			subjectCid: sampleSubjectCid,
 			authorDid: sampleComments.mine.authorDid,
 			authorHandle: sampleComments.mine.authorHandle,
-			markup: sampleMarkup
+			markup: sampleMarkup,
+			target: PDS
 		}
 	});
 </script>

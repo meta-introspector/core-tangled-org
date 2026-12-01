@@ -39,7 +39,7 @@ func (x *Xrpc) reclaimDeletedOwner(ctx context.Context, l *slog.Logger, addr str
 	if err != nil {
 		return false, fmt.Errorf("looking up owner of %s: %w", addr, err)
 	}
-	deleted, err := x.accountDeleted(ctx, owner)
+	deleted, err := x.AccountDeleted(ctx, owner)
 	if err != nil {
 		l.Info("owner of email not confirmed deleted", "old_did", owner, "err", err)
 		return false, nil
@@ -75,7 +75,7 @@ func (x *Xrpc) reclaimDeletedOwner(ctx context.Context, l *slog.Logger, addr str
 // active=false, status=deleted, or the pds no longer knowing the repo. every
 // other outcome is an error or false, since deactivated, takendown and suspended
 // accounts can come back
-func (x *Xrpc) accountDeleted(ctx context.Context, did string) (bool, error) {
+func (x *Xrpc) AccountDeleted(ctx context.Context, did string) (bool, error) {
 	if x.IdResolver == nil || x.PdsProbe == nil {
 		return false, errors.New("repo status check not configured")
 	}

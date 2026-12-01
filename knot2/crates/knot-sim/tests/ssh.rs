@@ -1,7 +1,9 @@
+mod common;
+
 use std::path::Path;
-use std::process::Command;
 use std::sync::Arc;
 
+use common::{PINNED_DATE, did_document, keygen};
 use knot_atproto::Atproto;
 use knot_cob::{CobHome, CobStore};
 use knot_cobs::{Registration, RegistryChange};
@@ -19,7 +21,6 @@ const REPO_NAME: &str = "anemone";
 const OWNER_DID: &str = "did:plc:nel";
 const PDS_HOST: &str = "pds.oyster.cafe";
 const KNOT_DID: &str = "did:web:nel.pet";
-const PINNED_DATE: &str = "2026-06-20T12:00:00+00:00";
 
 fn repo_did() -> RepoDid {
     RepoDid::new(REPO_DID).unwrap()
@@ -50,49 +51,6 @@ fn git(cwd: &Path, env: &[(&str, &str)], args: &[&str]) -> (bool, String) {
     )
 }
 
-fn keygen(dir: &Path) -> (String, String) {
-    let path = dir.join("client");
-    let out = Command::new("ssh-keygen")
-        .args([
-            "-t",
-            "ed25519",
-            "-N",
-            "",
-            "-C",
-            "nel@oyster.cafe",
-            "-f",
-            path.to_str().unwrap(),
-        ])
-        .output()
-        .expect("ssh-keygen runs");
-    assert!(out.status.success());
-    let public_line = std::fs::read_to_string(dir.join("client.pub"))
-        .unwrap()
-        .trim()
-        .to_string();
-    (path.to_str().unwrap().to_string(), public_line)
-}
-
-fn did_document(signer: &K256Signer, did: &Did) -> Vec<u8> {
-    let multikey = knot_types::crypto::multikey(0xe7, signer.public_key().as_bytes());
-    serde_json::to_vec(&serde_json::json!({
-        "id": did.as_str(),
-        "alsoKnownAs": ["at://nel.pet"],
-        "verificationMethod": [{
-            "id": format!("{}#atproto", did.as_str()),
-            "type": "Multikey",
-            "controller": did.as_str(),
-            "publicKeyMultibase": multikey
-        }],
-        "service": [{
-            "id": "#atproto_pds",
-            "type": "AtprotoPersonalDataServer",
-            "serviceEndpoint": format!("https://{PDS_HOST}")
-        }]
-    }))
-    .unwrap()
-}
-
 fn list_records_body(public_line: &str) -> Vec<u8> {
     serde_json::to_vec(&serde_json::json!({
         "records": [{
@@ -112,15 +70,16 @@ fn fake_http(published_line: String) -> impl knot_runtime::HttpTransport {
     let signer = K256Signer::generate(&SeededEntropy::new(1));
     let owner = Did::new_owned(OWNER_DID).unwrap();
     let repo = Did::new_owned(REPO_DID).unwrap();
+    let pds_url = format!("https://{PDS_HOST}");
     FakeHttp::new(move |request| {
         let host = request.url.host_str().unwrap_or_default().to_string();
         let path = request.url.path().to_string();
         let body = if host == PDS_HOST {
             list_records_body(&published_line)
         } else if path.ends_with(owner.as_str()) {
-            did_document(&signer, &owner)
+            did_document(&signer, &owner, &pds_url)
         } else if path.ends_with(repo.as_str()) {
-            did_document(&signer, &repo)
+            did_document(&signer, &repo, &pds_url)
         } else {
             return Ok(HttpResponse {
                 status: http::StatusCode::NOT_FOUND,
@@ -164,16 +123,16 @@ async fn spawn(published_line: String) -> Server {
     CobStore::new(&meta)
         .create(
             &CobHome::from(&knot_id()),
-            &RegistryChange::Register(Registration {
-                owner: owner_did(),
-                rkey: RepoRkey::new(REPO_NAME).unwrap(),
-                name: RepoName::new(REPO_NAME).unwrap(),
-                repo: repo_did.clone(),
-                created_at: UnixSeconds::new(1),
-                policy: knot_types::ContributionPolicy::default(),
-                fostered: false,
-                retired_at: None,
-            }),
+            &RegistryChange::Register(Registration::new(
+                owner_did(),
+                RepoRkey::new(REPO_NAME).unwrap(),
+                RepoName::new(REPO_NAME).unwrap(),
+                repo_did.clone(),
+                UnixSeconds::new(1),
+                knot_types::ContributionPolicy::default(),
+                knot_types::Visibility::default(),
+                None,
+            )),
             &signer,
             UnixSeconds::new(1),
         )
@@ -202,7 +161,7 @@ async fn spawn(published_line: String) -> Server {
         .unwrap()
     };
     let state = Arc::new(knot_ssh::SshState::new(knot_ssh::SshConfig {
-        layout: layout.clone(),
+        repos: knot_acl::Repos::new(layout.clone()),
         index,
         atproto,
         knot_actor: actor_for_seed(1),

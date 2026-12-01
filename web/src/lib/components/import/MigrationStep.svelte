@@ -2,6 +2,7 @@
 	export interface MigrationItem {
 		id: string | number;
 		name: string;
+		private?: boolean;
 		migration: {
 			status: "idle" | "submitting" | "error" | "success";
 			error?: string;
@@ -100,7 +101,10 @@
 	{:else}
 		{#if bannerVisible && isRunning}
 			<div class="mb-sm">
-				<StartedBanner onDismiss={() => (bannerVisible = false)} />
+				<StartedBanner
+					private={items.some((item) => item.private && itemRunning(item))}
+					onDismiss={() => (bannerVisible = false)}
+				/>
 			</div>
 		{/if}
 		<div class="flex flex-col gap-xs" data-testid="migrationRows">
@@ -110,6 +114,7 @@
 				{@const errorId = `migration-error-${item.id}`}
 				<MigrationRow
 					label={item.name}
+					private={item.private}
 					state={failed
 						? "failed"
 						: m.status === "success" && m.jobStatus === "completed"

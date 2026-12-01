@@ -5,7 +5,6 @@
 	import { resolve } from "$app/paths";
 	import type { Did } from "@atcute/lexicons/syntax";
 	import { AuthorizationError } from "@atcute/oauth-browser-client";
-	import { oauthLoginScope } from "#lib/oauth-client-metadata.ts";
 	import { authFor, resumeSignIn, AUTH_KEY } from "#lib/auth.svelte.ts";
 	import { createNotifications, NOTIFICATIONS_KEY } from "#lib/notifications.svelte.ts";
 	import { registerRefreshWorker } from "#lib/auth/registerRefreshWorker.ts";
@@ -16,6 +15,9 @@
 	import MigrationLanding from "#lib/components/migration/MigrationLanding.svelte";
 	import { lightbox, zoomMarkupImages } from "#lib/lightbox.svelte.ts";
 	import { restoreAvatarVersions } from "#lib/avatar.ts";
+	import { attestToPocketAt } from "#lib/api/attestation.ts";
+	import { keepLeasesFor, stopLeases } from "#lib/api/leases.ts";
+	import { createAuthenticatedBobbinClient } from "#lib/api/client.ts";
 	import { setBlobUrl } from "#lib/markup/paths.ts";
 	import { setSsrBudget } from "#lib/ssr/render.ts";
 	import { onMount, setContext, untrack } from "svelte";
@@ -24,14 +26,10 @@
 	let { children, data } = $props();
 
 	untrack(() => setBlobUrl(data.publicConfig.blobUrl));
+	untrack(() => attestToPocketAt(data.publicConfig.bobbinUrl));
 	setSsrBudget();
 
-	const auth = untrack(() =>
-		authFor(data.publicConfig.bobbinUrl, data.auth, {
-			...data.publicConfig,
-			oauthLoginScope: () => oauthLoginScope(data.publicConfig)
-		})
-	);
+	const auth = untrack(() => authFor(data));
 	setContext(AUTH_KEY, auth);
 
 	const notifications = untrack(() =>
@@ -52,14 +50,26 @@
 	onMount(zoomMarkupImages);
 	onMount(restoreAvatarVersions);
 
+	$effect(() => {
+		const agent = auth.agent;
+		if (!agent) return stopLeases();
+		const { primaryKnotHostname } = untrack(() => data.publicConfig);
+		return keepLeasesFor(
+			createAuthenticatedBobbinClient(auth, agent),
+			agent,
+			primaryKnotHostname
+		);
+	});
+
 	onMount(() => {
 		if (page.url.pathname === "/oauth/callback") return;
 		if (!resumed) {
 			// a prerender or background tab can be dropped mid-refresh after spending the token
-			void whenShown().then(() => auth.refresh());
+			void whenShown().then(() => auth.refresh(() => void refreshAll()));
 			return;
 		}
-		void resumed.done.catch(async (cause) => {
+		// the page rendered before the viewer cookies existed
+		void resumed.done.then(refreshAll, async (cause) => {
 			// a previous account may still be live, recover it first
 			await auth.refresh();
 			await loginErrorRedirect(

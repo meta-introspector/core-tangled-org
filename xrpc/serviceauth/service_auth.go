@@ -19,15 +19,13 @@ import (
 	"github.com/bluesky-social/indigo/atproto/identity"
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/log"
+	"tangled.org/core/repoident"
 	xrpcerr "tangled.org/core/xrpc/errors"
 )
 
 type contextKey string
 
-const (
-	ActorDid      contextKey = "ActorDid"
-	controllerDid contextKey = "ControllerDid"
-)
+const ActorDid contextKey = "ActorDid"
 
 func DidWeb(hostname string) syntax.DID {
 	return syntax.DID("did:web:" + strings.ReplaceAll(hostname, ":", "%3A"))
@@ -55,28 +53,33 @@ const claimLeeway = 5 * time.Second
 
 // a bad signature makes the validator drop the issuer's cached keys and refetch, which needs a cap
 const (
-	purgeWindow  = time.Minute
-	purgeTracked = 4096
+	purgeWindow    = time.Minute
+	purgeTracked   = 4096
+	refreshTimeout = 30 * time.Second
 )
 
 // runs before the validator, otherwise junk tokens cost a did lookup
-func checkClaims(token, audience string, now time.Time) error {
+func matchingAudience(token string, audiences []string, now time.Time) (string, error) {
 	claims := jwt.MapClaims{}
 	if _, _, err := jwt.NewParser().ParseUnverified(token, claims); err != nil {
-		return err
+		return "", err
 	}
 	exp, err := claims.GetExpirationTime()
 	if err != nil || exp == nil {
-		return errors.New("token has no usable exp")
+		return "", errors.New("token has no usable exp")
 	}
 	if now.After(exp.Add(claimLeeway)) {
-		return errors.New("token expired")
+		return "", errors.New("token expired")
 	}
 	aud, err := claims.GetAudience()
-	if err != nil || !slices.Contains(aud, audience) {
-		return errors.New("token is meant for another audience")
+	if err == nil {
+		for _, audience := range audiences {
+			if slices.Contains(aud, audience) {
+				return audience, nil
+			}
+		}
 	}
-	return nil
+	return "", errors.New("token is meant for another audience")
 }
 
 type purgeLimited struct {
@@ -86,29 +89,74 @@ type purgeLimited struct {
 }
 
 func (d *purgeLimited) Purge(ctx context.Context, id syntax.AtIdentifier) error {
-	d.mu.Lock()
-	seen := d.recent.Contains(id.String())
-	if !seen {
-		d.recent.Add(id.String(), struct{}{})
-	}
-	d.mu.Unlock()
-	if seen {
+	if !d.due(id) {
 		return nil
 	}
 	return d.Directory.Purge(ctx, id)
 }
 
-type ServiceAuth struct {
-	logger      *slog.Logger
-	dir         identity.Directory
-	audienceDid string
+func (d *purgeLimited) due(id syntax.AtIdentifier) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.recent.Contains(id.String()) {
+		return false
+	}
+	d.recent.Add(id.String(), struct{}{})
+	return true
 }
 
-func NewServiceAuth(logger *slog.Logger, dir identity.Directory, audienceDid string) *ServiceAuth {
+func (d *purgeLimited) refreshLater(did syntax.DID) {
+	if !d.due(did.AtIdentifier()) {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), refreshTimeout)
+		defer cancel()
+		d.Directory.Purge(ctx, did.AtIdentifier())
+		d.Directory.LookupDID(ctx, did)
+	}()
+}
+
+// a done context only gets the cache's answer, never the network.
+// Validate's retry after a bad signature gets the keys it saw first, not the refreshed ones
+type heldOnly struct {
+	*purgeLimited
+	seen *identity.Identity
+}
+
+func (d *heldOnly) LookupDID(ctx context.Context, did syntax.DID) (*identity.Identity, error) {
+	if d.seen != nil && d.seen.DID == did {
+		return d.seen, nil
+	}
+	done, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	cancel()
+	ident, err := d.purgeLimited.LookupDID(done, did)
+	if err != nil {
+		d.refreshLater(did)
+		return nil, err
+	}
+	d.seen = ident
+	return ident, nil
+}
+
+func (d *heldOnly) Purge(_ context.Context, id syntax.AtIdentifier) error {
+	if did, err := id.AsDID(); err == nil {
+		d.refreshLater(did)
+	}
+	return nil
+}
+
+type ServiceAuth struct {
+	logger    *slog.Logger
+	dir       *purgeLimited
+	audiences []string
+}
+
+func NewServiceAuth(logger *slog.Logger, dir identity.Directory, audienceDid string, additionalAudiences ...string) *ServiceAuth {
 	return &ServiceAuth{
-		logger:      log.SubLogger(logger, "serviceauth"),
-		dir:         &purgeLimited{Directory: dir, recent: expirable.NewLRU[string, struct{}](purgeTracked, nil, purgeWindow)},
-		audienceDid: audienceDid,
+		logger:    log.SubLogger(logger, "serviceauth"),
+		dir:       &purgeLimited{Directory: dir, recent: expirable.NewLRU[string, struct{}](purgeTracked, nil, purgeWindow)},
+		audiences: append([]string{audienceDid}, additionalAudiences...),
 	}
 }
 
@@ -116,14 +164,111 @@ func NewServiceAuth(logger *slog.Logger, dir identity.Directory, audienceDid str
 type reportingDir struct {
 	identity.Directory
 	failed *error
+	seen   **identity.Identity
 }
 
 func (d reportingDir) LookupDID(ctx context.Context, did syntax.DID) (*identity.Identity, error) {
 	ident, err := d.Directory.LookupDID(ctx, did)
 	if err != nil {
 		*d.failed = err
+	} else {
+		*d.seen = ident
 	}
 	return ident, err
+}
+
+var ErrIssuerUnreachable = errors.New("couldn't resolve the token's issuer")
+
+func (sa *ServiceAuth) Verify(ctx context.Context, token string, lxm syntax.NSID) (syntax.DID, error) {
+	verified, err := sa.VerifyToken(ctx, token, lxm)
+	return verified.issuer, err
+}
+
+func (sa *ServiceAuth) VerifyToken(ctx context.Context, token string, lxm syntax.NSID) (Verified, error) {
+	audience, err := matchingAudience(token, sa.audiences, time.Now())
+	if err != nil {
+		sa.logger.Debug("token rejected before resolving its issuer", "err", err)
+		return Verified{}, err
+	}
+
+	var lookupErr error
+	var ident *identity.Identity
+	s := auth.ServiceAuthValidator{
+		Audience: audience,
+		Dir:      reportingDir{sa.dir, &lookupErr, &ident},
+	}
+	did, err := s.Validate(ctx, token, &lxm)
+	if err != nil && lookupErr != nil {
+		sa.logger.Warn("couldn't resolve the issuer", "err", lookupErr)
+		return Verified{}, fmt.Errorf("%w: %w", ErrIssuerUnreachable, err)
+	}
+	if err != nil {
+		sa.logger.Error("signature verification failed", "err", err)
+		return Verified{}, err
+	}
+	sa.logger.Debug("valid signature", "did", did)
+	return verifiedToken(token, did, lxm, audience, ident)
+}
+
+// checks cached keys only because network lookups leak whether the issuer exists. dir must cache
+// in memory, and misses or bad signatures refresh in the background
+func (sa *ServiceAuth) VerifyHeld(ctx context.Context, token string, lxm syntax.NSID) (syntax.DID, error) {
+	verified, err := sa.VerifyHeldToken(ctx, token, lxm)
+	return verified.issuer, err
+}
+
+type Verified struct {
+	issuer, controller, audience syntax.DID
+	method                       syntax.NSID
+	until                        time.Time
+	repoIssuer, delegated        bool
+}
+
+func (t Verified) RepoIssuer() bool { return t.repoIssuer }
+func (t Verified) Delegated() bool  { return t.delegated }
+
+func (t Verified) Issuer() syntax.DID     { return t.issuer }
+func (t Verified) Controller() syntax.DID { return t.controller }
+func (t Verified) Audience() syntax.DID   { return t.audience }
+func (t Verified) Method() syntax.NSID    { return t.method }
+func (t Verified) ExpiresAt() time.Time   { return t.until }
+
+type verifiedKey struct{}
+
+func VerifiedFromContext(ctx context.Context) Verified {
+	verified, _ := ctx.Value(verifiedKey{}).(Verified)
+	return verified
+}
+
+func verifiedToken(token string, issuer syntax.DID, lxm syntax.NSID, audience string, ident *identity.Identity) (Verified, error) {
+	claims := jwt.MapClaims{}
+	if _, _, err := jwt.NewParser().ParseUnverified(token, claims); err != nil {
+		return Verified{}, err
+	}
+	exp, err := claims.GetExpirationTime()
+	if err != nil || exp == nil {
+		return Verified{}, errors.New("token has no usable exp")
+	}
+	act, _ := claims["act"].(map[string]any)
+	sub, _ := act["sub"].(string)
+	controller, _ := syntax.ParseDID(sub)
+	_, delegated := claims["act"]
+	repoIssuer := issuer.Method() == "plc" && ident != nil && ident.Services[repoident.KnotServiceID].Type == repoident.KnotServiceType
+	return Verified{issuer: issuer, controller: controller, audience: syntax.DID(audience), method: lxm, until: exp.Time, repoIssuer: repoIssuer, delegated: delegated}, nil
+}
+
+func (sa *ServiceAuth) VerifyHeldToken(ctx context.Context, token string, lxm syntax.NSID) (Verified, error) {
+	audience, err := matchingAudience(token, sa.audiences, time.Now())
+	if err != nil {
+		return Verified{}, err
+	}
+	dir := &heldOnly{purgeLimited: sa.dir}
+	validator := auth.ServiceAuthValidator{Audience: audience, Dir: dir}
+	issuer, err := validator.Validate(ctx, token, &lxm)
+	if err != nil {
+		return Verified{}, err
+	}
+	return verifiedToken(token, issuer, lxm, audience, dir.seen)
 }
 
 func (sa *ServiceAuth) VerifyServiceAuth(next http.Handler) http.Handler {
@@ -138,65 +283,35 @@ func (sa *ServiceAuth) VerifyServiceAuth(next http.Handler) http.Handler {
 			return
 		}
 
-		if err := checkClaims(token, sa.audienceDid, time.Now()); err != nil {
-			sa.logger.Debug("token rejected before resolving its issuer", "err", err)
-			writeError(w, xrpcerr.AuthError(err), http.StatusForbidden)
-			return
-		}
-
-		var lookupErr error
-		s := auth.ServiceAuthValidator{
-			Audience: sa.audienceDid,
-			Dir:      reportingDir{sa.dir, &lookupErr},
-		}
-
-		did, err := s.Validate(r.Context(), token, &lxm)
-		if err != nil && lookupErr != nil {
+		verified, err := sa.VerifyToken(r.Context(), token, lxm)
+		switch {
+		case errors.Is(err, ErrIssuerUnreachable):
 			// a 4xx makes the knot drop the event, a failed lookup gets a 503 instead
-			sa.logger.Warn("couldn't resolve the issuer", "err", lookupErr)
 			writeError(w, xrpcerr.GenericError(err), http.StatusServiceUnavailable)
 			return
-		}
-		if err != nil {
-			sa.logger.Error("signature verification failed", "err", err)
+		case err != nil:
 			writeError(w, xrpcerr.AuthError(err), http.StatusForbidden)
 			return
 		}
 
-		sa.logger.Debug("valid signature", "did", did)
-
-		ctx := context.WithValue(r.Context(), ActorDid, did)
-		if controller, ok := controllerOf(token); ok {
-			ctx = context.WithValue(ctx, controllerDid, controller)
-		}
+		ctx := context.WithValue(r.Context(), ActorDid, verified.issuer)
+		ctx = context.WithValue(ctx, verifiedKey{}, verified)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 
-func controllerOf(token string) (syntax.DID, bool) {
-	parsed, _, err := jwt.NewParser(jwt.WithoutClaimsValidation()).ParseUnverified(token, jwt.MapClaims{})
+// unverified, only good for turning tokens away
+func ClaimedIssuer(token string) (syntax.DID, bool) {
+	claims := jwt.MapClaims{}
+	if _, _, err := jwt.NewParser().ParseUnverified(token, claims); err != nil {
+		return "", false
+	}
+	iss, err := claims.GetIssuer()
 	if err != nil {
 		return "", false
 	}
-	act, ok := parsed.Claims.(jwt.MapClaims)["act"].(map[string]any)
-	if !ok {
-		return "", false
-	}
-	sub, _ := act["sub"].(string)
-	did, err := syntax.ParseDID(sub)
+	did, err := syntax.ParseDID(iss)
 	return did, err == nil
-}
-
-// act is only the issuer's word for who's acting, believed when the repo itself signed the token
-func Attribution(r *http.Request, repo syntax.DID) (syntax.DID, bool) {
-	issuer, ok := r.Context().Value(ActorDid).(syntax.DID)
-	if !ok {
-		return "", false
-	}
-	if controller, ok := r.Context().Value(controllerDid).(syntax.DID); ok && issuer == repo {
-		return controller, true
-	}
-	return issuer, true
 }
 
 // this is slightly different from http_util::write_error to follow the spec:

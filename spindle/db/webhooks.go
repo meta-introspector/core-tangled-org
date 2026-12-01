@@ -52,7 +52,7 @@ func scanWebhook(row interface{ Scan(...any) error }) (*models.Webhook, error) {
 // GetWebhooksForRepo returns all webhooks configured for a repository, newest first.
 func (d *DB) GetWebhooksForRepo(repoDid syntax.DID) ([]models.Webhook, error) {
 	rows, err := d.Query(
-		`select `+webhookColumns+` from webhooks where repo_did = ? order by created_at desc`,
+		`select `+webhookColumns+` from webhooks where repo_did = ? and deleted = 0 order by created_at desc`,
 		repoDid.String(),
 	)
 	if err != nil {
@@ -74,7 +74,7 @@ func (d *DB) GetWebhooksForRepo(repoDid syntax.DID) ([]models.Webhook, error) {
 // GetActiveWebhooksForRepo returns only active webhooks for a repository.
 func (d *DB) GetActiveWebhooksForRepo(repoDid syntax.DID) ([]models.Webhook, error) {
 	rows, err := d.Query(
-		`select `+webhookColumns+` from webhooks where repo_did = ? and active = 1 order by created_at desc`,
+		`select `+webhookColumns+` from webhooks where repo_did = ? and deleted = 0 and active = 1 order by created_at desc`,
 		repoDid.String(),
 	)
 	if err != nil {
@@ -96,7 +96,7 @@ func (d *DB) GetActiveWebhooksForRepo(repoDid syntax.DID) ([]models.Webhook, err
 // GetWebhook returns a single webhook by ID.
 func (d *DB) GetWebhook(id int64) (*models.Webhook, error) {
 	return scanWebhook(d.QueryRow(
-		`select `+webhookColumns+` from webhooks where id = ?`, id,
+		`select `+webhookColumns+` from webhooks where id = ? and deleted = 0`, id,
 	))
 }
 
@@ -127,13 +127,13 @@ func (d *DB) AddWebhook(ctx context.Context, webhook *models.Webhook, repoLimit,
 	}
 
 	repoAtLimit, err := atLimit(
-		`select count(*) from webhooks where repo_did = ?`, repoLimit, webhook.RepoDid.String(),
+		`select count(*) from webhooks where repo_did = ? and deleted = 0`, repoLimit, webhook.RepoDid.String(),
 	)
 	if err != nil || repoAtLimit {
 		return false, err
 	}
 	ownerAtLimit, err := atLimit(
-		`select count(*) from webhooks w join repos r on r.repo_did = w.repo_did where r.owner = ?`,
+		`select count(*) from webhooks w join repos r on r.repo_did = w.repo_did where r.owner = ? and w.deleted = 0`,
 		ownerLimit, owner,
 	)
 	if err != nil || ownerAtLimit {
@@ -170,9 +170,11 @@ func (d *DB) UpdateWebhook(webhook *models.Webhook) error {
 
 	_, err := d.Exec(
 		`update webhooks
-		 set url = ?, secret = ?, active = ?, events = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
-		 where id = ?`,
-		webhook.Url, webhook.Secret, active, eventsStr, webhook.Id,
+		 set url = :url, secret = :secret, active = :active, events = :events,
+		     updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+		 where id = :id and deleted = 0`,
+		sql.Named("url", webhook.Url), sql.Named("secret", webhook.Secret), sql.Named("active", active),
+		sql.Named("events", eventsStr), sql.Named("id", webhook.Id),
 	)
 	if err != nil {
 		return fmt.Errorf("failed to update webhook: %w", err)
@@ -180,16 +182,38 @@ func (d *DB) UpdateWebhook(webhook *models.Webhook) error {
 	return nil
 }
 
-// DeleteWebhook deletes a webhook and (via cascade) its deliveries.
 func (d *DB) DeleteWebhook(id int64) error {
-	if _, err := d.Exec(`delete from webhooks where id = ?`, id); err != nil {
+	tx, err := d.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	// keep the id and repo for still-queued drops, not the old configuration or history
+	result, err := tx.Exec(`update webhooks set deleted = 1, active = 0, url = '', secret = null, events = '' where id = ? and deleted = 0`, id)
+	if err != nil {
 		return fmt.Errorf("failed to delete webhook: %w", err)
 	}
-	return nil
+	changed, err := result.RowsAffected()
+	if err != nil || changed == 0 {
+		return err
+	}
+	if _, err := tx.Exec(`delete from webhook_deliveries where webhook_id = ?`, id); err != nil {
+		return fmt.Errorf("failed to delete webhook deliveries: %w", err)
+	}
+	return tx.Commit()
 }
 
 // AddWebhookDelivery records a webhook delivery attempt, setting delivery.Id.
 func (d *DB) AddWebhookDelivery(delivery *models.WebhookDelivery) error {
+	return d.addWebhookDelivery(delivery, false)
+}
+
+func (d *DB) AddDroppedWebhookDelivery(delivery *models.WebhookDelivery) error {
+	return d.addWebhookDelivery(delivery, true)
+}
+
+func (d *DB) addWebhookDelivery(delivery *models.WebhookDelivery, dropped bool) error {
 	success := 0
 	if delivery.Success {
 		success = 1
@@ -197,19 +221,27 @@ func (d *DB) AddWebhookDelivery(delivery *models.WebhookDelivery) error {
 
 	result, err := d.Exec(
 		`insert into webhook_deliveries (
-			webhook_id, event, delivery_id, url, request_body, response_code, response_body, success
-		 ) values (?, ?, ?, ?, ?, ?, ?, ?)`,
-		delivery.WebhookId,
-		delivery.Event,
-		delivery.DeliveryId,
-		delivery.Url,
-		delivery.RequestBody,
-		delivery.ResponseCode,
-		delivery.ResponseBody,
-		success,
+			webhook_id, event, delivery_id, url, request_body, response_code, response_body, success, private_capture
+		 ) select id, :event, :delivery_id, :url, case when deleted = 0 then :request_body end,
+		          :response_code, :response_body, :success, :private_capture
+		   from webhooks where id = :webhook_id and (deleted = 0 or :dropped)`,
+		sql.Named("webhook_id", delivery.WebhookId),
+		sql.Named("event", delivery.Event),
+		sql.Named("delivery_id", delivery.DeliveryId),
+		sql.Named("url", delivery.Url),
+		sql.Named("request_body", delivery.RequestBody),
+		sql.Named("response_code", delivery.ResponseCode),
+		sql.Named("response_body", delivery.ResponseBody),
+		sql.Named("success", success),
+		sql.Named("private_capture", delivery.PrivateCapture),
+		sql.Named("dropped", dropped),
 	)
 	if err != nil {
 		return fmt.Errorf("failed to insert webhook delivery: %w", err)
+	}
+	n, err := result.RowsAffected()
+	if err != nil || n == 0 {
+		return err
 	}
 	id, err := result.LastInsertId()
 	if err != nil {
@@ -219,14 +251,14 @@ func (d *DB) AddWebhookDelivery(delivery *models.WebhookDelivery) error {
 	return nil
 }
 
-const deliveryColumns = `id, webhook_id, event, delivery_id, url, request_body, response_code, response_body, success, created_at`
+const deliveryColumns = `id, webhook_id, event, delivery_id, url, request_body, response_code, response_body, success, created_at, private_capture`
 
 func scanDelivery(row interface{ Scan(...any) error }) (*models.WebhookDelivery, error) {
 	var dv models.WebhookDelivery
 	var createdAt string
 	var success int
 	var responseCode sql.NullInt64
-	var responseBody sql.NullString
+	var requestBody, responseBody sql.NullString
 
 	if err := row.Scan(
 		&dv.Id,
@@ -234,16 +266,20 @@ func scanDelivery(row interface{ Scan(...any) error }) (*models.WebhookDelivery,
 		&dv.Event,
 		&dv.DeliveryId,
 		&dv.Url,
-		&dv.RequestBody,
+		&requestBody,
 		&responseCode,
 		&responseBody,
 		&success,
 		&createdAt,
+		&dv.PrivateCapture,
 	); err != nil {
 		return nil, err
 	}
 
 	dv.Success = success == 1
+	if requestBody.Valid {
+		dv.RequestBody = requestBody.String
+	}
 	if responseCode.Valid {
 		dv.ResponseCode = int(responseCode.Int64)
 	}
@@ -257,6 +293,10 @@ func scanDelivery(row interface{ Scan(...any) error }) (*models.WebhookDelivery,
 }
 
 func (d *DB) GetWebhookDeliveriesForWebhooks(repoDid syntax.DID, webhookIds []int64, perWebhook int) ([]models.WebhookDelivery, error) {
+	return d.GetScopedWebhookDeliveries(repoDid, webhookIds, perWebhook, true, true)
+}
+
+func (d *DB) GetScopedWebhookDeliveries(repoDid syntax.DID, webhookIds []int64, perWebhook int, private, legacyPublic bool) ([]models.WebhookDelivery, error) {
 	if len(webhookIds) == 0 {
 		return nil, nil
 	}
@@ -269,16 +309,17 @@ func (d *DB) GetWebhookDeliveriesForWebhooks(repoDid syntax.DID, webhookIds []in
 	for _, id := range webhookIds {
 		args = append(args, id)
 	}
-	args = append(args, perWebhook)
+	args = append(args, private, legacyPublic, perWebhook)
 
 	rows, err := d.Query(
 		`select `+deliveryColumns+` from (
 		   select d.id, d.webhook_id, d.event, d.delivery_id, d.url, d.request_body,
-		          d.response_code, d.response_body, d.success, d.created_at,
+		          d.response_code, d.response_body, d.success, d.created_at, d.private_capture,
 		          row_number() over (partition by d.webhook_id order by d.id desc) as rn
 		   from webhook_deliveries d
 		   join webhooks w on w.id = d.webhook_id
 		   where w.repo_did = ? and w.id in (`+placeholders+`)
+		     and (? or d.private_capture = 0 or (d.private_capture is null and ?))
 		 ) where rn <= ?
 		 order by webhook_id, id desc`,
 		args...,

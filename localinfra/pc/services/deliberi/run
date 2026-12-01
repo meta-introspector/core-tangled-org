@@ -5,8 +5,22 @@ mkdir -p "$data"
 
 [ -f "$TNGL_ROOT/localinfra/pds.env" ] && . "$TNGL_ROOT/localinfra/pds.env"
 
+if [ -z "${DELIBERI_INGESTED_TOKEN:-}" ]; then
+	if [ ! -s "$data/ingested.token" ]; then
+		(
+			umask 077
+			tokenfile=$(mktemp "$data/ingested.XXXXXX")
+			trap 'rm -f "$tokenfile"' EXIT
+			openssl rand -hex 32 >"$tokenfile"
+			mv "$tokenfile" "$data/ingested.token"
+		)
+	fi
+	DELIBERI_INGESTED_TOKEN=$(cat "$data/ingested.token")
+fi
+export DELIBERI_INGESTED_TOKEN
 export DELIBERI_DEV=true
 export DELIBERI_HOSTNAME=deliberi.tngl.boltless.dev
+export DELIBERI_NOTIFY_ENDPOINT=https://$DELIBERI_HOSTNAME
 export DELIBERI_LISTEN_ADDR=127.0.0.1:$TNGL_DELIBERI_PORT
 export DELIBERI_DB_PATH=$data/deliberi.db
 export DELIBERI_PLC_URL=$TNGL_PLC_URL
@@ -18,6 +32,11 @@ export DELIBERI_PDS_ADMIN_SECRET=${PDS_ADMIN_PASSWORD:-d6a902588cd93bee1af83f924
 export DELIBERI_TURNSTILE_SECRET_KEY=localinfra-turnstile-secret
 export DELIBERI_TURNSTILE_VERIFY_URL=https://turnstile.tngl.boltless.dev/siteverify
 export DELIBERI_TRUSTED_SERVICE_DIDS=did:web:mirror.tngl.boltless.dev,did:web:delegates.tngl.boltless.dev
+export DELIBERI_SERVICE_PRIVATE_KEY=${DELIBERI_SERVICE_PRIVATE_KEY:-z42tyjyKWD3oiGTK252Cev59cJc3S6AwX3DD197bdoG4oWfw}
+export DELIBERI_MIRROR_URL=https://mirror.tngl.boltless.dev
+export DELIBERI_MIRROR_DID=did:web:mirror.tngl.boltless.dev
+export DELIBERI_POCKET_URL=https://pocket.tngl.boltless.dev
+export DELIBERI_POCKET_SERVICE_DID=did:web:web.tngl.boltless.dev
 export SSL_CERT_FILE=$TNGL_CERTS/root.crt
 
 if [ -f "$TNGL_STATE/shared/verified-emails.jsonl" ]; then

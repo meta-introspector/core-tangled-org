@@ -121,21 +121,9 @@ pub async fn run(config: IngestConfig, rt: IngestRuntime) -> Result<(), IngestEr
     // fail fast on a bad url
     stream_url(&config.hydrant_url, 0)?;
     loop {
-        let last = rt.db.cursor().await?;
-        let resume = last.map_or(0, |c| c + 1);
-        let url = stream_url(&config.hydrant_url, resume)?;
-        info!(%url, last, "connecting to hydrant /stream");
-
-        let connect = tokio::select! {
-            () = rt.cancel.cancelled() => break,
-            r = tokio::time::timeout(RECONNECT_TIMEOUT, rt.ws.connect(url)) => r,
-        };
-        match connect {
-            Ok(Ok(conn)) => consume(conn, &rt, config.checkpoint_interval).await?,
-            Ok(Err(e)) => warn!(error = %e, "hydrant connect failed"),
-            Err(_) => warn!(timeout = ?RECONNECT_TIMEOUT, "hydrant connect timed out"),
+        if let Err(error) = session(&config, &rt).await {
+            warn!(%error, "hydrant session failed, reconnecting");
         }
-
         if rt.cancel.is_cancelled() {
             break;
         }
@@ -145,8 +133,24 @@ pub async fn run(config: IngestConfig, rt: IngestRuntime) -> Result<(), IngestEr
     Ok(())
 }
 
-/// Drains one websocket session. Returns `Ok` when the session ends for any transport reason;
-/// only database errors are fatal.
+async fn session(config: &IngestConfig, rt: &IngestRuntime) -> Result<(), IngestError> {
+    let last = rt.db.cursor().await?;
+    let resume = last.map_or(0, |c| c + 1);
+    let url = stream_url(&config.hydrant_url, resume)?;
+    info!(%url, last, "connecting to hydrant /stream");
+
+    let connect = tokio::select! {
+        () = rt.cancel.cancelled() => return Ok(()),
+        r = tokio::time::timeout(RECONNECT_TIMEOUT, rt.ws.connect(url)) => r,
+    };
+    match connect {
+        Ok(Ok(conn)) => consume(conn, rt, config.checkpoint_interval).await?,
+        Ok(Err(e)) => warn!(error = %e, "hydrant connect failed"),
+        Err(_) => warn!(timeout = ?RECONNECT_TIMEOUT, "hydrant connect timed out"),
+    }
+    Ok(())
+}
+
 async fn consume(
     conn: WsConn,
     rt: &IngestRuntime,
@@ -324,5 +328,143 @@ async fn handle_refs(
             debug!(%did, cursor, action = other, "ignoring unknown record action");
             Ok(())
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use bobbin_runtime::{MemWsResponder, MemWsServerFuture, MemWsTransport, SystemClock};
+    use jacquard_common::deps::bytes::Bytes;
+    use knotmirror_db::test_support::test_db;
+    use tokio::sync::mpsc;
+    use tokio::task::JoinHandle;
+
+    use super::*;
+
+    const DID: &str = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
+
+    struct Hydrant {
+        frames: Vec<String>,
+        connects: AtomicUsize,
+    }
+
+    impl MemWsResponder for Hydrant {
+        fn spawn_server(
+            &self,
+            _url: Url,
+            recv: mpsc::UnboundedReceiver<WsMessage>,
+            send: mpsc::Sender<WsMessage>,
+        ) -> MemWsServerFuture {
+            self.connects.fetch_add(1, Ordering::SeqCst);
+            let frames = self.frames.clone();
+            Box::pin(async move {
+                for frame in frames {
+                    let _ = send.send(WsMessage::Text(frame)).await;
+                }
+                let _open = (recv, send);
+                std::future::pending::<()>().await;
+            })
+        }
+    }
+
+    fn start(
+        db: &Db,
+        hydrant: &Arc<Hydrant>,
+    ) -> (JoinHandle<Result<(), IngestError>>, CancellationToken) {
+        let cancel = CancellationToken::new();
+        let runtime = IngestRuntime {
+            db: db.clone(),
+            clock: Arc::new(SystemClock::new()),
+            ws: MemWsTransport::shared(hydrant.clone()),
+            cancel: cancel.clone(),
+            sync_notify: Arc::default(),
+        };
+        let config = IngestConfig::new(Url::parse("http://127.0.0.1:1").unwrap());
+        (tokio::spawn(run(config, runtime)), cancel)
+    }
+
+    async fn rename(db: &Db, from: &str, to: &str) {
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "alter table {from} rename to {to}"
+        )))
+        .execute(db.pool())
+        .await
+        .unwrap();
+    }
+
+    async fn eventually(done: impl AsyncFn() -> bool) {
+        let wait = async {
+            while !done().await {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(10), wait)
+            .await
+            .expect("the ingest never recovered");
+    }
+
+    #[tokio::test]
+    async fn a_database_error_on_an_event_reconnects_and_replays_it() {
+        let Some(db) = test_db().await else {
+            return;
+        };
+        let did = Did::new_owned(DID).unwrap();
+        let refs = GitRefs {
+            default_branch: "main".into(),
+            refs: Bytes::new(),
+        };
+        db.upsert_refs(RefsUpsert {
+            did: &did,
+            refs_cid: "cid",
+            refs: &refs,
+        })
+        .await
+        .unwrap();
+        let hydrant = Arc::new(Hydrant {
+            frames: vec![format!(
+                r#"{{"id":7,"type":"account","account":{{"did":"{DID}","active":false}}}}"#
+            )],
+            connects: AtomicUsize::new(0),
+        });
+
+        rename(&db, "repos", "repos_away").await;
+        let (mut task, cancel) = start(&db, &hydrant);
+        let exited = tokio::time::timeout(Duration::from_millis(300), &mut task).await;
+        assert!(exited.is_err(), "ingest exited with {exited:?}");
+
+        rename(&db, "repos_away", "repos").await;
+        eventually(async || {
+            sqlx::query_scalar("select deleted_at is not null from repos")
+                .fetch_one(db.pool())
+                .await
+                .unwrap()
+        })
+        .await;
+        cancel.cancel();
+        task.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_database_error_reading_the_cursor_waits_for_the_next_connect() {
+        let Some(db) = test_db().await else {
+            return;
+        };
+        let hydrant = Arc::new(Hydrant {
+            frames: Vec::new(),
+            connects: AtomicUsize::new(0),
+        });
+
+        rename(&db, "hydrant_cursor", "hydrant_cursor_away").await;
+        let (mut task, cancel) = start(&db, &hydrant);
+        let exited = tokio::time::timeout(Duration::from_millis(300), &mut task).await;
+        assert!(exited.is_err(), "ingest exited with {exited:?}");
+        assert_eq!(hydrant.connects.load(Ordering::SeqCst), 0);
+
+        rename(&db, "hydrant_cursor_away", "hydrant_cursor").await;
+        eventually(async || hydrant.connects.load(Ordering::SeqCst) > 0).await;
+        cancel.cancel();
+        task.await.unwrap().unwrap();
     }
 }

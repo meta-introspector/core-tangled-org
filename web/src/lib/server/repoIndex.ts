@@ -13,7 +13,7 @@ import {
 	tree as gitTree
 } from "#lib/api/gitclient.ts";
 import { toMirrorCommitSummary } from "#lib/api/knotmirror.ts";
-import { orNull, parallel, stream, toHttpError } from "#lib/api/load.ts";
+import { isSpaceUpdating, orNull, parallel, stream, toHttpError } from "#lib/api/load.ts";
 import {
 	branchSummaries,
 	importState,
@@ -95,6 +95,9 @@ export const loadRepoIndex = (
 			tags: attempt(gitTags(git, REF_LIMIT))
 		});
 
+		const updating = Object.values(results).find(({ error }) => isSpaceUpdating(error));
+		if (updating) toHttpError(updating.error);
+
 		if (requireRef && results.tree.value === null) {
 			const cause = results.tree.error;
 			if (!(cause instanceof ClientResponseError && cause.status === 404)) {
@@ -155,7 +158,7 @@ export const loadRepoIndex = (
 
 	const importStatusP = withImportStatus
 		? repoP.then(async (repo): Promise<ImportState | null> => {
-				if (!repo.importSource || !hasGit(repo)) return null;
+				if (repo.private || !repo.importSource || !hasGit(repo)) return null;
 				const state = await orNull(importState(repo, { fetch }));
 				return state ? { ...state, source: repo.importSource } : null;
 			})

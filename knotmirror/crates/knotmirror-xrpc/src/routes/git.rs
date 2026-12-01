@@ -1,5 +1,4 @@
 use std::collections::BTreeSet;
-use std::path::Path;
 use std::time::{Duration, Instant};
 
 use axum::extract::State;
@@ -8,14 +7,11 @@ use gix::ObjectId;
 use gix::bstr::ByteSlice as _;
 use gix::commitgraph::Graph;
 use gix::commitgraph::bloom::BloomKey;
-use gix::revision::plumbing::Spec as RevSpec;
 use jacquard_axum::{ExtractXrpc, XrpcResponse};
 use jacquard_common::ToSmolStr;
 use jacquard_common::deps::smol_str::SmolStr;
-use jacquard_common::service_auth::ServiceAuthClaims;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::string::Datetime;
-use jacquard_identity::resolver::IdentityResolver as _;
 use knot_git::limits::{
     ComparisonBudgetExceeded, Deadline, DeadlineObjects, allocation_limited, deadline_exceeded,
 };
@@ -28,14 +24,16 @@ use lexicons::sh_tangled::git::{
     temp2::{get_blame, get_diff, get_interdiff, merge_check},
 };
 use lexicons::{org_tangled, sh_tangled};
+use service_jwt::Token;
 use tangled_axum::atproto::{AtprotoService as _, ExtractAnyServiceAuth};
 use tokio::time::timeout;
 use tracing::{info, warn};
 
 use crate::canonical_path::CanonicalPath;
 use crate::did_ext::DidDocumentExt as _;
+use crate::gate::{CheckedCommit, CheckedRange, Reader, Revisions, Source};
 use crate::history::{merge_base_before, range_walk};
-use crate::routes::reads::{CommitRef, open_repos, record_repos};
+use crate::routes::reads::record_repos;
 use crate::{
     AppState,
     blocking::{BlockingKind, blocking},
@@ -53,7 +51,7 @@ const AGENT: &str = concat!("knotmirror/", env!("CARGO_PKG_VERSION"));
 
 const COMMITTER_NAME: &str = "Tangled";
 const COMMITTER_EMAIL: &str = "noreply@tangled.sh";
-const PUSH_NSID: &str = "org.tangled.git.receivePack";
+pub(crate) const PUSH_NSID: &str = "org.tangled.git.receivePack";
 
 const MAX_BLAME_OBJECT_BYTES: u64 = 1024 * 1024;
 const MAX_BLAME_RUNS: usize = 50_000;
@@ -309,29 +307,6 @@ impl From<crate::diff::Diff> for sh_tangled::git::FileDiff {
     }
 }
 
-/// Resolve a full hex oid to a commit that actually exists in `repo`.
-pub(crate) fn find_commit(repo: &gix::Repository, sha: &str) -> Result<gix::ObjectId, XrpcError> {
-    let oid = gix::ObjectId::from_hex(sha.as_bytes())
-        .map_err(|e| XrpcError::InvalidRequest(format!("bad commit sha {sha:?}: {e}")))?;
-    repo.find_commit(oid)
-        .map_err(|_| XrpcError::RevisionNotFound {
-            rev: sha.to_owned(),
-        })?;
-    Ok(oid)
-}
-
-pub(crate) fn find_diff_base(
-    repo: &gix::Repository,
-    sha: &str,
-) -> Result<Option<gix::ObjectId>, XrpcError> {
-    let oid = gix::ObjectId::from_hex(sha.as_bytes())
-        .map_err(|e| XrpcError::InvalidRequest(format!("bad commit sha {sha:?}: {e}")))?;
-    if oid == gix::ObjectId::empty_tree(repo.object_hash()) {
-        return Ok(None);
-    }
-    find_commit(repo, sha).map(Some)
-}
-
 // ── blame ──────────────────────────────────────────────────────────────
 
 fn map_blame_error(error: &(dyn std::error::Error + 'static)) -> XrpcError {
@@ -345,29 +320,15 @@ fn map_blame_error(error: &(dyn std::error::Error + 'static)) -> XrpcError {
 }
 
 fn get_blame_inner(
-    repo_path: &Path,
-    refspec: &str,
+    repo: &gix::Repository,
+    revision: CheckedCommit,
     path: &str,
     deadline: Instant,
 ) -> Result<get_blame::GetBlameOutput, XrpcError> {
-    if path.is_empty() {
-        return Err(XrpcError::InvalidRequest(
-            "missing path parameter".to_owned(),
-        ));
-    }
-    let revision = CommitRef::new(refspec)?;
-    let repo = gix::open_opts(
-        repo_path,
-        gix::open::Options::default().config_overrides([format!(
-            "gitoxide.objects.allocLimit={MAX_BLAME_OBJECT_BYTES}"
-        )]),
-    )
-    .map_err(|e| XrpcError::RepoNotFound {
-        detail: e.to_string(),
-    })?;
-
-    let commit = revision.resolve(&repo)?;
-    let commit_oid = commit.id;
+    let commit_oid = revision.id();
+    let commit = repo
+        .find_commit(commit_oid)
+        .map_err(|e| XrpcError::Internal(e.to_string()))?;
     let tree = commit
         .tree()
         .map_err(|e| XrpcError::Internal(e.to_string()))?;
@@ -394,7 +355,7 @@ fn get_blame_inner(
     }
 
     let file_path = path.as_bytes().as_bstr();
-    let cache = knot_git::commit_graph(&repo).map_err(|e| XrpcError::Internal(e.to_string()))?;
+    let cache = knot_git::commit_graph(repo).map_err(|e| XrpcError::Internal(e.to_string()))?;
     let mut resource_cache = repo
         .diff_resource_cache_for_tree_diff()
         .map_err(|e| XrpcError::Internal(e.to_string()))?;
@@ -406,7 +367,7 @@ fn get_blame_inner(
         ..Default::default()
     };
     let outcome = gix::blame::file(
-        DeadlineObjects::new(&repo, Deadline(deadline)),
+        DeadlineObjects::new(repo, Deadline(deadline)),
         commit_oid,
         cache,
         &mut resource_cache,
@@ -476,15 +437,23 @@ fn get_blame_inner(
 
 pub(crate) async fn get_blame(
     State(state): State<AppState>,
+    reader: Reader,
     ExtractXrpc(args): ExtractXrpc<get_blame::GetBlameRequest>,
 ) -> Result<XrpcResponse<get_blame::GetBlameRequest>, XrpcError> {
     tracing::Span::current().record("repo", args.repo.as_str());
-    let repo_path = state.layout.repo_path(&args.repo);
+    if args.path.is_empty() {
+        return Err(XrpcError::InvalidRequest(
+            "missing path parameter".to_owned(),
+        ));
+    }
+    let source = reader.source(&state, &[&args.repo]).await;
     let deadline = Instant::now() + BLAME_TIMEOUT;
     let task = blocking(&state.blocking, BlockingKind::LongGit, move || {
+        let repo = source.open_capped(&args.repo, MAX_BLAME_OBJECT_BYTES)?;
+        let revisions = source.revisions(&repo)?;
         get_blame_inner(
-            &repo_path,
-            args.r#ref.as_ref(),
+            &repo,
+            revisions.rev(args.r#ref.as_ref())?,
             args.path.as_ref(),
             deadline,
         )
@@ -497,12 +466,14 @@ pub(crate) async fn get_blame(
 
 fn get_diff_inner(
     repo: &gix::Repository,
-    base: Option<gix::ObjectId>,
-    head: gix::ObjectId,
+    base: Option<CheckedCommit>,
+    head: CheckedCommit,
     limits: DiffLimits,
 ) -> Result<Vec<sh_tangled::git::FileDiff>, XrpcError> {
+    let head = head.id();
     let old_commit = base
         .map(|base| {
+            let base = base.id();
             merge_base_before(repo, base, head, limits.deadline.0)
                 .map_err(|error| match error {
                     XrpcError::MergeBaseTimeout => XrpcError::DiffTimeout,
@@ -532,17 +503,21 @@ fn get_diff_inner(
 #[axum::debug_handler]
 pub(crate) async fn get_diff(
     State(state): State<AppState>,
+    reader: Reader,
     ExtractXrpc(args): ExtractXrpc<get_diff::GetDiffRequest>,
 ) -> Result<XrpcResponse<get_diff::GetDiffRequest>, XrpcError> {
     let span = tracing::Span::current();
     span.record("repo", args.head_repo.as_str());
     span.record("base_repo", args.base_repo.as_str());
-    let layout = state.layout.clone();
+    let source = reader
+        .source(&state, &[&args.head_repo, &args.base_repo])
+        .await;
     let limits = DiffLimits::starting_now();
     let task = blocking(&state.blocking, BlockingKind::LongGit, move || {
-        let scratch = layout.open_scratch(&[&args.head_repo, &args.base_repo])?;
-        let base = find_diff_base(&scratch, args.base_commit.as_ref())?;
-        let head = find_commit(&scratch, args.head_commit.as_ref())?;
+        let scratch = source.open_repos(&[&args.head_repo, &args.base_repo])?;
+        let revisions = source.revisions(&scratch)?;
+        let base = revisions.diff_base(args.base_commit.as_ref())?;
+        let head = revisions.sha(args.head_commit.as_ref())?;
         get_diff_inner(&scratch, base, head, limits)
     });
     timeout(DIFF_TIMEOUT, task)
@@ -558,16 +533,16 @@ pub(crate) async fn get_diff(
 
 fn get_interdiff_inner(
     repo: &gix::Repository,
-    (from_base_id, from_head_id): (ObjectId, ObjectId),
-    (to_base_id, to_head_id): (ObjectId, ObjectId),
+    (from_base, from_head): (CheckedCommit, CheckedCommit),
+    (to_base, to_head): (CheckedCommit, CheckedCommit),
     limits: DiffLimits,
 ) -> Result<Vec<sh_tangled::git::FileDiff>, XrpcError> {
     let to_head = repo
-        .find_commit(to_head_id)
+        .find_commit(to_head.id())
         .map_err(|e| XrpcError::Internal(e.to_string()))?;
     let to_head_tree = diff::commit_tree(&to_head).map_err(compare_error)?;
     let rebased_tree =
-        diff::prepare_interdiff(repo, (from_base_id, from_head_id), to_base_id, limits)
+        diff::prepare_interdiff(repo, (from_base.id(), from_head.id()), to_base.id(), limits)
             .map_err(compare_error)?;
     let diffs =
         diff::diff(repo, &rebased_tree, &to_head_tree, true, limits).map_err(compare_error)?;
@@ -577,6 +552,7 @@ fn get_interdiff_inner(
 #[axum::debug_handler]
 pub(crate) async fn get_interdiff(
     State(state): State<AppState>,
+    reader: Reader,
     ExtractXrpc(args): ExtractXrpc<get_interdiff::GetInterdiffRequest>,
 ) -> Result<XrpcResponse<get_interdiff::GetInterdiffRequest>, XrpcError> {
     let span = tracing::Span::current();
@@ -591,14 +567,18 @@ pub(crate) async fn get_interdiff(
     let to_head_id = ObjectId::from_hex(args.head_commit2.as_bytes())
         .map_err(|e| XrpcError::InvalidRequest(e.to_string()))?;
 
-    let layout = state.layout.clone();
+    let source = reader
+        .source(&state, &[&args.head_repo, &args.base_repo])
+        .await;
     let limits = DiffLimits::starting_now();
     let task = blocking(&state.blocking, BlockingKind::LongGit, move || {
-        let scratch = layout.open_scratch(&[&args.head_repo, &args.base_repo])?;
+        let scratch = source.open_scratch(&[&args.head_repo, &args.base_repo])?;
+        let revisions = source.revisions(&scratch)?;
+        let check = |id| revisions.interdiff(id);
         get_interdiff_inner(
             &scratch,
-            (from_base_id, from_head_id),
-            (to_base_id, to_head_id),
+            (check(from_base_id)?, check(from_head_id)?),
+            (check(to_base_id)?, check(to_head_id)?),
             limits,
         )
     });
@@ -615,22 +595,14 @@ pub(crate) async fn get_interdiff(
 
 fn commit_log_walk<'repo>(
     repo: &'repo gix::Repository,
-    ranges: &[SmolStr],
+    ranges: Vec<CheckedRange>,
     deadline: Instant,
 ) -> Result<crate::history::CommitWalk<'repo>, XrpcError> {
     let mut tips = Vec::new();
     let mut hidden = Vec::new();
-    for range in ranges {
-        Deadline(deadline)
-            .check()
-            .map_err(|_| XrpcError::ListCommitsTimeout)?;
-        match range.split_once("..") {
-            Some((from, to)) => {
-                hidden.push(find_commit(repo, from)?);
-                tips.push(find_commit(repo, to)?);
-            }
-            None => tips.push(find_commit(repo, range)?),
-        }
+    for (from, to) in ranges {
+        hidden.extend(from.map(CheckedCommit::id));
+        tips.push(to.id());
     }
 
     range_walk(
@@ -731,7 +703,7 @@ impl CommitPage {
 fn list_commits_inner(
     repo: &gix::Repository,
     stats: &diff::StatCache,
-    ranges: &[SmolStr],
+    ranges: Result<Vec<CheckedRange>, XrpcError>,
     page: CommitPage,
     path_log: Option<&PathLog>,
     deadline: Instant,
@@ -743,7 +715,7 @@ fn list_commits_inner(
             Err(XrpcError::ListCommitsTimeout)
         }
     };
-    let mut walk = match commit_log_walk(repo, ranges, deadline) {
+    let mut walk = match ranges.and_then(|ranges| commit_log_walk(repo, ranges, deadline)) {
         Err(XrpcError::ListCommitsTimeout) => return exhausted(Vec::new()),
         result => result?,
     };
@@ -794,23 +766,26 @@ fn list_commits_inner(
 #[axum::debug_handler]
 pub(crate) async fn list_commits(
     State(state): State<AppState>,
+    reader: Reader,
     ExtractXrpc(args): ExtractXrpc<list_commits::ListCommitsRequest>,
 ) -> Result<XrpcResponse<list_commits::ListCommitsRequest>, XrpcError> {
     let page = CommitPage::new(args.limit, args.skip, args.include_stats)?;
     record_repos(&args.repos)?;
-    let layout = state.layout.clone();
+    let source = reader
+        .source(&state, &args.repos.iter().collect::<Vec<_>>())
+        .await;
     let stats = state.stats.clone();
     blocking(&state.blocking, BlockingKind::LongGit, move || {
         let deadline = Instant::now() + LIST_COMMITS_BUDGET;
-        let repo = open_repos(&layout, &args.repos)?;
-        list_commits_inner(
-            &repo,
-            &stats,
+        let repos: Vec<_> = args.repos.iter().collect();
+        let repo = source.open_repos(&repos)?;
+        let revisions = source.revisions(&repo)?;
+        let ranges = checked_ranges(
             args.ranges.as_deref().unwrap_or_default(),
-            page,
-            None,
             deadline,
-        )
+            |range| revisions.range(range),
+        );
+        list_commits_inner(&repo, &stats, ranges, page, None, deadline)
     })
     .await?
     .map(|commits| {
@@ -821,42 +796,32 @@ pub(crate) async fn list_commits(
     })
 }
 
-fn resolve_ref_ranges(
-    repo: &gix::Repository,
+fn checked_ranges(
     ranges: &[SmolStr],
     deadline: Instant,
-) -> Result<Vec<SmolStr>, XrpcError> {
-    let peel = |id| -> anyhow::Result<ObjectId> { Ok(repo.find_object(id)?.peel_to_commit()?.id) };
+    resolve: impl Fn(&str) -> Result<CheckedRange, XrpcError>,
+) -> Result<Vec<CheckedRange>, XrpcError> {
     ranges
         .iter()
         .map(|range| {
             Deadline(deadline)
                 .check()
                 .map_err(|_| XrpcError::ListCommitsTimeout)?;
-            let resolve = || -> anyhow::Result<SmolStr> {
-                Ok(match repo.rev_parse(range.as_bytes().as_bstr())?.detach() {
-                    RevSpec::Include(id) => peel(id)?.to_smolstr(),
-                    RevSpec::Range { from, to } => format!("{}..{}", peel(from)?, peel(to)?).into(),
-                    spec => anyhow::bail!("The spec isn't currently supported: {spec:?}"),
-                })
-            };
-            resolve().map_err(|e| XrpcError::RefNotFound {
-                rev: range.to_string(),
-                detail: e.to_string(),
-            })
+            resolve(range)
         })
         .collect()
 }
 
 fn list_commits_by_ref_inner(
-    repo: &gix::Repository,
+    revisions: &Revisions<'_>,
     stats: &diff::StatCache,
     ranges: &[SmolStr],
     page: CommitPage,
     path: Option<&str>,
     deadline: Instant,
 ) -> Result<Vec<list_commits::Commit>, XrpcError> {
-    let ranges = match resolve_ref_ranges(repo, ranges, deadline) {
+    let repo = revisions.git();
+    let ranges = match checked_ranges(ranges, deadline, |range| revisions.ref_range(range)) {
         Err(XrpcError::ListCommitsTimeout) if path.is_some() => return Ok(Vec::new()),
         result => result?,
     };
@@ -864,23 +829,24 @@ fn list_commits_by_ref_inner(
         .map(CanonicalPath::new)
         .transpose()?
         .map(|path| PathLog::new(repo, path));
-    list_commits_inner(repo, stats, &ranges, page, path_log.as_ref(), deadline)
+    list_commits_inner(repo, stats, Ok(ranges), page, path_log.as_ref(), deadline)
 }
 
 #[axum::debug_handler]
 pub(crate) async fn list_commits_by_ref(
     State(state): State<AppState>,
+    reader: Reader,
     ExtractXrpc(args): ExtractXrpc<list_commits_by_ref::ListCommitsByRefRequest>,
 ) -> Result<XrpcResponse<list_commits_by_ref::ListCommitsByRefRequest>, XrpcError> {
     let page = CommitPage::new(args.limit, args.skip, args.include_stats)?;
     tracing::Span::current().record("repo", args.repo.as_str());
-    let layout = state.layout.clone();
+    let source = reader.source(&state, &[&args.repo]).await;
     let stats = state.stats.clone();
     blocking(&state.blocking, BlockingKind::LongGit, move || {
         let deadline = Instant::now() + LIST_COMMITS_BUDGET;
-        let repo = layout.open(&args.repo)?;
+        let repo = source.open(&args.repo)?;
         list_commits_by_ref_inner(
-            &repo,
+            &source.revisions(&repo)?,
             &stats,
             args.ranges.as_deref().unwrap_or_default(),
             page,
@@ -900,16 +866,20 @@ pub(crate) async fn list_commits_by_ref(
 #[axum::debug_handler]
 pub(crate) async fn merge_check(
     State(state): State<AppState>,
+    reader: Reader,
     ExtractXrpc(params): ExtractXrpc<merge_check::MergeCheckRequest>,
 ) -> Result<XrpcResponse<merge_check::MergeCheckRequest>, XrpcError> {
     let span = tracing::Span::current();
     span.record("repo", params.target_repo.as_str());
     span.record("base_repo", params.source_repo.as_str());
-    let layout = state.layout.clone();
+    let source = reader
+        .source(&state, &[&params.target_repo, &params.source_repo])
+        .await;
     blocking(&state.blocking, BlockingKind::LongGit, move || {
-        let scratch = layout.open_scratch(&[&params.target_repo, &params.source_repo])?;
-        let target = find_commit(&scratch, params.target_commit.as_ref())?;
-        let source = find_commit(&scratch, params.source_commit.as_ref())?;
+        let scratch = source.open_scratch(&[&params.target_repo, &params.source_repo])?;
+        let revisions = source.revisions(&scratch)?;
+        let target = revisions.sha(params.target_commit.as_ref())?.id();
+        let source = revisions.sha(params.source_commit.as_ref())?.id();
         crate::merge::merge_check(&scratch, target, source)
             .map(XrpcResponse)
             .map_err(|e| XrpcError::Internal(e.to_string()))
@@ -920,13 +890,13 @@ pub(crate) async fn merge_check(
 #[axum::debug_handler]
 pub(crate) async fn merge_commit(
     State(state): State<AppState>,
-    ExtractAnyServiceAuth(auth, token): ExtractAnyServiceAuth,
+    reader: Reader,
+    ExtractAnyServiceAuth(auth): ExtractAnyServiceAuth,
     ExtractXrpc(input): ExtractXrpc<merge_commit::MergeCommitRequest>,
 ) -> Result<XrpcResponse<merge_commit::MergeCommitRequest>, XrpcError> {
     let span = tracing::Span::current();
     span.record("repo", input.target.repo.as_str());
     span.record("base_repo", input.source.repo.as_str());
-    require_push_token(&auth)?;
 
     // 1. validate inputs
     let merge_style = MergeStyle::parse(input.style.as_str()).ok_or_else(|| {
@@ -934,14 +904,17 @@ pub(crate) async fn merge_commit(
     })?;
     let target_branch = head_ref(input.target.branch.as_str())?;
 
-    let layout = state.layout.clone();
+    let source = reader
+        .source(&state, &[&input.target.repo, &input.source.repo])
+        .await;
     let repos = (input.target.repo.clone(), input.source.repo.clone());
-    let (target, source) = (input.target.commit, input.source.commit);
+    let (target, tip) = (input.target.commit, input.source.commit);
     let (scratch, source_commit_id, target_commit_id) =
         blocking(&state.blocking, BlockingKind::Git, move || {
-            let scratch = layout.open_scratch(&[&repos.0, &repos.1])?;
-            let source = find_commit(&scratch, source.as_str())?;
-            let target = find_commit(&scratch, target.as_str())?;
+            let scratch = source.open_scratch(&[&repos.0, &repos.1])?;
+            let revisions = source.revisions(&scratch)?;
+            let source = revisions.sha(tip.as_str())?.id();
+            let target = revisions.sha(target.as_str())?.id();
             Ok::<_, XrpcError>((scratch, source, target))
         })
         .await??;
@@ -955,6 +928,7 @@ pub(crate) async fn merge_commit(
 
     let remote = push_remote(&state, &input.target.repo, &auth).await?;
 
+    let token = auth.raw().to_owned();
     let http = state.http.clone();
     let signing_key = state.commit_signing_key.clone();
     let committer = gix::actor::Signature {
@@ -1046,7 +1020,7 @@ pub(crate) async fn merge_commit(
     }
 
     info!(
-        pusher = %auth.iss.as_str(),
+        pusher = %auth.unverified().iss,
         repo = %input.target.repo.as_str(),
         branch = %input.target.branch.as_str(),
         commit = %merged,
@@ -1058,17 +1032,17 @@ pub(crate) async fn merge_commit(
 #[axum::debug_handler]
 pub(crate) async fn delete_branch(
     State(state): State<AppState>,
-    ExtractAnyServiceAuth(auth, token): ExtractAnyServiceAuth,
+    reader: Reader,
+    ExtractAnyServiceAuth(auth): ExtractAnyServiceAuth,
     ExtractXrpc(input): ExtractXrpc<delete_branch::DeleteBranchRequest>,
 ) -> Result<XrpcResponse<delete_branch::DeleteBranchRequest>, XrpcError> {
     tracing::Span::current().record("repo", input.repo.as_str());
-    require_push_token(&auth)?;
     let refname = head_ref(input.branch.as_str())?;
 
-    let layout = state.layout.clone();
+    let source = reader.source(&state, &[&input.repo]).await;
     let (did, branch) = (input.repo.clone(), input.branch.clone());
     let (expected_old, refname) = blocking(&state.blocking, BlockingKind::Git, move || {
-        let repo = layout.open(&did)?;
+        let repo = source.open(&did)?;
         let reference = repo
             .try_find_reference(refname.as_ref().as_partial_name())
             .map_err(|e| XrpcError::Internal(e.to_string()))?
@@ -1093,6 +1067,7 @@ pub(crate) async fn delete_branch(
     .await??;
 
     let remote = push_remote(&state, &input.repo, &auth).await?;
+    let token = auth.raw().to_owned();
     let http = state.http.clone();
     // NOTE: see note from `merge_commit()`.
     // TODO(boltless): implement `gix_transport::async_io_send` or something like that.
@@ -1132,7 +1107,7 @@ pub(crate) async fn delete_branch(
     }
 
     info!(
-        pusher = %auth.iss.as_str(),
+        pusher = %auth.unverified().iss,
         repo = %input.repo.as_str(),
         branch = %input.branch.as_str(),
         "deleted branch"
@@ -1143,24 +1118,23 @@ pub(crate) async fn delete_branch(
 #[axum::debug_handler]
 pub(crate) async fn sync_fork(
     State(state): State<AppState>,
-    ExtractAnyServiceAuth(auth, token): ExtractAnyServiceAuth,
+    ExtractAnyServiceAuth(auth): ExtractAnyServiceAuth,
     ExtractXrpc(input): ExtractXrpc<sync_fork::SyncForkRequest>,
 ) -> Result<XrpcResponse<sync_fork::SyncForkRequest>, XrpcError> {
     let span = tracing::Span::current();
     span.record("repo", input.repo.as_str());
     span.record("base_repo", input.source.as_str());
-    require_push_token(&auth)?;
     let refname = head_ref(input.branch.as_str())?;
 
-    let layout = state.layout.clone();
+    let source = Source::Public(state.layout.clone());
     let (did, source_did, branch) = (
         input.repo.clone(),
         input.source.clone(),
         input.branch.clone(),
     );
     let (tip, scratch, refname) = blocking(&state.blocking, BlockingKind::Git, move || {
-        let source = layout.open(&source_did)?;
-        let tip = source
+        let upstream = source.open(&source_did)?;
+        let tip = upstream
             .try_find_reference(refname.as_ref().as_partial_name())
             .map_err(|e| XrpcError::Internal(e.to_string()))?
             .ok_or_else(|| XrpcError::RefNotFound {
@@ -1170,12 +1144,13 @@ pub(crate) async fn sync_fork(
             .peel_to_commit()
             .map_err(|e| XrpcError::Internal(e.to_string()))?
             .id;
-        let scratch = layout.open_scratch(&[&did, &source_did])?;
+        let scratch = source.open_scratch(&[&did, &source_did])?;
         Ok::<_, XrpcError>((tip, scratch, refname))
     })
     .await??;
 
     let remote = push_remote(&state, &input.repo, &auth).await?;
+    let token = auth.raw().to_owned();
     let http = state.http.clone();
     // NOTE: see note from `merge_commit()`.
     // TODO(boltless): implement `gix_transport::async_io_send` or something like that.
@@ -1229,7 +1204,7 @@ pub(crate) async fn sync_fork(
     }
 
     info!(
-        pusher = %auth.iss.as_str(),
+        pusher = %auth.unverified().iss,
         repo = %input.repo.as_str(),
         source = %input.source.as_str(),
         branch = %input.branch.as_str(),
@@ -1239,34 +1214,14 @@ pub(crate) async fn sync_fork(
     Ok(XrpcResponse(()))
 }
 
-fn require_push_token(auth: &ServiceAuthClaims) -> Result<(), XrpcError> {
-    if auth
-        .lxm
-        .as_ref()
-        .is_none_or(|lxm| lxm.as_str() != PUSH_NSID)
-    {
-        return Err(XrpcError::Unauthorized(format!(
-            "the token is bound to {:?}, which is not the push method",
-            auth.lxm.as_ref().map(|lxm| lxm.as_str())
-        )));
-    }
-    Ok(())
-}
-
 fn head_ref(branch: &str) -> Result<gix::refs::FullName, XrpcError> {
     gix::refs::FullName::try_from(format!("refs/heads/{branch}"))
         .map_err(|e| XrpcError::InvalidRequest(format!("bad branch name {branch:?}: {e}")))
 }
 
-async fn push_remote(
-    state: &AppState,
-    repo: &Did,
-    auth: &ServiceAuthClaims,
-) -> Result<String, XrpcError> {
+async fn push_remote(state: &AppState, repo: &Did, auth: &Token) -> Result<String, XrpcError> {
     let did = repo.as_str();
-    let document = state
-        .resolver()
-        .resolve_did_doc_owned(repo)
+    let document = tangled_axum::atproto::resolve_did_doc(state.resolver(), repo)
         .await
         .map_err(|e| XrpcError::Internal(format!("could not resolve {did}: {e}")))?;
     let endpoint = document
@@ -1282,10 +1237,10 @@ async fn push_remote(
         })?;
 
     let audience = knot_service_did(&knot);
-    if auth.aud.audience().as_str() != audience {
+    let aud = &auth.unverified().aud;
+    if aud.split_once('#').map_or(aud.as_str(), |(did, _)| did) != audience {
         return Err(XrpcError::Unauthorized(format!(
-            "the token is audienced to {}, but {did} is hosted on {audience}",
-            auth.aud.as_str()
+            "the token is audienced to {aud}, but {did} is hosted on {audience}"
         )));
     }
 
@@ -1472,8 +1427,9 @@ mod diff_tests {
         let repo_base = root.join("repos");
         let scratch = Layout::new(repo_base)
             .open_scratch(&[&Did::raw(HEAD_DID.into()), &Did::raw(BASE_DID.into())])?;
-        let base = find_diff_base(&scratch, base_commit)?;
-        let head = find_commit(&scratch, head_commit)?;
+        let revisions = Revisions::unrestricted(&scratch);
+        let base = revisions.diff_base(base_commit)?;
+        let head = revisions.sha(head_commit)?;
         get_diff_inner(&scratch, base, head, limits)
     }
 
@@ -1488,7 +1444,9 @@ mod diff_tests {
         list_commits_inner(
             repo,
             &diff::StatCache::default(),
-            &[range.into()],
+            Revisions::unrestricted(repo)
+                .range(range)
+                .map(|range| vec![range]),
             CommitPage::new(None, None, None).unwrap(),
             None,
             Instant::now() + Duration::from_secs(60),
@@ -1534,17 +1492,20 @@ mod diff_tests {
         let repo = scratch(root.path(), &[HEAD_DID, BASE_DID]);
         let shared = rev_parse(&root.path().join("upstream"), "HEAD~1");
 
+        let revisions = Revisions::unrestricted(&repo);
+        let base = revisions.sha(&base).unwrap();
+        let head = revisions.sha(&head).unwrap();
         let commit = crate::routes::reads::merge_base_inner(
             &repo,
-            &base,
-            &head,
+            base,
+            head,
             Instant::now() + Duration::from_secs(60),
         )
         .unwrap();
 
         assert_eq!(commit, shared);
         assert!(matches!(
-            crate::routes::reads::merge_base_inner(&repo, &base, &head, Instant::now()),
+            crate::routes::reads::merge_base_inner(&repo, base, head, Instant::now()),
             Err(XrpcError::MergeBaseTimeout)
         ));
     }
@@ -1651,8 +1612,9 @@ mod diff_tests {
     fn interdiff_bounds_both_merge_inputs_before_building_the_rebased_tree() {
         let (root, upstream, fork) = fork_fixture();
         let repo = scratch(root.path(), &[HEAD_DID, BASE_DID]);
-        let upstream = find_commit(&repo, &upstream).unwrap();
-        let fork = find_commit(&repo, &fork).unwrap();
+        let revisions = Revisions::unrestricted(&repo);
+        let upstream = revisions.sha(&upstream).unwrap().id();
+        let fork = revisions.sha(&fork).unwrap().id();
         let base = repo
             .find_commit(fork)
             .unwrap()
@@ -1737,7 +1699,7 @@ mod stat_tests {
         include_stats: bool,
     ) -> Vec<list_commits::Commit> {
         list_commits_by_ref_inner(
-            repo,
+            &Revisions::unrestricted(repo),
             stats,
             &[range.into()],
             CommitPage::new(None, None, Some(include_stats)).unwrap(),
@@ -1773,12 +1735,23 @@ mod stat_tests {
         for (skip, include_stats) in [(Some(4500), false), (None, true)] {
             let page = || CommitPage::new(None, skip, Some(include_stats)).unwrap();
             let deadline = Instant::now();
+            let revisions = Revisions::unrestricted(&repo);
+            let ranges = checked_ranges(&[oid.to_smolstr()], deadline, |range| {
+                revisions.range(range)
+            });
             assert!(matches!(
-                list_commits_inner(&repo, &stats, &[oid.to_smolstr()], page(), None, deadline),
+                list_commits_inner(&repo, &stats, ranges, page(), None, deadline),
                 Err(XrpcError::ListCommitsTimeout)
             ));
             assert!(matches!(
-                list_commits_by_ref_inner(&repo, &stats, &["HEAD".into()], page(), None, deadline),
+                list_commits_by_ref_inner(
+                    &revisions,
+                    &stats,
+                    &["HEAD".into()],
+                    page(),
+                    None,
+                    deadline
+                ),
                 Err(XrpcError::ListCommitsTimeout)
             ));
         }
@@ -1817,10 +1790,16 @@ mod stat_tests {
         limit: i64,
         deadline: Instant,
     ) -> Vec<list_commits::Commit> {
+        let revisions = Revisions::unrestricted(repo);
+        let ranges = checked_ranges(
+            &[repo.head_id().unwrap().detach().to_smolstr()],
+            deadline,
+            |range| revisions.range(range),
+        );
         list_commits_inner(
             repo,
             &diff::StatCache::default(),
-            &[repo.head_id().unwrap().detach().to_smolstr()],
+            ranges,
             CommitPage::new(Some(limit), Some(skip), None).unwrap(),
             Some(log),
             deadline,
@@ -1856,12 +1835,15 @@ mod stat_tests {
         let head = repo.head_id().unwrap().detach();
         let parent = repo.rev_parse_single("HEAD~1").unwrap().detach();
 
-        assert_eq!(
-            resolve_ref_ranges(&repo, &["main".into(), "HEAD~1..main".into()], far()).unwrap(),
-            [head.to_smolstr(), format!("{parent}..{head}").into()]
-        );
+        let revisions = Revisions::unrestricted(&repo);
+        let (from, to) = revisions.ref_range("main").unwrap();
+        assert!(from.is_none());
+        assert_eq!(to.id(), head);
+        let (from, to) = revisions.ref_range("HEAD~1..main").unwrap();
+        assert_eq!(from.unwrap().id(), parent);
+        assert_eq!(to.id(), head);
         assert!(matches!(
-            resolve_ref_ranges(&repo, &["nope".into()], far()),
+            revisions.ref_range("nope"),
             Err(XrpcError::RefNotFound { .. })
         ));
     }

@@ -24,6 +24,7 @@
 	import { ClientResponseError, createBobbinClient } from "#lib/api/client.ts";
 	import { httpStatusFor } from "#lib/api/load.ts";
 	import { ensureEntitySubscription } from "#lib/api/graph.ts";
+	import { ifPublic } from "#lib/api/public.ts";
 	import type { MarkdownMention } from "#lib/api/markupMentions.ts";
 	import { createComment, editComment, eraseComment } from "#lib/api/comment.ts";
 	import { liveCommitStatuses } from "#lib/api/liveCommitStatuses.svelte.ts";
@@ -43,7 +44,7 @@
 	import { readTargetFor } from "#lib/api/knot.ts";
 	import { repoBranches } from "#lib/api/repoIndex.ts";
 	import { getPatchStream } from "#lib/api/patchStream.ts";
-	import { knotFor, resolveRepoByRepoDid, resolveRepoKnot } from "#lib/api/repo.ts";
+	import { cobTarget, knotFor, resolveRepoByRepoDid, resolveRepoKnot } from "#lib/api/repo.ts";
 	import { rkeyFromUri } from "#lib/api/uri.ts";
 	import {
 		loadDiff,
@@ -69,7 +70,7 @@
 	import { NO_ACCESS } from "#lib/api/access.ts";
 	import SignupPrompt from "#lib/components/ui/SignupPrompt.svelte";
 	import { isHandle, type Did } from "@atcute/lexicons/syntax";
-	import { cobRefOf, readFresh, StaleEditError } from "#lib/api/cob.ts";
+	import { cobRefOf, PDS, readFresh, StaleEditError } from "#lib/api/cob.ts";
 	import type { Blob } from "@atcute/lexicons/interfaces";
 	import StaleReload from "#lib/components/ui/StaleReload.svelte";
 	import type { TicketState } from "#lib/api/records.ts";
@@ -216,6 +217,7 @@
 	const head = $derived(pull.versions.at(-1)?.head);
 
 	const entityUri = $derived(pull.uri);
+	const subscription = $derived(ifPublic({ uri: entityUri, private: data.repo.private }));
 
 	$effect(() => {
 		void notifications.markEntityVisited(entityUri);
@@ -712,6 +714,8 @@
 		});
 
 	const knot = $derived(knotFor(data.repo.knot));
+	const repoTarget = $derived(cobTarget(data.repo));
+	const repoHome = $derived(data.repo.knot ? repoTarget : PDS);
 	const pullUri = $derived(atUriOf(data.uri));
 
 	const insertComment = async (
@@ -738,22 +742,20 @@
 			commit && data.repo.repoDid
 				? { repo: didOf(data.repo.repoDid), commit: gitOidOf(commit) }
 				: undefined;
-		const bobbinUrl = data.publicConfig?.bobbinUrl;
-		const ctx = bobbinUrl ? createBobbinClient({ serviceUrl: bobbinUrl }) : undefined;
-		const saved = await createComment(agent, knot, {
+		const saved = await createComment(agent, repoTarget, {
 			subject: cobRefOf(pull),
 			text: body,
 			blobs,
 			mentions,
 			embed
 		});
+		const bobbinUrl = data.publicConfig?.bobbinUrl;
+		const ctx = bobbinUrl ? createBobbinClient({ serviceUrl: bobbinUrl }) : undefined;
 		if (ctx) await awaitIndexedOrSaved(ctx, { uri: saved.uri, cid: saved.cid });
 		// ensure, not create: repeat commenting must not stack subscriptions
-		const subscribeCtx = data.publicConfig?.bobbinUrl
-			? createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl })
-			: null;
-		if (subscribeCtx) {
-			ensureEntitySubscription(agent, subscribeCtx, user.did, data.uri).catch((err) => {
+		const thread = ifPublic({ uri: data.uri, private: data.repo.private });
+		if (ctx && thread) {
+			ensureEntitySubscription(agent, ctx, user.did, thread).catch((err) => {
 				console.error("Failed to auto-subscribe via PR comment:", err);
 			});
 		}
@@ -781,7 +783,7 @@
 		if (!agent || !user) return;
 		const saved = await editComment(
 			agent,
-			knot,
+			repoTarget,
 			cobRefOf(edited),
 			edited.body,
 			blobs,
@@ -791,14 +793,18 @@
 			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
 			await awaitIndexedOrSaved(ctx, { uri: saved.uri, cid: saved.cid });
 		}
-		ownLocal().changed[edited.uri] = { ...edited, cid: saved.cid };
+		ownLocal().changed[edited.uri] = {
+			...edited,
+			cid: saved.cid,
+			mentions: saved.value.body.mentions
+		};
 	};
 
 	// comments live on the knot, so erasing goes through it whoever wrote the comment
 	const removeComment = async (comment: CommentView) => {
 		const agent = auth.agent;
 		if (!agent) return;
-		await eraseComment(agent, knot, cobRefOf(comment));
+		await eraseComment(agent, repoTarget, cobRefOf(comment));
 		if (data.publicConfig?.bobbinUrl) {
 			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
 			await awaitDeletedRecord(ctx, atUriOf(comment.uri));
@@ -821,7 +827,7 @@
 	}) => {
 		const agent = auth.agent;
 		if (!agent) return;
-		const saved = await editTicket(agent, knot, cobRefOf(pull), {
+		const saved = await editTicket(agent, repoTarget, cobRefOf(pull), {
 			title,
 			body,
 			targetBranch,
@@ -848,7 +854,7 @@
 		if (!agent) return;
 		const saved = await setTicketAssignees(
 			agent,
-			knot,
+			repoTarget,
 			cobRefOf(pull),
 			people.flatMap((person) => (person.did ? [didOf(person.did)] : []))
 		);
@@ -878,7 +884,7 @@
 	const removePull = async () => {
 		const agent = auth.agent;
 		if (!agent) return;
-		await eraseTicket(agent, knot, cobRefOf(pull));
+		await eraseTicket(agent, repoTarget, cobRefOf(pull));
 		if (data.publicConfig?.bobbinUrl) {
 			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
 			await awaitDeletedRecord(ctx, pullUri);
@@ -889,7 +895,7 @@
 	const setStatus = createAction(async (state: TicketState) => {
 		const agent = auth.agent;
 		if (!agent) return;
-		const saved = await setTicketState(agent, knot, cobRefOf(pull), state);
+		const saved = await setTicketState(agent, repoTarget, cobRefOf(pull), state);
 		if (data.publicConfig?.bobbinUrl) {
 			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
 			await awaitIndexedOrSaved(ctx, { uri: saved.uri, cid: saved.cid });
@@ -910,7 +916,7 @@
 			throw new Error("This repo's knot needs an upgrade, so the pull can't be merged yet.");
 		// merges can't be undone, but this check and the merge are two calls, so it's still racy
 		try {
-			await readFresh(knot, cobRefOf(pull));
+			await readFresh(knot, cobRefOf(pull), agent);
 		} catch (cause) {
 			if (cause instanceof ClientResponseError && httpStatusFor(cause) === 404)
 				throw new Error(
@@ -1027,7 +1033,7 @@
 		const base = gitOidOf(mergeBase.commit);
 		const saved = await createPatch(
 			agent,
-			knot,
+			repoTarget,
 			pullUri,
 			{ base, head: gitOidOf(oid) },
 			{ repo: didOf(source.repo), branch: source.branch }
@@ -1072,13 +1078,15 @@
 	);
 </script>
 
-<Meta
-	title={pullPageTitle}
-	description={pullDesc}
-	canonical={`https://tangled.org/${data.repo.ownerHandle}/${data.repo.name}/pulls/${pull.rkey}`}
-	type="article"
-	image={pullCard(data.repo, pull, data.commentCount, ogStat, data.publicConfig?.ogreUrl)}
-/>
+{#if ifPublic(data.repo)}
+	<Meta
+		title={pullPageTitle}
+		description={pullDesc}
+		canonical={`https://tangled.org/${data.repo.ownerHandle}/${data.repo.name}/pulls/${pull.rkey}`}
+		type="article"
+		image={pullCard(data.repo, pull, data.commentCount, ogStat, data.publicConfig?.ogreUrl)}
+	/>
+{/if}
 
 {#snippet labelTrail()}
 	{#if canPush || hasLabels}
@@ -1087,7 +1095,7 @@
 			subject={data.uri}
 			subjectCid={pull.cid}
 			isOwner={canAdminister}
-			knot={data.repo.knot ? knot : undefined}
+			target={repoHome}
 			{labels}
 			listHref={pullsBase}
 			settingsHref={`/${data.repo.ownerHandle}/${data.repo.name}/settings#labels`}
@@ -1135,12 +1143,14 @@
 	>
 		Show header when scrolling
 	</DropdownToggle>
-	<EntitySubscribeButton
-		{entityUri}
-		{notifiedByDefault}
-		bobbinUrl={data.publicConfig?.bobbinUrl}
-		variant="menuitem"
-	/>
+	{#if subscription}
+		<EntitySubscribeButton
+			entity={subscription}
+			{notifiedByDefault}
+			bobbinUrl={data.publicConfig?.bobbinUrl}
+			variant="menuitem"
+		/>
+	{/if}
 {/snippet}
 
 {#snippet commitActions()}
@@ -1311,6 +1321,7 @@
 						{/if}
 						<TicketMoreMenu
 							subject={pull}
+							privateRepo={data.repo.private}
 							isPull
 							size="small"
 							canEdit={isAuthor}
@@ -1336,7 +1347,8 @@
 				<Ticket
 					ticket={pull}
 					markup={data.markup}
-					knot={data.repo.knot ? knot : undefined}
+					target={repoHome}
+					privateRepo={data.repo.private}
 					{targetBranchHref}
 					{source}
 					branches={targetBranches.data?.map((branch) => branch.name)}
@@ -1619,7 +1631,8 @@
 											{comments}
 											filter={{ selected, hideGeneral, showOtherCommits }}
 											preferChangeId={view.mode === "interdiff"}
-											knot={data.repo.knot ? knot : undefined}
+											target={repoHome}
+											privateRepo={data.repo.private}
 											onUpdateComment={updateComment}
 											onDeleteComment={removeComment}
 										/>

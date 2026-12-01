@@ -10,12 +10,12 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use http::{HeaderMap, StatusCode};
 use ipld_core::ipld::Ipld;
-use knot_acl::{KnotAcl, can_admin_knot};
+use knot_acl::{KnotAcl, ReadGrant, can_admin_knot};
 use knot_capability::Capability;
 use knot_cob::{COBS_PREFIX, CobHome, CobStore, cob_ref_name, parse_cob_ref};
 use knot_git::{RefUpdate, Repo};
-use knot_index::Resolved;
-use knot_lfs::{ClaimedSize, LfsOid, LfsStore, Pool, UploadAdmission};
+use knot_index::{PublicRepo, Resolved};
+use knot_lfs::{ClaimedSize, LfsOid, Pool};
 use knot_record::chain;
 use knot_runtime::{Clock, HttpRequest, HttpTransport, Signer};
 use knot_storage::{RepoKv, RepoKvKey, StorageError};
@@ -90,10 +90,32 @@ impl Drop for HandoverLease {
     }
 }
 
+// admin and boot work, there's no requester to check
+fn repo_kv<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    repo: &RepoDid,
+) -> Result<knot_git::SidecarKv, knot_git::GitError> {
+    state.repo_kv(&ReadGrant::internal(repo.clone()))
+}
+
 pub(crate) fn pending<H: HttpTransport, C: Clock>(state: &XrpcState<H, C>, repo: &RepoDid) -> bool {
-    state.repo_kv(repo).is_ok_and(|kv| {
-        crate::has(&kv, RepoKvKey::HandoverJob) && !crate::has(&kv, RepoKvKey::HandoverDone)
-    })
+    state.index.public_repo(repo) != Resolved::Ready(None)
+        && repo_kv(state, repo).is_ok_and(|kv| {
+            crate::has(&kv, RepoKvKey::HandoverJob) && !crate::has(&kv, RepoKvKey::HandoverDone)
+        })
+}
+
+fn public_repo(
+    state: &XrpcState<impl HttpTransport, impl Clock>,
+    repo: &RepoDid,
+) -> Result<PublicRepo, XrpcError> {
+    match state.index.public_repo(repo) {
+        Resolved::Ready(Some(public)) => Ok(public),
+        Resolved::Ready(None) => Err(XrpcError::invalid_request(
+            "only public repos can be handed over",
+        )),
+        Resolved::Warming => Err(crate::reads::warming()),
+    }
 }
 
 fn mark_settled(kv: &dyn RepoKv) -> Result<(), StorageError> {
@@ -152,6 +174,22 @@ impl HandoverJob {
         crate::read_json_sidecar(kv, RepoKvKey::HandoverJob)
     }
 
+    fn stage(
+        kv: &dyn RepoKv,
+        repo: &PublicRepo,
+        foster: &FosterKnot,
+        now: UnixSeconds,
+    ) -> Result<(), StorageError> {
+        Self {
+            repo: repo.repo().clone(),
+            foster: foster.clone(),
+            triggered_at: now,
+            error: None,
+            consecutive_failures: 0,
+        }
+        .write(kv)
+    }
+
     fn write(&self, kv: &dyn RepoKv) -> Result<(), StorageError> {
         crate::write_json_sidecar(kv, RepoKvKey::HandoverJob, self)
     }
@@ -171,7 +209,7 @@ pub(crate) async fn trigger<H: HttpTransport, C: Clock>(
     method: crate::Method,
     body: Bytes,
 ) -> Result<Response, XrpcError> {
-    let actor = state.authenticate(&headers, &method).await?;
+    let (actor, viewer) = crate::actor_and_viewer(state.authenticate(&headers, &method).await?);
     let acl = KnotAcl::new(&state.admins, state.admission, &state.index);
     if !can_admin_knot(&acl, &actor).is_allowed() {
         return Err(XrpcError::forbidden(
@@ -179,10 +217,11 @@ pub(crate) async fn trigger<H: HttpTransport, C: Clock>(
         ));
     }
     let input: HandoverInput = decode(&body)?;
-    crate::reads::require_hosted(&state, input.repo_did.clone())?;
+    let grant = crate::reads::require_hosted(&state, input.repo_did.clone(), &viewer)?;
+    let public = public_repo(&state, &input.repo_did)?;
     let foster = FosterKnot::new(&input.foster_url).map_err(XrpcError::invalid_request)?;
     let kv = state
-        .repo_kv(&input.repo_did)
+        .repo_kv(&grant)
         .map_err(|error| XrpcError::internal(error.to_string()))?;
     if crate::has(&kv, RepoKvKey::HandoverDone) {
         return Ok((
@@ -200,15 +239,8 @@ pub(crate) async fn trigger<H: HttpTransport, C: Clock>(
         .ok_or_else(|| {
             XrpcError::conflict("a handover for this repo is already running on this knot")
         })?;
-    HandoverJob {
-        repo: input.repo_did.clone(),
-        foster: foster.clone(),
-        triggered_at: state.now(),
-        error: None,
-        consecutive_failures: 0,
-    }
-    .write(&kv)
-    .map_err(|error| XrpcError::internal(format!("writing the handover job: {error}")))?;
+    HandoverJob::stage(&kv, &public, &foster, state.now())
+        .map_err(|error| XrpcError::internal(format!("writing the handover job: {error}")))?;
     tokio::spawn(drive(
         Arc::clone(&state),
         input.repo_did.clone(),
@@ -237,7 +269,7 @@ pub(crate) async fn cancel<H: HttpTransport, C: Clock>(
     method: crate::Method,
     body: Bytes,
 ) -> Result<Response, XrpcError> {
-    let actor = state.authenticate(&headers, &method).await?;
+    let (actor, viewer) = crate::actor_and_viewer(state.authenticate(&headers, &method).await?);
     let acl = KnotAcl::new(&state.admins, state.admission, &state.index);
     if !can_admin_knot(&acl, &actor).is_allowed() {
         return Err(XrpcError::forbidden(
@@ -245,12 +277,13 @@ pub(crate) async fn cancel<H: HttpTransport, C: Clock>(
         ));
     }
     let input: CancelInput = decode(&body)?;
+    let grant = crate::reads::require_hosted(&state, input.repo_did.clone(), &viewer)?;
+    let kv = state
+        .repo_kv(&grant)
+        .map_err(|error| XrpcError::internal(error.to_string()))?;
     if let Some(running) = state.handover_sessions.stop(&input.repo_did) {
         running.cancel();
     }
-    let kv = state
-        .repo_kv(&input.repo_did)
-        .map_err(|error| XrpcError::internal(error.to_string()))?;
     if !crate::has(&kv, RepoKvKey::HandoverJob) {
         return Err(XrpcError::not_found(format!(
             "{} has no handover job to abandon",
@@ -299,9 +332,7 @@ pub(crate) async fn finish<H: HttpTransport, C: Clock>(
     repo: &RepoDid,
     identities: &IdentityCache,
 ) -> Result<crate::foster::RecordCount, XrpcError> {
-    let kv = state
-        .repo_kv(repo)
-        .map_err(|error| XrpcError::internal(error.to_string()))?;
+    let kv = repo_kv(state, repo).map_err(|error| XrpcError::internal(error.to_string()))?;
     let job = match HandoverJob::read(&kv) {
         Some(Ok(job)) => job,
         Some(Err(error)) => {
@@ -315,7 +346,8 @@ pub(crate) async fn finish<H: HttpTransport, C: Clock>(
             )));
         }
     };
-    match handover(state, repo, &job.foster, identities).await {
+    let public = public_repo(state, repo)?;
+    match handover(state, &public, &job.foster, identities).await {
         Ok(records) => {
             kv.delete(RepoKvKey::HandoverJob).map_err(|error| {
                 XrpcError::internal(format!("retiring the finished handover job: {error}"))
@@ -353,21 +385,22 @@ pub async fn repair<H: HttpTransport, C: Clock>(
 ) -> Result<Option<crate::foster::RecordCount>, XrpcError> {
     let settled = Arc::clone(state);
     let target = repo.clone();
+    let grant = ReadGrant::internal(repo.clone());
     let converted = run_blocking(move || {
         let kv = settled
-            .repo_kv(&target)
+            .repo_kv(&grant)
             .map_err(|error| XrpcError::internal(error.to_string()))?;
         if !crate::has(&kv, RepoKvKey::HandoverDone) || crate::has(&kv, RepoKvKey::HandoverJob) {
             return Ok(None);
         }
         let _guard = settled.cob_locks.repo(&target);
-        let git = settled.layout.open(&target)?;
+        let git = settled.repos.open(&grant)?;
         if crate::foster::fostered_objects(&CobStore::new(&git))?.is_empty() {
             return Ok(None);
         }
         let signer = settled.secrets.signer(&settled.knot_did)?;
         let converted = crate::social::convert_seeded(&git, &target, &signer)?;
-        crate::social::reconcile(&settled, &git, &target, &signer, settled.now())?;
+        crate::social::reconcile(&settled, &git, &grant, &signer, settled.now())?;
         confirm_local_leaves(&git, &converted)?;
         announce_rebuilt(&settled, &git, &target, settled.now());
         Ok(Some(crate::foster::RecordCount::new(converted.len())))
@@ -400,10 +433,11 @@ pub async fn repair_all<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>)
 
 async fn handover<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
-    repo: &RepoDid,
+    public: &PublicRepo,
     foster: &FosterKnot,
     identities: &IdentityCache,
 ) -> Result<crate::foster::RecordCount, XrpcError> {
+    let repo = public.repo();
     let url = foster.url(repo.as_str());
     let (object_format, advertised) = match advertised_cobs(state, &url).await? {
         Shadow::Absent => {
@@ -422,13 +456,14 @@ async fn handover<H: HttpTransport, C: Clock>(
         )));
     }
     let key = foster_key(state, foster, identities).await?;
-    let upstream = Upstream::Remote(url);
+    let upstream = Upstream::Remote(url, None);
+    let grant = ReadGrant::internal(repo.clone());
 
-    let layout = state.layout.clone();
-    let target = repo.clone();
+    let repos = state.repos.clone();
+    let target = grant.clone();
     let wanted = advertised.clone();
     let (local_format, local, missing) = run_blocking(move || {
-        let git = layout.open(&target)?;
+        let git = repos.open(&target)?;
         let local: BTreeMap<String, Oid> = git
             .references()?
             .into_iter()
@@ -453,7 +488,7 @@ async fn handover<H: HttpTransport, C: Clock>(
     let wants: Vec<Oid> = missing.into_iter().collect();
     let haves: Vec<Oid> = local.values().copied().collect();
     if !wants.is_empty() {
-        forks::pull_objects(state, &upstream, repo, wants, haves, object_format).await?;
+        forks::pull_objects(state, &upstream, &grant, wants, haves, object_format).await?;
     }
     raise_floor_to_foster_rev(state, foster, repo).await;
     let settled = Arc::clone(state);
@@ -462,7 +497,7 @@ async fn handover<H: HttpTransport, C: Clock>(
     let placed = local;
     let (converted, seeded) = run_blocking(move || {
         let _guard = settled.cob_locks.repo(&target);
-        let git = settled.layout.open(&target)?;
+        let git = settled.repos.open(&grant)?;
         let store = CobStore::new(&git);
         let home = CobHome::from(&target);
         for (type_name, object, tip) in &graphs {
@@ -484,7 +519,7 @@ async fn handover<H: HttpTransport, C: Clock>(
         apply_cob_refs(&git, &graphs, &placed)?;
         let signer = settled.secrets.signer(&settled.knot_did)?;
         let converted = crate::social::convert_seeded(&git, &target, &signer)?;
-        crate::social::reconcile(&settled, &git, &target, &signer, settled.now())?;
+        crate::social::reconcile(&settled, &git, &grant, &signer, settled.now())?;
         confirm_local_leaves(&git, &converted)?;
         announce_rebuilt(&settled, &git, &target, settled.now());
         Ok((converted, crate::foster::seeded_versions(&store)?))
@@ -507,12 +542,11 @@ async fn prune_seeded<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     repo: &RepoDid,
 ) -> Result<(), XrpcError> {
-    let layout = state.layout.clone();
     let target = repo.clone();
     let settled = Arc::clone(state);
     run_blocking(move || {
         let _guard = settled.cob_locks.repo(&target);
-        let git = layout.open(&target)?;
+        let git = settled.repos.open(&ReadGrant::internal(target.clone()))?;
         let store = CobStore::new(&git);
         let seed_type = crate::foster::seed_type_name();
         let updates = crate::foster::fostered_objects(&store)?
@@ -547,7 +581,8 @@ async fn advertised_cobs(
 ) -> Result<Shadow, XrpcError> {
     let refs = match knot_pack::remote_refs(state.git_http.as_ref(), url, &[COBS_PREFIX]).await {
         Ok(refs) => refs,
-        Err(knot_pack::FetchError::Status(status)) if status.get() == 404 => {
+        // fostered repos are public and an anonymous miss answers 401, so both mean no shadow there
+        Err(knot_pack::FetchError::Status(status)) if matches!(status.get(), 401 | 404) => {
             return Ok(Shadow::Absent);
         }
         Err(other) => return Err(forks::map_fetch(other)),
@@ -645,7 +680,7 @@ fn announce_rebuilt<H: HttpTransport, C: Clock>(
     });
     match rebuilt {
         Ok(Some((tip, commit))) => {
-            crate::firehose::publish_sync(&state.firehose, did, &tip.rev, &commit, now)
+            crate::firehose::feed_of(state, did).publish_sync(did, &tip.rev, &commit, now)
         }
         Ok(None) => {}
         Err(error) => tracing::warn!(
@@ -905,13 +940,12 @@ async fn transfer_blobs<H: HttpTransport, C: Clock>(
     if wanted.is_empty() {
         return Ok(());
     }
-    let lfs = &state.lfs;
+    let grant = ReadGrant::internal(repo.clone());
+    let store = state.lfs.open(&grant);
+    let writer = state.lfs.store().open_internal(&grant);
     for cid in wanted {
         let oid = LfsOid::from_digest(cid.digest());
-        if probe_blob(Arc::clone(&lfs.handle.store), repo, &oid)
-            .await?
-            .is_some()
-        {
+        if probe_blob(store.clone(), &oid).await?.is_some() {
             continue;
         }
         let mut url = foster.url("xrpc/com.atproto.sync.getBlob");
@@ -920,24 +954,20 @@ async fn transfer_blobs<H: HttpTransport, C: Clock>(
             .append_pair("cid", &cid.to_string());
         let bytes = fetch_blob(state, &url, &cid).await?;
         let claimed = ClaimedSize::new(bytes.len() as u64);
-        let permit = lfs.handle.admission.admit(claimed).map_err(|error| {
+        let permit = writer.admit(claimed).map_err(|error| {
             XrpcError::internal(format!(
                 "the blob store can't take the transferred bytes: {error}"
             ))
         })?;
-        let stored = Arc::clone(&lfs.handle.store);
-        let target = repo.clone();
+        let stored = writer.clone();
         let owned = oid.clone();
         run_blocking(move || {
-            let outcome = stored.put(Pool::Attachments, &target, &owned, claimed, &mut &bytes[..]);
+            let outcome = stored.put(Pool::Attachments, &owned, claimed, &mut &bytes[..]);
             drop(permit);
             outcome.map_err(|error| XrpcError::internal(error.to_string()))
         })
         .await?;
-        if probe_blob(Arc::clone(&lfs.handle.store), repo, &oid)
-            .await?
-            .is_none()
-        {
+        if probe_blob(store.clone(), &oid).await?.is_none() {
             return Err(XrpcError::internal(format!(
                 "the blob store didn't keep the bytes it just stored for {cid}"
             )));
@@ -947,15 +977,13 @@ async fn transfer_blobs<H: HttpTransport, C: Clock>(
 }
 
 async fn probe_blob(
-    store: Arc<knot_lfs::DiskStore>,
-    repo: &RepoDid,
+    store: knot_acl::RepoLfs,
     oid: &LfsOid,
 ) -> Result<Option<knot_lfs::LfsSize>, XrpcError> {
-    let target = repo.clone();
     let oid = oid.clone();
     run_blocking(move || {
         store
-            .probe(Pool::Attachments, &target, &oid)
+            .probe(Pool::Attachments, &oid)
             .map_err(|error| XrpcError::internal(error.to_string()))
     })
     .await
@@ -1125,7 +1153,7 @@ pub(crate) async fn get_json(
 }
 
 pub fn recover(state: &XrpcState<impl HttpTransport, impl Clock>) -> Vec<RepoDid> {
-    crate::imports::child_dirs(state.layout.scratch_dir())
+    crate::imports::child_dirs(state.repos.scratch_dir())
         .into_iter()
         .flat_map(|method| crate::imports::child_dirs(&method))
         .flat_map(|shard| crate::imports::child_dirs(&shard))
@@ -1141,7 +1169,7 @@ pub fn recover(state: &XrpcState<impl HttpTransport, impl Clock>) -> Vec<RepoDid
                     );
                     return None;
                 }
-                matches!(state.index.owner_of(&job.repo), Resolved::Ready(Some(_)))
+                matches!(state.index.public_repo(&job.repo), Resolved::Ready(Some(_)))
                     .then_some(job.repo)
             }
             Some(Err(error)) => {
@@ -1159,23 +1187,17 @@ fn stage_all(state: &XrpcState<impl HttpTransport, impl Clock>, foster: &FosterK
         .native_repos()
         .into_iter()
         .filter_map(|repo| {
-            let kv = state.repo_kv(&repo).ok()?;
+            let Resolved::Ready(Some(public)) = state.index.public_repo(&repo) else {
+                return None;
+            };
+            let kv = repo_kv(state, &repo).ok()?;
             (!crate::has(&kv, RepoKvKey::HandoverJob) && !crate::has(&kv, RepoKvKey::HandoverDone))
-                .then_some((repo, kv))
+                .then_some((public, kv))
         })
-        .filter(|(repo, kv)| {
-            HandoverJob {
-                repo: repo.clone(),
-                foster: foster.clone(),
-                triggered_at: state.now(),
-                error: None,
-                consecutive_failures: 0,
-            }
-            .write(kv)
-            .map_err(
-                |error| tracing::error!(repo = %repo, %error, "couldn't stage the handover job"),
-            )
-            .is_ok()
+        .filter(|(public, kv)| {
+            HandoverJob::stage(kv, public, foster, state.now())
+                .inspect_err(|error| tracing::error!(repo = %public.repo(), %error, "couldn't stage the handover job"))
+                .is_ok()
         })
         .count()
 }
@@ -1194,7 +1216,7 @@ pub async fn run_boot<H: HttpTransport, C: Clock>(
                 if staged > 0 {
                     tracing::info!(
                         repos = staged,
-                        "a configured foster knot means every hosted repo gets its shadowed records pulled home"
+                        "the public repos will pull their shadowed records home"
                     );
                 }
             }

@@ -64,7 +64,7 @@ func TestPipelineMigrationSkipsMalformedLegacyRows(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := rawDB.Exec(`
-		delete from migrations where name in ('pipelines-and-workflow-statuses', 'pipeline-id-identity', 'drop-legacy-pipeline-events');
+		delete from migrations where name in ('pipelines-and-workflow-statuses', 'pipeline-id-identity', 'drop-legacy-pipeline-events', 'private-pipeline-runs');
 
 		alter table jobs rename column pipeline_id to pipeline_id_rkey;
 		alter table jobs add column pipeline_id_knot text not null default '';
@@ -96,6 +96,9 @@ func TestPipelineMigrationSkipsMalformedLegacyRows(t *testing.T) {
 		t.Fatal(err)
 	}
 	repo := "did:plc:validrepo"
+	if _, err := rawDB.Exec(`insert into private_repos (repo_did) values (?)`, repo); err != nil {
+		t.Fatal(err)
+	}
 	validPipeline := workflow.PipelineSpec{
 		TriggerMetadata: &workflow.TriggerMetadata{
 			Kind: "push",
@@ -187,6 +190,9 @@ func TestPipelineMigrationSkipsMalformedLegacyRows(t *testing.T) {
 	record, err := upgraded.GetPipeline(ctx, pipelineID)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !record.PrivateRun {
+		t.Fatal("a legacy run of a currently private repo wasn't marked private")
 	}
 	if len(record.Workflows) != 1 || record.Workflows[0].Definition == nil {
 		t.Fatalf("canonical workflow = %#v", record.Workflows)

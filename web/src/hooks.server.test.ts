@@ -4,8 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSecureServer, type Http2Session } from "node:http2";
 import type { AddressInfo } from "node:net";
 import { Agent, fetch as undiciFetch } from "undici";
+import { ClientResponseError } from "#lib/api/client.ts";
 import { handle, handleFetch, upstreamPool } from "./hooks.server";
 import { points, total } from "#lib/server/metrics.testing.ts";
+import { fetchPublic, publicOnly } from "#lib/publicFetch.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 const config = vi.hoisted(() => ({
 	sitemapUrl: "",
@@ -33,30 +36,49 @@ vi.mock("$app/env", async (original) => ({
 		return env.building;
 	}
 }));
-const repos = vi.hoisted(() => ({ resolveRepoByRepoDid: vi.fn() }));
-vi.mock("#lib/api/repo.ts", () => repos);
+const repos = vi.hoisted(() => ({ resolveActor: vi.fn() }));
+vi.mock("#lib/api/actorIdentity.ts", () => repos);
 
 const run = (
 	path: string,
 	binding?: (request: Request) => Promise<Response>,
 	routeId: string | null = null,
-	headers?: HeadersInit
+	headers?: HeadersInit,
+	extra: {
+		cookies?: ReturnType<typeof jar>;
+		isDataRequest?: boolean;
+		params?: Record<string, string>;
+	} = {}
 ) => {
 	const resolve = vi.fn(async () => new Response("page"));
 	const url = new URL(`https://next.tangled.org${path}`);
 	const event = {
 		url,
 		route: { id: routeId },
+		params: extra.params ?? {},
 		fetch: vi.fn(),
 		request: new Request(url, { headers }),
-		platform: binding ? { env: { SITEMAP: { fetch: binding } } } : undefined
+		platform: binding ? { env: { SITEMAP: { fetch: binding } } } : undefined,
+		locals: {},
+		cookies: extra.cookies ?? jar({}),
+		isDataRequest: extra.isDataRequest ?? false
 	};
 	return { res: handle({ event, resolve } as unknown as Parameters<typeof handle>[0]), resolve };
 };
 
+const jar = (values: Record<string, string>) => ({ get: (name: string) => values[name] });
+
+const alice = "did:plc:alice";
+const bob = "did:plc:bob";
+const viewerJwt = (sub: string) =>
+	[{ alg: "ES256K" }, { sub, iat: 1_700_000_000, exp: 1_700_604_800 }]
+		.map((part) => Buffer.from(JSON.stringify(part)).toString("base64url"))
+		.concat("sig")
+		.join(".");
+
 beforeEach(() => {
 	config.sitemapUrl = "";
-	repos.resolveRepoByRepoDid.mockReset().mockResolvedValue(null);
+	repos.resolveActor.mockReset().mockResolvedValue(null);
 	vi.spyOn(console, "warn").mockImplementation(() => {});
 });
 afterEach(() => {
@@ -108,7 +130,8 @@ describe("handle: repo did permalinks", () => {
 	const repoDid = "did:plc:j5hmlfdrwkvtxm7cjmu7j2is";
 	const redirected = async (res: ReturnType<typeof handle>) => {
 		try {
-			await res;
+			const out = await res;
+			if (out.headers.has("location")) return [out.status, out.headers.get("location")];
 		} catch (thrown) {
 			if (isRedirect(thrown)) return [thrown.status, thrown.location];
 			throw thrown;
@@ -117,8 +140,13 @@ describe("handle: repo did permalinks", () => {
 	};
 
 	beforeEach(() => {
-		repos.resolveRepoByRepoDid.mockImplementation(async (_, did: string) =>
-			did === repoDid ? { owner: "tangled.org", name: "core" } : null
+		repos.resolveActor.mockImplementation(async (_, did: string) =>
+			did === repoDid
+				? {
+						actor: { did: alice, handle: "tangled.org" },
+						repo: { value: { declaration: { name: "core" } } }
+					}
+				: null
 		);
 	});
 
@@ -146,13 +174,87 @@ describe("handle: repo did permalinks", () => {
 		const { res, resolve } = run(`/${repoDid}/info/refs`, undefined, "/[handle]/info/refs");
 		expect(await redirected(res)).toBeNull();
 		expect(resolve).toHaveBeenCalled();
-		expect(repos.resolveRepoByRepoDid).not.toHaveBeenCalled();
+		expect(repos.resolveActor).not.toHaveBeenCalled();
+	});
+
+	it("keeps a signed-in permalink out of caches, since a private repo's url is in it", async () => {
+		const { res } = run(`/${repoDid}`, undefined, null, undefined, {
+			cookies: signedIn(alice)
+		});
+		const out = await res;
+		expect([out.status, out.headers.get("location"), out.headers.get("cache-control")]).toEqual(
+			[307, "/tangled.org/core", "private, no-store"]
+		);
+	});
+
+	it("leaves a data request's redirect to kit, which keeps it out of caches itself", async () => {
+		const { res } = run(`/${repoDid}/issues`, undefined, null, undefined, {
+			cookies: signedIn(alice),
+			isDataRequest: true
+		});
+		await expect(res).rejects.toMatchObject({
+			status: 307,
+			location: "/tangled.org/core/issues"
+		});
 	});
 
 	it("doesn't look up a handle", async () => {
 		const { res } = run("/tangled.org/core");
 		await res;
-		expect(repos.resolveRepoByRepoDid).not.toHaveBeenCalled();
+		expect(repos.resolveActor).not.toHaveBeenCalled();
+	});
+});
+
+describe("handle: repository settings", () => {
+	const request = (suffix = "", isDataRequest = false, accept?: string) =>
+		run(
+			`/alice.test/secret/settings${suffix}`,
+			undefined,
+			`/[handle]/[repo]/settings${suffix}`,
+			accept ? { accept } : undefined,
+			{
+				cookies: signedIn(alice),
+				params: { handle: "alice.test", repo: "secret" },
+				isDataRequest
+			}
+		);
+
+	it.each([
+		["", "text/html,application/xhtml+xml,*/*;q=0.8", "text/html"],
+		["/access/new", "*/*", "text/html"],
+		["/access", "text/html;q=0.8, application/json;q=0.3", "text/html"],
+		["/access", "application/json", "application/json"]
+	])("wraps the settings%s refusal for %s", async (suffix, accept, type) => {
+		repos.resolveActor.mockRejectedValue(
+			new ClientResponseError({
+				status: 404,
+				headers: new Headers(),
+				data: { error: "RecordNotFound", message: "record not found <&>" }
+			})
+		);
+		const { res, resolve } = request(suffix, false, accept);
+		const response = await res;
+		expect(response.status).toBe(404);
+		expect(response.headers.get("content-type")).toContain(type);
+		expect(response.headers.get("vary")).toBe("accept");
+		if (type === "text/html") {
+			expect(await response.text()).toMatch(
+				/<!doctype html>.*record not found &lt;&amp;&gt;/s
+			);
+		} else {
+			expect(await response.json()).toMatchObject({ message: "record not found <&>" });
+		}
+		expect(response.headers.get("content-security-policy")).toBe("frame-ancestors 'none'");
+		expect(response.headers.get("x-frame-options")).toBe("DENY");
+		expect(response.headers.get("cache-control")).toBe("private, no-store");
+		expect(resolve).not.toHaveBeenCalled();
+	});
+
+	it("leaves data requests to the repo layout", async () => {
+		const { res, resolve } = request("/access/new", true);
+		expect((await res).status).toBe(200);
+		expect(resolve).toHaveBeenCalledOnce();
+		expect(repos.resolveActor).not.toHaveBeenCalled();
 	});
 });
 
@@ -206,7 +308,14 @@ describe("handle: sitemaps", () => {
 describe("handle: security headers", () => {
 	const page = async (response: Response) => {
 		const url = new URL("https://next.tangled.org/someone/repo");
-		const event = { url, route: { id: null }, request: new Request(url), platform: undefined };
+		const event = {
+			url,
+			route: { id: null },
+			request: new Request(url),
+			platform: undefined,
+			locals: {},
+			cookies: jar({})
+		};
 		const resolve = vi.fn(async () => response);
 		return handle({ event, resolve } as unknown as Parameters<typeof handle>[0]);
 	};
@@ -243,7 +352,14 @@ describe("handle: page head", () => {
 	it("stamps the theme and preconnects without changing the body", async () => {
 		const url = new URL("https://next.tangled.org/someone/repo");
 		const request = new Request(url, { headers: { cookie: "theme=dark" } });
-		const event = { url, route: { id: null }, request, platform: undefined };
+		const event = {
+			url,
+			route: { id: null },
+			request,
+			platform: undefined,
+			locals: {},
+			cookies: jar({})
+		};
 		const body =
 			"<body><pre>%tangled.theme% %tangled.avatar% %tangled.camo%</pre></body></html>";
 		const resolve = vi.fn(async (_: unknown, opts: ResolveOptions) => {
@@ -259,7 +375,14 @@ describe("handle: page head", () => {
 	it("leaves the markers alone while prerendering, for a shed to fill", async () => {
 		env.building = true;
 		const url = new URL("https://next.tangled.org/_internal/busy");
-		const event = { url, route: { id: null }, request: new Request(url), platform: undefined };
+		const event = {
+			url,
+			route: { id: null },
+			request: new Request(url),
+			platform: undefined,
+			locals: {},
+			cookies: jar({})
+		};
 		const html = '<html %tangled.theme%><link href="%tangled.avatar%" />';
 		const resolve = vi.fn(async (_: unknown, opts: ResolveOptions) => {
 			return new Response(await opts.transformPageChunk?.({ html, done: true }));
@@ -288,13 +411,23 @@ describe("handle: metrics", () => {
 	});
 
 	it("counts a thrown redirect with its own status", async () => {
-		repos.resolveRepoByRepoDid.mockResolvedValue({ owner: "tangled.org", name: "core" });
+		repos.resolveActor.mockResolvedValue({
+			actor: { did: alice, handle: "tangled.org" },
+			repo: { value: { declaration: { name: "core" } } }
+		});
 		const labels = { route_class: "unmatched", status_class: "3xx" };
 		const before = total("svfe.http.requests", labels);
 		const base = inFlight();
-		await expect(run("/did:plc:j5hmlfdrwkvtxm7cjmu7j2is/issues").res).rejects.toSatisfy(
-			isRedirect
+		const { res } = run(
+			"/did:plc:j5hmlfdrwkvtxm7cjmu7j2is/issues",
+			undefined,
+			null,
+			undefined,
+			{
+				isDataRequest: true
+			}
 		);
+		await expect(res).rejects.toSatisfy(isRedirect);
 		expect(total("svfe.http.requests", labels)).toBe(before + 1);
 		expect(inFlight()).toBe(base);
 	});
@@ -485,7 +618,12 @@ describe("handleFetch", () => {
 
 	const call = async (request: Request, fetch: (request: Request) => Promise<Response>) =>
 		handleFetch({
-			event: { url: new URL("https://tangled.test") },
+			event: {
+				cookies: jar({}),
+				locals: {},
+				url: new URL("https://next.tangled.org/"),
+				request: new Request("https://next.tangled.org/")
+			},
 			request,
 			fetch
 		} as unknown as Parameters<typeof handleFetch>[0]);
@@ -523,7 +661,7 @@ describe("handleFetch", () => {
 	);
 
 	it("keeps same-origin credentials", async () => {
-		const request = new Request("https://tangled.test/internal", {
+		const request = new Request("https://next.tangled.org/internal", {
 			credentials: "include",
 			headers: { cookie: "session=visitor" }
 		});
@@ -601,6 +739,208 @@ describe("handleFetch", () => {
 		);
 		await vi.advanceTimersByTimeAsync(60_000);
 		expect(settled).toBe(false);
+	});
+});
+
+const signedIn = (viewer: string, current = viewer) =>
+	jar({ "__Host-tangled.viewer": viewerJwt(viewer), "__Host-tangled.currentDid": current });
+
+describe("the viewer cookie", () => {
+	const page = new URL("https://next.tangled.org/");
+	const sent = async (request: Request, cookies: ReturnType<typeof jar>) => {
+		const fetch = vi.fn(async (_: Request) => new Response("ok"));
+		await handleFetch({
+			event: { cookies, locals: {}, url: page, request: new Request(page) },
+			request,
+			fetch
+		} as unknown as Parameters<typeof handleFetch>[0]);
+		return fetch.mock.calls[0][0].headers.get("x-tangled-viewer");
+	};
+	it("goes to bobbin as a header", async () => {
+		const request = new Request("https://bobbin.test/xrpc/x");
+		expect(await sent(request, signedIn(alice))).toBe(viewerJwt(alice));
+	});
+
+	it("goes nowhere but bobbin", async () => {
+		const request = new Request("https://knot.test/xrpc/x");
+		expect(await sent(request, signedIn(alice))).toBeNull();
+	});
+
+	describe("on a subdomain of the page's host", () => {
+		afterEach(() => {
+			config.bobbinUrl = "https://bobbin.test";
+			vi.unstubAllGlobals();
+		});
+
+		const sentBy = async (bobbinUrl: string) => {
+			config.bobbinUrl = bobbinUrl;
+			const kit = vi.fn(async (_: Request) => new Response("ok"));
+			const platform = vi.fn(async (_: Request) => new Response("ok"));
+			vi.stubGlobal("fetch", platform);
+			await handleFetch({
+				event: {
+					cookies: signedIn(alice),
+					locals: {},
+					url: new URL("https://tangled.test/"),
+					request: new Request("https://tangled.test/")
+				},
+				request: new Request(`${bobbinUrl}/xrpc/x`),
+				fetch: kit
+			} as unknown as Parameters<typeof handleFetch>[0]);
+			return kit.mock.calls.length > 0 ? "kit" : "platform";
+		};
+
+		it("bypasses kit's fetch only on a subdomain of the page's host", async () => {
+			expect(await sentBy("https://api.tangled.test")).toBe("platform");
+			expect(await sentBy("https://bobbin.test")).toBe("kit");
+			expect(await sentBy("https://tangled.test")).toBe("kit");
+		});
+	});
+
+	it.each([false, true])("keeps public fetches anonymous (spindle: %s)", async (spindle) => {
+		const event = {
+			cookies: signedIn(alice),
+			locals: {},
+			url: page,
+			request: new Request(page, { headers: { cookie: "page-session=alice" } })
+		};
+		const sibling = `https://files.${page.hostname}`;
+		const outbound = vi.fn(async (request: Request) => {
+			if (!spindle && new URL(request.url).origin === sibling)
+				return Response.redirect(`${config.bobbinUrl}/xrpc/x`);
+			return new Response("ok");
+		});
+		const platform = vi.fn(outbound);
+		vi.stubGlobal("fetch", platform);
+		const fetch: Fetch = async (input, init) =>
+			handleFetch({
+				event,
+				request: input instanceof Request ? input : new Request(input, init),
+				fetch: (request: Request) => {
+					// kit forwards the page's cookies to its own subdomains by default
+					const forwarded = new Request(request);
+					if (new URL(request.url).origin === sibling)
+						forwarded.headers.set("cookie", event.request.headers.get("cookie")!);
+					return outbound(forwarded);
+				}
+			} as unknown as Parameters<typeof handleFetch>[0]);
+		const authorization = spindle ? "Bearer spindle-token" : null;
+		if (spindle) {
+			const read = publicOnly(fetch, false);
+			for (const origin of [sibling, config.bobbinUrl])
+				await read(`${origin}/xrpc/x`, { headers: { authorization: authorization! } });
+		} else {
+			await fetchPublic(fetch, `${sibling}/blob`, {}, false);
+		}
+		expect(outbound).toHaveBeenCalledTimes(2);
+		expect(
+			outbound.mock.calls.map(([request]) => [
+				request.headers.get("cookie"),
+				request.headers.get("x-tangled-viewer"),
+				request.headers.get("authorization")
+			])
+		).toEqual([
+			[null, null, authorization],
+			[null, null, authorization]
+		]);
+		expect(platform).toHaveBeenCalledTimes(2);
+	});
+
+	it("keeps a post's body", async () => {
+		const fetch = vi.fn(async (request: Request) => new Response(await request.text()));
+		const request = new Request("https://bobbin.test/xrpc/x", { method: "POST", body: "hi" });
+		const out = await handleFetch({
+			event: {
+				cookies: signedIn(alice),
+				locals: {},
+				url: new URL("https://next.tangled.org/"),
+				request: new Request("https://next.tangled.org/")
+			},
+			request,
+			fetch
+		} as unknown as Parameters<typeof handleFetch>[0]);
+		await expect(out.text()).resolves.toBe("hi");
+	});
+
+	describe("through the bobbin binding", () => {
+		const proxied = async (cookies: ReturnType<typeof jar>, headers?: HeadersInit) => {
+			const binding = vi.fn(async (_: Request) => new Response("bound"));
+			const url = new URL("https://next.tangled.org/xrpc/x");
+			const event = {
+				url,
+				route: { id: null },
+				cookies,
+				locals: {},
+				request: new Request(url, { headers }),
+				platform: { env: { BOBBIN: { fetch: binding } } }
+			};
+			await handle({ event, resolve: vi.fn() } as unknown as Parameters<typeof handle>[0]);
+			return binding.mock.calls[0][0].headers.get("x-tangled-viewer");
+		};
+
+		it("never forwards viewer auth from a browser call or header", async () => {
+			expect(await proxied(signedIn(alice))).toBeNull();
+			expect(await proxied(jar({}), { "x-tangled-viewer": viewerJwt(bob) })).toBeNull();
+		});
+	});
+});
+
+describe("caching a response that went to bobbin as the viewer", () => {
+	const noStore = () => new Response("{}", { headers: { "cache-control": "no-store" } });
+
+	const render = async (
+		cookies: ReturnType<typeof jar>,
+		answer: () => Response,
+		{ upstream = "https://bobbin.test/xrpc/x", own }: { upstream?: string; own?: string } = {}
+	) => {
+		const url = new URL("https://next.tangled.org/alice/secret");
+		const event = { url, route: { id: null }, cookies, locals: {}, request: new Request(url) };
+		const resolve = vi.fn(async () => {
+			await handleFetch({
+				event,
+				request: new Request(upstream),
+				fetch: async () => answer()
+			} as unknown as Parameters<typeof handleFetch>[0]);
+			return new Response("page", own ? { headers: { "cache-control": own } } : {});
+		});
+		const res = await handle({ event, resolve } as unknown as Parameters<typeof handle>[0]);
+		return res.headers.get("cache-control");
+	};
+
+	it("keeps a signed-in page private before any bobbin call has gone out", async () => {
+		const url = new URL("https://next.tangled.org/alice/secret");
+		const event = {
+			url,
+			route: { id: null },
+			cookies: signedIn(alice),
+			locals: {},
+			request: new Request(url)
+		};
+		const resolve = vi.fn(async () => new Response("page"));
+		const res = await handle({ event, resolve } as unknown as Parameters<typeof handle>[0]);
+		expect(res.headers.get("cache-control")).toBe("private, no-store");
+	});
+
+	it("leaves a signed-out page alone", async () => {
+		expect(await render(jar({}), () => new Response("{}"))).toBeNull();
+	});
+
+	it("leaves a route's own caching when bobbin didn't say no-store", async () => {
+		const own = "public, max-age=60";
+		expect(await render(signedIn(alice), () => new Response("{}"), { own })).toBe(own);
+	});
+
+	it("overrides a route's own caching when bobbin says no-store or private", async () => {
+		const own = "public, max-age=86400";
+		const personal = () => new Response("{}", { headers: { "cache-control": "private" } });
+		expect(await render(signedIn(alice), noStore, { own })).toBe("private, no-store");
+		expect(await render(signedIn(alice), personal, { own })).toBe("private, no-store");
+	});
+
+	it("doesn't count a no-store from somewhere else", async () => {
+		const own = "public, max-age=60";
+		const upstream = "https://knot.test/xrpc/x";
+		expect(await render(signedIn(alice), noStore, { upstream, own })).toBe(own);
 	});
 });
 

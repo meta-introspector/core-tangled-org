@@ -20,7 +20,7 @@ import {
 	within
 } from "../harness/flow";
 import { parseBody, stamp } from "../harness/net";
-import { browserAuthState, oauthSessionPrefix, signInHere } from "../harness/signin";
+import { browserAuthState, currentDidCookie, oauthSessionPrefix, signInHere } from "../harness/signin";
 import { forgetTheLogin, recall, remember } from "../harness/shared";
 
 const menuOf = (who: (ctx: Ctx) => Account) =>
@@ -138,7 +138,7 @@ flow("logging out ends the session and a settings page asks for a login again")
 		expect(saw.current).toBeNull();
 		expect(saw.sessions).not.toContain(ctx.actor.did);
 		const cookies = await ctx.page.context().cookies();
-		expect(cookies.find((cookie) => cookie.name === "tangled.currentDid")).toBeUndefined();
+		expect(cookies.filter((cookie) => cookie.name.endsWith("tangled.currentDid"))).toEqual([]);
 	})
 	.open(knots)
 	.at(loginThen(() => "/settings/knots"));
@@ -169,7 +169,7 @@ flow("switching to the other account in the menu changes who the page is signed 
 			expect(saw.current).toBe(ctx.actor.did);
 			expect(saw.sessions).toContain(otherOf(ctx).did);
 			const cookies = await ctx.page.context().cookies();
-			expect(cookies.find((cookie) => cookie.name === "tangled.currentDid")?.value).toContain(
+			expect(cookies.find((cookie) => cookie.name === currentDidCookie)?.value).toContain(
 				ctx.actor.did.replace(/:/g, "%3A")
 			);
 		}

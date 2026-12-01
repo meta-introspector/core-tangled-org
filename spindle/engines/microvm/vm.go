@@ -230,7 +230,7 @@ type workflowState struct {
 	Actor                        string // who pushed or triggered the run, can be empty on old records
 	QuotaStore                   quota.ReservationStore
 	// set on executors, where the mill judges the key
-	DebugKeys              func(ctx context.Context, key []byte) bool
+	DebugKeys              func(ctx context.Context, key []byte) error
 	StartedAt              time.Time // when the VM booted, for the max-lifetime cap
 	ResourceUsage          *engine.WorkflowResourceUsage
 	ResourceUsageAvailable bool
@@ -250,7 +250,7 @@ func (e *Engine) cleanupState(ctx context.Context, wid models.WorkflowId, state 
 	var err error
 	// todo(dawn): expose this error to the user as a warning
 	if drainErr := e.drainNixCache(ctx, state); drainErr != nil {
-		e.l.Warn("cache drain failed during cleanup; continuing", "workflow", wid, "error", drainErr)
+		e.l.WarnContext(ctx, "cache drain failed during cleanup; continuing", "workflow", wid, "error", drainErr)
 	}
 	err = errors.Join(err, e.shutdownVM(ctx, wid, state))
 	err = errors.Join(err, closeIO(&state.Agent))
@@ -306,7 +306,7 @@ func (e *Engine) shutdownVM(ctx context.Context, wid models.WorkflowId, state *w
 
 	shutdownErr := state.VM.Shutdown(fallbackCtx)
 	if shutdownErr != nil && !vmExited(state.VM) {
-		e.l.Warn("microVM shutdown fallback failed", "workflow", wid, "error", shutdownErr)
+		e.l.WarnContext(ctx, "microVM shutdown fallback failed", "workflow", wid, "error", shutdownErr)
 		return errors.Join(poweroffErr, shutdownErr, e.closeVMWithUsage(wid, state))
 	}
 
@@ -335,12 +335,12 @@ func vmExited(vm VMHandle) bool {
 
 func (e *Engine) poweroffViaAgent(ctx context.Context, wid models.WorkflowId, state *workflowState) (bool, error) {
 	if err := state.Agent.Poweroff(ctx); err != nil {
-		e.l.Warn("agent poweroff request failed", "workflow", wid, "error", err)
+		e.l.WarnContext(ctx, "agent poweroff request failed", "workflow", wid, "error", err)
 		return false, err
 	}
 
 	if err := state.VM.WaitContext(ctx); err != nil {
-		e.l.Warn("agent poweroff did not stop microVM", "workflow", wid, "error", err)
+		e.l.WarnContext(ctx, "agent poweroff did not stop microVM", "workflow", wid, "error", err)
 		return false, nil
 	}
 

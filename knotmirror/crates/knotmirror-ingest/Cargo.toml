@@ -19,5 +19,9 @@ tokio-util = { workspace = true }
 tracing = { workspace = true }
 url = { workspace = true }
 
+[dev-dependencies]
+knotmirror-db = { workspace = true, features = ["test-support"] }
+sqlx = { workspace = true }
+
 [lints]
 workspace = true

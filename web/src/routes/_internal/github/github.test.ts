@@ -5,6 +5,7 @@ import { GET as callback } from "#routes/_internal/github/callback/+server.ts";
 import { GET as avatar } from "#routes/_internal/github/avatar/+server.ts";
 import { GET as readAccount, DELETE as disconnect } from "./+server";
 import { GET as install } from "#routes/_internal/github/install/callback/+server.ts";
+import { POST as retryJob } from "#routes/_internal/github/migrator/retryJob/+server.ts";
 import { POST as createTask } from "#routes/_internal/github/migrator/createTask/+server.ts";
 import {
 	GITHUB_STATE_COOKIE,
@@ -24,7 +25,7 @@ type TestEvent = { -readonly [K in keyof RequestEvent]: RequestEvent[K] } & {
 };
 
 const fixture = (path: string, initial: Record<string, string> = {}) => {
-	const jar = new Map(Object.entries({ "tangled.currentDid": did, ...initial }));
+	const jar = new Map(Object.entries({ "__Host-tangled.currentDid": did, ...initial }));
 	const cookies = {
 		get: (key: string) => jar.get(key),
 		set: vi.fn((key: string, value: string) => {
@@ -136,7 +137,7 @@ describe("github connection handlers", () => {
 
 	it("redirects a signed-out browser back to the importer", async () => {
 		const f = fixture("/_internal/github/connect?return_to=/repo/import/github");
-		f.jar.delete("tangled.currentDid");
+		f.jar.delete("__Host-tangled.currentDid");
 		const response = await connect(f.event as Parameters<typeof connect>[0]);
 		expect(response.status).toBe(302);
 		expect(response.headers.get("location")).toBe(
@@ -158,7 +159,7 @@ describe("github connection handlers", () => {
 			const f = fixture("/_internal/github/callback" + query, {
 				[GITHUB_STATE_COOKIE]: cookie
 			});
-			if (kind === "switched") f.jar.set("tangled.currentDid", "did:plc:bob");
+			if (kind === "switched") f.jar.set("__Host-tangled.currentDid", "did:plc:bob");
 			const response = await callback(f.event as Parameters<typeof callback>[0]);
 			expect(response.status).toBe(302);
 			expect(response.headers.get("location")).toContain("github_error=");
@@ -207,8 +208,8 @@ describe("github connection handlers", () => {
 				exp: kind === "expired" ? Date.now() - 1 : Date.now() + 60_000
 			});
 			const f = fixture("/_internal/github", { [GITHUB_TOKEN_COOKIE]: token });
-			if (kind === "switched") f.jar.set("tangled.currentDid", "did:plc:bob");
-			if (kind === "signed-out") f.jar.delete("tangled.currentDid");
+			if (kind === "switched") f.jar.set("__Host-tangled.currentDid", "did:plc:bob");
+			if (kind === "signed-out") f.jar.delete("__Host-tangled.currentDid");
 			f.fetch.mockImplementation(async () =>
 				Response.json({ message: "bad credentials" }, { status: 401 })
 			);
@@ -323,8 +324,8 @@ describe("github app install", () => {
 			const f = fixture(
 				`/_internal/github/install/callback?state=${encodeURIComponent(state)}`
 			);
-			if (kind === "switched") f.jar.set("tangled.currentDid", "did:plc:bob");
-			if (kind === "signed-out") f.jar.delete("tangled.currentDid");
+			if (kind === "switched") f.jar.set("__Host-tangled.currentDid", "did:plc:bob");
+			if (kind === "signed-out") f.jar.delete("__Host-tangled.currentDid");
 			const response = await install(f.event as Parameters<typeof install>[0]);
 			expect(response.status).toBe(302);
 			expect(response.headers.get("location")).toContain("github_error=");
@@ -399,6 +400,43 @@ describe("github migrator broker", () => {
 		expect(responseBody).toBe(JSON.stringify({ id: "task-1", ownerDid: did, jobs: [] }));
 	});
 
+	it.each([did, "did:plc:bob"])(
+		"only sends the sealed retry token for the connected actor (%s)",
+		async (caller) => {
+			const f = fixture("/_internal/github/migrator/retryJob", {
+				[GITHUB_TOKEN_COOKIE]: await savedToken()
+			});
+			f.event.request = new Request(f.event.url, {
+				method: "POST",
+				headers: {
+					authorization: `Bearer ${serviceAuthFor(caller)}`,
+					"content-type": "application/json"
+				},
+				body: JSON.stringify({
+					taskId: "task-1",
+					jobId: "1",
+					githubToken: "untrusted-token"
+				})
+			});
+			f.fetch.mockResolvedValue(Response.json({ id: "task-1", jobs: [] }));
+			const response = await retryJob(f.event as unknown as Parameters<typeof retryJob>[0]);
+			if (caller !== did) {
+				expect(response.status).toBe(403);
+				expect(f.fetch).not.toHaveBeenCalled();
+			} else {
+				expect(response.status).toBe(200);
+				const [[url, request]] = f.fetch.mock.calls;
+				expect(url).toBe("https://migrator.test/xrpc/org.tangled.temp.migrator.retryJob");
+				expect(JSON.parse(String(request?.body))).toEqual({
+					taskId: "task-1",
+					jobId: "1",
+					githubToken: "private-token"
+				});
+			}
+			expect(await response.text()).not.toContain("private-token");
+		}
+	);
+
 	it("passes GrantRequired through without changing its status or body", async () => {
 		const f = fixture("/_internal/github/migrator/createTask");
 		f.event.request = new Request(f.event.url, {
@@ -430,17 +468,22 @@ describe("github migrator broker", () => {
 	});
 
 	it.each([
-		["public-only jobs", [{ name: "public" }], () => `Bearer ${serviceAuthFor(did)}`, true],
+		[
+			"a private target from a public source",
+			[{ name: "private", visibility: "private" }],
+			`Bearer ${serviceAuthFor(did)}`,
+			true
+		],
 		[
 			"a private job for a different actor",
 			[{ name: "private", private: true }],
-			() => `Bearer ${serviceAuthFor("did:plc:bob")}`,
+			`Bearer ${serviceAuthFor("did:plc:bob")}`,
 			true
 		],
 		[
 			"a caller with no GitHub session",
 			[{ name: "public" }],
-			() => "Bearer caller-service-auth",
+			"Bearer caller-service-auth",
 			false
 		]
 	])("omits githubToken for %s", async (_kind, jobs, auth, hasSession) => {
@@ -452,7 +495,7 @@ describe("github migrator broker", () => {
 		f.event.request = new Request(f.event.url, {
 			method: "POST",
 			headers: {
-				authorization: auth(),
+				authorization: auth,
 				"content-type": "application/json"
 			},
 			body: JSON.stringify({ requestId: "request-1", jobs })

@@ -1,6 +1,8 @@
 use std::sync::Arc;
 
+use cid::Cid;
 use jacquard_repo::storage::BlockStore;
+use knot_acl::ReadGrant;
 use knot_git::{RefClass, RefUpdate, Repo};
 use knot_record::blocks::GitBlocks;
 use knot_record::chain;
@@ -39,13 +41,14 @@ pub fn sync_refs<H: HttpTransport, C: Clock>(
             return 0;
         }
     };
-    let mut emit = firehose::FirehoseEmit::new(&state.firehose, did, now);
+    let feed = firehose::feed_of(state, did);
+    let mut emit = feed.emit(did, now);
     let chunks = match futures::executor::block_on(async {
         match (chain::tip(git), refs_self.is_empty()) {
             (Ok(None), true) => Ok(Vec::new()),
             (Ok(None), false) => {
                 let seeded = chain::in_tree(refs_self);
-                chain::materialize(git, did, &seeded, &signer, &mut emit, now).await
+                chain::materialize(git, did, &seeded, &signer, &mut *emit, now).await
             }
             (Ok(Some(_)), _) => {
                 chain::sync(
@@ -54,7 +57,7 @@ pub fn sync_refs<H: HttpTransport, C: Clock>(
                     std::slice::from_ref(&git_refs::git_refs_collection()),
                     &chain::in_tree(refs_self),
                     &signer,
-                    &mut emit,
+                    &mut *emit,
                     now,
                 )
                 .await
@@ -80,7 +83,7 @@ pub fn sync_refs<H: HttpTransport, C: Clock>(
         let last = chunks
             .last()
             .expect("a non-empty chunk list has a last chunk");
-        firehose::publish_sync(&state.firehose, did, &last.rev, &last.commit, now);
+        feed.publish_sync(did, &last.rev, &last.commit, now);
     }
     chunks.len()
 }
@@ -95,21 +98,27 @@ fn out_of_step(did: &RepoDid, error: &dyn std::fmt::Display) {
 
 pub(crate) async fn sync_after<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
-    did: &RepoDid,
+    grant: &ReadGrant,
     update: RefUpdate,
 ) {
+    if let Err(error) = sync_refs_blocking(state, grant, vec![update]).await {
+        tracing::warn!(repo = grant.repo().as_str(), %error, "the deleted branch's repository wouldn't open for its ref-record pass");
+    }
+}
+
+async fn sync_refs_blocking<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    grant: &ReadGrant,
+    updates: Vec<RefUpdate>,
+) -> Result<(), XrpcError> {
     let state = Arc::clone(state);
-    let layout = state.layout.clone();
-    let target = did.clone();
-    if let Err(error) = run_blocking(move || -> Result<(), XrpcError> {
-        let repo = layout.open(&target)?;
-        sync_refs(&state, &repo, &target, std::slice::from_ref(&update));
+    let grant = grant.clone();
+    run_blocking(move || {
+        let repo = state.repos.open(&grant)?;
+        sync_refs(&state, &repo, grant.repo(), &updates);
         Ok(())
     })
     .await
-    {
-        tracing::warn!(repo = did.as_str(), %error, "the deleted branch's repository wouldn't open for its ref-record pass");
-    }
 }
 
 pub struct RefProjection<H: HttpTransport, C: Clock> {
@@ -129,8 +138,7 @@ impl<H: HttpTransport, C: Clock> knot_receive::RefSurface for RefProjection<H, C
         // queued, so it doesn't need the signer, the outbox signs per attempt
         let replies = notify_spindle(&self.state, repo, repo_did, applied, pusher, options);
         match self.state.secrets.signer(&self.state.knot_did) {
-            Ok(signer) => firehose::publish_push(
-                &self.state.firehose,
+            Ok(signer) => firehose::feed_of(&self.state, repo_did).publish_push(
                 repo_did,
                 pusher,
                 applied,
@@ -228,11 +236,21 @@ fn push_event_body(
     serde_json::json!({ "repo": did, "event": event })
 }
 
-fn get_repo_spindle(repo: &Repo) -> Result<Option<ServiceDid>, String> {
-    #[derive(serde::Deserialize)]
-    struct Manifest {
-        spindle: Option<ServiceDid>,
-    }
+#[derive(serde::Deserialize)]
+struct Manifest {
+    spindle: Option<ServiceDid>,
+}
+
+pub(crate) struct SpindleManifest {
+    pub(crate) cid: Cid,
+    pub(crate) spindle: Option<ServiceDid>,
+}
+
+pub(crate) fn get_repo_spindle(repo: &Repo) -> Result<Option<ServiceDid>, String> {
+    Ok(read_spindle_manifest(repo)?.and_then(|manifest| manifest.spindle))
+}
+
+pub(crate) fn read_spindle_manifest(repo: &Repo) -> Result<Option<SpindleManifest>, String> {
     let Some(tip) = chain::tip(repo).map_err(|error| error.to_string())? else {
         return Ok(None);
     };
@@ -245,15 +263,18 @@ fn get_repo_spindle(repo: &Repo) -> Result<Option<ServiceDid>, String> {
         else {
             return Ok(None);
         };
-        let Some(bytes) = GitBlocks::at(repo, tip.blocks)
+        let bytes = GitBlocks::at(repo, tip.blocks)
             .get(&cid)
             .await
             .map_err(|error| error.to_string())?
-        else {
-            return Ok(None);
-        };
+            .ok_or_else(|| format!("manifest block {cid} is missing"))?;
         serde_ipld_dagcbor::from_slice::<Manifest>(&bytes)
-            .map(|manifest| manifest.spindle)
+            .map(|manifest| {
+                Some(SpindleManifest {
+                    cid,
+                    spindle: manifest.spindle,
+                })
+            })
             .map_err(|error| error.to_string())
     })
 }

@@ -12,6 +12,4 @@ export type { Main as LabelDefinition } from "../../web/src/lib/api/lexicons/typ
 export type { Main as Declaration } from "../../web/src/lib/api/lexicons/types/org/tangled/repo/declaration";
 export type { Main as Patch } from "../../web/src/lib/api/lexicons/types/org/tangled/review/patch";
 export type { Main as Ticket } from "../../web/src/lib/api/lexicons/types/org/tangled/track/ticket";
-export type { Main as LegacyRepo } from "../../web/src/lib/api/lexicons/types/sh/tangled/repo";
-export type { Main as Artifact } from "../../web/src/lib/api/lexicons/types/sh/tangled/repo/artifact";
 export type { $input as PocketPreferences } from "../../web/src/lib/api/lexicons/types/com/bad-example/pocket/putPreferences";

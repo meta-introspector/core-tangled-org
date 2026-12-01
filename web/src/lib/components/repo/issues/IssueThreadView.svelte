@@ -31,7 +31,7 @@
 	import CircleCheck from "$icon/circle-check";
 	import CircleDot from "$icon/circle-dot";
 	import { createBobbinClient } from "#lib/api/client.ts";
-	import { cobRefOf } from "#lib/api/cob.ts";
+	import { cobRefOf, PDS } from "#lib/api/cob.ts";
 	import type { Blob } from "@atcute/lexicons/interfaces";
 	import type { TicketState } from "#lib/api/records.ts";
 	import StaleReload from "#lib/components/ui/StaleReload.svelte";
@@ -42,7 +42,8 @@
 		setTicketState
 	} from "#lib/api/ticket.ts";
 	import { didOf } from "#lib/api/syntax.ts";
-	import { knotFor } from "#lib/api/repo.ts";
+	import { cobTarget } from "#lib/api/repo.ts";
+	import { ifPublic } from "#lib/api/public.ts";
 	import { createAction } from "#lib/action.svelte.ts";
 	import { awaitDeletedRecord, awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
@@ -124,7 +125,9 @@
 
 	const issuesBase = $derived(`/${props.repo.ownerHandle}/${props.repo.name}/issues`);
 
-	const knot = $derived(knotFor(props.repo.knot));
+	const target = $derived(cobTarget(props.repo));
+	const home = $derived(props.repo.knot ? target : PDS);
+	const subscription = $derived(ifPublic({ uri: entityUri, private: props.repo.private }));
 
 	const narrow = new MediaQuery("width <= 45rem");
 	const labels = $derived(props.labels ?? NO_SUBJECT_LABELS);
@@ -145,7 +148,7 @@
 	}) => {
 		const agent = auth.agent;
 		if (!agent) throw new Error("Sign in to edit this issue.");
-		const written = await editTicket(agent, knot, cobRefOf(issue), {
+		const written = await editTicket(agent, target, cobRefOf(issue), {
 			title,
 			body,
 			blobs,
@@ -165,7 +168,7 @@
 			if (!agent) throw new Error("Sign in to assign this issue.");
 			const written = await setTicketAssignees(
 				agent,
-				knot,
+				target,
 				cobRefOf(issue),
 				people.flatMap((person) => (person.did ? [didOf(person.did)] : []))
 			);
@@ -191,7 +194,7 @@
 	const changeState = createAction(async (next: TicketState) => {
 		const agent = auth.agent;
 		if (!agent) return;
-		const written = await setTicketState(agent, knot, cobRefOf(issue), next);
+		const written = await setTicketState(agent, target, cobRefOf(issue), next);
 		// the next write needs this cid, so take it before bobbin catches up
 		issue = { ...issue, state: next, cid: written.cid };
 		if (props.bobbinUrl) {
@@ -224,7 +227,7 @@
 		const agent = auth.agent;
 		if (!agent) throw new Error("Sign in to delete this issue.");
 		const from = cobRefOf(issue);
-		await eraseTicket(agent, knot, from);
+		await eraseTicket(agent, target, from);
 		if (props.bobbinUrl) {
 			await awaitDeletedRecord(createBobbinClient({ serviceUrl: props.bobbinUrl }), from.uri);
 		}
@@ -245,7 +248,7 @@
 		subject={issue.uri}
 		subjectCid={issue.cid}
 		isOwner={auth.currentDid === props.repo.ownerDid}
-		knot={props.repo.knot ? knot : undefined}
+		target={home}
 		{labels}
 		listHref={issuesBase}
 		settingsHref={`/${props.repo.ownerHandle}/${props.repo.name}/settings#labels`}
@@ -298,12 +301,14 @@
 {/snippet}
 
 {#snippet subscribeItem()}
-	<EntitySubscribeButton
-		{entityUri}
-		{notifiedByDefault}
-		bobbinUrl={props.bobbinUrl}
-		variant="menuitem"
-	/>
+	{#if subscription}
+		<EntitySubscribeButton
+			entity={subscription}
+			{notifiedByDefault}
+			bobbinUrl={props.bobbinUrl}
+			variant="menuitem"
+		/>
+	{/if}
 {/snippet}
 
 {#snippet trail()}
@@ -335,7 +340,8 @@
 						targetBranch: undefined
 					}}
 					markup={props.markup}
-					knot={props.repo.knot ? knot : undefined}
+					target={home}
+					privateRepo={props.repo.private}
 					reactions={issue.reactions}
 					reactionsAlwaysShow
 					assignees={issue.assignees}
@@ -346,7 +352,7 @@
 					ondelete={removeIssue}
 					canDelete={props.canPush}
 					actionTrail={narrow.current ? trail : undefined}
-					menuItems={narrow.current ? subscribeItem : undefined}
+					menuItems={narrow.current && subscription ? subscribeItem : undefined}
 				/>
 			</Card>
 		{/if}
@@ -366,7 +372,8 @@
 			subjectCid={issue.cid}
 			bobbinUrl={props.bobbinUrl}
 			markup={props.markup}
-			knot={props.repo.knot ? knot : undefined}
+			target={home}
+			privateRepo={props.repo.private}
 			class="mt-md"
 		/>
 	</div>
@@ -415,7 +422,7 @@
 				>
 			{/if}
 		</section>
-		{#if canChangeState || auth.currentDid}
+		{#if canChangeState || (auth.currentDid && subscription)}
 			<section aria-labelledby={actionsHeadingId} class="flex w-full flex-col gap-xs">
 				<h3
 					id={actionsHeadingId}
@@ -423,12 +430,14 @@
 				>
 					Actions
 				</h3>
-				<EntitySubscribeButton
-					{entityUri}
-					{notifiedByDefault}
-					bobbinUrl={props.bobbinUrl}
-					variant="block"
-				/>
+				{#if subscription}
+					<EntitySubscribeButton
+						entity={subscription}
+						{notifiedByDefault}
+						bobbinUrl={props.bobbinUrl}
+						variant="block"
+					/>
+				{/if}
 				{@render stateChange(true)}
 			</section>
 		{/if}

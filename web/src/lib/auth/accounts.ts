@@ -9,6 +9,11 @@ const ACCOUNTS_KEY = "tangled.accounts";
 const ORG_DIDS_KEY = "tangled.orgDids";
 const ORG_CONTROLLERS_KEY = "tangled.orgControllers";
 
+export const accountCookies = (secure: boolean) =>
+	secure
+		? { did: `__Host-${CURRENT_DID_KEY}`, handle: `__Host-${CURRENT_HANDLE_KEY}` }
+		: { did: CURRENT_DID_KEY, handle: CURRENT_HANDLE_KEY };
+
 // appview account cap parity
 export const MAX_ACCOUNTS = 20;
 
@@ -155,22 +160,34 @@ export const upsertAccount = (
 export const dropAccount = (accounts: readonly AuthAccount[], did: Did): AuthAccount[] =>
 	accounts.filter((account) => account.did !== did);
 
+const setCookie = (name: string, value: string, maxAge: number, secure: boolean) => {
+	const attrs = `; path=/; max-age=${maxAge}; samesite=lax${secure ? "; secure" : ""}`;
+	document.cookie = `${name}=${encodeURIComponent(value)}${attrs}`;
+};
+
+const writeActive = (did: string, handle: string, maxAge: number) => {
+	const secure = location.protocol === "https:";
+	const names = accountCookies(secure);
+	setCookie(names.did, did, maxAge, secure);
+	setCookie(names.handle, handle, maxAge, secure);
+	if (!secure) return;
+	const plain = accountCookies(false);
+	setCookie(plain.did, "", 0, secure);
+	setCookie(plain.handle, "", 0, secure);
+};
+
 export const persistActive = (did: string, handle: string): void => {
 	if (!browser) return;
 	localStorage.setItem(CURRENT_DID_KEY, did);
 	localStorage.setItem(CURRENT_HANDLE_KEY, handle);
-	const secure = location.protocol === "https:" ? "; secure" : "";
-	const attrs = `; path=/; max-age=31536000; samesite=lax${secure}`;
-	document.cookie = `${CURRENT_DID_KEY}=${encodeURIComponent(did)}${attrs}`;
-	document.cookie = `${CURRENT_HANDLE_KEY}=${encodeURIComponent(handle)}${attrs}`;
+	writeActive(did, handle, 31536000);
 };
 
 export const clearActive = (): void => {
 	if (!browser) return;
 	localStorage.removeItem(CURRENT_DID_KEY);
 	localStorage.removeItem(CURRENT_HANDLE_KEY);
-	document.cookie = `${CURRENT_DID_KEY}=; path=/; max-age=0; samesite=lax`;
-	document.cookie = `${CURRENT_HANDLE_KEY}=; path=/; max-age=0; samesite=lax`;
+	writeActive("", "", 0);
 };
 
 export const readActiveDid = (): Did | null => {

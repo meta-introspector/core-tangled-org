@@ -15,8 +15,17 @@
 	import { branches, gitTarget } from "#lib/api/gitclient.ts";
 	import { branchSummaries } from "#lib/api/repo.ts";
 	import { REF_LIMIT } from "#lib/api/repoIndex.ts";
+	import { SPINDLE_IN_BROWSER } from "#lib/api/spindle.ts";
+	import { invalidate } from "$app/navigation";
+	import { onMount } from "svelte";
 
 	let { data } = $props();
+
+	onMount(() => {
+		void Promise.resolve(data.spindleInBrowser).then(async (inBrowser) => {
+			if (inBrowser) await invalidate(SPINDLE_IN_BROWSER);
+		});
+	});
 
 	let running = $state(false);
 </script>
@@ -76,7 +85,9 @@
 				<Bones capture={repoPipelinesPipelinelistDefault} repeat={5} class={listRows} />
 			{/snippet}
 			{@const spindleError = await data.spindleError}
-			{#if spindleError}
+			{#if await data.spindleInBrowser}
+				<Bones capture={repoPipelinesPipelinelistDefault} repeat={5} class={listRows} />
+			{:else if spindleError}
 				<div class="p-md">
 					<Error label={spindleError} />
 				</div>
@@ -87,6 +98,7 @@
 					repoName={repo.name}
 					spindle={repo.spindle}
 					repoDid={repo.repoDid}
+					access={repo}
 					filter={data.filter}
 					pipelines={await data.pipelines}
 					filtered={await data.filtered}

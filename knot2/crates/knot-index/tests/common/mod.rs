@@ -11,7 +11,7 @@ use knot_cobs::{
     RegistryChange, Removal, TicketChange, TicketCob,
 };
 use knot_git::{Layout, Repo};
-use knot_index::{Index, KeyBudget};
+use knot_index::{Index, IndexConfig, KeyBudget, SocialIndex};
 use knot_record::comment::CommentRef;
 use knot_record::pull::PatchRecord;
 use knot_record::reaction::ReactionRecord;
@@ -20,7 +20,7 @@ use knot_runtime::{K256Signer, SeededEntropy};
 use knot_types::{
     AccountDid, Blocked, CobId, ContributionPermission, ContributionPolicy, KnotId, LabelKey, Oid,
     OwnerDid, RecordAddress, RecordBody, RecordCid, RecordCollection, RecordRkey, RepoDid,
-    RepoName, RepoRkey, RepoRole, SubjectNumber, TypeName, UnixSeconds, dag_cbor_cid,
+    RepoName, RepoRkey, RepoRole, SubjectNumber, TypeName, UnixSeconds, Visibility, dag_cbor_cid,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -73,16 +73,16 @@ pub fn grant(subject: &str, added_by: &str, seconds: i64) -> Grant {
 }
 
 pub fn registration(owner_id: &str, key: &str, repo: &RepoDid, seconds: i64) -> Registration {
-    Registration {
-        owner: own(owner_id),
-        rkey: rkey(key),
-        name: RepoName::new(key).unwrap(),
-        repo: repo.clone(),
-        created_at: at(seconds),
-        policy: ContributionPolicy::default(),
-        fostered: false,
-        retired_at: None,
-    }
+    Registration::new(
+        own(owner_id),
+        rkey(key),
+        RepoName::new(key).unwrap(),
+        repo.clone(),
+        at(seconds),
+        ContributionPolicy::default(),
+        Visibility::default(),
+        None,
+    )
 }
 
 pub fn registration_with_name(
@@ -92,16 +92,16 @@ pub fn registration_with_name(
     repo: &RepoDid,
     seconds: i64,
 ) -> Registration {
-    Registration {
-        owner: own(owner_id),
-        rkey: rkey(key),
-        name: RepoName::new(display).unwrap(),
-        repo: repo.clone(),
-        created_at: at(seconds),
-        policy: ContributionPolicy::default(),
-        fostered: false,
-        retired_at: None,
-    }
+    Registration::new(
+        own(owner_id),
+        rkey(key),
+        RepoName::new(display).unwrap(),
+        repo.clone(),
+        at(seconds),
+        ContributionPolicy::default(),
+        Visibility::default(),
+        None,
+    )
 }
 
 pub struct World {
@@ -134,8 +134,26 @@ impl World {
         Index::new(&self.meta_path, self.layout.clone())
     }
 
-    pub fn index_within(&self, budget: KeyBudget) -> Index {
-        Index::with_key_budget(&self.meta_path, self.layout.clone(), budget)
+    pub fn social(&self) -> SocialIndex {
+        self.index().split_social().1
+    }
+
+    pub fn index_with(&self, config: IndexConfig) -> Index {
+        Index::with_config(&self.meta_path, self.layout.clone(), config)
+    }
+
+    pub fn index_within(&self, key_budget: KeyBudget) -> Index {
+        self.index_with(IndexConfig {
+            key_budget,
+            ..IndexConfig::default()
+        })
+    }
+
+    pub fn on_meta<P: KnotAuthored>(&self, object: CobId, change: &P, t: i64) {
+        let meta = Repo::open(&self.meta_path).unwrap();
+        CobStore::new(&meta)
+            .update(&meta_home(), object, change, &self.signer, at(t))
+            .unwrap();
     }
 
     pub fn on_repo<P: KnotAuthored>(&self, repo: &RepoDid, object: CobId, change: &P, t: i64) {
@@ -215,7 +233,10 @@ impl World {
     }
 
     pub fn seed_collaborator(&self, repo: &RepoDid, subject: &str) -> CobId {
-        let git = self.layout.create(repo).unwrap();
+        let git = self
+            .layout
+            .open(repo)
+            .unwrap_or_else(|_| self.layout.create(repo).unwrap());
         let store = CobStore::new(&git);
         store
             .create(
@@ -310,6 +331,221 @@ impl World {
                 at(seconds),
             )
             .unwrap();
+    }
+
+    // a collaborator's write, which the owner's updates replace
+    pub fn allow_indexer(
+        &self,
+        repo: &RepoDid,
+        editor: &str,
+        entry: Entry<'_>,
+        number: u32,
+        seconds: i64,
+    ) -> (CobId, RecordCid) {
+        let editor = acc(editor);
+        let body = allow_body(&editor, entry, seconds);
+        let produces = body.cid();
+        let did = knot_types::ServiceDid::new(entry.did).unwrap();
+        let change: knot_cobs::IndexerAllowChange = contribution(
+            RecordAddress::new(
+                knot_record::indexers::allow_collection(),
+                knot_record::indexers::allow_rkey(&did).unwrap(),
+            ),
+            &editor,
+            number,
+            None,
+            produces,
+            knot_cobs::IndexerAllow,
+            at(seconds),
+        );
+        (
+            self.open_cob::<knot_cobs::IndexerAllowCob>(
+                repo,
+                &change,
+                Record::version(body),
+                seconds,
+            ),
+            produces,
+        )
+    }
+
+    pub fn reallow_indexer(
+        &self,
+        repo: &RepoDid,
+        object: CobId,
+        editor: &str,
+        from: RecordCid,
+        entry: Entry<'_>,
+        seconds: i64,
+    ) -> RecordCid {
+        let editor = acc(editor);
+        let body = allow_body(&editor, entry, seconds);
+        let produces = body.cid();
+        let change: knot_cobs::IndexerAllowChange = knot_cobs::SocialChange::Edit {
+            editing: Editing {
+                author: editor.clone(),
+                from,
+                produces,
+                edited_at: at(seconds),
+            },
+            body: knot_cobs::IndexerAllow,
+        };
+        let git = self.layout.open(repo).unwrap();
+        let cx = as_owner(&editor, repo);
+        CobStore::new(&git)
+            .append_approved::<knot_cobs::IndexerAllowCob>(
+                &CobHome::from(repo),
+                object,
+                &Approved::signed_by(
+                    &cx,
+                    Materialized {
+                        change,
+                        record: Record::version(body),
+                    },
+                )
+                .unwrap(),
+                &self.signer,
+                at(seconds),
+            )
+            .unwrap();
+        produces
+    }
+
+    pub fn disallow_indexer(
+        &self,
+        repo: &RepoDid,
+        object: CobId,
+        editor: &str,
+        from: RecordCid,
+        seconds: i64,
+    ) {
+        let editor = acc(editor);
+        let change: knot_cobs::IndexerAllowChange = erased(&editor, from, at(seconds));
+        let git = self.layout.open(repo).unwrap();
+        let cx = as_owner(&editor, repo);
+        CobStore::new(&git)
+            .append_approved::<knot_cobs::IndexerAllowCob>(
+                &CobHome::from(repo),
+                object,
+                &Approved::signed_by(
+                    &cx,
+                    Materialized {
+                        change,
+                        record: Record::Tombstone,
+                    },
+                )
+                .unwrap(),
+                &self.signer,
+                at(seconds),
+            )
+            .unwrap();
+    }
+
+    pub fn block_indexers(
+        &self,
+        repo: &RepoDid,
+        owner: &str,
+        blocked: &[&str],
+        seconds: i64,
+    ) -> (CobId, RecordCid) {
+        let owner = acc(owner);
+        let body = blocks_body(&owner, blocked, seconds);
+        let produces = body.cid();
+        let change: knot_cobs::IndexerBlocksChange = contribution(
+            RecordAddress::new(
+                knot_record::indexers::blocks_collection(),
+                RecordRkey::new(knot_record::indexers::BLOCKS_RKEY).unwrap(),
+            ),
+            &owner,
+            1,
+            None,
+            produces,
+            knot_cobs::IndexerBlocks,
+            at(seconds),
+        );
+        let git = self
+            .layout
+            .open(repo)
+            .unwrap_or_else(|_| self.layout.create(repo).unwrap());
+        let cx = as_owner(&owner, repo);
+        let object = CobStore::new(&git)
+            .create_approved::<knot_cobs::IndexerBlocksCob>(
+                &CobHome::from(repo),
+                &Approved::signed_by(
+                    &cx,
+                    Materialized {
+                        change,
+                        record: Record::version(body),
+                    },
+                )
+                .unwrap(),
+                &self.signer,
+                at(seconds),
+            )
+            .unwrap()
+            .object;
+        (object, produces)
+    }
+
+    pub fn reblock_indexers(
+        &self,
+        repo: &RepoDid,
+        object: CobId,
+        owner: &str,
+        from: RecordCid,
+        blocked: &[&str],
+        seconds: i64,
+    ) -> RecordCid {
+        let owner = acc(owner);
+        let body = blocks_body(&owner, blocked, seconds);
+        let produces = body.cid();
+        let change: knot_cobs::IndexerBlocksChange = knot_cobs::SocialChange::Edit {
+            editing: Editing {
+                author: owner.clone(),
+                from,
+                produces,
+                edited_at: at(seconds),
+            },
+            body: knot_cobs::IndexerBlocks,
+        };
+        let git = self.layout.open(repo).unwrap();
+        let cx = as_owner(&owner, repo);
+        CobStore::new(&git)
+            .append_approved::<knot_cobs::IndexerBlocksCob>(
+                &CobHome::from(repo),
+                object,
+                &Approved::signed_by(
+                    &cx,
+                    Materialized {
+                        change,
+                        record: Record::version(body),
+                    },
+                )
+                .unwrap(),
+                &self.signer,
+                at(seconds),
+            )
+            .unwrap();
+        produces
+    }
+
+    // what createRepo writes: empty blocks and the owner's entry for each default. returns the blocks
+    pub fn list_indexers(
+        &self,
+        repo: &RepoDid,
+        owner: &str,
+        indexers: &[(&str, &[&str])],
+        seconds: i64,
+    ) -> (CobId, RecordCid) {
+        for (number, (did, lxm)) in indexers.iter().enumerate() {
+            let entry = Entry {
+                did,
+                lxm,
+                ttl: None,
+            };
+            self.allow_indexer(repo, owner, entry, number as u32 + 1, seconds);
+        }
+        self.block_indexers(repo, owner, &[], seconds)
     }
 
     pub fn open_ticket(
@@ -540,6 +776,53 @@ impl World {
         );
         self.open_cob::<knot_cobs::PatchCob>(repo, &change, Record::version(record), seconds)
     }
+}
+
+#[derive(Clone, Copy)]
+pub struct Entry<'a> {
+    pub did: &'a str,
+    pub lxm: &'a [&'a str],
+    pub ttl: Option<u64>,
+}
+
+fn allow_body(editor: &AccountDid, entry: Entry<'_>, seconds: i64) -> RecordBody {
+    let indexer = knot_types::Indexer::new(
+        knot_types::ServiceDid::new(entry.did).unwrap(),
+        entry
+            .lxm
+            .iter()
+            .map(|method| knot_types::Nsid::new_owned(*method).unwrap())
+            .collect(),
+    )
+    .unwrap()
+    .with_ttl(entry.ttl.map(std::time::Duration::from_secs));
+    knot_record::indexers::AllowRecord::new(&indexer, at(seconds), editor.clone())
+        .unwrap()
+        .body()
+        .unwrap()
+}
+
+fn blocks_body(owner: &AccountDid, blocked: &[&str], seconds: i64) -> RecordBody {
+    let blocked = blocked
+        .iter()
+        .map(|did| knot_types::ServiceDid::new(*did).unwrap())
+        .collect();
+    knot_record::indexers::BlocksRecord::new(blocked, at(seconds), owner.clone())
+        .unwrap()
+        .body()
+        .unwrap()
+}
+
+fn as_owner<'a>(owner: &'a AccountDid, repo: &'a RepoDid) -> WriteContext<'a> {
+    WriteContext::new(
+        owner,
+        repo,
+        ContributionPermission::new(
+            Blocked::No,
+            RepoRole::Owner,
+            ContributionPolicy::Collaborators,
+        ),
+    )
 }
 
 fn as_author<'a>(author: &'a AccountDid, repo: &'a RepoDid) -> WriteContext<'a> {

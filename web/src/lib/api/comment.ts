@@ -7,7 +7,6 @@ import {
 	type Datetime,
 	type Did,
 	type GitOid,
-	type KnotOrigin,
 	type Rkey,
 	type RawResourceUri
 } from "#lib/api/syntax.ts";
@@ -15,7 +14,14 @@ import { parseCanonicalResourceUri } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import type { BobbinContext, XrpcRequestInit } from "#lib/api/client.ts";
 import { jsonGet } from "#lib/api/_request.ts";
-import { createCob, eraseCob, updateCob, type CobRecord, type CobRef } from "#lib/api/cob.ts";
+import {
+	createCob,
+	eraseCob,
+	updateCob,
+	type CobRecord,
+	type CobRef,
+	type CobTarget
+} from "#lib/api/cob.ts";
 import { mentionsSupported } from "#lib/api/knot.ts";
 import { filterBlobsFromMarkdown } from "#lib/api/markupBlobs.ts";
 import type { MarkdownMention } from "#lib/api/markupMentions.ts";
@@ -83,29 +89,29 @@ export const deleteComment = async (agent: OAuthUserAgent, rkey: Rkey): Promise<
 
 export const createComment = async (
 	agent: OAuthUserAgent,
-	knot: KnotOrigin,
+	target: CobTarget,
 	draft: CommentDraft
 ): Promise<CobRecord<CommentRecord>> => {
 	const record = commentRecord(
-		(await mentionsSupported(knot)) ? draft : { ...draft, mentions: undefined }
+		(await mentionsSupported(target.knot)) ? draft : { ...draft, mentions: undefined }
 	);
 	const { repo } = parseCanonicalResourceUri(draft.subject.uri);
 	return {
-		...(await createCob(agent, knot, didOf(repo), COMMENT_COLLECTION, record)),
+		...(await createCob(agent, target, didOf(repo), COMMENT_COLLECTION, record)),
 		value: record
 	};
 };
 
 export const editComment = async (
 	agent: OAuthUserAgent,
-	knot: KnotOrigin,
+	target: CobTarget,
 	from: CobRef,
 	text: string,
 	blobs?: readonly Blob[],
 	mentions?: MarkdownMention[]
 ): Promise<CobRecord<CommentRecord>> => {
-	if (!(await mentionsSupported(knot))) mentions = undefined;
-	return updateCob<CommentRecord>(agent, knot, from, (current) => ({
+	if (!(await mentionsSupported(target.knot))) mentions = undefined;
+	return updateCob<CommentRecord>(agent, target, from, (current) => ({
 		...current,
 		body: {
 			...current.body,
@@ -118,9 +124,9 @@ export const editComment = async (
 
 export const eraseComment = (
 	agent: OAuthUserAgent,
-	knot: KnotOrigin,
+	target: CobTarget,
 	from: CobRef
-): Promise<void> => eraseCob(agent, knot, from);
+): Promise<void> => eraseCob(agent, target, from);
 
 export interface CommentListPage {
 	cursor?: string | null;

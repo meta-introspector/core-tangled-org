@@ -17,7 +17,8 @@
 		repoDid: `did:plc:${String(index).padStart(4, "0")}wgnygau7ed7b7wt5ux7y2`,
 		ownerHandle: owners[index % owners.length],
 		description: "Monorepo for Tangled",
-		createdAt: new Date(Date.UTC(2026, 7, 19 - index, 9, 0, 0)).toISOString()
+		createdAt: new Date(Date.UTC(2026, 7, 19 - index, 9, 0, 0)).toISOString(),
+		private: false
 	}));
 
 	const { Story } = defineMeta({ title: "Bones/ForkList" });

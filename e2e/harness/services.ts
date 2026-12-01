@@ -1,4 +1,5 @@
 import { test } from "@playwright/test";
+import { fetch } from "undici";
 
 import { serviceDo, getOk, refsOf } from "./api";
 import { attach, fresh, note, within } from "./record";
@@ -7,7 +8,18 @@ import { config, type Account } from "./config";
 import { lsRemote } from "./git";
 import { knotFirehose, pdsFirehose, type Firehose } from "./firehose";
 import type { PocketPreferences } from "./lexicons";
-import { get, partsOf, recordUrl, until, xrpc, type Reply, type Written } from "./net";
+import {
+	dispatcher,
+	get,
+	parseBody,
+	partsOf,
+	recordUrl,
+	request,
+	until,
+	xrpc,
+	type Reply,
+	type Written
+} from "./net";
 import { checkStream, streamCarries, watcher } from "./stream";
 import type { Held } from "./tabs";
 import { checkVersions, isCob, versionsBefore, type Version } from "./versions";
@@ -286,10 +298,12 @@ const said = (body: { status?: string; reason?: string; detail?: string }) =>
 		: JSON.stringify(body);
 
 // parallel workers can push pds to hydrant to bobbin past 15 s, hence 30 s
+export const BOBBIN_INDEX_BUDGET = 30_000;
+
 const indexed = (written: Written) =>
 	until(
 		`bobbin should have indexed ${written.uri} at ${written.cid}`,
-		30_000,
+		BOBBIN_INDEX_BUDGET,
 		async () => {
 			const body = await awaitRecord(written);
 			// a rejected record never gets indexed, so throw instead of polling
@@ -381,16 +395,22 @@ interface Workflow {
 }
 const FINISHED = ["success", "failed", "cancelled", "timeout"];
 
-const finishedRun = (repoDid: string, sha: string) =>
+export type ReadToken = (lxm: string) => Promise<string>;
+
+const spindleRead = async (lxm: string, params: Record<string, string>, readToken?: ReadToken) =>
+	request(xrpc(config.spindleUrl, lxm, params), {
+		token: readToken && (await readToken(lxm))
+	});
+
+const finishedRun = (repoDid: string, sha: string, readToken?: ReadToken) =>
 	until<{ pipeline: string; workflow: Workflow }>(
 		"spindle should finish the workflow",
 		120_000,
 		async () => {
-			const { status, body } = await get(
-				xrpc(config.spindleUrl, "org.tangled.ci.queryPipelines", {
-					repo: repoDid,
-					commits: sha
-				})
+			const { status, body } = await spindleRead(
+				"org.tangled.ci.queryPipelines",
+				{ repo: repoDid, commits: sha },
+				readToken
 			);
 			const runs: { pipeline: string; workflow: Workflow }[] = (
 				body?.pipelines ?? []
@@ -433,7 +453,11 @@ export const spindle = {
 		),
 	finishedRun,
 	finishedWorkflow: async (repoDid: string, sha: string) =>
-		(await finishedRun(repoDid, sha)).workflow
+		(await finishedRun(repoDid, sha)).workflow,
+	pipeline: (repo: string, pipeline: string, readToken?: ReadToken) =>
+		spindleRead("org.tangled.ci.getPipeline", { repo, pipeline }, readToken),
+	logs: (repo: string, pipeline: string, readToken?: ReadToken) =>
+		spindleRead("org.tangled.ci.subscribePipelineLogs", { repo, pipeline }, readToken)
 };
 
 export const settle = async (
@@ -467,6 +491,7 @@ export const settle = async (
 const KNOT_PREF = "org.tangled.temp.actor.defs#savedKnotPref";
 const SPINDLE_PREF = "org.tangled.temp.actor.defs#savedSpindlePref";
 const RECENTS_PREF = "org.tangled.temp.actor.defs#recentsPref";
+const PRIVATE_KNOTS_PREF = "org.tangled.temp.actor.defs#privateKnotsPref";
 
 export interface Saved {
 	knots: string[];
@@ -492,6 +517,11 @@ export const savedBy = async (who: Account): Promise<Saved> => {
 		spindles: hosts(stored.flatMap((pref) => (pref.$type === SPINDLE_PREF ? pref.items : [])))
 	};
 };
+
+export const privateKnotsOf = async (who: Account) =>
+	(await storedBy(who)).flatMap((pref) =>
+		pref.$type === PRIVATE_KNOTS_PREF ? pref.items.map((item) => item.value) : []
+	);
 
 export const recentsIn = async (who: Account) =>
 	(await storedBy(who)).flatMap((pref) => (pref.$type === RECENTS_PREF ? pref.items : []));
@@ -530,6 +560,13 @@ export type Toggles = Record<string, boolean>;
 export const notificationsOf = (who: Account): Promise<Toggles> =>
 	deliberiGet(who, "org.tangled.temp.notification.getPreferences");
 
+export const noticeBookOf = async (who: Account) => ({
+	list: await deliberiGet(who, "org.tangled.temp.notification.listNotifications", {
+		limit: "100"
+	}),
+	unread: await deliberiGet(who, "org.tangled.temp.notification.getUnreadCount")
+});
+
 export interface Notice {
 	uri: string;
 	type: string;
@@ -562,6 +599,36 @@ export const noticesMadeFrom = async (uri: string, people: Account[]) =>
 		)
 	).flat();
 
+const ingestedAnswer = async (uri: string) => {
+	const token = config.deliberiIngestedToken;
+	if (!token)
+		throw new Error("set E2E_DELIBERI_INGESTED_TOKEN to deliberi's dev ingestion token");
+	// skip request() because it writes request headers to the e2e report
+	const response = await fetch(xrpc(config.deliberiUrl, "_ingested", { uri }), {
+		dispatcher,
+		headers: { authorization: `Bearer ${token}` },
+		redirect: "error",
+		signal: AbortSignal.timeout(10_000)
+	});
+	const answer: Reply = { status: response.status, body: parseBody(await response.text()) };
+	if (answer.status === 401) throw new Error("deliberi rejected the dev ingestion token");
+	// unseen uris return json 404 while a missing route returns plain text
+	if (answer.status === 404 && typeof answer.body === "string")
+		throw new Error(
+			`deliberi has no /xrpc/_ingested route, set DELIBERI_DEV=true and DELIBERI_INGESTED_TOKEN`
+		);
+	return answer;
+};
+
+export const deliberiHolds = (uri: string, holding: boolean) =>
+	until(`deliberi should ${holding ? "hold" : "have dropped"} ${uri}`, 60_000, async () => {
+		const { status, body } = await ingestedAnswer(uri);
+		return [
+			status === (holding ? 200 : 404),
+			`/_ingested answered ${status} ${JSON.stringify(body)}`
+		];
+	});
+
 // deliberi saves the rev with its notices, so once _ingested shows the rev the notices are written
 const ingested = async (written: Written) => {
 	// an edit keeps the uri, so only a rev at least as new as the write proves it landed
@@ -571,14 +638,7 @@ const ingested = async (written: Written) => {
 		`deliberi should have ingested ${written.uri} at ${written.cid}`,
 		20_000,
 		async () => {
-			const { status, body } = await get(
-				`${config.deliberiUrl}/xrpc/_ingested?${new URLSearchParams({ uri: written.uri })}`
-			);
-			// a json 404 is just unseen, a plain text 404 means the route is missing
-			if (status === 404 && typeof body === "string")
-				throw new Error(
-					`deliberi has no /xrpc/_ingested route, run it with DELIBERI_DEV=true, nothing else can say it processed ${written.uri}`
-				);
+			const { status, body } = await ingestedAnswer(written.uri);
 			// only tickets carry a cid, so a missing one doesn't count against it
 			const has =
 				status === 200 &&

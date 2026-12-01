@@ -1,18 +1,10 @@
 import type { MigrationTask } from "#lib/api/migrator.ts";
 import type { MigrationItem } from "#lib/components/import/MigrationStep.svelte";
 
-type MigrationRowDraft = {
+type MigrationRowDraft = Pick<MigrationItem, "name" | "migration"> & {
 	id?: string | number;
-	name: string;
-	migration: {
-		status: "idle" | "submitting" | "error" | "success";
-		error?: string;
-		task?: { taskId: string; name: string };
-		jobId?: string;
-		jobStatus?: string;
-		jobError?: string;
-		repoDid?: string;
-	};
+	visibility?: string;
+	migration: { private?: boolean };
 };
 
 type DraftInput =
@@ -52,6 +44,10 @@ export const migrationRows = (
 		rows.push({
 			id,
 			name: draft.name,
+			private:
+				draft.migration.status === "success"
+					? draft.migration.private
+					: draft.visibility === "private",
 			migration: draft.migration
 		});
 	}
@@ -67,6 +63,7 @@ export const migrationRows = (
 			rows.push({
 				id: job.id,
 				name: job.name,
+				private: job.visibility === "private",
 				migration: {
 					status: "success",
 					task: { taskId: task.id, name: job.name },

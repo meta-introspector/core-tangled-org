@@ -19,14 +19,15 @@ knot-langs = { workspace = true }
 knot-reads = { workspace = true }
 knot-types = { workspace = true }
 lexicons = { workspace = true }
+service-jwt = { workspace = true }
 tangled-axum = { workspace = true }
 
 anyhow = { workspace = true }
 axum = { workspace = true }
 base64 = { workspace = true }
-bs58 = { workspace = true }
 chrono = { workspace = true }
 deadpool-redis = { workspace = true }
+futures = { workspace = true }
 jacquard-axum = { workspace = true }
 jacquard-common = { workspace = true }
 jacquard-identity = { workspace = true }
@@ -41,7 +42,6 @@ line-numbers = "0.4.0"
 rustc-hash = "2.1.2"
 fixedbitset = "0.5"
 itertools = { workspace = true }
-k256 = { workspace = true }
 moka = { workspace = true }
 gix = { version = "0.84", features = ["parallel", "blob-diff", "blame", "merge", "sha1", "sha256", "revision", "tree-editor", "worktree-stream"] }
 gix-pack = { workspace = true }
@@ -54,6 +54,16 @@ ssh-key = { version = "0.7.0-rc.10", default-features = false, features = ["std"
 tempfile = "3"
 
 [dev-dependencies]
+bobbin-runtime = { workspace = true, features = ["otlp"] }
+tower = { workspace = true }
+opentelemetry = { workspace = true }
+opentelemetry-appender-tracing = { workspace = true }
+opentelemetry_sdk = { workspace = true, features = ["testing"] }
+tracing-subscriber = { workspace = true }
+bs58 = { workspace = true }
+k256 = { workspace = true }
+knotmirror-db = { workspace = true, features = ["test-support"] }
+leak-testkit = { workspace = true }
 tokio = { workspace = true, features = ["macros", "io-util"] }
 knot-record = { workspace = true }
 knot-runtime = { workspace = true }

@@ -228,10 +228,12 @@ pub fn object_set(dir: &Path) -> BTreeSet<String> {
 }
 
 pub fn serve_dids() -> Arc<dyn RepoResolver> {
-    Arc::new(|target: &RepoTarget| match target {
-        RepoTarget::Did(did) => RepoLookup::Hosted(did.clone()),
-        RepoTarget::OwnerPath(_, _) => RepoLookup::Unhosted,
-    })
+    Arc::new(
+        |target: &RepoTarget, _viewer: &knot_acl::Viewer| match target {
+            RepoTarget::Did(did) => RepoLookup::Hosted(knot_acl::ReadGrant::internal(did.clone())),
+            RepoTarget::OwnerPath(_, _) => RepoLookup::Unhosted,
+        },
+    )
 }
 
 pub async fn spawn(router: Router, bind: &str) -> SocketAddr {
@@ -314,7 +316,7 @@ pub async fn stand(did: &RepoDid) -> Stand {
     let bare = layout.repo_path(did).unwrap();
     let addr = spawn(
         knot_pack::router(
-            layout.clone(),
+            knot_acl::Repos::new(layout.clone()),
             serve_dids(),
             std::sync::Arc::new(knot_runtime::SystemClock),
         ),

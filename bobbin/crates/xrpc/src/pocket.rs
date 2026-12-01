@@ -1,18 +1,20 @@
 use axum::body::{Body, Bytes};
-use axum::extract::State;
+use axum::extract::{RawQuery, State};
 use axum::http::{
     HeaderMap, HeaderValue,
     header::{AUTHORIZATION, CONTENT_TYPE},
 };
 use axum::response::Response;
-use jacquard_common::DefaultStr;
-use jacquard_common::types::nsid::Nsid;
+use axum::routing::{get, post};
 use url::Url;
 
-use crate::{AppState, XrpcError};
+use crate::{AppState, Routes, XrpcError};
 
-pub(crate) const GET_PREFERENCES: &str = "com.bad-example.pocket.getPreferences";
-pub(crate) const PUT_PREFERENCES: &str = "com.bad-example.pocket.putPreferences";
+const GET_PREFERENCES: &str = "com.bad-example.pocket.getPreferences";
+const PUT_PREFERENCES: &str = "com.bad-example.pocket.putPreferences";
+const GET_RECORD: &str = "com.bad-example.pocket.getRecord";
+const PUT_RECORD: &str = "com.bad-example.pocket.putRecord";
+const DELETE_RECORD: &str = "com.bad-example.pocket.deleteRecord";
 
 const JSON: HeaderValue = HeaderValue::from_static("application/json");
 
@@ -30,29 +32,60 @@ impl PocketProxy {
         }
     }
 
-    fn endpoint(&self, nsid: &Nsid<DefaultStr>) -> String {
+    fn endpoint(&self, nsid: &str) -> String {
         format!("{}/xrpc/{nsid}", self.origin)
     }
 }
 
-pub(crate) async fn get_preferences(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-) -> Result<Response, XrpcError> {
-    let pocket = configured(&state)?;
-    let nsid = Nsid::new_static(GET_PREFERENCES).expect("get preferences NSID is valid");
-    forward(pocket.client.get(pocket.endpoint(&nsid)), &headers, None).await
+pub(crate) fn routes() -> Routes {
+    let reads = [GET_PREFERENCES, GET_RECORD];
+    let writes = [PUT_PREFERENCES, PUT_RECORD, DELETE_RECORD];
+    let router = reads.into_iter().fold(Routes::default(), |router, nsid| {
+        router.route(
+            &format!("/xrpc/{nsid}"),
+            get(
+                move |State(state): State<AppState>, headers: HeaderMap, RawQuery(query)| {
+                    read(state, nsid, headers, query)
+                },
+            ),
+        )
+    });
+    writes.into_iter().fold(router, |router, nsid| {
+        router.route(
+            &format!("/xrpc/{nsid}"),
+            post(
+                move |State(state): State<AppState>, headers: HeaderMap, body: Bytes| {
+                    write(state, nsid, headers, body)
+                },
+            ),
+        )
+    })
 }
 
-pub(crate) async fn put_preferences(
-    State(state): State<AppState>,
+async fn read(
+    state: AppState,
+    nsid: &'static str,
+    headers: HeaderMap,
+    query: Option<String>,
+) -> Result<Response, XrpcError> {
+    let pocket = configured(&state)?;
+    let mut url = pocket.endpoint(nsid);
+    if let Some(query) = query {
+        url.push('?');
+        url.push_str(&query);
+    }
+    forward(pocket.client.get(url), &headers, None).await
+}
+
+async fn write(
+    state: AppState,
+    nsid: &'static str,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, XrpcError> {
     let pocket = configured(&state)?;
-    let nsid = Nsid::new_static(PUT_PREFERENCES).expect("put preferences NSID is valid");
     forward(
-        pocket.client.post(pocket.endpoint(&nsid)),
+        pocket.client.post(pocket.endpoint(nsid)),
         &headers,
         Some(body),
     )

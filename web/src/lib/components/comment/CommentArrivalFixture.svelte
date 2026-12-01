@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { PDS } from "#lib/api/cob.ts";
 	import { untrack } from "svelte";
 	import CommentList from "#lib/components/comment/CommentList.svelte";
 	import type { CommentThread, CommentView } from "#lib/components/comment/comments.ts";
@@ -40,7 +41,14 @@
 		{/each}
 	</div>
 	<div data-testid="arrival-list" class="flex flex-col gap-md">
-		<CommentList {threads} {subjectUri} {subjectCid} {markup} />
+		<CommentList
+			target={PDS}
+			privateRepo={false}
+			{threads}
+			{subjectUri}
+			{subjectCid}
+			{markup}
+		/>
 		<div data-testid="arrival-end" class="h-8 rounded-md bg-background-subtle"></div>
 	</div>
 </div>

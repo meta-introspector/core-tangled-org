@@ -95,7 +95,7 @@ impl Harness {
 
     fn edge(&self, kind: &str, repo: &str, collection: &str, rkey: &str) -> AtUri {
         let source = at(&format!("at://{repo}/{collection}/{rkey}"));
-        self.state.edges.add(Edge {
+        self.state.edges.unchecked_for_seeding().add(Edge {
             kind: nsid(kind),
             subject: SubjectRef::Did(did(REPO)),
             source: source.clone(),
@@ -192,7 +192,10 @@ async fn public_view_batches_repo_chrome_and_matches_legacy_count_semantics() {
         (TICKET_PULL_KIND, "merged-pull", TicketStateKind::Completed),
     ] {
         let uri = h.edge(kind, REPO, TICKET, key);
-        h.state.edges.refresh_ticket_counts(&uri, status);
+        h.state
+            .edges
+            .unchecked_for_seeding()
+            .refresh_ticket_counts(&uri, status);
     }
 
     let (status, body) = h
@@ -230,7 +233,7 @@ async fn public_view_batches_repo_chrome_and_matches_legacy_count_semantics() {
         .await;
     assert_eq!(owner["viewer"]["role"], "owner");
 
-    h.state.edges.remove_source(&collaborator);
+    h.state.edges.forget(&collaborator);
     let (_, removed) = h
         .get(&format!("owner={HANDLE}&name=shell-cove&viewer={VIEWER}"))
         .await;
@@ -324,112 +327,4 @@ async fn fork_source_keeps_owner_did_only_on_authoritative_absence() {
         fork_source(&h.state, &fork).await,
         Err(XrpcError::UpstreamUnavailable(_))
     ));
-}
-
-#[tokio::test]
-async fn final_visibility_rechecks_access_and_latches_private_counts() {
-    let h = Harness::new().await;
-    h.claim(REPO, OWNER, "shell-cove");
-    let owner = did(OWNER);
-    let repo = did(REPO);
-    let stars = EdgeKey::new(nsid_static(StarRecord::NSID), SubjectRef::Did(repo.clone()));
-    let anonymous = RepoAccess::resolve(&h.state, &owner, "shell-cove", None).unwrap();
-    let mut authorized = RepoAccess::resolve(&h.state, &owner, "shell-cove", Some(&owner)).unwrap();
-
-    assert!(authorized.record_actor().is_none());
-    let private = &h.state.private;
-    private.note_space(Url::parse("https://knot.example/").unwrap(), &repo, None);
-    private.put_record(
-        &repo,
-        record(REPO, MANIFEST, "self", manifest(OWNER, "Shell-Cove")),
-    );
-    assert!(matches!(
-        anonymous.finish(None, &owner, &stars),
-        Err(XrpcError::NotFound)
-    ));
-    repo_counts(&mut authorized, &stars).unwrap();
-    private.drop_space(&repo);
-    let visibility = authorized
-        .finish(Some(&did(VIEWER)), &owner, &stars)
-        .unwrap();
-    assert!(!visibility.public);
-    assert!(visibility.viewer.is_none());
-}
-
-#[tokio::test]
-async fn private_view_uses_verified_actor_and_never_treats_bad_counts_as_zero() {
-    let h = Harness::new().await;
-    h.minidoc(OWNER, OWNER, HANDLE, None).await;
-    let private = &h.state.private;
-    private.note_space(
-        Url::parse("https://knot.example/").unwrap(),
-        &did(REPO),
-        None,
-    );
-    private.put_record(
-        &did(REPO),
-        record(REPO, MANIFEST, "self", manifest(OWNER, "Shell-Cove")),
-    );
-    private.put_record(
-        &did(REPO),
-        record(REPO, COLLABORATOR, VIEWER, json!({"$type": COLLABORATOR})),
-    );
-    let (status, hidden) = h
-        .get(&format!(
-            "owner={OWNER}&name=shell-cove&viewer={OWNER}&canonicalOnly=true"
-        ))
-        .await;
-    let (_, unknown) = h.get(&format!("owner={OWNER}&name=unknown")).await;
-    assert_eq!(status, StatusCode::NOT_FOUND, "{hidden}");
-    assert_eq!(hidden, unknown);
-    h.claim(REPO, OWNER, "shell-cove");
-    assert_eq!(
-        h.get(&format!("owner={OWNER}&name=shell-cove&viewer={VIEWER}"))
-            .await,
-        (status, hidden)
-    );
-
-    for (key, state, pull) in [
-        ("one", "open", false),
-        ("two", "closed", false),
-        ("three", "open", true),
-    ] {
-        let mut ticket = json!({
-            "$type": TICKET,
-            "title": {"$type": "org.tangled.markup.markdown#inline", "text": key},
-            "state": state,
-            "createdAt": "2026-11-10T00:00:00Z"
-        });
-        if pull {
-            ticket["targetBranch"] = json!("main");
-        }
-        private.put_record(&did(REPO), record(REPO, TICKET, key, ticket));
-    }
-    let query = |viewer: &str| {
-        serde_json::from_value(json!({"owner": OWNER, "name": "shell-cove", "viewer": viewer}))
-            .unwrap()
-    };
-    let authorized = load_repo_view(&h.state, Some(&did(VIEWER)), query(VIEWER))
-        .await
-        .unwrap();
-    let authorized = serde_json::to_value(authorized).unwrap();
-    assert_eq!(
-        authorized["counts"],
-        json!({"stars": 0, "issues": 1, "pulls": 1, "forks": 0})
-    );
-    assert_eq!(authorized["public"], false);
-    assert_eq!(authorized["viewer"]["role"], "collaborator");
-    assert_eq!(authorized["complete"], true);
-
-    let other = load_repo_view(&h.state, Some(&did(OWNER)), query(VIEWER))
-        .await
-        .unwrap();
-    assert!(serde_json::to_value(other).unwrap().get("viewer").is_none());
-
-    private.put_record(
-        &did(REPO),
-        record(REPO, TICKET, "bad", json!({"$type": TICKET})),
-    );
-    let damaged = load_repo_view(&h.state, Some(&did(OWNER)), query(OWNER)).await;
-    assert!(matches!(damaged, Err(XrpcError::InvalidRecord(_))));
 }

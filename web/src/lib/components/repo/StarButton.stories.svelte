@@ -1,6 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, screen, userEvent, waitFor } from "storybook/test";
+	import type { StarSubject } from "#lib/api/graph.ts";
 	import StarButton from "#lib/components/repo/StarButton.svelte";
 	import { holdErrorReset } from "#storybook/holdErrorReset.ts";
 	import type { PlayContext } from "#storybook/play.ts";
@@ -12,11 +13,11 @@
 
 	const args = {
 		subject: {
-			kind: "repo" as const,
+			kind: "repo",
 			did: "did:plc:repo",
 			ownerHandle: "bob",
 			name: "tangled"
-		},
+		} as StarSubject,
 		initialCount: 128,
 		initialRkey: null
 	};

@@ -364,7 +364,7 @@ fn pack_with_a_submodule_gitlink_is_accepted() {
 }
 
 #[test]
-fn empty_root_commit_over_the_virtual_tree_is_accepted() {
+fn empty_root_commit_over_the_virtual_tree_is_accepted_and_served() {
     let scan = tempfile::tempdir().unwrap();
     let layout = Layout::new(scan.path());
     let did = RepoDid::new("did:plc:squid").unwrap();
@@ -389,6 +389,56 @@ fn empty_root_commit_over_the_virtual_tree_is_accepted() {
             .iter()
             .any(|name| name.as_str() == "refs/heads/main"),
         "the empty root ref must be created"
+    );
+
+    let clone = knot_pack::upload_pack(&bare, &v2_fetch(&[&head], &[], true))
+        .expect("git's upload-pack serves the empty tree whether or not it's stored");
+    let pack = unsideband(&clone);
+    assert_eq!(
+        pack.get(8..12),
+        Some(&2u32.to_be_bytes()[..]),
+        "the clone must carry the commit and its tree"
+    );
+    assert!(index_into_bare(&[], &pack), "the clone's pack must index");
+}
+
+#[test]
+fn an_incremental_fetch_carries_the_empty_tree() {
+    let scan = tempfile::tempdir().unwrap();
+    let layout = Layout::new(scan.path());
+    let did = RepoDid::new("did:plc:squid").unwrap();
+    let bare = layout.create(&did).unwrap();
+
+    let work_dir = tempfile::tempdir().unwrap();
+    let work = work_dir.path();
+    must(work, &["init", "-q", "-b", "main"]);
+    commit(work, "a.txt", "x\n", "c1");
+    let c1 = must(work, &["rev-parse", "HEAD"]);
+    must(work, &["rm", "-q", "a.txt"]);
+    must(work, &["commit", "-q", "-m", "c2"]);
+    let c2 = must(work, &["rev-parse", "HEAD"]);
+    let oids: Vec<String> = must(work, &["rev-list", "--objects", &c2])
+        .lines()
+        .map(|line| line.split_whitespace().next().unwrap().to_string())
+        .collect();
+    let req = receive_request(
+        "refs/heads/main",
+        &Oid::null().to_hex(),
+        &c2,
+        &pack_objects(work, &oids),
+    );
+    let report =
+        String::from_utf8_lossy(&knot_pack::receive_pack(&bare, &req).unwrap()).replace('\0', "");
+    assert!(
+        report.contains("ok refs/heads/main"),
+        "setup push failed:\n{report}"
+    );
+
+    let pack = unsideband(&knot_pack::upload_pack(&bare, &v2_fetch(&[&c2], &[&c1], true)).unwrap());
+    assert_eq!(
+        pack.get(8..12),
+        Some(&2u32.to_be_bytes()[..]),
+        "the fetch must carry the commit and the empty tree it names"
     );
 }
 

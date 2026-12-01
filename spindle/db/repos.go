@@ -1,6 +1,7 @@
 package db
 
 import (
+	"context"
 	"database/sql"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
@@ -30,6 +31,7 @@ func (d *DB) AddRepo(repo Repo) error {
 		 on conflict(owner, rkey) do update set
 		     knot       = excluded.knot,
 		     repo_did   = excluded.repo_did,
+             confirmed_public = case when repos.repo_did = excluded.repo_did and repos.knot = excluded.knot then repos.confirmed_public else 0 end,
 		     name       = coalesce(excluded.name, repos.name),
 		     created_at = coalesce(excluded.created_at, repos.created_at)`,
 		repo.Knot, repo.Owner.String(), repo.Rkey.String(), repo.RepoDid.String(), name, createdAt,
@@ -162,6 +164,9 @@ func (d *DB) DeleteReposByDid(repoDid syntax.DID) error {
 	if _, err := d.Exec(`delete from repo_pushes where repo_did = ?`, repoDid.String()); err != nil {
 		return err
 	}
+	if _, err := d.Exec(`delete from declared_repos where repo_did = ?`, repoDid.String()); err != nil {
+		return err
+	}
 	_, err := d.Exec(`delete from repos where repo_did = ?`, repoDid.String())
 	return err
 }
@@ -170,4 +175,16 @@ func (d *DB) CountReposByOwner(owner syntax.DID) (int, error) {
 	var n int
 	err := d.QueryRow(`select count(*) from repos where owner = ?`, owner.String()).Scan(&n)
 	return n, err
+}
+
+func (d *DB) PublicRepo(ctx context.Context, did syntax.DID) (*Repo, error) {
+	return scanRepo(d.QueryRowContext(ctx, `select knot, owner, rkey, repo_did, coalesce(name, '')
+    from repos where repo_did = ?1 and confirmed_public = 1
+    and not exists (select 1 from private_repos where repo_did = ?1)`, did))
+}
+
+func (d *DB) ConfirmPublicRepo(repo Repo) error {
+	_, err := d.Exec(`update repos set confirmed_public = 1 where repo_did = ? and owner = ? and rkey = ? and knot = ?`,
+		repo.RepoDid, repo.Owner, repo.Rkey, repo.Knot)
+	return err
 }

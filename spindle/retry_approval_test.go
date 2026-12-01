@@ -2,7 +2,9 @@ package spindle
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -16,7 +18,9 @@ import (
 
 	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/idresolver"
+	"tangled.org/core/spindle/internal/repoaccess"
 	"tangled.org/core/spindle/models"
+	"tangled.org/core/workflow"
 )
 
 // calls the spindle's own xrpc router as the repo owner, signed like the web signs
@@ -91,4 +95,35 @@ func TestRetryNeedsTheRunToHaveBeenApproved(t *testing.T) {
 		t.Fatal(err)
 	}
 	ok("retrying a running run", org_tangled.CiRetryPipelineNSID, running.ID)
+}
+
+func TestRetryPipelinePrivacy(t *testing.T) {
+	e := newPushEnv(t)
+	s := e.n.s
+	ctx := context.Background()
+	sha := e.repo.commit(t)
+	inputs := []*workflow.TriggerPair{{Key: "build", Value: "test"}}
+	manifest := manifestRecord(testOwner, "repo", s.cfg.Server.Did().String())
+	visibility := "private"
+	manifest.Visibility = &visibility
+	e.w.knot.put(testRepoDid, org_tangled.RepoManifestNSID, "self", manifest)
+	declareRunFixture(t, s, testOwner)
+	original, err := s.TriggerManual(ctx, testOwner, testRepoDid, sha, "", nil, inputs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if private, err := s.db.PipelineRunPrivate(ctx, original); err != nil || !private {
+		t.Fatalf("private run = %v, %v", private, err)
+	}
+	if _, err := s.retryPipeline(ctx, testOwner, testRepoDid, original, nil); err != nil {
+		t.Fatalf("retry while private: %v", err)
+	}
+	manifest.Visibility = nil
+	e.w.knot.put(testRepoDid, org_tangled.RepoManifestNSID, "self", manifest)
+	if err := s.RefreshRepo(ctx, testRepoDid); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.retryPipeline(ctx, testOwner, testRepoDid, original, nil); !errors.Is(err, repoaccess.ErrRefused) {
+		t.Fatalf("retry of a private run after publish = %v, want refusal", err)
+	}
 }

@@ -114,6 +114,8 @@ async fn a_record_off_the_stream_answers_an_await() {
         warming_shadow: None,
         warming_buffer: None,
         settlements: Some(settlements.clone()),
+        on_repo_claimed: None,
+        on_account_deleted: None,
         analytics: None,
         ticket_authorship: None,
         identity_wait: None,

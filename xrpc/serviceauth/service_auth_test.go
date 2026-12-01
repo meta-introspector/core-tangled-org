@@ -57,19 +57,18 @@ func signed(t *testing.T, priv atcrypto.PrivateKey, lxm *syntax.NSID) string {
 }
 
 func serve(sa *ServiceAuth, path, token string) (*httptest.ResponseRecorder, *syntax.DID) {
-	rec, seen, _ := serveCapturing(sa, path, token, "")
+	rec, seen, _ := serveCapturing(sa, path, token)
 	return rec, seen
 }
 
-func serveCapturing(sa *ServiceAuth, path, token string, repo syntax.DID) (*httptest.ResponseRecorder, *syntax.DID, *syntax.DID) {
-	var seen, attributed *syntax.DID
+func serveCapturing(sa *ServiceAuth, path, token string) (*httptest.ResponseRecorder, *syntax.DID, Verified) {
+	var seen *syntax.DID
+	var verified Verified
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if did, ok := r.Context().Value(ActorDid).(syntax.DID); ok {
 			seen = &did
 		}
-		if did, ok := Attribution(r, repo); ok {
-			attributed = &did
-		}
+		verified = VerifiedFromContext(r.Context())
 		w.WriteHeader(http.StatusOK)
 	})
 	req := httptest.NewRequest(http.MethodPost, path, nil)
@@ -78,7 +77,7 @@ func serveCapturing(sa *ServiceAuth, path, token string, repo syntax.DID) (*http
 	}
 	rec := httptest.NewRecorder()
 	sa.VerifyServiceAuth(next).ServeHTTP(rec, req)
-	return rec, seen, attributed
+	return rec, seen, verified
 }
 
 func TestVerifyServiceAuth_MatchingLxmPasses(t *testing.T) {
@@ -130,32 +129,14 @@ func signedActing(t *testing.T, priv atcrypto.PrivateKey, controller string) str
 	return token
 }
 
-func TestActClaimIsIgnoredNotTrusted(t *testing.T) {
-	sa, priv := newTestServiceAuth(t)
-	forged := "did:plc:somebodyelse"
-	rec, seen, attributed := serveCapturing(sa, "/xrpc/"+testLxm, signedActing(t, priv, forged), "did:plc:somerepo")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
-	}
-	if seen == nil || seen.String() != testIssuer {
-		t.Fatalf("ActorDid = %v, want issuer %s", seen, testIssuer)
-	}
-	if attributed == nil || attributed.String() != testIssuer {
-		t.Fatalf("Attribution = %v for a token whose act.sub is %s, want the verified issuer %s", attributed, forged, testIssuer)
-	}
-}
-
-func TestActClaimIsTakenOnlyFromTheRepoItActsOn(t *testing.T) {
+func TestVerifiedTokenKeepsIssuerSeparateFromDelegation(t *testing.T) {
 	sa, priv := newTestServiceAuth(t)
 	user := syntax.DID("did:plc:user")
-	token := signedActing(t, priv, user.String())
-
-	_, _, own := serveCapturing(sa, "/xrpc/"+testLxm, token, testIssuer)
-	if own == nil || *own != user {
-		t.Fatalf("Attribution on the issuer's own repo = %v, want the act subject %s", own, user)
+	rec, seen, verified := serveCapturing(sa, "/xrpc/"+testLxm, signedActing(t, priv, user.String()))
+	if rec.Code != http.StatusOK || seen == nil || seen.String() != testIssuer {
+		t.Fatalf("actor = %v, status = %d: %s", seen, rec.Code, rec.Body)
 	}
-	_, _, other := serveCapturing(sa, "/xrpc/"+testLxm, token, "did:plc:otherrepo")
-	if other == nil || other.String() != testIssuer {
-		t.Fatalf("Attribution on another repo = %v, want the issuer %s", other, testIssuer)
+	if !verified.Delegated() || verified.Issuer().String() != testIssuer || verified.Controller() != user || verified.Method().String() != testLxm || verified.Audience().String() != testAudience || !time.Now().Before(verified.ExpiresAt()) {
+		t.Fatalf("verified token lost its signed binding: %+v", verified)
 	}
 }

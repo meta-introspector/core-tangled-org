@@ -32,7 +32,8 @@ const makeEvent = ({ canAdminister = true }: { canAdminister?: boolean } = {}) =
 					uri: `at://${REPO_DID}/org.tangled.repo.manifest/self`,
 					repoDid: REPO_DID,
 					ownerHandle: "alice",
-					name: "site"
+					name: "site",
+					private: false
 				}
 			})
 		} as never

@@ -29,7 +29,16 @@ func newTestDispatcher(t *testing.T, recipient string) (*Dispatcher, *deldb.DB, 
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { database.Close() })
-	if err := deldb.AddEmail(database, models.Email{Did: recipient, Address: "r@example.com", Verified: true, Primary: true}); err != nil {
+	enableTestEmail(t, database, recipient, "r@example.com")
+	sender := &sentMail{}
+	d := NewDispatcher(database, sender, config.ResendConfig{}, "https://tangled.test",
+		idresolver.DefaultResolver("http://127.0.0.1:1"), slog.New(slog.NewTextHandler(io.Discard, nil)), true)
+	return d, database, sender
+}
+
+func enableTestEmail(t *testing.T, database *deldb.DB, recipient, address string) {
+	t.Helper()
+	if err := deldb.AddEmail(database, models.Email{Did: recipient, Address: address, Verified: true, Primary: true}); err != nil {
 		t.Fatal(err)
 	}
 	prefs := models.DefaultNotificationPreferences(syntax.DID(recipient))
@@ -37,11 +46,6 @@ func newTestDispatcher(t *testing.T, recipient string) (*Dispatcher, *deldb.DB, 
 	if err := deldb.UpsertNotificationPreferences(database, prefs); err != nil {
 		t.Fatal(err)
 	}
-
-	sender := &sentMail{}
-	d := NewDispatcher(database, sender, config.ResendConfig{}, "https://tangled.test",
-		idresolver.DefaultResolver("http://127.0.0.1:1"), slog.New(slog.NewTextHandler(io.Discard, nil)), true)
-	return d, database, sender
 }
 
 func TestEmailCarriesWhatWasWritten(t *testing.T) {

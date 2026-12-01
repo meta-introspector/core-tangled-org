@@ -25,6 +25,11 @@ BOBBIN_URL=https://next.tangled.org
 TANGLED_API_URL=https://tangled.org
 ```
 
+Private repos only show when bobbin has a host of its own that lists the web's origin in
+`BOBBIN_VIEWER_ORIGINS`. On the Cloudflare preview the web's `/xrpc/*` proxy strips
+`x-tangled-viewer`, and from local dev the browser won't send the `SameSite=Lax` viewer
+cookie cross-site, so they 404.
+
 Every server variable is optional and listed in `src/env.ts`; the defaults are in
 `src/lib/server/config.ts` (and `github/env.ts`, `indexnow.ts` beside it).
 

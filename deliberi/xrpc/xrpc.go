@@ -24,14 +24,17 @@ import (
 const ActorDid = serviceauth.ActorDid
 
 type Xrpc struct {
-	DB          *db.DB
-	Config      *config.Config
-	Logger      *slog.Logger
-	ServiceAuth *serviceauth.ServiceAuth
-	IdResolver  *idresolver.Resolver
-	Sender      *mailer.Sender
-	KV          kv.EmailKV
-	Invites     InviteReconciler
+	DB           *db.DB
+	Config       *config.Config
+	Logger       *slog.Logger
+	ServiceAuth  *serviceauth.ServiceAuth
+	IdResolver   *idresolver.Resolver
+	Sender       *mailer.Sender
+	KV           kv.EmailKV
+	Invites      InviteReconciler
+	SpaceNotices chan<- SpaceNotice
+	NotifyToken  string
+	noticeReplay serviceauth.ReplayGuard
 	// nil when analytics is off
 	Analytics *analytics.Client
 	// asks an email owner's pds whether it is deleted, nil keeps those emails held
@@ -47,7 +50,7 @@ func (x *Xrpc) Router() http.Handler {
 	r.Use(x.cors)
 
 	r.Get("/_health", x.health)
-	if x.Config.Dev {
+	if x.Config.Dev && x.Config.IngestedToken != "" {
 		r.Get("/_ingested", x.ingested)
 	}
 	r.Post("/"+tangled.TempAccountBeginSignupNSID, x.AccountBeginSignup)
@@ -60,6 +63,12 @@ func (x *Xrpc) Router() http.Handler {
 		r.Use(x.ServiceAuth.VerifyServiceAuth)
 
 		r.Post("/"+shTangled.IdentityResolveCommittersNSID, x.ResolveCommitters)
+
+		r.Post("/"+tangled.SpaceConfirmNotifyNSID, x.confirmNotify)
+		r.Post("/"+tangled.SpaceNotifyWriteNSID, x.spaceNotice(SpaceChanged))
+		r.Post("/"+tangled.KnotNotifyLeaseGrantedNSID, x.spaceNotice(SpaceChanged))
+		r.Post("/"+tangled.KnotNotifyLeaseLapsedNSID, x.spaceNotice(SpaceLapsed))
+		r.Post("/"+tangled.SpaceNotifySpaceDeletedNSID, x.spaceNotice(SpaceDeleted))
 
 		r.Get("/"+tangled.TempNotificationListNotificationsNSID, x.NotificationList)
 		r.Get("/"+tangled.TempNotificationGetUnreadCountNSID, x.NotificationGetUnreadCount)

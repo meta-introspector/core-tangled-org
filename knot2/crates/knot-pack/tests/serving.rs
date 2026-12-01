@@ -18,10 +18,12 @@ mod common;
 use common::pkt;
 
 fn serve_dids() -> Arc<dyn RepoResolver> {
-    Arc::new(|target: &RepoTarget| match target {
-        RepoTarget::Did(did) => RepoLookup::Hosted(did.clone()),
-        RepoTarget::OwnerPath(_, _) => RepoLookup::Unhosted,
-    })
+    Arc::new(
+        |target: &RepoTarget, _viewer: &knot_acl::Viewer| match target {
+            RepoTarget::Did(did) => RepoLookup::Hosted(knot_acl::ReadGrant::internal(did.clone())),
+            RepoTarget::OwnerPath(_, _) => RepoLookup::Unhosted,
+        },
+    )
 }
 
 fn commit_blob(repo: &Repo, path: &str, content: &[u8], parents: Vec<Oid>) -> Oid {
@@ -356,7 +358,7 @@ async fn the_pack_cache_replays_then_invalidates_when_a_ref_is_hidden() {
     create_ref(&writer, "refs/heads/secret", secret);
 
     let router = knot_pack::router(
-        layout,
+        knot_acl::Repos::new(layout),
         serve_dids(),
         std::sync::Arc::new(knot_runtime::SystemClock),
     );

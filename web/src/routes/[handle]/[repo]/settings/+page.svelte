@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { hasPrivateRepos } from "#lib/featurePreviews.ts";
 	import RepoGeneralForm from "#lib/components/settings/RepoGeneralForm.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import Bones from "#lib/components/ui/Bones.svelte";
@@ -23,6 +24,8 @@
 			owner={data.access.canAdminister}
 			bobbinUrl={data.publicConfig.bobbinUrl}
 			actAs={data.actAs}
+			delegationDid={data.publicConfig.delegationDid}
+			privateReposPreview={hasPrivateRepos(data)}
 		/>
 	{/key}
 </Pending>

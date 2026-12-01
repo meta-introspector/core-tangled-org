@@ -2,13 +2,24 @@ use serde::de::{self, Deserializer};
 use serde::ser::Serializer;
 use serde::{Deserialize, Serialize};
 
-use url::Url;
+use url::{Position, Url};
 
-#[derive(Clone, Debug)]
+use crate::git_credentials::{GitCredentials, has_userinfo};
+
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) struct SourceUrl(Url);
+
+impl std::fmt::Debug for SourceUrl {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("SourceUrl").finish_non_exhaustive()
+    }
+}
 
 impl SourceUrl {
     pub(crate) fn from_url(url: Url) -> Result<Self, &'static str> {
+        if has_userinfo(&url) {
+            return Err("stored source urls cannot have credentials");
+        }
         match url.scheme() == "https" && url.has_host() {
             true => Ok(Self(url)),
             false => Err("source must be an https url"),
@@ -21,6 +32,21 @@ impl SourceUrl {
 
     pub(crate) fn as_url(&self) -> &Url {
         &self.0
+    }
+
+    pub(crate) fn clear_fragment(&mut self) {
+        self.0.set_fragment(None);
+    }
+
+    pub(crate) fn same_remote(&self, other: &Self) -> bool {
+        fn git_path(url: &Url) -> &str {
+            let path = url.path();
+            path.strip_suffix(".git").unwrap_or(path)
+        }
+
+        self.0[..Position::BeforePath] == other.0[..Position::BeforePath]
+            && git_path(&self.0) == git_path(&other.0)
+            && self.0[Position::AfterPath..] == other.0[Position::AfterPath..]
     }
 }
 
@@ -46,6 +72,7 @@ fn parse_source_url(raw: &str) -> Result<SourceUrl, &'static str> {
 pub(crate) struct Source {
     pub(crate) url: SourceUrl,
     pub(crate) kind: crate::forks::SourceKind,
+    pub(crate) credentials: Option<GitCredentials>,
 }
 
 knot_types::text_newtype! {

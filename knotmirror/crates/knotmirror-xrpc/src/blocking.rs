@@ -1,6 +1,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use bobbin_runtime::visibility::{KEY as VISIBILITY, Scope as VisibilityScope, Visibility};
 use metrics::{gauge, histogram};
 use tokio::{sync::Semaphore, task::JoinHandle};
 
@@ -54,21 +55,28 @@ impl BlockingPool {
         };
         let kind = kind.as_str();
         let queued_at = Instant::now();
-        let queued = GaugeGuard::enter(gauge!("gitmirror_blocking_queued", "kind" => kind));
+        let visibility = Visibility::current().as_str();
+        let queued = GaugeGuard::enter(
+            gauge!("gitmirror_blocking_queued", "kind" => kind, VISIBILITY => visibility),
+        );
         let permit = tokio::time::timeout(BLOCKING_WAIT, self.slots.clone().acquire_owned())
             .await
             .map_err(|_| XrpcError::Busy("blocking"))?
             .expect("blocking pool is never closed");
 
         #[allow(clippy::disallowed_methods)]
-        Ok(tokio::task::spawn_blocking(move || {
-            let _permits = (long, permit);
-            drop(queued);
-            histogram!("gitmirror_blocking_queue_wait_seconds", "kind" => kind)
+        Ok(tokio::task::spawn_blocking(
+            VisibilityScope::carry_blocking(move || {
+                let _permits = (long, permit);
+                drop(queued);
+                histogram!("gitmirror_blocking_queue_wait_seconds", "kind" => kind, VISIBILITY => visibility)
                 .record(queued_at.elapsed().as_secs_f64());
-            let _running = GaugeGuard::enter(gauge!("gitmirror_blocking_running", "kind" => kind));
-            f()
-        }))
+                let _running = GaugeGuard::enter(
+                    gauge!("gitmirror_blocking_running", "kind" => kind, VISIBILITY => visibility),
+                );
+                f()
+            }),
+        ))
     }
 }
 
