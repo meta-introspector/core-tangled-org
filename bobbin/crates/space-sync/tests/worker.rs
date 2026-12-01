@@ -50,6 +50,7 @@ const LIST_PRIVATE: &str = "/xrpc/org.tangled.temp.repo.listPrivateRepos";
 const NOTIFY_ENDPOINT: &str = "https://indexer.oyster.cafe/";
 const REGISTER_NOTIFY: &str = "/xrpc/org.tangled.space.registerNotify";
 const LATEST_COMMIT: &str = "/xrpc/com.atproto.sync.getLatestCommit";
+const REPO_STATUS: &str = "/xrpc/com.atproto.sync.getRepoStatus";
 const POCKET_GET_RECORD: &str = "/xrpc/com.bad-example.pocket.getRecord";
 const DECLARATION: &str = "org.tangled.repo.declaration";
 const APP_DID: &str = "did:web:tangled.org";
@@ -2146,6 +2147,44 @@ async fn a_declaration_that_went_away_takes_the_claim_with_it() {
         fixture.worker.tick().await;
         nobody_gets_in(&fixture).await;
     }
+}
+
+// a restart rebuilds the index from the mirror and pocket, which can still hold the declaration
+#[tokio::test]
+async fn a_deleted_owner_cant_claim_a_space_their_pocket_still_declares() {
+    for (status, readable) in [("deleted", false), ("deactivated", true)] {
+        let fixture = fixture(live_space(), json!({"ops": []})).await;
+        seed(&fixture.server).await;
+        let account = json!({"did": OWNER, "active": false, "status": status});
+        mount(&fixture.server, REPO_STATUS, Some(("did", OWNER)), account).await;
+
+        fixture.worker.round().await;
+        fixture.clock.advance(Duration::from_secs(3_601));
+        fixture.worker.tick().await;
+        match readable {
+            true => members_get_in(&fixture).await,
+            false => nobody_gets_in(&fixture).await,
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_owner_hydrant_cant_answer_for_is_asked_about_again_on_the_next_tick() {
+    let fixture = fixture(live_space(), json!({"ops": []})).await;
+    seed(&fixture.server).await;
+    Mock::given(method("GET"))
+        .and(path(REPO_STATUS))
+        .and(query_param("did", OWNER))
+        .respond_with(ResponseTemplate::new(500).set_body_json(json!({"error": "boooo"})))
+        .up_to_n_times(1)
+        .with_priority(1)
+        .mount(&fixture.server)
+        .await;
+
+    fixture.worker.round().await;
+    nobody_gets_in(&fixture).await;
+    fixture.worker.tick().await;
+    members_get_in(&fixture).await;
 }
 
 #[tokio::test]

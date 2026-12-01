@@ -332,6 +332,7 @@ impl Knot {
                     "id": "#tangled_knot", "type": "TangledKnot", "serviceEndpoint": self.origin,
                 }]},
             })),
+            "com.atproto.sync.getRepoStatus" => ok(json!({"did": param("did"), "active": true})),
             "org.tangled.knot.describeKnot" => ok(json!({"did": KNOT_DID})),
             "org.tangled.space.registerNotify" => ok(json!({"created": false})),
             "org.tangled.space.listSpaces" => {

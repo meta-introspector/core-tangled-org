@@ -96,6 +96,7 @@ fn knot_identity(did: &Did<DefaultStr>, services: &[DescribedService]) -> KnotId
 #[derive(Debug, Deserialize)]
 struct RepoStatus {
     active: bool,
+    status: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -199,12 +200,24 @@ impl HydrantClient {
 
     /// a 404 means hydrant doesn't track the repo
     pub async fn repo_active(&self, did: &Did<DefaultStr>) -> Result<Option<bool>, HydrantError> {
+        Ok(self.repo_status(did).await?.map(|repo| repo.active))
+    }
+
+    /// hydrant wipes a deleted account's records but keeps its status
+    pub async fn account_deleted(&self, did: &Did<DefaultStr>) -> Result<bool, HydrantError> {
+        Ok(self
+            .repo_status(did)
+            .await?
+            .is_some_and(|repo| !repo.active && repo.status.as_deref() == Some("deleted")))
+    }
+
+    async fn repo_status(&self, did: &Did<DefaultStr>) -> Result<Option<RepoStatus>, HydrantError> {
         let mut url = self.xrpc_url(&nsid_static("com.atproto.sync.getRepoStatus"))?;
         url.query_pairs_mut().append_pair("did", did.as_str());
         let Some(bytes) = found(self.get(url, MAX_BODY_BYTES).await)? else {
             return Ok(None);
         };
-        Ok(Some(serde_json::from_slice::<RepoStatus>(&bytes)?.active))
+        Ok(Some(serde_json::from_slice(&bytes)?))
     }
 
     pub async fn list_hosts(&self) -> Result<Vec<String>, HydrantError> {

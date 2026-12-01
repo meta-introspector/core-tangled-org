@@ -14,7 +14,7 @@ use bobbin_knot_proxy::KnotProxyError;
 use bobbin_knot_proxy::MirrorProxy;
 use bobbin_knot_proxy::ProxyResponse;
 use bobbin_knot_proxy::Scheme;
-use bobbin_resolver::HydrantClient;
+use bobbin_resolver::{HydrantClient, HydrantError};
 use bobbin_runtime::HttpRequest;
 use bobbin_runtime::HttpTransport;
 use bobbin_runtime::NetworkError;
@@ -112,6 +112,8 @@ enum SyncError {
     Proxy(#[from] KnotProxyError),
     #[error(transparent)]
     Car(#[from] CarError),
+    #[error(transparent)]
+    Hydrant(#[from] HydrantError),
 }
 
 impl SyncError {
@@ -1127,7 +1129,7 @@ impl SyncWorker {
                 self.note_undeclared(repo, name);
             }
             Err(error) => {
-                debug!(repo = %repo, %error, "pocket didn't answer for a claimed space, keeping the claim and asking again next tick")
+                debug!(repo = %repo, %error, "pocket or hydrant didn't answer for a claimed space, keeping the claim and asking again next tick")
             }
         }
     }
@@ -1169,7 +1171,7 @@ impl SyncWorker {
             }
             Ok(_) => self.note_undeclared(repo, (owner, slug)),
             Err(error) => {
-                debug!(repo = %repo, %error, "pocket didn't answer for the declaration, will try again next tick")
+                debug!(repo = %repo, %error, "pocket or hydrant didn't answer for the declaration, will try again next tick")
             }
         }
     }
@@ -1253,6 +1255,10 @@ impl SyncWorker {
         if status.is_success() {
             let record = serde_json::from_slice::<DeclarationRecord>(&body)
                 .map_err(|e| SyncError::Decode(e.to_string()))?;
+            // pocket still serves records for a deleted account
+            if self.hydrant.account_deleted(owner).await? {
+                return Ok(None);
+            }
             return Ok(Some(record.value.repo));
         }
         let error = serde_json::from_slice::<ErrorBody>(&body)
