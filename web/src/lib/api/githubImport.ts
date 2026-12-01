@@ -11,7 +11,7 @@ import { createPubKey } from "#lib/api/settings.ts";
 import { addEmail, listEmails } from "#lib/api/emails.ts";
 import { createDeliberiClient } from "#lib/api/deliberi.ts";
 import { nsidOf, recordKeyOf } from "#lib/api/syntax.ts";
-import type { GitHubAccount, GitHubRepo } from "#lib/github.ts";
+import type { GitHubAccount, GitHubKey, GitHubRepo } from "#lib/github.ts";
 import type { ProfileRecord } from "#lib/api/records.ts";
 import type { Fetch } from "#lib/fetch.ts";
 
@@ -372,24 +372,38 @@ export const importGitHubProfile = async (
 				cursor = page.cursor;
 			} while (cursor);
 
-			const seenInBatch = new Set<string>();
-			for (const key of account.keys) {
-				const rawKey = key.key?.trim() ?? "";
-				const token = normalizeSshKey(rawKey);
-				if (!token) {
-					errors.push(`Invalid SSH key format for key ${key.title || key.id}.`);
-					continue;
+			const batch = new Map<
+				string,
+				{ key: GitHubKey; rawKey: string; usages: Set<string> }
+			>();
+			for (const [usage, keys] of [
+				["auth", account.keys],
+				["sign", account.signingKeys]
+			] as const) {
+				for (const key of keys) {
+					const rawKey = key.key?.trim() ?? "";
+					const token = normalizeSshKey(rawKey);
+					if (!token) {
+						errors.push(`Invalid SSH key format for key ${key.title || key.id}.`);
+						continue;
+					}
+					if (existingTokens.has(token)) continue;
+					const entry = batch.get(token) ?? { key, rawKey, usages: new Set<string>() };
+					entry.usages.add(usage);
+					batch.set(token, entry);
 				}
-				if (existingTokens.has(token) || seenInBatch.has(token)) {
-					continue;
-				}
-				seenInBatch.add(token);
+			}
 
+			for (const { key, rawKey, usages } of batch.values()) {
 				try {
 					const title = key.title?.trim() || `github-${key.id}`;
-					const written = await createPubKey(agent, title, rawKey);
+					const written = await createPubKey(
+						agent,
+						title,
+						rawKey,
+						usages.size === 1 ? [...usages] : undefined
+					);
 					writtenKeys.push({ rkey: written.rkey, name: title, key: rawKey });
-					existingTokens.add(token);
 					imported.push(`key:${key.id}`);
 				} catch (cause) {
 					errors.push(`Failed to import key ${key.title || key.id}: ${messageOf(cause)}`);

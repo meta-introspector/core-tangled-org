@@ -176,10 +176,14 @@ export const account = async (
 	fetcher: Fetch = fetch
 ): Promise<GitHubAccount> => {
 	const call: GitHubCaller = { env, token, fetch: fetcher };
-	const [me, emails, keys] = await Promise.all([
+	const [me, emails, keys, signingKeys] = await Promise.all([
 		one(call, "/user"),
 		all(call, "/user/emails"),
-		all(call, "/user/keys")
+		all(call, "/user/keys"),
+		all(call, "/user/ssh_signing_keys").catch((cause: unknown) => {
+			if (cause instanceof GitHubUpstreamError) return [];
+			throw cause;
+		})
 	]);
 	const login = text(me, "login");
 	const [owned, installations] = await Promise.all([
@@ -216,6 +220,10 @@ export const account = async (
 			return parsed === null ? [] : [parsed];
 		}),
 		keys: keys.flatMap((row) => {
+			const parsed = key(row);
+			return parsed === null ? [] : [parsed];
+		}),
+		signingKeys: signingKeys.flatMap((row) => {
 			const parsed = key(row);
 			return parsed === null ? [] : [parsed];
 		}),

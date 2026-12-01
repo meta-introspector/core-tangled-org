@@ -378,6 +378,7 @@ describe("importGitHubProfile", () => {
 				key: "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC456 user@desktop"
 			}
 		],
+		signingKeys: [],
 		repos: []
 	};
 
@@ -589,7 +590,8 @@ describe("importGitHubProfile", () => {
 		expect(mockCreatePubKey).toHaveBeenCalledWith(
 			testAgent,
 			"Desktop",
-			"ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC456 user@desktop"
+			"ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC456 user@desktop",
+			["auth"]
 		);
 		expect(result.imported).toContain("key:2");
 		expect(result.keys).toEqual([
@@ -600,6 +602,42 @@ describe("importGitHubProfile", () => {
 			}
 		]);
 		expect(result.errors.some((e) => e.includes("Invalid SSH key format"))).toBe(true);
+	});
+
+	it("maps GitHub authentication and signing keys onto usages, skipping keys already in the PDS", async () => {
+		const existing = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIexisting";
+		const authOnly = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIauth";
+		const both = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIboth";
+		const signOnly = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIsign";
+		mockRpcCall.mockResolvedValue({
+			ok: true,
+			data: { records: [{ value: { publicKey: `${existing} pds` } }] }
+		});
+
+		await importGitHubProfile(
+			testAgent,
+			{ deliberiUrl: "https://deliberi.test" },
+			{
+				...sampleAccount,
+				keys: [
+					{ id: 1, title: "auth", key: authOnly },
+					{ id: 2, title: "both", key: `${both} laptop` },
+					{ id: 3, title: "existing", key: existing }
+				],
+				signingKeys: [
+					{ id: 10, title: "both signing", key: `${both} other-comment` },
+					{ id: 11, title: "sign", key: signOnly },
+					{ id: 12, title: "existing signing", key: existing }
+				]
+			},
+			{ avatar: false, keys: true, email: false }
+		);
+
+		expect(mockCreatePubKey.mock.calls.map(([, name, , usages]) => [name, usages])).toEqual([
+			["auth", ["auth"]],
+			["both", undefined],
+			["sign", ["sign"]]
+		]);
 	});
 
 	it("handles per-key errors independently without aborting remaining keys", async () => {
@@ -756,6 +794,7 @@ describe("fetchGitHubAccount", () => {
 		avatarUrl: "",
 		email: null,
 		keys: [],
+		signingKeys: [],
 		repos: []
 	});
 	const fetcherOf = () => {

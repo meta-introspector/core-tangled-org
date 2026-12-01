@@ -119,7 +119,8 @@ export interface CreatedPubKey {
 export const createPubKey = async (
 	agent: OAuthUserAgent,
 	name: string,
-	key: string
+	key: string,
+	usages?: string[]
 ): Promise<CreatedPubKey> => {
 	// the rkey is a tid the client mints, rather than one the pds assigns
 	const rkey = recordKeyOf(tidNow());
@@ -130,6 +131,7 @@ export const createPubKey = async (
 			$type: "org.tangled.key.sshKey",
 			name,
 			publicKey: key.trim().split(/\s+/).slice(0, 2).join(" "),
+			...(usages ? { usages } : {}),
 			createdAt: new Date().toISOString()
 		},
 		rkey

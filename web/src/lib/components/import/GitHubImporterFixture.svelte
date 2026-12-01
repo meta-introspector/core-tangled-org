@@ -18,6 +18,7 @@
 		avatarUrl: "",
 		email: "ada@example.test",
 		keys: [],
+		signingKeys: [],
 		repos
 	});
 

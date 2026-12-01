@@ -40,6 +40,7 @@ export interface GitHubAccount {
 	blog: string | null;
 	emails?: GitHubEmail[];
 	keys: GitHubKey[];
+	signingKeys: GitHubKey[];
 	repos: GitHubRepo[];
 	// localinfra stub runs on its own host instead of github.com
 	publicOrigin: string;

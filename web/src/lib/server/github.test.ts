@@ -107,6 +107,31 @@ describe("github oauth boundaries", () => {
 		expect(fetcher.mock.calls.some(([input]) => String(input).includes("cursor=2"))).toBe(true);
 	});
 
+	it("reads signing keys, and treats a refused signing-key request as none", async () => {
+		const fetcherFor = (signing: () => Response) =>
+			vi.fn(async (input: RequestInfo | URL) => {
+				const path = new URL(String(input)).pathname;
+				if (path === "/user") return Response.json({ login: "ada" });
+				if (path === "/user/ssh_signing_keys") return signing();
+				if (path === "/user/installations") return linked({ installations: [] });
+				return linked([]);
+			});
+
+		const granted = await account(
+			env,
+			"secret",
+			fetcherFor(() => linked([{ id: 5, key: "ssh-ed25519 BBB", title: "signer" }]))
+		);
+		expect(granted.signingKeys).toEqual([{ id: 5, key: "ssh-ed25519 BBB", title: "signer" }]);
+
+		const refused = await account(
+			env,
+			"secret",
+			fetcherFor(() => Response.json({ message: "Resource not accessible" }, { status: 403 }))
+		);
+		expect(refused.signingKeys).toEqual([]);
+	});
+
 	it("refuses a link cursor that walks off the api origin", async () => {
 		const fetcher = vi.fn(async (input: RequestInfo | URL) => {
 			const u = new URL(String(input));
