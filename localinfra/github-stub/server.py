@@ -471,6 +471,22 @@ class GitHubStubHandler(BaseHTTPRequestHandler):
             self.send_json(200, keys)
             return
 
+        if path == "/user/ssh_signing_keys":
+            keys = [
+                {
+                    "id": 1,
+                    "key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOr0s3gZf7W/8vV/EXAMPLEEXAMPLEEXAMPLEEXAMPLE octostub@octostub.dev",
+                    "title": "Stub Key"
+                },
+                {
+                    "id": 2,
+                    "key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAISIGNINGSIGNINGSIGNINGSIGNINGSIGNING octostub@octostub.dev",
+                    "title": "Stub Signing Key"
+                }
+            ]
+            self.send_json(200, keys)
+            return
+
         if path == "/user/installations":
             installations_data = {
                 "total_count": 1,
