@@ -51,7 +51,7 @@ pub(crate) const GATED: &[&str] = &[
     "sh.tangled.git.temp2.mergeCheck",
     "sh.tangled.repo.listCobVersions",
 ];
-const WRITES: &[&str] = &[
+pub(crate) const WRITES: &[&str] = &[
     "org.tangled.temp.git.deleteBranch",
     "sh.tangled.git.mergeCommit",
 ];

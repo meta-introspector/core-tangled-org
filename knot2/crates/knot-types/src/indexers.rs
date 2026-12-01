@@ -44,6 +44,37 @@ impl Indexer {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WriteNoticeScope {
+    Bare,
+    Values,
+    Blocks,
+    Full,
+}
+
+impl WriteNoticeScope {
+    pub fn from_methods(mut allows: impl FnMut(&str) -> bool) -> Self {
+        let values = allows("com.atproto.repo.getRecord") || allows("com.atproto.repo.listRecords");
+        let blocks = allows("com.atproto.sync.getBlocks")
+            || allows("com.atproto.sync.getRecord")
+            || allows("com.atproto.sync.getRepo");
+        match (values, blocks) {
+            (false, false) => Self::Bare,
+            (true, false) => Self::Values,
+            (false, true) => Self::Blocks,
+            (true, true) => Self::Full,
+        }
+    }
+
+    pub const fn values(self) -> bool {
+        matches!(self, Self::Values | Self::Full)
+    }
+
+    pub const fn blocks(self) -> bool {
+        matches!(self, Self::Blocks | Self::Full)
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Indexers(Vec<Indexer>);
 

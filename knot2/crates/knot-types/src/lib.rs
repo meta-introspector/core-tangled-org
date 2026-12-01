@@ -27,7 +27,7 @@ pub use policy::{
 };
 
 mod indexers;
-pub use indexers::{Indexer, IndexerError, Indexers};
+pub use indexers::{Indexer, IndexerError, Indexers, WriteNoticeScope};
 
 mod hex;
 pub use hex::{decode_hex, lowercase_hex};

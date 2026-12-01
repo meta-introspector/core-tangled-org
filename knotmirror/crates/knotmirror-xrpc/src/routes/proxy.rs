@@ -1,4 +1,5 @@
-use std::sync::Arc;
+use std::collections::BTreeMap;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use axum::body::{Body, Bytes};
@@ -16,6 +17,7 @@ use futures::{StreamExt as _, TryStreamExt as _};
 use jacquard_axum::service_auth::ServiceAuthConfig;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::did_doc::DidDocument;
+use knot_types::WriteNoticeScope;
 use knotmirror_db::{NotifyRegistration, NotifySave};
 use knotmirror_types::{
     CONFIRM_NOTIFY, KnotPolicy, NotifyClient, OpsEndpoint, PrivateNotice, ProxiedService,
@@ -32,7 +34,7 @@ use tracing::warn;
 
 use crate::did_ext::DidDocumentExt as _;
 use crate::error::XrpcError;
-use crate::gate::GATED;
+use crate::gate::{GATED, WRITES};
 use crate::{AppState, Directory};
 
 // no git here, only the reads an indexer makes
@@ -47,6 +49,33 @@ pub(crate) const READS: &[&str] = &[
     "org.tangled.space.listRepoOps",
     "org.tangled.space.listSpaces",
 ];
+
+fn filtered_write(notice: &Value, scope: WriteNoticeScope) -> Bytes {
+    let mut notice = notice.clone();
+    if let Some(fields) = notice.as_object_mut() {
+        fields.retain(|key, _| match key.as_str() {
+            "space" | "spaces" | "rev" | "prevRev" | "ops" => true,
+            "blocks" => scope.blocks(),
+            _ => false,
+        });
+        match fields.get_mut("ops").and_then(Value::as_array_mut) {
+            Some(ops) => {
+                ops.retain(Value::is_object);
+                for op in ops.iter_mut().filter_map(Value::as_object_mut) {
+                    op.retain(|key, _| match key.as_str() {
+                        "action" | "collection" | "rkey" | "cid" | "prev" => true,
+                        "value" => scope.values(),
+                        _ => false,
+                    });
+                }
+            }
+            None => {
+                fields.remove("ops");
+            }
+        }
+    }
+    Bytes::from(notice.to_string())
+}
 
 type Kind = fn(Vec<Did>) -> PrivateNotice;
 
@@ -82,6 +111,7 @@ const RESOLVE_BUDGET: Duration = Duration::from_millis(1_500);
 
 pub struct Proxy {
     services: Vec<ProxiedService>,
+    notice_readers: BTreeMap<String, WriteNoticeScope>,
     endpoint: Option<reqwest::Url>,
     auth: ServiceAuthConfig<Arc<Directory>>,
     signer: Arc<ServiceSigner>,
@@ -105,8 +135,26 @@ impl Proxy {
         clock: Arc<dyn Clock>,
     ) -> Result<Self, String> {
         check_lxm(&services)?;
+        let mut notice_readers = BTreeMap::new();
+        // reversed so the first declaration for a did is the one kept
+        for service in services.iter().rev() {
+            let did = service.did.to_string();
+            if service
+                .lxm
+                .iter()
+                .any(|lxm| !WRITES.contains(&lxm.as_str()))
+            {
+                let scope = WriteNoticeScope::from_methods(|method| {
+                    service.lxm.iter().any(|lxm| lxm.as_str() == method)
+                });
+                notice_readers.insert(did, scope);
+            } else {
+                notice_readers.remove(&did);
+            }
+        }
         Ok(Self {
             services,
+            notice_readers,
             endpoint,
             auth,
             signer,
@@ -556,12 +604,10 @@ async fn register_notify(
     proxy.admit(&auth, REGISTER_NOTIFY).await?;
     let claims = auth.unverified();
     let did = claims.iss.as_str();
-    if !proxy
-        .services
-        .iter()
-        .any(|service| service.did.as_str() == did)
-    {
-        return Err(XrpcError::Unauthorized("not a proxied service".to_owned()));
+    if !proxy.notice_readers.contains_key(did) {
+        return Err(XrpcError::Unauthorized(format!(
+            "{did} doesn't read private repos through the mirror"
+        )));
     }
     let body = registration_body(&body)?;
     let endpoint = body["endpoint"]
@@ -723,26 +769,40 @@ async fn notice(
             .map_err(|_| XrpcError::Upstream("the mirror is behind on notices".to_owned()))?;
     }
 
-    let services: Vec<_> = proxy
-        .services
-        .iter()
-        .map(|service| service.did.as_str())
-        .collect();
+    let services: Vec<_> = proxy.notice_readers.keys().map(String::as_str).collect();
     let registrations = state
         .db
         .notify_registrations(&services)
         .await
         .map_err(|error| XrpcError::Upstream(error.to_string()))?;
     let origin = (method == NOTIFY_WRITE).then(|| knot.url().as_str());
-    let failed: Vec<_> = futures::future::join_all(
-        registrations
-            .into_iter()
-            .map(|registration| proxy.tell(&state.db, registration, method, body.clone(), origin)),
-    )
-    .await
-    .into_iter()
-    .filter_map(Result::err)
-    .collect();
+    let body = if origin.is_some() {
+        body
+    } else {
+        let field = if notice["space"].is_string() {
+            "space"
+        } else {
+            "spaces"
+        };
+        Bytes::from(json!({ (field): notice[field] }).to_string())
+    };
+    let filtered = <[OnceLock<Bytes>; 3]>::default();
+    let failed: Vec<_> =
+        futures::future::join_all(registrations.into_iter().filter_map(|registration| {
+            let &scope = proxy.notice_readers.get(&registration.did)?;
+            let body = if method != NOTIFY_WRITE || scope == WriteNoticeScope::Full {
+                body.clone()
+            } else {
+                filtered[scope as usize]
+                    .get_or_init(|| filtered_write(&notice, scope))
+                    .clone()
+            };
+            Some(proxy.tell(&state.db, registration, method, body, origin))
+        }))
+        .await
+        .into_iter()
+        .filter_map(Result::err)
+        .collect();
     if !failed.is_empty() {
         // a 502 makes the knot resend lease notices on its next sweep
         return Err(XrpcError::Upstream(failed.join(", ")));
@@ -772,6 +832,7 @@ pub(crate) mod tests {
     use knotmirror_db::test_support::test_db;
     use knotmirror_types::{KnotPolicy, NotifyClient, OpsEndpoint, PrivateNotice, ProxiedService};
     use serde_json::{Value, json};
+    use sha2::Digest as _;
 
     use super::{CONFIRM_NOTIFY as CONFIRM, REGISTER_NOTIFY as REGISTER};
     use crate::{AppState, ServiceSigner};
@@ -1004,6 +1065,14 @@ pub(crate) mod tests {
     }
 
     async fn world_on(db: Option<knotmirror_db::Db>, private_sync: bool) -> World {
+        world_on_with_lxm(db, private_sync, &[]).await
+    }
+
+    async fn world_on_with_lxm(
+        db: Option<knotmirror_db::Db>,
+        private_sync: bool,
+        listed_lxm: &[&str],
+    ) -> World {
         let docs: Arc<Mutex<HashMap<String, Value>>> = Arc::default();
         let slow: Arc<Mutex<HashSet<String>>> = Arc::default();
         let limited: Arc<Mutex<HashMap<String, usize>>> = Arc::default();
@@ -1101,7 +1170,10 @@ pub(crate) mod tests {
             },
             ProxiedService {
                 did: Did::new_owned(listed.did.as_str()).unwrap(),
-                lxm: Vec::new(),
+                lxm: listed_lxm
+                    .iter()
+                    .map(|lxm| Nsid::new_owned(lxm).unwrap())
+                    .collect(),
             },
         ];
         let repos = tempfile::tempdir().unwrap();
@@ -1194,9 +1266,13 @@ pub(crate) mod tests {
         }
 
         async fn register(&self, endpoint: &str) -> (StatusCode, Value) {
+            self.register_as(&self.bobbin, endpoint).await
+        }
+
+        async fn register_as(&self, actor: &Actor, endpoint: &str) -> (StatusCode, Value) {
             let response = reqwest::Client::new()
                 .post(format!("{}/xrpc/{REGISTER}", self.url))
-                .bearer_auth(self.bobbin.token(&self.mirror.did, REGISTER))
+                .bearer_auth(actor.token(&self.mirror.did, REGISTER))
                 .json(&json!({"endpoint": endpoint, "token": BOBBIN_TOKEN}))
                 .send()
                 .await
@@ -1584,6 +1660,80 @@ pub(crate) mod tests {
         );
         let hosted = Did::new_owned(world.hosted.as_str()).unwrap();
         assert_eq!(world.queued(), vec![PrivateNotice::Changed(vec![hosted])]);
+    }
+
+    #[tokio::test]
+    async fn a_service_with_no_read_methods_cannot_register_or_receive_private_notices() {
+        for lxm in [&[][..], super::WRITES] {
+            let Some(db) = test_db().await else { return };
+            let world = world_on_with_lxm(Some(db.clone()), false, lxm).await;
+            let listed = Actor::new("listed", 6);
+            let (endpoint, heard) = fake_bobbin(StatusCode::OK, true).await;
+            let (status, _) = world.register_as(&listed, &endpoint).await;
+            assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+            let endpoint = OpsEndpoint::parse(&endpoint).unwrap();
+            let hash = super::Sha256::digest([0; 32]);
+            db.save_notify_registration(&listed.did, endpoint.as_str(), &hash, None)
+                .await
+                .unwrap();
+            assert_eq!(
+                world.notify(&world.knot, &[&world.hosted]).await,
+                StatusCode::OK
+            );
+            assert!(heard.take().is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn a_write_relay_includes_only_the_data_the_receiver_can_read() {
+        for (method, values, blocks) in [
+            ("com.atproto.repo.describeRepo", false, false),
+            (GET_RECORD, true, false),
+            ("com.atproto.sync.getBlocks", false, true),
+        ] {
+            let Some(db) = test_db().await else { return };
+            let world = world_on_with_lxm(Some(db), false, &[method]).await;
+            let listed = Actor::new("listed", 6);
+            let (endpoint, heard) = fake_bobbin(StatusCode::OK, true).await;
+            let (bobbin, bobbin_heard) = fake_bobbin(StatusCode::OK, true).await;
+            assert_eq!(world.register(&bobbin).await.0, StatusCode::OK);
+            assert_eq!(
+                world.register_as(&listed, &endpoint).await.0,
+                StatusCode::OK
+            );
+
+            let method = super::NOTIFY_WRITE;
+            let body = json!({
+                "space": world.hosted,
+                "ops": [{"cid": "record", "value": {"a": 1}, "unknown": {"a": 1}}],
+                "blocks": {"$bytes": "Y2Fy"},
+                "unknown": {"a": 1},
+            });
+            assert_eq!(
+                reqwest::Client::new()
+                    .post(format!("{}/xrpc/{method}", world.url))
+                    .bearer_auth(world.knot.token(&world.mirror.did, method))
+                    .json(&body)
+                    .send()
+                    .await
+                    .unwrap()
+                    .status(),
+                StatusCode::OK
+            );
+            let heard = heard.take();
+            assert_eq!(heard.len(), 1);
+            let delivered = &heard[0].2;
+            assert_eq!(delivered["space"], world.hosted);
+            assert_eq!(delivered["ops"][0]["cid"], "record");
+            assert_eq!(delivered["ops"][0].get("value").is_some(), values);
+            assert_eq!(delivered.get("blocks").is_some(), blocks);
+            assert!(delivered.get("unknown").is_none());
+            assert!(delivered["ops"][0].get("unknown").is_none());
+            let full = bobbin_heard.take();
+            assert_eq!(full.len(), 1);
+            assert_eq!(full[0].2, body);
+        }
     }
 
     #[tokio::test]
