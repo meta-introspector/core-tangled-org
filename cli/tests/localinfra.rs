@@ -495,10 +495,6 @@ impl Checkout {
     }
 
     fn git(&self, state: &std::path::Path, args: &[&str]) -> Out {
-        self.git_with(state, &[], args)
-    }
-
-    fn git_with(&self, state: &std::path::Path, env: &[(&str, &str)], args: &[&str]) -> Out {
         Command::new("git")
             .args(args)
             .current_dir(self.dir.path())
@@ -512,9 +508,6 @@ impl Checkout {
             .env("TANGLED_STATE_DIR", state)
             .env("TANGLED_CONFIG_DIR", state)
             .env("TANGLED_CACHE_DIR", state)
-            .env_remove("TANGLED_HANDLE")
-            .env_remove("TANGLED_PASSWORD")
-            .envs(env.iter().copied())
             .output()
             .unwrap()
             .into()
@@ -623,16 +616,20 @@ fn git_pushes_over_https_with_the_credential_helper() {
         assert!(logged_out.stderr.contains(part), "{}", logged_out.stderr);
     }
 
-    let app_password = checkout.git_with(
-        nobody.path(),
-        &[
-            ("TANGLED_HANDLE", "alice.pds.tngl.boltless.dev"),
-            ("TANGLED_PASSWORD", PASSWORD),
-        ],
-        &["push", "origin", "HEAD:refs/heads/main"],
-    );
-    assert_eq!(app_password.code, Some(0), "{}", app_password.stderr);
-    assert!(!nobody.path().join("account.json").exists());
+    let ci = Actor {
+        name: "ci",
+        dir: tempfile::tempdir().unwrap().keep(),
+    };
+    ci.ok(&[
+        "auth",
+        "login",
+        "--app-password",
+        "--password",
+        PASSWORD,
+        "--insecure-storage",
+        "alice.pds.tngl.boltless.dev",
+    ]);
+    checkout.ok(&ci.dir, &["push", "origin", "HEAD:refs/heads/main"]);
 
     let head = checkout.ok(nobody.path(), &["rev-parse", "HEAD"]).stdout;
     let remote = checkout.ok(nobody.path(), &["ls-remote", "origin", "refs/heads/main"]);

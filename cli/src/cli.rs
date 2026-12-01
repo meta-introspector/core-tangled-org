@@ -843,10 +843,6 @@ pub enum GitCommand {
 pub struct CredentialArgs {
     #[arg(value_enum, help = "What git asks the helper to do")]
     pub operation: CredentialOperation,
-    #[arg(long, env = "TANGLED_HANDLE", hide = true)]
-    pub handle: Option<String>,
-    #[arg(long, env = "TANGLED_PASSWORD", hide = true, hide_env_values = true)]
-    pub password: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -877,7 +873,7 @@ pub enum AuthCommand {
     Logout,
     #[command(
         about = "Let git push this repository over HTTPS with your login",
-        long_about = "Let git push this repository over HTTPS with your login.\n\nA knot accepts a push over HTTPS only with a short-lived token from your PDS. This command sets tangled as the git credential helper for the knot of this repository, in the git config of this repository only. On each push, git asks tangled for a new token, and tangled asks your PDS for one with the session of `tangled auth login`.\n\nRun it in each clone. Run it again if the repository moves to another knot. Pushes over SSH do not use it.\n\nIn CI, set TANGLED_HANDLE and TANGLED_PASSWORD to an app password, and tangled logs in for each push without saving a session.\n\nExamples:\n\n    tangled auth setup-git\n    git push origin main"
+        long_about = "Let git push this repository over HTTPS with your login.\n\nA knot accepts a push over HTTPS only with a short-lived token from your PDS. This command sets tangled as the git credential helper for the knot of this repository, in the git config of this repository only. On each push, git asks tangled for a new token, and tangled asks your PDS for one with the session of `tangled auth login`.\n\nRun it in each clone. Run it again if the repository moves to another knot. Pushes over SSH do not use it.\n\nLog in with `tangled auth login` first. In CI, log in with an app password: `TANGLED_PASSWORD=<app password> tangled auth login --app-password <handle>`.\n\nExamples:\n\n    tangled auth setup-git\n    git push origin main"
     )]
     SetupGit,
 }

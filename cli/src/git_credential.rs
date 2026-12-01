@@ -1,6 +1,6 @@
 use std::fmt;
 use std::io::{self, BufRead, Write};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::UNIX_EPOCH;
 
 use secrecy::ExposeSecret as _;
 
@@ -89,10 +89,7 @@ impl fmt::Display for Knot {
 
 pub enum Reply {
     Silent,
-    Credential {
-        token: secrecy::SecretString,
-        expires: Option<SystemTime>,
-    },
+    Credential(tangled::current::ServiceAuthToken),
     Quit,
 }
 
@@ -100,10 +97,11 @@ impl Reply {
     pub fn write(&self, mut out: impl Write) -> io::Result<()> {
         match self {
             Self::Silent => Ok(()),
-            Self::Credential { token, expires } => {
+            Self::Credential(token) => {
                 writeln!(out, "username={USERNAME}")?;
-                writeln!(out, "password={}", token.expose_secret())?;
-                if let Some(seconds) = expires
+                writeln!(out, "password={}", token.token.expose_secret())?;
+                if let Some(seconds) = token
+                    .expires
                     .and_then(|expires| expires.duration_since(UNIX_EPOCH).ok())
                     .map(|since| since.as_secs())
                 {
@@ -199,22 +197,24 @@ mod tests {
         }
     }
 
+    fn token(expires: Option<std::time::SystemTime>) -> Reply {
+        Reply::Credential(tangled::current::ServiceAuthToken {
+            token: "jwt".into(),
+            audience: tangled::Did::new_static("did:web:knot.test").unwrap(),
+            method: tangled::Nsid::new_static("org.tangled.git.receivePack").unwrap(),
+            expires,
+        })
+    }
+
     #[test]
     fn writes_the_token_as_the_password() {
-        let credential = Reply::Credential {
-            token: "jwt".into(),
-            expires: Some(UNIX_EPOCH + Duration::from_secs(1_800_000_000)),
-        };
+        let expires = UNIX_EPOCH + Duration::from_secs(1_800_000_000);
         assert_eq!(
-            reply(&credential),
+            reply(&token(Some(expires))),
             "username=x-tangled-token\npassword=jwt\npassword_expiry_utc=1800000000\n"
         );
-        let credential = Reply::Credential {
-            token: "jwt".into(),
-            expires: None,
-        };
         assert_eq!(
-            reply(&credential),
+            reply(&token(None)),
             "username=x-tangled-token\npassword=jwt\n"
         );
     }

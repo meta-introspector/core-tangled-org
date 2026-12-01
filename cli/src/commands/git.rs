@@ -6,22 +6,14 @@ use std::time::Duration;
 use crate::cli::{CredentialArgs, CredentialOperation, Global};
 use crate::context::Context;
 use crate::git_credential::{Knot, Reply, Request};
-use crate::session::{self, Opened, SessionLock};
+use crate::session;
 
 const TOKEN_LIFETIME: Duration = Duration::from_secs(240);
 
 #[derive(Debug, thiserror::Error)]
 pub enum CredentialError {
-    #[error("not logged in; run `tangled auth login <handle>`")]
-    NotLoggedIn,
-    #[error("logging in as {handle} with the app password in TANGLED_PASSWORD")]
-    AppPassword {
-        handle: String,
-        #[source]
-        source: tangled::Error,
-    },
-    #[error("the saved session could not be opened")]
-    Session(#[source] Box<dyn std::error::Error + Send + Sync>),
+    #[error("{0:#}")]
+    Session(anyhow::Error),
     #[error("this session cannot mint push tokens for {knot}; run `tangled auth login` again")]
     Refused {
         knot: Knot,
@@ -36,82 +28,6 @@ pub enum CredentialError {
     },
 }
 
-enum Session {
-    AppPassword(tangled::Tangled<tangled::Authenticated>),
-    Saved { opened: Opened, _lock: SessionLock },
-}
-
-impl Session {
-    async fn open(
-        context: &Context,
-        global: &Global,
-        args: &CredentialArgs,
-    ) -> Result<Self, CredentialError> {
-        if let (Some(handle), Some(password)) = (&args.handle, &args.password) {
-            let client = context
-                .client
-                .login(handle, password)
-                .send()
-                .await
-                .map_err(|source| CredentialError::AppPassword {
-                    handle: handle.clone(),
-                    source,
-                })?;
-            return Ok(Self::AppPassword(client));
-        }
-        match session::load_account() {
-            Ok(None) => return Err(CredentialError::NotLoggedIn),
-            Ok(Some(_)) => {}
-            Err(error) => return Err(CredentialError::Session(error.into())),
-        }
-        let lock = session::lock().map_err(|error| CredentialError::Session(error.into()))?;
-        let opened = session::open(context, global)
-            .await
-            .map_err(|error| CredentialError::Session(error.into()))?;
-        Ok(Self::Saved {
-            opened,
-            _lock: lock,
-        })
-    }
-
-    fn client(&self) -> &tangled::Tangled<tangled::Authenticated> {
-        match self {
-            Self::AppPassword(client) => client,
-            Self::Saved { opened, .. } => &opened.client,
-        }
-    }
-
-    async fn push_token(&self, knot: &Knot) -> Result<Reply, CredentialError> {
-        let token = self
-            .client()
-            .current()
-            .push_token(knot.host())
-            .expires_in(TOKEN_LIFETIME)
-            .send()
-            .await
-            .map_err(|source| {
-                let knot = knot.clone();
-                if is_refusal(&source) {
-                    CredentialError::Refused { knot, source }
-                } else {
-                    CredentialError::Mint { knot, source }
-                }
-            })?;
-        Ok(Reply::Credential {
-            token: token.token,
-            expires: token.expires,
-        })
-    }
-}
-
-fn is_refusal(error: &tangled::Error) -> bool {
-    matches!(error, tangled::Error::Auth { .. })
-        || matches!(
-            error.status(),
-            Some(http::StatusCode::UNAUTHORIZED | http::StatusCode::FORBIDDEN)
-        )
-}
-
 pub async fn credential(
     context: &Context,
     global: &Global,
@@ -124,7 +40,7 @@ pub async fn credential(
     }
     let reply = match Request::parse(stdin)?.knot() {
         None => Reply::Silent,
-        Some(knot) => match answer(context, global, &args, &knot).await {
+        Some(knot) => match push_token(context, global, &knot).await {
             Ok(reply) => reply,
             Err(error) => {
                 context.ui.error(&error.into());
@@ -136,16 +52,39 @@ pub async fn credential(
     Ok(())
 }
 
-async fn answer(
+async fn push_token(
     context: &Context,
     global: &Global,
-    args: &CredentialArgs,
     knot: &Knot,
 ) -> Result<Reply, CredentialError> {
-    Session::open(context, global, args)
-        .await?
-        .push_token(knot)
+    let _lock = session::lock().map_err(CredentialError::Session)?;
+    let opened = session::open(context, global)
         .await
+        .map_err(CredentialError::Session)?;
+    opened
+        .client
+        .current()
+        .push_token(knot.host())
+        .expires_in(TOKEN_LIFETIME)
+        .send()
+        .await
+        .map_err(|source| {
+            let knot = knot.clone();
+            if is_refusal(&source) {
+                CredentialError::Refused { knot, source }
+            } else {
+                CredentialError::Mint { knot, source }
+            }
+        })
+        .map(Reply::Credential)
+}
+
+fn is_refusal(error: &tangled::Error) -> bool {
+    matches!(error, tangled::Error::Auth { .. })
+        || matches!(
+            error.status(),
+            Some(http::StatusCode::UNAUTHORIZED | http::StatusCode::FORBIDDEN)
+        )
 }
 
 #[derive(Debug, thiserror::Error)]

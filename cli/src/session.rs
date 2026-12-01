@@ -41,7 +41,7 @@ pub struct StoredAccount {
     pub method: Method,
 }
 
-pub fn load_account() -> anyhow::Result<Option<StoredAccount>> {
+fn load_account() -> anyhow::Result<Option<StoredAccount>> {
     let path = state_dir()?.join(ACCOUNT);
     let bytes = match std::fs::read(&path) {
         Ok(bytes) => bytes,
