@@ -99,10 +99,44 @@ pub fn sniffed(bytes: &[u8]) -> Option<&'static str> {
             Some("image/bmp")
         }
         [b'%', b'P', b'D', b'F', ..] => Some("application/pdf"),
-        [_, _, _, _, b'f', b't', b'y', b'p', ..] => Some("video/mp4"),
+        [_, _, _, _, b'f', b't', b'y', b'p', ..] => bmff(prefix),
         text if svg(text) => Some("image/svg+xml"),
         _ => None,
     }
+}
+
+fn bmff(prefix: &[u8]) -> Option<&'static str> {
+    let (header, size) = match u32::from_be_bytes(*prefix.first_chunk()?) {
+        0 => (8, prefix.len()),
+        1 => {
+            let size = u64::from_be_bytes(*prefix.get(8..)?.first_chunk()?);
+            (16, usize::try_from(size).unwrap_or(usize::MAX))
+        }
+        size => (8, size as usize),
+    };
+    let payload = prefix.get(header..size.min(prefix.len()))?;
+    let major = payload.first_chunk()?;
+    let (compatible, _) = payload.get(8..)?.as_chunks::<4>();
+    let mut heif = None;
+    let mut mp4 = false;
+    for brand in std::iter::once(major).chain(compatible.iter()) {
+        match brand {
+            b"avif" | b"avis" => return Some("image/avif"),
+            b"heic" | b"heix" => return Some("image/heic"),
+            b"hevc" | b"hevx" => return Some("image/heic-sequence"),
+            b"mif1" => {
+                heif.get_or_insert("image/heif");
+            }
+            b"msf1" => {
+                heif.get_or_insert("image/heif-sequence");
+            }
+            b"isom" | [b'i', b's', b'o', b'2'..=b'9'] | b"mp41" | b"mp42" | b"avc1" | b"M4V " => {
+                mp4 = true
+            }
+            _ => {}
+        }
+    }
+    heif.or(mp4.then_some("video/mp4"))
 }
 
 fn svg(prefix: &[u8]) -> bool {
@@ -505,11 +539,7 @@ mod tests {
             (&[b'B', b'M', 1, 2, 3, 4], "image/bmp", 6),
             (b"<svg xmlns=\"org.tangled\"", "image/svg+xml", 4),
             (b"%PDF-1.7\n%a paper\n", "application/pdf", 4),
-            (
-                &[0, 0, 0, 32, b'f', b't', b'y', b'p', b'i', b's', b'o', b'm'],
-                "video/mp4",
-                8,
-            ),
+            (b"\0\0\0\x10ftypisom\0\0\0\0", "video/mp4", 16),
         ];
         signatures.iter().for_each(|(signature, mime, needed)| {
             assert_eq!(

@@ -26,10 +26,7 @@ const MAGICS: [(&[u8], &str); 8] = [
     (&[b'B', b'M', 1, 2, 3, 4], "image/bmp"),
     (b"<svg xmlns=\"org.tangled\"", "image/svg+xml"),
     (b"%PDF-1.7\n", "application/pdf"),
-    (
-        &[0, 0, 0, 32, b'f', b't', b'y', b'p', b'i', b's', b'o', b'm'],
-        "video/mp4",
-    ),
+    (b"\0\0\0\x10ftypisom\0\0\0\0", "video/mp4"),
 ];
 
 fn body_of(token: u16) -> Vec<u8> {
