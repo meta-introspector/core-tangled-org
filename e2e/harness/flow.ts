@@ -114,6 +114,11 @@ class Flow {
 		return this.add("push", (run) => pushFiles(run, files, options));
 	}
 
+	// steps after it never run
+	fixme(reason: string) {
+		return this.add("fixme", async () => test.fixme(true, reason));
+	}
+
 	// a page that makes a repo can't make its actor a knot member
 	member() {
 		return this.add("member", (run) => run.becomeMember());
