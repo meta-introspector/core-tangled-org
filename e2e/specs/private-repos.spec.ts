@@ -76,6 +76,7 @@ import {
 	mintBlobLink,
 	mintReadToken,
 	opensPrivatePull,
+	ownsPrivateImport,
 	ownsPrivateRepo,
 	privateTreeHas,
 	spindleReadTokens,
@@ -529,6 +530,25 @@ flow(
 	.step("signs out", forgetTheLogin)
 	.step("an anonymous viewer gets a missing repo", missing(page.repo))
 	.sees(notFound);
+
+const slowRepo = "https://github.tngl.boltless.dev/octostub/slow.git";
+const stillImporting = text(/This repository is still importing from/);
+
+flow("the owner of a private import sees it still importing until it lands")
+	.actor("owner")
+	.member()
+	.open(page.profile)
+	.step("the owner imports a slow repo as private", ownsPrivateImport(slowRepo))
+	.step(
+		"bobbin resolves the import for its owner",
+		bobbinLetsIn(({ actor }) => actor, true)
+	)
+	.open(page.repo)
+	.sees(stillImporting)
+	.step("the import lands", privateTreeHas("hello.txt"))
+	.open(page.repo)
+	.sees(exactLink("hello.txt"))
+	.sees(not(stillImporting));
 
 const bob = (ctx: Ctx) => recall(ctx, "bob");
 const collaboratorsComment = within(testid("commentBody"), text(collaboratorsNote));

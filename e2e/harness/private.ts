@@ -83,6 +83,28 @@ export const makesPrivateInTheForm = async (ctx: Ctx, spindle?: string) => {
 	ctx.adoptRepo({ did, name, private: true });
 };
 
+const leasesTheNewRepo = async (ctx: Ctx) => {
+	await ctx.page.evaluate(
+		(did) => localStorage.removeItem(`tangled.leases.${did}`),
+		ctx.actor.did
+	);
+	const refreshed = ctx.page.waitForResponse(
+		(response) =>
+			response.url().endsWith("/org.tangled.space.refreshLease") &&
+			response.ok() &&
+			response.request().postDataJSON()?.repo === ctx.repo.did,
+		{ timeout: 60_000 }
+	);
+	await ctx.page.goto("/");
+	await refreshed;
+};
+
+export const ownsPrivateImport = (source: string) => async (ctx: Ctx) => {
+	ctx.adoptRepo(await repos.createPrivate(ctx.actor, `e2e-${stamp()}`, { importFrom: source }));
+	skipsPdsAttestationsFor(ctx.repo.did);
+	await leasesTheNewRepo(ctx);
+};
+
 export const ownsPrivateRepo =
 	({ files, tag, issue, spindle, unclaimed }: PrivateRepo) =>
 	async (ctx: Ctx) => {
@@ -96,20 +118,7 @@ export const ownsPrivateRepo =
 		} else {
 			const make = unclaimed ? repos.createUnclaimed : repos.createPrivate;
 			ctx.adoptRepo(await make(owner, `e2e-${stamp()}`));
-			// createRepo grants no lease, and sign-in cached the knot list for an hour
-			await ctx.page.evaluate(
-				(did) => localStorage.removeItem(`tangled.leases.${did}`),
-				owner.did
-			);
-			const refreshed = ctx.page.waitForResponse(
-				(response) =>
-					response.url().endsWith("/org.tangled.space.refreshLease") &&
-					response.ok() &&
-					response.request().postDataJSON()?.repo === ctx.repo.did,
-				{ timeout: 60_000 }
-			);
-			await ctx.page.goto("/");
-			await refreshed;
+			await leasesTheNewRepo(ctx);
 		}
 		const { did, name } = ctx.repo;
 		skipsPdsAttestationsFor(did);

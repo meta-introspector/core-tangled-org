@@ -18,6 +18,15 @@ import {
 import { ClientResponseError, createBobbinClient, type BobbinContext } from "#lib/api/client.ts";
 import { didOf } from "#lib/api/syntax.ts";
 import type { Fetch } from "#lib/fetch.ts";
+import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
+
+const { mintServiceAuth } = vi.hoisted(() => ({
+	mintServiceAuth: vi.fn(async (_agent: unknown, { aud }: { aud: string }) => `token-for-${aud}`)
+}));
+vi.mock("#lib/auth/agent.ts", async (original) => ({
+	...(await original<typeof import("#lib/auth/agent.ts")>()),
+	mintServiceAuth
+}));
 
 const jsonResponse = (body: unknown): Response =>
 	new Response(JSON.stringify(body), {
@@ -81,6 +90,7 @@ describe("coAuthorsFrom", () => {
 });
 
 describe("importState", () => {
+	const agent = { sub: "did:plc:owner" } as unknown as OAuthUserAgent;
 	const repo = { knot: "knot.nel.pet", repoDid: "did:plc:repo" };
 	const statusFetch = (body: Record<string, string>) =>
 		vi.fn<Fetch>().mockResolvedValue(jsonResponse(body));
@@ -112,15 +122,33 @@ describe("importState", () => {
 		expect(fetchMock).not.toHaveBeenCalled();
 	});
 
-	it("rejects on a knot error so the caller can drop the banner", async () => {
+	it("asks again as the viewer when a private repo answers like a missing one", async () => {
+		const fetchMock = vi
+			.fn<Fetch>()
+			.mockResolvedValueOnce(
+				new Response(JSON.stringify({ error: "RepoNotFound" }), { status: 404 })
+			)
+			.mockResolvedValueOnce(jsonResponse({ status: "fetching" }));
+		const state = await importState({ ...repo, private: true }, { fetch: fetchMock, agent });
+		expect(state).toEqual({ content: "fetching" });
+		expect(mintServiceAuth).toHaveBeenCalledWith(agent, {
+			aud: repo.repoDid,
+			lxm: "org.tangled.repo.getImportStatus"
+		});
+		const headers = new Headers(fetchMock.mock.calls[1][1]?.headers);
+		expect(headers.get("authorization")).toBe(`Bearer token-for-${repo.repoDid}`);
+	});
+
+	it("reports public knot errors without retrying as the viewer", async () => {
 		const fetchMock = vi
 			.fn<Fetch>()
 			.mockResolvedValue(
 				new Response(JSON.stringify({ error: "RepoNotFound" }), { status: 404 })
 			);
-		await expect(importState(repo, { fetch: fetchMock })).rejects.toBeInstanceOf(
+		await expect(importState(repo, { fetch: fetchMock, agent })).rejects.toBeInstanceOf(
 			ClientResponseError
 		);
+		expect(fetchMock).toHaveBeenCalledTimes(1);
 	});
 });
 

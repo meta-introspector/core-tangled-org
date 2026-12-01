@@ -6,8 +6,15 @@ import {
 	type QueryValue,
 	type XrpcRequestInit
 } from "#lib/api/client.ts";
-import { hostForServiceDid } from "#lib/auth/agent.ts";
-import { xrpcPathOf, type XrpcPath } from "#lib/api/syntax.ts";
+import { hostForServiceDid, mintServiceAuth } from "#lib/auth/agent.ts";
+import {
+	xrpcPathOf,
+	type Did,
+	type KnotOrigin,
+	type Nsid,
+	type XrpcPath
+} from "#lib/api/syntax.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 export const SCHEME_PREFIX = /^[a-z][a-z0-9+.-]*:\/\//i;
 
@@ -156,4 +163,39 @@ export const rawGet = async (
 	});
 	if (!response.ok) throw await toResponseError(response);
 	return response;
+};
+
+export interface KnotQueryInit {
+	agent?: OAuthUserAgent;
+	fetch?: Fetch;
+	signal?: AbortSignal;
+}
+
+// private repos answer anonymous reads with RepoNotFound
+export const knotQuery = async <T>(
+	knot: KnotOrigin,
+	repo: Did,
+	nsid: Nsid,
+	params: Record<string, QueryValue> & { repo?: never },
+	{ agent, fetch = globalThis.fetch, signal }: KnotQueryInit = {}
+): Promise<T> => {
+	const url = buildUrl(`https://${knot}`, nsid, { repo, ...params });
+	const get = (authorization?: string) =>
+		fetch(url, {
+			headers: { accept: "application/json", ...(authorization ? { authorization } : {}) },
+			signal
+		});
+	let response = await get();
+	if (!response.ok) {
+		const refused = await toResponseError(response);
+		if (!agent || refused.error !== "RepoNotFound") throw refused;
+		const token = await mintServiceAuth(agent, {
+			aud: repo,
+			lxm: nsid,
+			...(signal && { signal })
+		});
+		response = await get(`Bearer ${token}`);
+		if (!response.ok) throw await toResponseError(response);
+	}
+	return (await response.json()) as T;
 };

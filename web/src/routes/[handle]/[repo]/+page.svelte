@@ -2,6 +2,7 @@
 	import { hasPrivateRepos } from "#lib/featurePreviews.ts";
 	import { refreshAll } from "$app/navigation";
 	import { orNull } from "#lib/api/load.ts";
+	import { getAuth } from "#lib/auth.svelte.ts";
 	import { importState, type ImportState } from "#lib/api/repo.ts";
 	import { startImportPoll } from "#lib/components/repo/importPoll.ts";
 	import { liveCommitStatuses } from "#lib/api/liveCommitStatuses.svelte.ts";
@@ -13,6 +14,7 @@
 	import { trackVisit } from "#lib/components/timeline/recents.svelte.ts";
 
 	let { data } = $props();
+	const auth = getAuth();
 
 	trackVisit(async () => {
 		const repo = await data.repo;
@@ -34,19 +36,29 @@
 	let importStatus = $state<ImportState | null>(null);
 
 	$effect(() => {
-		let cancelled = false;
+		const agent = auth.agent ?? undefined;
+		const controller = new AbortController();
 		let stopPoll: (() => void) | undefined;
 
 		Promise.all([data.repo, Promise.resolve(data.importStatus)]).then(
-			([repo, initialStatus]) => {
-				if (cancelled) return;
-				importStatus = initialStatus;
-				const inFlight =
-					initialStatus?.content === "fetching" || initialStatus?.content === "partial";
+			async ([repo, initialStatus]) => {
+				if (controller.signal.aborted) return;
+				const fetchState = () =>
+					orNull(
+						importState(repo, {
+							agent,
+							signal: controller.signal
+						})
+					);
+				const status =
+					repo.private && repo.importSource && agent ? await fetchState() : initialStatus;
+				if (controller.signal.aborted) return;
+				importStatus = status;
+				const inFlight = status?.content === "fetching" || status?.content === "partial";
 				if (!inFlight || !repo.repoDid) return;
 
 				stopPoll = startImportPoll({
-					fetchState: () => orNull(importState(repo)),
+					fetchState,
 					onState: (next) => {
 						importStatus = next;
 					},
@@ -56,7 +68,7 @@
 		);
 
 		return () => {
-			cancelled = true;
+			controller.abort();
 			stopPoll?.();
 		};
 	});

@@ -158,7 +158,7 @@ export const loadRepoIndex = (
 
 	const importStatusP = withImportStatus
 		? repoP.then(async (repo): Promise<ImportState | null> => {
-				if (!repo.importSource || !hasGit(repo)) return null;
+				if (repo.private || !repo.importSource || !hasGit(repo)) return null;
 				const state = await orNull(importState(repo, { fetch }));
 				return state ? { ...state, source: repo.importSource } : null;
 			})

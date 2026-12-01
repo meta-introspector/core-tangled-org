@@ -3,7 +3,7 @@ import { ClientResponseError, type BobbinContext, type XrpcRequestInit } from "#
 import type { LineStat } from "#lib/api/diff.ts";
 import { REPO_OWNER_DOCS, REPO_VIEW } from "#lib/api/descriptors.ts";
 import { enrich, handleOf, repoViewOf, target, type Sidecar } from "#lib/api/enrich.ts";
-import { buildUrl, hostForKnot, toResponseError } from "#lib/api/_request.ts";
+import { hostForKnot, knotQuery, type KnotQueryInit } from "#lib/api/_request.ts";
 import type { CobTarget } from "#lib/api/cob.ts";
 import { didOf, knotOf, nsidOf, type Did, type KnotOrigin } from "#lib/api/syntax.ts";
 import {
@@ -22,7 +22,6 @@ import type { RepoTreeEntry } from "#lib/api/knotmirror.ts";
 import type * as ListBranches from "#lib/api/lexicons/types/org/tangled/temp/git/listBranches.ts";
 import type * as ListTags from "#lib/api/lexicons/types/org/tangled/temp/git/listTags.ts";
 import { toArtifactSummary, type ArtifactSummary } from "#lib/api/artifact.ts";
-import type { Fetch } from "#lib/fetch.ts";
 
 export interface GitSignature {
 	Name: string;
@@ -387,25 +386,19 @@ export interface ImportState {
 
 const IMPORT_STATUS_NSID = nsidOf("org.tangled.repo.getImportStatus");
 
-export interface ImportStateInit {
-	fetch?: Fetch;
-	signal?: AbortSignal;
-}
-
 // not bobbin, its mirror lags behind an import that is still running
 export const importState = async (
-	repo: { knot: string; repoDid?: string },
-	{ fetch = globalThis.fetch, signal }: ImportStateInit = {}
+	repo: { knot: string; repoDid?: string; private?: boolean },
+	{ agent, ...init }: KnotQueryInit = {}
 ): Promise<ImportState | null> => {
 	if (!repo.repoDid) return null;
-	const repoDid = didOf(repo.repoDid);
-	const knot = knotFor(repo.knot);
-	const response = await fetch(
-		buildUrl(`https://${knot}`, IMPORT_STATUS_NSID, { repo: repoDid }),
-		{ headers: { accept: "application/json" }, signal }
+	const { status } = await knotQuery<ImportStatusOutput>(
+		knotFor(repo.knot),
+		didOf(repo.repoDid),
+		IMPORT_STATUS_NSID,
+		{},
+		{ ...init, agent: repo.private ? agent : undefined }
 	);
-	if (!response.ok) throw await toResponseError(response);
-	const { status } = (await response.json()) as ImportStatusOutput;
 	switch (status) {
 		case "fetching":
 			return { content: "fetching" };

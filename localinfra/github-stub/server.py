@@ -7,6 +7,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.parse
 import zlib
 from datetime import datetime, timedelta, timezone
@@ -181,6 +182,11 @@ REPOSITORIES = [repository(*seed) for seed in SEED]
 
 # lists refs fine and then refuses the pack, so an import passes its ls-refs probe and fails later
 UNFETCHABLE = {"unfetchable": "hello"}
+# the pack waits long enough for the browser to catch the import mid fetch, and
+# under the knot's 30s read timeout, which drops an upstream that sends nothing
+SLOW = {"slow": "hello"}
+SLOW_PACK_SECONDS = 25
+ALIASES = {**UNFETCHABLE, **SLOW}
 
 STUB_TOKEN_PREFIX = "ghstub-token-"
 
@@ -339,7 +345,7 @@ class GitHubStubHandler(BaseHTTPRequestHandler):
         git_refs_match = re.match(r"^/([^/]+)/([^/]+?)(?:\.git)?/info/refs$", parsed.path)
         if git_refs_match:
             owner, repo_name = git_refs_match.group(1), git_refs_match.group(2)
-            repo_name = UNFETCHABLE.get(repo_name, repo_name)
+            repo_name = ALIASES.get(repo_name, repo_name)
             service = query.get("service", [""])[0]
             if service != "git-upload-pack":
                 self.send_error(400, "Unsupported git service")
@@ -572,7 +578,8 @@ class GitHubStubHandler(BaseHTTPRequestHandler):
         if git_pack_match:
             owner, repo_name = git_pack_match.group(1), git_pack_match.group(2)
             unfetchable = repo_name in UNFETCHABLE
-            repo_name = UNFETCHABLE.get(repo_name, repo_name)
+            slow = repo_name in SLOW
+            repo_name = ALIASES.get(repo_name, repo_name)
             repo_path = os.path.join(REPOS_DIR, owner, f"{repo_name}.git")
             if not os.path.exists(repo_path):
                 self.send_error(404, "Repository not found")
@@ -588,6 +595,8 @@ class GitHubStubHandler(BaseHTTPRequestHandler):
             if unfetchable and b"command=fetch" in body:
                 self.send_error(500, "this stub repository never sends its pack")
                 return
+            if slow and b"command=fetch" in body:
+                time.sleep(SLOW_PACK_SECONDS)
 
             env = os.environ.copy()
             proto = self.headers.get("Git-Protocol")

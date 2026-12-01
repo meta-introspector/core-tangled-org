@@ -4,7 +4,7 @@ import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { mintServiceAuth } from "#lib/auth/agent.ts";
 import { attest } from "#lib/api/attestation.ts";
 import { clear } from "#lib/api/cache.ts";
-import { buildUrl, toResponseError } from "#lib/api/_request.ts";
+import { buildUrl, knotQuery, toResponseError } from "#lib/api/_request.ts";
 import {
 	atUriOf,
 	cidOf,
@@ -188,26 +188,19 @@ export const eraseGrant = async (
 	await knotProcedure(agent, knot, repo, DELETE_NSID, { collection, rkey: subject });
 };
 
-// private repos answer unauthenticated reads with RepoNotFound
 export const readCob = async <T>(
 	knot: KnotOrigin,
 	uri: AtUri,
 	agent?: OAuthUserAgent
 ): Promise<CobRecord<T>> => {
 	const { repo, collection, rkey } = parseCanonicalResourceUri(uri);
-	const get = (authorization?: string) =>
-		fetch(buildUrl(`https://${knot}`, GET_NSID, { repo, collection, rkey }), {
-			headers: { accept: "application/json", ...(authorization ? { authorization } : {}) }
-		});
-	let response = await get();
-	if (!response.ok) {
-		const refused = await toResponseError(response);
-		if (!agent || refused.error !== "RepoNotFound") throw refused;
-		const token = await mintServiceAuth(agent, { aud: didOf(repo), lxm: GET_NSID });
-		response = await get(`Bearer ${token}`);
-		if (!response.ok) throw await toResponseError(response);
-	}
-	const read = (await response.json()) as { uri: string; cid?: string; value: T };
+	const read = await knotQuery<{ uri: string; cid?: string; value: T }>(
+		knot,
+		didOf(repo),
+		GET_NSID,
+		{ collection, rkey },
+		{ agent }
+	);
 	return {
 		uri: atUriOf(read.uri),
 		cid: cidOf(read.cid ?? ""),
