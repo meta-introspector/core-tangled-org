@@ -60,7 +60,7 @@ pub struct AppState {
     pub(crate) knot_policy: KnotPolicy,
     pub(crate) clock: Arc<dyn Clock>,
     pub(crate) stats: Arc<diff::StatCache>,
-    pub(crate) walks: Arc<walk_cache::WalkCache>,
+    pub(crate) walks: Arc<walk_cache::Walks>,
     #[allow(unused)]
     pub(crate) redis: Option<deadpool_redis::Pool>,
     pub(crate) max_blob_bytes: u64,
@@ -194,14 +194,14 @@ impl Slots {
         )
     }
 
-    fn pools(self) -> (Arc<Semaphore>, BlockingPool, Arc<walk_cache::WalkCache>) {
+    fn pools(self) -> (Arc<Semaphore>, BlockingPool, Arc<walk_cache::Walks>) {
         let cores = std::thread::available_parallelism().map_or(1, usize::from);
         let (requests, workers) = self.sizes(cores);
         (
             Arc::new(Semaphore::new(requests)),
             BlockingPool::new(workers),
             // reserve half the request slots for reads that don't wait on a walk
-            Arc::new(walk_cache::WalkCache::new((requests / 2).max(1))),
+            Arc::new(walk_cache::Walks::new((requests / 2).max(1))),
         )
     }
 }

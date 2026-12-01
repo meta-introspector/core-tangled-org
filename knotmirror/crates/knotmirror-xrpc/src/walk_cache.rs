@@ -1,5 +1,7 @@
 use std::collections::{HashMap, hash_map::Entry};
 use std::future::Future;
+#[cfg(test)]
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
@@ -12,7 +14,7 @@ use lexicons::org_tangled::git::{Commit, Signature};
 use quick_cache::{OptionsBuilder, Weighter, sync::Cache};
 use tokio::sync::{Semaphore, watch};
 
-use crate::{canonical_path::CanonicalPath, error::XrpcError};
+use crate::{canonical_path::CanonicalPath, error::XrpcError, gate::Source};
 
 const CACHE_BYTES: u64 = 16 * 1024 * 1024;
 const ESTIMATED_ENTRIES: usize = 4_096;
@@ -126,7 +128,39 @@ type Flights = HashMap<Arc<WalkKey>, Pending>;
 pub(crate) struct WalkCache {
     memo: Cache<Arc<WalkKey>, CompleteWalk, ByteWeighter>,
     flights: Mutex<Flights>,
-    waiters: Semaphore,
+    waiters: Arc<Semaphore>,
+    #[cfg(test)]
+    led: AtomicUsize,
+}
+
+/// a private walk lives in its own cache, so it can't answer or evict a public read of the same
+/// did and tip. both share the waiting permits, which are request slots
+pub(crate) struct Walks {
+    public: Arc<WalkCache>,
+    private: Arc<WalkCache>,
+}
+
+impl Walks {
+    pub(crate) fn new(max_waiters: usize) -> Self {
+        let waiters = Arc::new(Semaphore::new(max_waiters));
+        Self {
+            public: Arc::new(WalkCache::new(waiters.clone())),
+            private: Arc::new(WalkCache::new(waiters)),
+        }
+    }
+
+    pub(crate) fn of(&self, source: &Source) -> Arc<WalkCache> {
+        match source {
+            Source::Public(_) => self.public.clone(),
+            Source::Private(_) => self.private.clone(),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn led(&self) -> (usize, usize) {
+        let led = |cache: &WalkCache| cache.led.load(Ordering::SeqCst);
+        (led(&self.public), led(&self.private))
+    }
 }
 
 struct Pending {
@@ -156,7 +190,7 @@ impl WalkCache {
         self.flights.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    pub(crate) fn new(max_waiters: usize) -> Self {
+    fn new(waiters: Arc<Semaphore>) -> Self {
         let options = OptionsBuilder::new()
             .shards(1)
             .hot_allocation(1.0)
@@ -172,7 +206,9 @@ impl WalkCache {
                 Default::default(),
             ),
             flights: Mutex::default(),
-            waiters: Semaphore::new(max_waiters),
+            waiters,
+            #[cfg(test)]
+            led: AtomicUsize::new(0),
         }
     }
 
@@ -228,6 +264,8 @@ impl WalkCache {
         };
         match flight {
             Flight::Leader(leader) => tokio::spawn(async move {
+                #[cfg(test)]
+                leader.cache.led.fetch_add(1, Ordering::SeqCst);
                 let result = walk.await;
                 if let Ok(WalkResult::Complete(walk)) = &result {
                     leader.cache.memo.insert(leader.key.clone(), walk.clone());
@@ -268,7 +306,7 @@ mod tests {
     }
 
     fn cache() -> Arc<WalkCache> {
-        Arc::new(WalkCache::new(2))
+        Arc::new(WalkCache::new(Arc::new(Semaphore::new(2))))
     }
 
     fn key() -> WalkKey {
