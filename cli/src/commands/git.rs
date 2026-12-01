@@ -165,17 +165,13 @@ fn helper_key(knot: &Knot) -> String {
 
 pub fn helper_command() -> io::Result<String> {
     let running = std::env::current_exe()?;
-    let canonical = running.canonicalize()?;
-    let name = running
+    let on_path = running
         .file_name()
-        .ok_or_else(|| io::Error::other(format!("{} has no file name", running.display())))?;
-    let program = std::env::var_os("PATH")
-        .map(|path| std::env::split_paths(&path).collect::<Vec<_>>())
-        .unwrap_or_default()
+        .and_then(|name| which::which_all(name).ok())
         .into_iter()
-        .map(|dir| dir.join(name))
-        .find(|candidate| candidate.canonicalize().ok().as_ref() == Some(&canonical))
-        .unwrap_or(running);
+        .flatten()
+        .find(|candidate| same_file::is_same_file(candidate, &running).unwrap_or(false));
+    let program = on_path.unwrap_or(running);
     Ok(format!(
         "!{} git credential",
         shell_words::quote(&program.to_string_lossy())

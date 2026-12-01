@@ -10328,6 +10328,7 @@ dependencies = [
  "reqwest 0.13.5",
  "rpassword",
  "russh-config",
+ "same-file",
  "secrecy",
  "serde",
  "serde_ipld_dagcbor",
@@ -10344,6 +10345,7 @@ dependencies = [
  "tokio-tungstenite 0.29.0",
  "toml",
  "url",
+ "which",
  "windows-native-keyring-store",
  "wiremock",
  "zbus-secret-service-keyring-store",
@@ -11706,6 +11708,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1c1c8e20c8a38fc7d65abfe74eb7280e4aa667e8eec8bc84996d2874810748d9"
 dependencies = [
  "rustls-pki-types",
+]
+
+[[package]]
+name = "which"
+version = "8.0.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bae2f2b2b816647a1cab1acc91f5bd20812d53cb344382635ec2181940c8034f"
+dependencies = [
+ "libc",
 ]
 
 [[package]]
