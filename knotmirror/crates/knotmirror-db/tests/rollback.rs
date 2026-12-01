@@ -34,6 +34,10 @@ async fn rollback_ignores_private_migrations_without_changing_private_rows() {
     .execute(db.pool())
     .await
     .unwrap();
+    sqlx::query("insert into private_repo_languages (did, language, size) values ('did:plc:hidden', 'Rust', 10)")
+        .execute(db.pool())
+        .await
+        .unwrap();
     sqlx::query("insert into notify_registrations (did, endpoint, token_hash) values ('did:plc:viewer', 'https://viewer.test/notify', 'hash')")
         .execute(db.pool())
         .await
@@ -61,6 +65,11 @@ async fn rollback_ignores_private_migrations_without_changing_private_rows() {
         .fetch_one(db.pool())
         .await
         .unwrap();
+    let language: String = sqlx::query_scalar("select language from private_repo_languages")
+        .fetch_one(db.pool())
+        .await
+        .unwrap();
     assert_eq!(repo, "did:plc:hidden");
+    assert_eq!(language, "Rust");
     assert_eq!(viewer, "did:plc:viewer");
 }

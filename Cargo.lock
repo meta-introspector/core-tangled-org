@@ -6097,6 +6097,7 @@ dependencies = [
  "knot-resource",
  "knotmirror-db",
  "knotmirror-git",
+ "knotmirror-index",
  "knotmirror-types",
  "knotmirror-xrpc",
  "metrics",

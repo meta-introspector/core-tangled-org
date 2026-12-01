@@ -92,6 +92,7 @@ pub struct PrivateRuntime {
     pub signer: Arc<ServiceSigner>,
     pub notify: Option<Arc<NotifyUpstream>>,
     pub notices: mpsc::Receiver<PrivateNotice>,
+    pub index_notify: Arc<Notify>,
 }
 
 #[derive(serde::Deserialize)]
@@ -281,6 +282,7 @@ struct Shared {
     unreached: Mutex<HashSet<Did>>,
     hosts: tokio::sync::Mutex<HostRound>,
     notify: Option<Arc<NotifyUpstream>>,
+    index_notify: Arc<Notify>,
     listings: Arc<Listings>,
     jobs_done: Notify,
 }
@@ -314,6 +316,7 @@ impl PrivateWorker {
             unreached: Mutex::new(HashSet::new()),
             hosts: tokio::sync::Mutex::default(),
             notify: rt.notify,
+            index_notify: rt.index_notify,
             listings: Arc::new(Listings::with_patience(REQUEST_TIMEOUT)),
             jobs_done: Notify::new(),
         };
@@ -982,11 +985,13 @@ impl Shared {
             self.layout.remove(&row.did)?;
             return Ok(Outcome::Dropped);
         }
-        fetched?;
+        let head = fetched?.map(|oid| oid.to_string());
         if let Some(staging) = staging {
             std::fs::rename(staging.path(), &live)?;
         }
-        self.db.mark_private_synced(row, &default_branch).await?;
+        self.db
+            .mark_private_synced(row, &default_branch, head.as_deref())
+            .await?;
         Ok(Outcome::Landed(()))
     }
 
@@ -1123,6 +1128,7 @@ impl Queue for Shared {
 
     /// the row is marked in `sync_repo`, because the rename and the mark share the commit lock
     async fn landed(&self, _row: &PrivateRepoRow, _landed: &()) -> Result<(), DbError> {
+        self.index_notify.notify_one();
         Ok(())
     }
 

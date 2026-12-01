@@ -8,6 +8,8 @@ use crate::routes::proxy::READS;
 
 /// the same length as `PRIVATE`, otherwise content-length differs between the two answers
 const TWIN: &str = "did:plc:twins";
+/// a language only the private repo's index holds
+const INDEXED: &str = "Damsonscript";
 
 #[derive(Clone)]
 struct Key {
@@ -208,13 +210,33 @@ fn atproto(id: &str, repo: &str) -> Value {
     })
 }
 
+/// held from a knot no test serves, so only the language index sees the row
+async fn index_privately(db: &knotmirror_db::Db, head: &str) {
+    let did = Did::new_owned(PRIVATE).unwrap();
+    db.upsert_private_repo(&did, "https://knot.invalid/", None)
+        .await
+        .unwrap();
+    let row = db
+        .pending_private_repos(i64::MAX, 1)
+        .await
+        .unwrap()
+        .remove(0);
+    db.mark_private_synced(&row, "main", Some(head))
+        .await
+        .unwrap();
+    db.set_private_languages(&did, Some(head), &[(INDEXED.to_owned(), 7)])
+        .await
+        .unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_private_repo_answers_like_a_missing_one_on_every_route() {
     let listed: Vec<&str> = GATED.iter().chain(READS).copied().collect();
     let Some(db) = knotmirror_db::test_support::test_db().await else {
         return;
     };
-    let w = world_listing_with_db(true, &listed, db).await;
+    let w = world_listing_with_db(true, &listed, db.clone()).await;
+    index_privately(&db, &w.head).await;
     let quince = w.branch("quince", &w.head, "quince.txt", "medlar jelly\n");
     let (fake_knot, audience) = w.knot().await;
     let (knot, other_knot) = (Actor::new("knot", 7), Actor::new("otherknot", 8));
@@ -329,6 +351,7 @@ async fn a_private_repo_answers_like_a_missing_one_on_every_route() {
         .value("org.tangled.space.confirmNotify#challenge", nonce)
         .canary("quince")
         .canary("medlar jelly")
+        .canary(INDEXED)
         .list("repos", 2)
         .list("spaces", 1)
         .slot("uri", &format!("at://{{repo}}/{social}/abc"))

@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use jacquard_common::types::did::Did;
 use tracing::{debug, warn};
 
-use crate::{Db, DbError};
+use crate::{Db, DbError, IndexRow};
 
 /// separate from `repos` so the public workers never pick these up
 #[derive(Debug, Clone)]
@@ -208,15 +208,17 @@ impl Db {
         &self,
         row: &PrivateRepoRow,
         default_branch: &str,
+        head_commit: Option<&str>,
     ) -> Result<bool, DbError> {
         let done = sqlx::query!(
             "update private_repos
              set state = 'active', error_msg = null, retry_count = 0, retry_after_us = null,
-                 default_branch = $3, updated_at = now()
+                 default_branch = $3, head_commit = $4, updated_at = now()
              where did = $1 and version = $2",
             row.did.as_str(),
             row.version,
             default_branch,
+            head_commit,
         )
         .execute(&self.0)
         .await?;
@@ -227,6 +229,139 @@ impl Db {
             debug!(did = %row.did, "private repo changed or dropped mid-sync, dropped the stale success");
         }
         Ok(recorded)
+    }
+
+    /// held repos whose head moved since the last index, longest-waiting first
+    pub async fn pending_private_index(
+        &self,
+        now_us: i64,
+        limit: i64,
+    ) -> Result<Vec<IndexRow>, DbError> {
+        let rows = sqlx::query!(
+            r#"select did, default_branch as "default_branch!", head_commit, index_retry_count
+             from private_repos
+             where state = 'active'
+               and default_branch is not null
+               and head_commit is distinct from indexed_commit
+               and (index_retry_after_us is null or index_retry_after_us <= $1)
+             order by index_retry_after_us nulls first, updated_at
+             limit $2"#,
+            now_us,
+            limit,
+        )
+        .fetch_all(&self.0)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|r| {
+                Some(IndexRow {
+                    did: private_did(r.did)?,
+                    default_branch: r.default_branch.into(),
+                    default_branch_commit: r.head_commit,
+                    index_retry_count: r.index_retry_count,
+                })
+            })
+            .collect())
+    }
+
+    /// dropped when the head moved or the repo went away mid-index
+    pub async fn set_private_languages(
+        &self,
+        did: &Did,
+        commit: Option<&str>,
+        langs: &[(String, i64)],
+    ) -> Result<(), DbError> {
+        let mut tx = self.0.begin().await?;
+        let done = sqlx::query!(
+            "update private_repos
+             set indexed_commit = $2, index_error = null, index_retry_count = 0,
+                 index_retry_after_us = null
+             where did = $1 and head_commit is not distinct from $2",
+            did.as_str(),
+            commit,
+        )
+        .execute(&mut *tx)
+        .await?;
+        if done.rows_affected() == 0 {
+            debug!(%did, ?commit, "private repo moved or dropped mid-index, dropped the stale languages");
+            return Ok(());
+        }
+        sqlx::query!(
+            "delete from private_repo_languages where did = $1",
+            did.as_str()
+        )
+        .execute(&mut *tx)
+        .await?;
+        let (names, sizes): (Vec<&str>, Vec<i64>) =
+            langs.iter().map(|(n, s)| (n.as_str(), *s)).unzip();
+        sqlx::query!(
+            "insert into private_repo_languages (did, language, size)
+             select $1, * from unnest($2::text[], $3::bigint[])",
+            did.as_str(),
+            &names as &[&str],
+            &sizes,
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        debug!(%did, ?commit, langs = langs.len(), "indexed private languages");
+        Ok(())
+    }
+
+    pub async fn mark_private_index_failed(
+        &self,
+        did: &Did,
+        commit: Option<&str>,
+        error: &str,
+        retry_after_us: i64,
+    ) -> Result<(), DbError> {
+        let error = if error.contains('\0') {
+            Cow::Owned(error.replace('\0', ""))
+        } else {
+            Cow::Borrowed(error)
+        };
+        let done = sqlx::query!(
+            "update private_repos
+             set index_error = $3, index_retry_count = index_retry_count + 1,
+                 index_retry_after_us = $4
+             where did = $1 and head_commit is not distinct from $2",
+            did.as_str(),
+            commit,
+            &*error,
+            retry_after_us,
+        )
+        .execute(&self.0)
+        .await?;
+        if done.rows_affected() > 0 {
+            warn!(%did, ?commit, retry_after_us, error = %error, "private index failed, backing off");
+        }
+        Ok(())
+    }
+
+    /// only the gate reads these, for a reader it let into the repo
+    pub async fn private_indexed_languages(
+        &self,
+        did: &Did,
+        commit: &str,
+    ) -> Result<Option<Vec<(String, i64)>>, DbError> {
+        let rows = sqlx::query!(
+            r#"select l.language as "language?", l.size as "size?"
+               from private_repos p
+               left join private_repo_languages l on l.did = p.did
+               where p.did = $1 and p.indexed_commit = $2"#,
+            did.as_str(),
+            commit,
+        )
+        .fetch_all(&self.0)
+        .await?;
+        if rows.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(
+            rows.into_iter()
+                .filter_map(|r| Some((r.language?, r.size?)))
+                .collect(),
+        ))
     }
 
     pub async fn defer_private_repo(

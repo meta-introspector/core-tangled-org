@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "delete from private_repo_languages where did = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3f7f81f7b5bd1de1a38cdc8ef50ad94ca64a233ed21c4902286db0e53a9b2b73"
+}

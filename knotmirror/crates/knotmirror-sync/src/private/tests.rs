@@ -25,6 +25,7 @@ use super::*;
 
 mod budget;
 mod deputy;
+mod languages;
 mod model;
 mod recovery;
 
@@ -581,6 +582,7 @@ impl Rig {
                 signer: self.signer.clone(),
                 notify: self.upstream.clone(),
                 notices: inbox,
+                index_notify: Arc::default(),
             },
             SyncConfig::default(),
         );
@@ -1395,7 +1397,11 @@ async fn a_renewal_from_a_knot_the_repo_moved_off_takes_it_from_its_new_knot() {
         .await
         .unwrap();
     let row = world.db.private_repos().await.unwrap().remove(0);
-    world.db.mark_private_synced(&row, "main").await.unwrap();
+    world
+        .db
+        .mark_private_synced(&row, "main", None)
+        .await
+        .unwrap();
 
     for _ in 0..2 {
         world.worker.tick().await;

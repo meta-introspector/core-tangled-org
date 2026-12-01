@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update private_repos\n             set indexed_commit = $2, index_error = null, index_retry_count = 0,\n                 index_retry_after_us = null\n             where did = $1 and head_commit is not distinct from $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a3412aac6c5d20bc1c5af6f5fa815d7d35c749c09993646b5fda445b414cb41c"
+}
