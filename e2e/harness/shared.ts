@@ -583,7 +583,7 @@ export const deletesComment = (flow: Flow) =>
 export const deletesIssue = (flow: Flow) =>
 	flow
 		.click(moreActions)
-		.click(testid("openDeleteConfirm"))
+		.click(testid("delete"))
 		.click(confirmDelete)
 		.sends(ticketId, knot, replacing(ticketId), "delete")
 		.trace(ticketId, through(knot, hydrant, bobbin));
