@@ -25,7 +25,7 @@ use config::MirrorConfig;
 use knotmirror_git::layout::{Layout, PrivateLayout};
 use knotmirror_ingest::{IngestRuntime, run as run_ingest};
 use knotmirror_sync::{BackfillWorker, Directory, PrivateRuntime, PrivateWorker, SyncRuntime};
-use knotmirror_xrpc::{AppState, Deliberi, KnotPolicy, ServiceSigner, router};
+use knotmirror_xrpc::{AppState, Deliberi, KnotPolicy, ServiceSigner, Slots, router};
 
 /// past this many notices the notify call gets a 502 and the knot sends it again
 const PRIVATE_NOTICE_QUEUE: usize = 1024;
@@ -479,7 +479,11 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
         redis,
         max_blob_bytes,
         max_archive_bytes,
-    );
+    )
+    .with_slots(Slots {
+        requests_per_core: cfg.server.request_slots_per_core,
+        git_workers_per_core: cfg.server.git_workers_per_core,
+    });
     if let Some(signer) = signer {
         state = state.with_signer(signer, deliberi);
     }
