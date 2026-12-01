@@ -1,7 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { Row } from "./layout";
 import { CHIP, COLORS, TYPOGRAPHY } from "./constants";
-import type { LucideIcon } from "../../icons/lucide";
+import type { IconComponent } from "../../icons/tangled";
 
 interface ChipProps {
   children?: ComponentChildren;
@@ -42,7 +42,7 @@ export function Chip({
 }
 
 interface IconChipProps {
-  Icon: LucideIcon;
+  Icon: IconComponent;
   maxWidth?: number;
   children?: ComponentChildren;
 }

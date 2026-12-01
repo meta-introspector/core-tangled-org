@@ -1,11 +1,6 @@
 import { Row, Col } from "./layout";
 import { COLORS, TYPOGRAPHY } from "./constants";
-import {
-  Star,
-  GitPullRequest,
-  CircleDot,
-  type LucideIcon,
-} from "../../icons/lucide";
+import { Issue, Pull, Star, type IconComponent } from "../../icons/tangled";
 import { pluralize } from "../../lib/pluralize";
 
 interface MetricsProps {
@@ -14,13 +9,12 @@ interface MetricsProps {
   issues: number;
 }
 
-// Display stars, pulls, issues with Lucide icons
 export function Metrics({ stars, pulls, issues }: MetricsProps) {
   return (
     <Row style={{ gap: 64, alignItems: "flex-start" }}>
       <MetricItem value={stars} label={pluralize('star', stars)} Icon={Star} />
-      <MetricItem value={pulls} label={pluralize('pull', pulls)} Icon={GitPullRequest} />
-      <MetricItem value={issues} label={pluralize('issue', issues)} Icon={CircleDot} />
+      <MetricItem value={pulls} label={pluralize('pull', pulls)} Icon={Pull} />
+      <MetricItem value={issues} label={pluralize('issue', issues)} Icon={Issue} />
     </Row>
   );
 }
@@ -28,7 +22,7 @@ export function Metrics({ stars, pulls, issues }: MetricsProps) {
 interface MetricItemProps {
   value: number;
   label: string;
-  Icon: LucideIcon;
+  Icon: IconComponent;
 }
 
 function MetricItem({ value, label, Icon }: MetricItemProps) {

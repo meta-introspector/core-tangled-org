@@ -1,5 +1,5 @@
 import { Row } from "./layout";
-import { Calendar, MessageSquare, FaceSlightlySmilingPlus } from "../../icons/lucide";
+import { Calendar, SmilePlus, Speech } from "../../icons/tangled";
 import { StatItem } from "./stat-item";
 import { Avatar } from "./avatar";
 import { COLORS, TYPOGRAPHY } from "./constants";
@@ -45,10 +45,10 @@ export function FooterStats({
             ) : null}
             {formattedDate ? <StatItem Icon={Calendar} value={formattedDate} /> : null}
             {showReactions && reactionCount ? (
-                <StatItem Icon={FaceSlightlySmilingPlus} value={reactionCount} />
+                <StatItem Icon={SmilePlus} value={reactionCount} />
             ) : null}
             {showComments && commentCount ? (
-                <StatItem Icon={MessageSquare} value={commentCount} />
+                <StatItem Icon={Speech} value={commentCount} />
             ) : null}
         </Row>
     );

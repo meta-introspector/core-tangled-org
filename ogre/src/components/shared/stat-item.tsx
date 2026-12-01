@@ -1,9 +1,9 @@
 import { Row } from "./layout";
 import { COLORS, TYPOGRAPHY } from "./constants";
-import type { LucideIcon } from "../../icons/lucide";
+import type { IconComponent } from "../../icons/tangled";
 
 interface StatItemProps {
-  Icon: LucideIcon;
+  Icon: IconComponent;
   value: string | number;
 }
 

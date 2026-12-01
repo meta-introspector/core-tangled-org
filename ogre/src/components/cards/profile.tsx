@@ -4,7 +4,7 @@ import { TangledLogo } from "../shared/logo";
 import { StatItem } from "../shared/stat-item";
 import { CardFooter } from "../shared/card-footer";
 import { COLORS, TYPOGRAPHY, heading } from "../shared/constants";
-import { FolderGit2, Star, Users } from "../../icons/lucide";
+import { Book, People, Star } from "../../icons/tangled";
 import { fitFontSize } from "../../lib/fit";
 import { pluralize } from "../../lib/pluralize";
 import type { ProfileCardData } from "../../validation";
@@ -93,11 +93,11 @@ export function ProfileCard(data: ProfileCardData) {
       <CardFooter>
         <Row style={{ gap: 36 }}>
           <StatItem
-            Icon={Users}
+            Icon={People}
             value={`${data.followers} ${pluralize("follower", data.followers)}`}
           />
           <StatItem
-            Icon={FolderGit2}
+            Icon={Book}
             value={`${data.repos} ${pluralize("repo", data.repos)}`}
           />
           <StatItem Icon={Star} value={data.stars} />

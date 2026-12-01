@@ -8,39 +8,40 @@ import { IconChip } from "../shared/chip";
 import { Badge } from "../shared/status-badge";
 import { COLORS, TYPOGRAPHY } from "../shared/constants";
 import {
-  Ban,
-  CircleCheck,
-  CircleDashed,
-  CircleX,
-  GitBranch,
-  GitCommitHorizontal,
-  GitPullRequest,
-  Loader,
+  Branch,
+  Check,
+  Clock,
+  Commit,
+  Cross,
   Play,
-  Timer,
-  type LucideIcon,
-} from "../../icons/lucide";
+  Pull,
+  Reload,
+  StatusCancelled,
+  StatusPending,
+  StatusTimeout,
+  type IconComponent,
+} from "../../icons/tangled";
 import { formatDuration } from "../../lib/format";
 import type { PipelineCardData } from "../../validation";
 
 const STATUS_CONFIG: Record<
   PipelineCardData["status"],
-  { Icon: LucideIcon; label: string }
+  { Icon: IconComponent; label: string }
 > = {
-  success: { Icon: CircleCheck, label: "Success" },
-  failed: { Icon: CircleX, label: "Failed" },
-  running: { Icon: Loader, label: "Running" },
-  pending: { Icon: CircleDashed, label: "Pending" },
-  timeout: { Icon: Timer, label: "Timed out" },
-  cancelled: { Icon: Ban, label: "Cancelled" },
+  success: { Icon: Check, label: "Success" },
+  failed: { Icon: Cross, label: "Failed" },
+  running: { Icon: Reload, label: "Running" },
+  pending: { Icon: StatusPending, label: "Pending" },
+  timeout: { Icon: StatusTimeout, label: "Timed out" },
+  cancelled: { Icon: StatusCancelled, label: "Cancelled" },
 };
 
 function triggerChip(trigger: PipelineCardData["trigger"]) {
   switch (trigger.kind) {
     case "push":
-      return { Icon: GitBranch, label: trigger.ref };
+      return { Icon: Branch, label: trigger.ref };
     case "pull_request":
-      return { Icon: GitPullRequest, label: `${trigger.source} → ${trigger.ref}` };
+      return { Icon: Pull, label: `${trigger.source} → ${trigger.ref}` };
     case "manual":
       return { Icon: Play, label: "manual" };
   }
@@ -85,7 +86,7 @@ export function PipelineCard(data: PipelineCardData) {
         <Row>
           <IconChip Icon={trigger.Icon}>{trigger.label}</IconChip>
           <Connector />
-          <IconChip Icon={GitCommitHorizontal}>{data.shortHash}</IconChip>
+          <IconChip Icon={Commit}>{data.shortHash}</IconChip>
           <Connector />
           <Badge
             Icon={status.Icon}
@@ -98,7 +99,7 @@ export function PipelineCard(data: PipelineCardData) {
       <CardFooter>
         <Row style={{ gap: 36 }}>
           {data.durationMs > 0 ? (
-            <StatItem Icon={Timer} value={formatDuration(data.durationMs)} />
+            <StatItem Icon={Clock} value={formatDuration(data.durationMs)} />
           ) : null}
           <FooterStats createdAt={data.createdAt} />
         </Row>

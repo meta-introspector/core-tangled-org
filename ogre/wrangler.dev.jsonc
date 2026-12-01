@@ -25,5 +25,10 @@
       "globs": ["**/*.wasm", "**/*.woff", "**/*.otf"],
       "fallthrough": true,
     },
+    {
+      "type": "Text",
+      "globs": ["**/*.svg"],
+      "fallthrough": true,
+    },
   ],
 }

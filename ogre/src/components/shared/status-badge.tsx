@@ -1,5 +1,5 @@
 import { Row } from "./layout";
-import { CircleDot, Ban, GitMerge, type LucideIcon } from "../../icons/lucide";
+import { Issue, IssueClosed, Merge, type IconComponent } from "../../icons/tangled";
 import { CHIP, COLORS, TYPOGRAPHY } from "./constants";
 
 function capitalize(text: string) {
@@ -8,15 +8,15 @@ function capitalize(text: string) {
 
 const STATUS_CONFIG = {
   open: {
-    Icon: CircleDot,
+    Icon: Issue,
     bg: COLORS.status.open.bg,
   },
   closed: {
-    Icon: Ban,
+    Icon: IssueClosed,
     bg: COLORS.status.closed.bg,
   },
   merged: {
-    Icon: GitMerge,
+    Icon: Merge,
     bg: COLORS.status.merged.bg,
   },
 } as const;
@@ -31,7 +31,7 @@ export function StatusBadge({ status }: StatusBadgeProps) {
 }
 
 interface BadgeProps {
-  Icon: LucideIcon;
+  Icon: IconComponent;
   label: string;
   bg: string;
 }

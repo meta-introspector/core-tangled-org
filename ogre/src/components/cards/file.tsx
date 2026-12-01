@@ -4,7 +4,7 @@ import { CardHeader } from "../shared/card-header";
 import { StatItem } from "../shared/stat-item";
 import { CardFooter } from "../shared/card-footer";
 import { COLORS, TYPOGRAPHY } from "../shared/constants";
-import { Code, FileCode, GitBranch } from "../../icons/lucide";
+import { Branch, Code, FileCode } from "../../icons/tangled";
 import { pluralize } from "../../lib/pluralize";
 import type { FileCardData } from "../../validation";
 
@@ -52,7 +52,7 @@ export function FileCard(data: FileCardData) {
 
       <CardFooter>
         <Row style={{ gap: 36 }}>
-          <StatItem Icon={GitBranch} value={data.ref} />
+          <StatItem Icon={Branch} value={data.ref} />
           <StatItem
             Icon={Code}
             value={`${data.lineCount} ${pluralize("line", data.lineCount)}`}

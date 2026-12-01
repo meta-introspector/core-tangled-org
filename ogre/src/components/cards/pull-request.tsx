@@ -5,7 +5,7 @@ import { CardHeader } from "../shared/card-header";
 import { FooterStats } from "../shared/footer-stats";
 import { CardFooter } from "../shared/card-footer";
 import { Chip, IconChip } from "../shared/chip";
-import { FileDiff, RefreshCw } from "../../icons/lucide";
+import { Diff, Round } from "../../icons/tangled";
 import { CHIP, COLORS, TYPOGRAPHY } from "../shared/constants";
 import { pluralize } from "../../lib/pluralize";
 import type { PullRequestCardData } from "../../validation";
@@ -25,7 +25,7 @@ function FilesChangedPill({
 }: FilesChangedPillProps) {
   return (
     <Chip paddingRight={CHIP.inset}>
-      <FileDiff size={32} color={COLORS.icon} />
+      <Diff size={32} color={COLORS.icon} />
       <span style={{ ...TYPOGRAPHY.body, color: COLORS.text }}>
         {filesChanged} {pluralize("file", filesChanged)}
       </span>
@@ -92,7 +92,7 @@ export function PullRequestCard(data: PullRequestCardData) {
               deletions={data.deletions ?? 0}
             />
           ) : null}
-          <IconChip Icon={RefreshCw}>
+          <IconChip Icon={Round}>
             {data.rounds} {data.rounds <= 1 ? "round" : "rounds"}
           </IconChip>
         </Row>

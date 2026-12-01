@@ -5,7 +5,7 @@ import { StatItem } from "../shared/stat-item";
 import { FooterStats } from "../shared/footer-stats";
 import { CardFooter } from "../shared/card-footer";
 import { COLORS, TYPOGRAPHY, heading } from "../shared/constants";
-import { User } from "../../icons/lucide";
+import { Person } from "../../icons/tangled";
 import { fitFontSize, shrinkToFit } from "../../lib/fit";
 import type { TagCardData } from "../../validation";
 
@@ -72,7 +72,7 @@ export function TagCard(data: TagCardData) {
 
       <CardFooter>
         <Row style={{ gap: 36 }}>
-          {data.taggerName ? <StatItem Icon={User} value={data.taggerName} /> : null}
+          {data.taggerName ? <StatItem Icon={Person} value={data.taggerName} /> : null}
           <FooterStats createdAt={data.createdAt} />
         </Row>
         <TangledLogo />

@@ -5,7 +5,7 @@ import { CardFooter } from "../shared/card-footer";
 import { FooterStats } from "../shared/footer-stats";
 import { CodePanel } from "../shared/code-panel";
 import { CARD, COLORS, FOOTER_HEIGHT, TYPOGRAPHY, heading } from "../shared/constants";
-import { Code, LineSquiggle } from "../../icons/lucide";
+import { Code, StringIcon } from "../../icons/tangled";
 import { fitFontSize } from "../../lib/fit";
 import { pluralize } from "../../lib/pluralize";
 import type { StringCardData } from "../../validation";
@@ -18,7 +18,7 @@ export function StringCard(data: StringCardData) {
     <Card style={{ overflow: "hidden" }}>
       <Row style={{ gap: 48, alignItems: "flex-start", height: BODY_HEIGHT }}>
         <Col style={{ gap: 24, width: 480, flexShrink: 0, paddingTop: 8 }}>
-          <LineSquiggle size={48} color={COLORS.icon} />
+          <StringIcon size={48} color={COLORS.icon} />
           <div
             style={{
               ...heading(fontSize, 1.1, 500),
