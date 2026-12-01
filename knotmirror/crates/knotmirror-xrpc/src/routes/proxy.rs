@@ -838,6 +838,8 @@ pub(crate) mod tests {
     use crate::{AppState, ServiceSigner};
 
     const GET_RECORD: &str = "com.atproto.repo.getRecord";
+    const LIST_REPO_OPS: &str = "org.tangled.space.listRepoOps";
+    const BURST: usize = 8;
     const GRANTED: &str = "org.tangled.knot.notifyLeaseGranted";
     const BOBBIN_TOKEN: &str = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
     const PRIVATE_QUEUE: usize = 4;
@@ -1031,6 +1033,7 @@ pub(crate) mod tests {
         knot: Actor,
         down_knot: Actor,
         knot_heard: Heard,
+        lookups: Arc<Mutex<HashMap<String, usize>>>,
         bobbin_heard: Heard,
         notify: Arc<NotifyClient>,
         private: Mutex<tokio::sync::mpsc::Receiver<PrivateNotice>>,
@@ -1076,9 +1079,11 @@ pub(crate) mod tests {
         let docs: Arc<Mutex<HashMap<String, Value>>> = Arc::default();
         let slow: Arc<Mutex<HashSet<String>>> = Arc::default();
         let limited: Arc<Mutex<HashMap<String, usize>>> = Arc::default();
+        let lookups: Arc<Mutex<HashMap<String, usize>>> = Arc::default();
         type Plc = (
             Arc<Mutex<HashMap<String, Value>>>,
             Arc<Mutex<HashSet<String>>>,
+            Arc<Mutex<HashMap<String, usize>>>,
             Arc<Mutex<HashMap<String, usize>>>,
         );
         let plc_url = serve(
@@ -1086,7 +1091,9 @@ pub(crate) mod tests {
                 .route(
                     "/{did}",
                     get(
-                        |State((docs, slow, limited)): State<Plc>, Path(did): Path<String>| async move {
+                        |State((docs, slow, limited, lookups)): State<Plc>,
+                         Path(did): Path<String>| async move {
+                            *lookups.lock().unwrap().entry(did.clone()).or_default() += 1;
                             if let Some(left) = limited.lock().unwrap().get_mut(&did) {
                                 if *left == 0 {
                                     return Err(StatusCode::TOO_MANY_REQUESTS);
@@ -1105,7 +1112,7 @@ pub(crate) mod tests {
                         },
                     ),
                 )
-                .with_state((docs.clone(), slow.clone(), limited.clone())),
+                .with_state((docs.clone(), slow.clone(), limited.clone(), lookups.clone())),
         )
         .await;
         let (mirror, bobbin, knot) = (
@@ -1226,6 +1233,7 @@ pub(crate) mod tests {
             knot,
             down_knot,
             knot_heard,
+            lookups,
             bobbin_heard: Heard::default(),
             notify,
             private: Mutex::new(private),
@@ -1321,6 +1329,31 @@ pub(crate) mod tests {
                 .get("cache-control")
                 .map(|value| value.to_str().unwrap().to_owned());
             (status, cache, response.json().await.unwrap_or(Value::Null))
+        }
+
+        async fn list_ops(&self, token: &str) -> StatusCode {
+            let url = reqwest::Url::parse_with_params(
+                &format!("{}/xrpc/{LIST_REPO_OPS}", self.url),
+                [("space", self.hosted.as_str())],
+            )
+            .unwrap();
+            reqwest::Client::new()
+                .get(url)
+                .bearer_auth(token)
+                .header("atproto-proxy", self.proxy_to_knot())
+                .send()
+                .await
+                .unwrap()
+                .status()
+        }
+
+        fn lookups_of(&self, actor: &Actor) -> usize {
+            self.lookups
+                .lock()
+                .unwrap()
+                .get(&actor.did)
+                .copied()
+                .unwrap_or_default()
         }
 
         fn queued(&self) -> Vec<PrivateNotice> {
@@ -1454,6 +1487,78 @@ pub(crate) mod tests {
             assert_eq!(response.status(), status);
             assert_eq!(response.headers()["cache-control"], "no-store", "{status}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_burst_of_proxied_reads_fetches_the_callers_key_once() {
+        let world = world().await;
+        let reads = (0..BURST).map(|_| {
+            let token = world.bobbin.token(&world.mirror.did, LIST_REPO_OPS);
+            let world = &world;
+            async move { world.list_ops(&token).await }
+        });
+        for status in futures::future::join_all(reads).await {
+            assert_eq!(status, StatusCode::OK);
+        }
+        assert_eq!(world.lookups_of(&world.bobbin), 1);
+        assert_eq!(
+            world.lookups_of(&world.knot),
+            BURST,
+            "a knot's document is read fresh"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_burst_of_pushes_fetches_the_pushers_key_once() {
+        let world = world().await;
+        let pusher = Actor::new("stranger", 4);
+        let deletes = (0..BURST).map(|_| {
+            reqwest::Client::new()
+                .post(format!(
+                    "{}/xrpc/org.tangled.temp.git.deleteBranch",
+                    world.url
+                ))
+                .bearer_auth(pusher.token(&world.knot.did, crate::routes::git::PUSH_NSID))
+                .json(&json!({ "repo": world.hosted, "branch": "main" }))
+                .send()
+        });
+        for response in futures::future::join_all(deletes).await {
+            assert_ne!(response.unwrap().status(), StatusCode::UNAUTHORIZED);
+        }
+        assert_eq!(world.lookups_of(&pusher), 1);
+    }
+
+    #[tokio::test]
+    async fn a_rotated_key_costs_a_proxied_read_one_refetch_and_a_forged_one_none() {
+        let world = world().await;
+        let forger = Actor::new("bobbin", 9);
+        let forged = || forger.token(&world.mirror.did, LIST_REPO_OPS);
+        let lookups = || world.lookups_of(&world.bobbin);
+
+        let token = world.bobbin.token(&world.mirror.did, LIST_REPO_OPS);
+        assert_eq!(world.list_ops(&token).await, StatusCode::OK);
+        assert_eq!(world.list_ops(&forged()).await, StatusCode::UNAUTHORIZED);
+        assert_eq!(lookups(), 1, "a bad signature just after a fetch refetched");
+
+        let rotated = Actor::new("bobbin", 12);
+        let document = rotated.signer.did_document();
+        world
+            .docs
+            .lock()
+            .unwrap()
+            .insert(rotated.did.clone(), document);
+        world
+            .clock
+            .advance(crate::issuer_keys::REFETCH_AFTER.as_secs());
+        let token = rotated.token(&world.mirror.did, LIST_REPO_OPS);
+        assert_eq!(world.list_ops(&token).await, StatusCode::OK);
+        assert_eq!(lookups(), 2);
+        for _ in 0..3 {
+            assert_eq!(world.list_ops(&forged()).await, StatusCode::UNAUTHORIZED);
+        }
+        let old = world.bobbin.token(&world.mirror.did, LIST_REPO_OPS);
+        assert_eq!(world.list_ops(&old).await, StatusCode::UNAUTHORIZED);
+        assert_eq!(lookups(), 2, "bad signatures refetched within the window");
     }
 
     #[tokio::test]

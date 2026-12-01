@@ -29,7 +29,7 @@ use axum::{
 };
 use bobbin_runtime::{Clock, ReqwestHttp};
 use jacquard_axum::service_auth;
-use jacquard_common::types::string::DidService;
+use jacquard_common::types::string::{Did, DidService};
 use jacquard_identity::JacquardResolver;
 use knotmirror_git::layout::{Layout, PrivateLayout};
 use service_jwt::{Malformed, Token};
@@ -151,8 +151,7 @@ impl AppState {
             .clone()
             .ok_or("proxying private repos needs a service private key")?;
         let did =
-            jacquard_common::types::did::Did::new_owned(self.service_auth.service_did().as_str())
-                .map_err(|e| e.to_string())?;
+            Did::new_owned(self.service_auth.service_did().as_str()).map_err(|e| e.to_string())?;
         let auth = service_auth::ServiceAuthConfig::new(did, self.service_auth.resolver().clone());
         self.proxy = Some(Arc::new(Proxy::new(
             services,
@@ -233,6 +232,12 @@ impl AtprotoService for AppState {
         };
         policy
             .check(token, Method::Is(method), self.clock.now_unix_micros())
+            .await
+    }
+
+    async fn verify_signature(&self, token: &Token, iss: &Did) -> Result<(), AuthError> {
+        self.issuer_keys
+            .verify(self.resolver(), self.clock.as_ref(), token, iss)
             .await
     }
 }
