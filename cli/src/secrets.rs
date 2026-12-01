@@ -53,7 +53,7 @@ impl Storage {
 
     pub fn get(self, key: &str) -> anyhow::Result<Option<secrecy::SecretString>> {
         match self {
-            Self::Keyring => match entry(key)?.get_password() {
+            Self::Keyring => match off_runtime(|| Ok(entry(key)?.get_password()))? {
                 Ok(secret) => Ok(Some(secrecy::SecretString::from(secret))),
                 Err(keyring_core::Error::NoEntry) => Ok(None),
                 Err(error) => Err(error).context("reading from the system keyring"),
@@ -67,8 +67,7 @@ impl Storage {
 
     pub fn set(self, key: &str, value: &str) -> anyhow::Result<()> {
         match self {
-            Self::Keyring => entry(key)?
-                .set_password(value)
+            Self::Keyring => off_runtime(|| Ok(entry(key)?.set_password(value)))?
                 .context("writing to the system keyring"),
             Self::File => {
                 let _lock = file_lock()?;
@@ -81,7 +80,7 @@ impl Storage {
 
     pub fn delete(self, key: &str) -> anyhow::Result<()> {
         match self {
-            Self::Keyring => match entry(key)?.delete_credential() {
+            Self::Keyring => match off_runtime(|| Ok(entry(key)?.delete_credential()))? {
                 Ok(()) | Err(keyring_core::Error::NoEntry) => Ok(()),
                 Err(error) => Err(error).context("removing from the system keyring"),
             },
@@ -116,12 +115,19 @@ fn keyring_ready() -> anyhow::Result<()> {
     static STORE: OnceLock<anyhow::Result<(), String>> = OnceLock::new();
     STORE
         .get_or_init(|| {
-            platform_store()
+            std::thread::scope(|scope| scope.spawn(platform_store).join())
+                .map_err(|_| keyring_core::Error::NoDefaultStore)
+                .flatten()
                 .map(keyring_core::set_default_store)
                 .map_err(|error| error.to_string())
         })
         .clone()
         .map_err(|error| anyhow!("the system keyring is not available: {error}"))
+}
+
+fn off_runtime<T: Send>(work: impl FnOnce() -> anyhow::Result<T> + Send) -> anyhow::Result<T> {
+    std::thread::scope(|scope| scope.spawn(work).join())
+        .map_err(|_| anyhow!("the system keyring thread panicked"))?
 }
 
 fn entry(key: &str) -> anyhow::Result<keyring_core::Entry> {
