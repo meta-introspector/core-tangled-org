@@ -5,11 +5,15 @@ use knot_index::Resolved;
 use knot_types::{ContributionPolicy, RepoDid, ServiceDid, UnixSeconds};
 
 async fn create_repo(world: &World, name: &str) -> RepoDid {
+    create(world, name, false).await
+}
+
+async fn create(world: &World, name: &str, private: bool) -> RepoDid {
     let (status, created) = post_authed(
         world,
         &nsid("org.tangled.repo.createRepo"),
         &owner(),
-        serde_json::json!({ "name": name, "defaultBranch": "main" }),
+        serde_json::json!({ "name": name, "defaultBranch": "main", "private": private }),
     )
     .await;
     assert_eq!(status, http::StatusCode::OK, "create failed: {created}");
@@ -105,6 +109,28 @@ async fn deliberate_narrowing_in_manifests_survives_boot_reconcile() {
         reconciled_policy(&world, &did),
         ContributionPolicy::Members,
         "boot pass takes manifest's word for it and keeps owner's narrowing"
+    );
+}
+
+#[tokio::test]
+async fn a_private_repo_keeps_its_collaborators_row_at_boot() {
+    let world = World::new();
+    world.add_member(&owner(), &owner(), UnixSeconds::new(1_000));
+    let did = create(&world, "vault", true).await;
+    assert_eq!(world.state.contribution_policy, ContributionPolicy::Anyone);
+
+    let state = std::sync::Arc::clone(&world.state);
+    let failed =
+        tokio::task::spawn_blocking(move || knot_xrpc::materialize::enable_surfaces(&state))
+            .await
+            .unwrap();
+    assert_eq!(
+        failed, 0,
+        "a private repo's row isn't the manifest's to move"
+    );
+    assert_eq!(
+        reconciled_policy(&world, &did),
+        ContributionPolicy::Collaborators
     );
 }
 

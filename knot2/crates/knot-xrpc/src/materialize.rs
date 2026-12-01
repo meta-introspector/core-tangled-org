@@ -8,7 +8,7 @@ use knot_git::Repo;
 use knot_index::{Coverage, Resolved};
 use knot_record::chain::{self, ChainError};
 use knot_runtime::{Clock, HttpTransport, Signer};
-use knot_types::{RepoDid, ServiceDid, UnixSeconds};
+use knot_types::{RepoDid, ServiceDid, UnixSeconds, Visibility};
 
 use crate::XrpcState;
 use crate::refrecords::SpindleManifest;
@@ -287,6 +287,10 @@ fn reconcile_policy<H: HttpTransport, C: Clock>(
     writer: &mut RegistryWriter,
 ) -> Result<bool, ()> {
     let did = grant.repo();
+    // the registry holds a private repo to collaborators whatever its manifest says
+    if state.index.visibility_of(did) == Resolved::Ready(Some(Visibility::Private)) {
+        return Ok(false);
+    }
     let declared = match crate::social::declared_policy(state, git, grant, signer) {
         Ok(declared) => declared.unwrap_or(state.contribution_policy),
         Err(error) => {
