@@ -110,6 +110,8 @@ async fn run_repo(context: Context, global: &Global, command: RepoCommand) -> an
         RepoCommand::View(args) => repo::view(context, global, args).await,
         RepoCommand::SetDefault(args) => repo::set_default(&context, args),
         RepoCommand::Edit(args) => write::edit_repo(context, global, args).await,
+        RepoCommand::Create(args) => write::create_repo(context, global, args).await,
+        RepoCommand::Delete(args) => write::delete_repo(context, global, args).await,
     }
 }
 

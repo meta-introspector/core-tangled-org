@@ -933,6 +933,56 @@ pub enum RepoCommand {
         long_about = "Change the description, website, spindle or topics of the repository.\n\nOnly the owner can change them. tangled reads the manifest from the knot, changes it, and writes it back."
     )]
     Edit(RepoEditArgs),
+    #[command(
+        about = "Create a repository on a knot",
+        long_about = "Create a repository on a knot.\n\nThe knot makes the repository and its did, then tangled declares it on your pds. If the declaration fails, tangled deletes the repository from the knot again."
+    )]
+    Create(RepoCreateArgs),
+    #[command(
+        about = "Delete the repository",
+        long_about = "Delete the repository.\n\nOnly the owner can delete it. tangled deletes the declaration from your pds, then the repository from its knot. If the knot fails, run the delete again to finish it."
+    )]
+    Delete(RepoDeleteArgs),
+}
+
+#[derive(Debug, clap::Args)]
+pub struct RepoCreateArgs {
+    #[arg(value_name = "NAME", help = "Name of the repository")]
+    pub name: String,
+    #[arg(long, value_name = "HOST", help = "Knot that hosts the repository")]
+    pub knot: String,
+    #[arg(short, long, help = "Description, or - to read from stdin")]
+    pub description: Option<crate::stdin::Body>,
+    #[arg(long, value_name = "URL", help = "Website")]
+    pub website: Option<String>,
+    #[arg(
+        long,
+        value_name = "DID|URL",
+        help = "Spindle, as a did:web or the url of the spindle"
+    )]
+    pub spindle: Option<String>,
+    #[arg(
+        long = "topic",
+        value_name = "TOPIC",
+        help = "Topic; give it once for each topic"
+    )]
+    pub topics: Vec<String>,
+    #[arg(
+        long,
+        value_name = "BRANCH",
+        help = "Default branch [default: set by the knot]"
+    )]
+    pub default_branch: Option<String>,
+    #[command(flatten)]
+    pub write: WriteArgs,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct RepoDeleteArgs {
+    #[arg(long, help = "Delete without asking for the name of the repository")]
+    pub yes: bool,
+    #[command(flatten)]
+    pub write: WriteArgs,
 }
 
 #[derive(Debug, clap::Args)]

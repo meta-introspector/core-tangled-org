@@ -64,7 +64,7 @@ struct Actor {
 }
 
 impl Actor {
-    fn command(&self, args: &[&str]) -> Command {
+    fn command_in(&self, repo: &str, args: &[&str]) -> Command {
         let cert = concat!(env!("CARGO_MANIFEST_DIR"), "/../localinfra/certs/root.crt");
         let mut command = Command::new(env!("CARGO_BIN_EXE_tangled"));
         command
@@ -79,7 +79,7 @@ impl Actor {
                 "--config",
                 "auth.storage=file",
                 "-R",
-                CORE,
+                repo,
             ])
             .args(args)
             .env_remove("TANGLED_REPO")
@@ -97,9 +97,13 @@ impl Actor {
     /// does not retry by default, so a write that gets 429 runs again after a
     /// pause.
     fn run(&self, args: &[&str]) -> Out {
+        self.run_in(CORE, args)
+    }
+
+    fn run_in(&self, repo: &str, args: &[&str]) -> Out {
         let mut attempt = 0;
         loop {
-            let output = self.command(args).output().unwrap();
+            let output = self.command_in(repo, args).output().unwrap();
             let out = Out {
                 code: output.status.code(),
                 stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
@@ -375,6 +379,79 @@ fn the_owner_edits_the_manifest_and_everyone_sees_it_at_once() {
         &["cannot be used with"],
     );
     assert_eq!(manifest(charlie)["description"], "e2e description");
+}
+
+#[test]
+#[ignore = "needs the localinfra stack"]
+fn the_owner_creates_and_deletes_a_repository() {
+    let Actors { alice, charlie, .. } = actors();
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis();
+    let name = format!("e2e-{stamp}");
+
+    let created = alice
+        .ok(&[
+            "repo",
+            "create",
+            &name,
+            "--knot",
+            "knot2.tngl.boltless.dev",
+            "--description",
+            "made by the cli",
+            "--topic",
+            "e2e",
+            "--default-branch",
+            "trunk",
+            "--json",
+        ])
+        .json();
+    assert_eq!(created["name"], name.as_str());
+    let did = created["did"].as_str().unwrap().to_owned();
+    alice.fails(
+        &[
+            "repo",
+            "create",
+            &name.to_uppercase(),
+            "--knot",
+            "knot2.tngl.boltless.dev",
+        ],
+        &["already exists"],
+    );
+
+    let mut view = alice.run_in(&did, &["repo", "view", "-F", "json"]);
+    for _ in 0..30 {
+        if view.code == Some(0) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        view = alice.run_in(&did, &["repo", "view", "-F", "json"]);
+    }
+    assert_eq!(view.code, Some(0), "{}", view.stderr);
+    let view = view.json();
+    assert_eq!(view["name"], name.as_str());
+    assert_eq!(view["description"], "made by the cli");
+    assert_eq!(view["topics"], serde_json::json!(["e2e"]));
+
+    let unconfirmed = alice.run_in(&did, &["repo", "delete"]);
+    assert_ne!(unconfirmed.code, Some(0));
+    assert!(
+        unconfirmed.stderr.contains("pass --yes"),
+        "{}",
+        unconfirmed.stderr
+    );
+    let stranger = charlie.run_in(&did, &["repo", "delete", "--yes"]);
+    assert_ne!(stranger.code, Some(0));
+    assert!(
+        stranger.stderr.contains("only the owner"),
+        "{}",
+        stranger.stderr
+    );
+
+    let deleted = alice.run_in(&did, &["repo", "delete", "--yes", "--json"]);
+    assert_eq!(deleted.code, Some(0), "{}", deleted.stderr);
+    assert_eq!(deleted.json()["deleted"], true);
 }
 
 // Issues.
@@ -958,7 +1035,7 @@ fn the_owner_and_the_collaborators_manage_the_secrets() {
     } = actors();
     let key = format!("E2E_{}", std::process::id());
     let piped = alice
-        .command(&["secrets", "add", &key])
+        .command_in(CORE, &["secrets", "add", &key])
         .stdin(std::process::Stdio::piped())
         .spawn()
         .and_then(|mut child| {

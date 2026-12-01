@@ -6,7 +6,7 @@ use serde_json::json;
 
 use crate::cli::{
     BackoffArg, CreateArgs, EditArgs, ExhaustedArg, FlushArgs, Global, MergeArgs, PrCreateArgs,
-    RepoEditArgs, StateArgs, WriteArgs,
+    RepoCreateArgs, RepoDeleteArgs, RepoEditArgs, StateArgs, WriteArgs,
 };
 use crate::context::Context;
 use crate::session::{self, Opened};
@@ -530,6 +530,121 @@ pub async fn edit_repo(
     }
     let url = Some(target.url(&context.web));
     finish(&context.ui, &opened, &args.write, "updated", url, result)
+}
+
+pub async fn create_repo(
+    context: Context,
+    global: &Global,
+    args: RepoCreateArgs,
+) -> anyhow::Result<()> {
+    let description = args
+        .description
+        .map(|body| body.text(&context.ui))
+        .transpose()?;
+    let opened = session::open(&context, global).await?;
+    let client = writing(&opened, global, &args.write)?;
+    let created = client
+        .repos()
+        .create()
+        .name(args.name)
+        .knot(&args.knot)
+        .maybe_description(description)
+        .maybe_website(args.website)
+        .maybe_spindle(args.spindle)
+        .maybe_topics((!args.topics.is_empty()).then_some(args.topics))
+        .maybe_default_branch(args.default_branch)
+        .policy(policy_of(&args.write, 1))
+        .send()
+        .await;
+    let created = match created {
+        Err(error) if error.status() == Some(http::StatusCode::FORBIDDEN) => {
+            writeln!(
+                context.ui.hint(),
+                "only a member of {} can create repositories on it",
+                args.knot
+            )?;
+            return Err(error.into());
+        }
+        result => result?,
+    };
+    let slug = format!("{}/{}", opened.account.handle, created.name);
+    let url = format!("{}/{slug}", context.web);
+    if args.write.json {
+        let out = json!({
+            "did": created.did.as_str(),
+            "name": created.name,
+            "slug": slug,
+            "declaration": created.declaration,
+            "url": url,
+        });
+        writeln!(
+            context.ui.stdout(),
+            "{}",
+            serde_json::to_string_pretty(&out)?
+        )?;
+        return Ok(());
+    }
+    let mut out = context.ui.stdout();
+    writeln!(out, "created {slug}")?;
+    writeln!(out, "did: {}", created.did)?;
+    writeln!(out, "{url}")?;
+    Ok(())
+}
+
+pub async fn delete_repo(
+    context: Context,
+    global: &Global,
+    args: RepoDeleteArgs,
+) -> anyhow::Result<()> {
+    let opened = session::open(&context, global).await?;
+    let context = context.with_repo().await?;
+    let target = context.repo()?;
+    let slug = target.slug();
+    if !args.yes {
+        confirm(&slug)?;
+    }
+    let client = writing(&opened, global, &args.write)?;
+    let result = client
+        .repo(&target.did)
+        .delete()
+        .policy(policy_of(&args.write, 1))
+        .send()
+        .await;
+    if let Err(tangled::Error::NotDeleted { .. }) = &result {
+        writeln!(
+            context.ui.hint(),
+            "run `tangled repo delete -R {}` again to finish",
+            target.did
+        )?;
+    }
+    result?;
+    if args.write.json {
+        writeln!(
+            context.ui.stdout(),
+            "{}",
+            json!({ "did": target.did.as_str(), "slug": slug, "deleted": true })
+        )?;
+    } else {
+        writeln!(context.ui.stdout(), "deleted {slug}")?;
+    }
+    Ok(())
+}
+
+fn confirm(slug: &str) -> anyhow::Result<()> {
+    use std::io::{BufRead as _, IsTerminal as _};
+    let stdin = std::io::stdin();
+    if !stdin.is_terminal() {
+        bail!("pass --yes to delete {slug}");
+    }
+    let mut stderr = std::io::stderr().lock();
+    write!(stderr, "type {slug} to delete it: ")?;
+    stderr.flush()?;
+    let mut answer = String::new();
+    stdin.lock().read_line(&mut answer)?;
+    if answer.trim() != slug {
+        bail!("the name does not match, so {slug} was not deleted");
+    }
+    Ok(())
 }
 
 pub async fn delete(context: Context, global: &Global, args: StateArgs) -> anyhow::Result<()> {
