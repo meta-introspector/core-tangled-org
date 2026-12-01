@@ -17,6 +17,7 @@ import (
 
 	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/spindle/knotclient"
+	"tangled.org/core/tapc"
 )
 
 func (e *ensureEnv) privateManifest(spindle string) {
@@ -124,6 +125,28 @@ func TestMovingAPrivateRepoAwayDropsItsDeclaration(t *testing.T) {
 	if env.ensure(t) != nil {
 		t.Fatal("moving back served the repo on the old declaration, want a new one")
 	}
+}
+
+func TestADeletionWipesAPrivateRepoThatMovedAway(t *testing.T) {
+	env := newEnsureEnv(t)
+	env.privateManifest(env.spindleDid())
+	env.declarePrivateFixture(t)
+	env.addSecret(t)
+
+	env.privateManifest("did:web:other.spindle.example")
+	env.ensure(t)
+	env.wantNoRows(t)
+	if n := env.secrets(t); n != 1 {
+		t.Fatalf("secrets = %d after the move, want them kept until deletion", n)
+	}
+
+	env.knot.deleteRepo(testRepoDid)
+	if err := env.s.onManifest(context.Background(), &tapc.RecordEventData{
+		Did: testRepoDid, Rkey: knotclient.ManifestRkey, Action: tapc.RecordDeleteAction,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	wantWipeFinished(t, env.s, testRepoDid)
 }
 
 func TestEnsureRepoRemembersAPrivateManifestEvenWhenItServesNothing(t *testing.T) {

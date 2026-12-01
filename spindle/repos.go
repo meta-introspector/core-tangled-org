@@ -88,7 +88,7 @@ func (s *Spindle) ensureRepoWithDeclaration(ctx context.Context, k knotclient.Kn
 		if err != nil && !errors.Is(err, knotclient.ErrNotFound) {
 			return nil, fmt.Errorf("reading status of %s: %w", repoDid, err)
 		}
-		return settle(func() (func() error, error) { return s.dropIfStoredKnot(ctx, k, repoDid, deleted) })
+		return settle(func() (func() error, error) { return s.dropMissingRepo(ctx, k, repoDid, deleted) })
 	}
 	if err != nil {
 		return nil, fmt.Errorf("reading manifest of %s: %w", repoDid, err)
@@ -420,23 +420,26 @@ func (s *Spindle) forgetRepo(ctx context.Context, repoDid syntax.DID, reason str
 	}, nil
 }
 
-// a knot without the repo yet also says not found, so only the stored knot counts.
-// secrets only go once that knot says the repo was deleted
-func (s *Spindle) dropIfStoredKnot(ctx context.Context, k knotclient.Knot, repoDid syntax.DID, deleted bool) (cleanup func() error, err error) {
+func (s *Spindle) dropMissingRepo(ctx context.Context, k knotclient.Knot, repoDid syntax.DID, deleted bool) (cleanup func() error, err error) {
 	rows, err := s.db.ReposByDid(repoDid)
 	if err != nil {
 		return nil, fmt.Errorf("looking up repo rows: %w", err)
 	}
-	if !slices.ContainsFunc(rows, func(r db.Repo) bool { return r.Knot == k.Host }) {
-		if len(rows) > 0 {
-			s.l.Warn("not wiping, the knot that lost the manifest isn't the stored one", "repo", repoDid, "knot", k.Host, "stored", rows[0].Knot)
-		}
+	if len(rows) > 0 && !slices.ContainsFunc(rows, func(r db.Repo) bool { return r.Knot == k.Host }) {
+		s.l.Warn("not dropping, the knot that lost the manifest isn't the stored one", "repo", repoDid, "knot", k.Host, "stored", rows[0].Knot)
 		return nil, nil
 	}
 	if !deleted {
+		if len(rows) == 0 {
+			return nil, nil
+		}
 		return s.forgetRepo(ctx, repoDid, "manifest missing on the knot")
 	}
-	return s.claimWipeIfRows(ctx, repoDid, "repo deleted on the knot")
+	// rows can be gone after a move, but the data still needs a wipe
+	if wiping, err := s.db.WipeExists(repoDid); wiping || err != nil {
+		return nil, err
+	}
+	return s.claimWipeWithCleanup(ctx, repoDid, rows, "repo deleted on the knot")
 }
 
 // a missing declaration comes back as knotclient.ErrNotFound

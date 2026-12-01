@@ -171,10 +171,13 @@ func (s *Spindle) onManifest(ctx context.Context, rec *tapc.RecordEventData) err
 	if err != nil {
 		return err
 	}
-	if !known {
-		if rec.Action == tapc.RecordDeleteAction {
-			return nil
+	if !known && rec.Action == tapc.RecordDeleteAction {
+		known, err = s.db.IsRepoPrivate(rec.Did)
+		if err != nil || !known {
+			return err
 		}
+	}
+	if !known {
 		var manifest org_tangled.RepoManifest
 		if err := json.Unmarshal(rec.Record, &manifest); err != nil {
 			s.l.Warn("skipping invalid manifest record", "repo", rec.Did, "err", err)

@@ -39,6 +39,10 @@ func (s *Spindle) claimWipeIfRows(ctx context.Context, repoDid syntax.DID, reaso
 	if len(rows) == 0 {
 		return nil, nil
 	}
+	return s.claimWipeWithCleanup(ctx, repoDid, rows, reason)
+}
+
+func (s *Spindle) claimWipeWithCleanup(ctx context.Context, repoDid syntax.DID, rows []db.Repo, reason string) (cleanup func() error, err error) {
 	if err := s.claimWipe(ctx, repoDid, rows, reason); err != nil {
 		return nil, fmt.Errorf("claim %s: %w", repoDid, err)
 	}
