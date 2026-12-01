@@ -36,7 +36,7 @@
 		"IBMPlexMono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono",
 		"Courier New", monospace;
 
-	--font-sans--font-feature-settings: "kern" 1, "liga" 1, "tnum" 1;
+	--font-sans--font-feature-settings: "kern" 1, "liga" 1;
 
 	--text-code: 0.875em;
 
