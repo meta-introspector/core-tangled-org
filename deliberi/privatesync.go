@@ -36,11 +36,12 @@ type declarations interface {
 }
 
 type privateSync struct {
-	ing    *Ingester
-	mirror spaceMirror
-	pocket declarations
-	logger *slog.Logger
-	now    func() time.Time
+	ing            *Ingester
+	mirror         spaceMirror
+	pocket         declarations
+	accountDeleted func(context.Context, string) (bool, error)
+	logger         *slog.Logger
+	now            func() time.Time
 
 	registerNotify     func(context.Context) (bool, error)
 	registrationFailed bool
@@ -519,6 +520,16 @@ func (s *privateSync) checkClaim(ctx context.Context, space syntax.DID) error {
 		wait := backoff(s.missed[key])
 		s.mu.Unlock()
 		return deldb.DeferClaim(s.ing.db, space.String(), s.now().Add(wait))
+	}
+	// pocket keeps a declaration after its account is deleted, so check the account too
+	if s.accountDeleted != nil {
+		deleted, err := s.accountDeleted(ctx, owner)
+		if err != nil {
+			return err
+		}
+		if deleted {
+			return deldb.DeferClaim(s.ing.db, space.String(), s.now().Add(backoffMax))
+		}
 	}
 	s.mu.Lock()
 	delete(s.missed, key)

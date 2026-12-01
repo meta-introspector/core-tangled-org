@@ -56,6 +56,14 @@ func SaveClaim(e Execer, repoDid, owner, slug string) error {
 	return err
 }
 
+func DropClaimsBy(e Execer, owner string) error {
+	_, err := e.Exec(
+		`update private_spaces set claimed_owner = '', claimed_slug = '', claim_retry_at = 0 where claimed_owner = ?`,
+		owner,
+	)
+	return err
+}
+
 func DeferClaim(e Execer, repoDid string, until time.Time) error {
 	_, err := e.Exec(`update private_spaces set claim_retry_at = ? where repo_did = ?`, until.Unix(), repoDid)
 	return err

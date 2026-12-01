@@ -172,6 +172,9 @@ func (i *Ingester) processAccount(e *jetstream.Event) error {
 	if err != nil {
 		return fmt.Errorf("deleting emails for %s: %w", e.Did, err)
 	}
+	if err := deldb.DropClaimsBy(tx, e.Did); err != nil {
+		return fmt.Errorf("dropping private claims of %s: %w", e.Did, err)
+	}
 	if err := deldb.SaveCursor(tx, e.TimeUS); err != nil {
 		return fmt.Errorf("saving cursor: %w", err)
 	}

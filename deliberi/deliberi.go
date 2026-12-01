@@ -102,6 +102,7 @@ func Run(ctx context.Context, cfg *config.Config) error {
 	if sync := newPrivateSyncFromConfig(cfg, signer, resolver.Directory(), ingester); sync != nil {
 		notices := make(chan delxrpc.SpaceNotice, spaceNoticeQueue)
 		sync.notices = notices
+		sync.accountDeleted = x.AccountDeleted
 		x.SpaceNotices = notices
 		x.NotifyToken = sync.notifyToken
 		go func() {

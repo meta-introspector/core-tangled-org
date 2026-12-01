@@ -653,6 +653,34 @@ func TestAnUnclaimedRepoNotifiesNobodyUntilItIsClaimed(t *testing.T) {
 	wantRecipients(t, w.ing, ownerDid, collabDid)
 }
 
+func TestADeletedOwnersRepoNotifiesNobody(t *testing.T) {
+	w := newSpaceWorld(t)
+	deleted := map[string]bool{}
+	w.accountDeleted = func(_ context.Context, did string) (bool, error) {
+		return deleted[did], nil
+	}
+	w.synced(t)
+	mustProcess(t, w.ing, accountFrame(ownerDid, false, "deactivated"))
+	w.mirror.write(jetstream.CommitOperationCreate, ticketNSID, "2", ticketJSON("open", editorDid, ""))
+	w.fillSpace(t)
+	if got := len(notifsFor(t, w.ing, collabDid)); got != 1 {
+		t.Fatalf("carol has %d notices while the owner is deactivated, want 1", got)
+	}
+
+	deleted[ownerDid] = true
+	mustProcess(t, w.ing, accountFrame(ownerDid, false, "deleted"))
+	w.mirror.write(jetstream.CommitOperationCreate, ticketNSID, "3", ticketJSON("open", editorDid, ""))
+	w.fillSpace(t)
+	w.now = w.now.Add(2 * time.Hour)
+	w.checkClaims(context.Background())
+	w.mirror.write(jetstream.CommitOperationCreate, ticketNSID, "4", ticketJSON("open", editorDid, ""))
+	w.fillSpace(t)
+
+	if got := len(notifsFor(t, w.ing, collabDid)); got != 1 {
+		t.Errorf("carol has %d notices, want none after the owner was deleted", got)
+	}
+}
+
 func manifestNamed(owner, name string) string {
 	return `{"$type":"org.tangled.repo.manifest","createdAt":"2026-01-01T00:00:00Z","declaration":{"owner":"` + owner + `","name":"` + name + `"}}`
 }
