@@ -85,10 +85,13 @@ fn registry_change(op: u8, who: u8, rkey: u8, repo: u8, t: i64) -> RegistryChang
             name: RepoName::new(format!("r{rkey}")).unwrap(),
             repo: repo_did(repo),
         }),
-        _ => RegistryChange::Deregister(RepoRef {
-            owner: owner(who),
-            rkey: repo_rkey(rkey),
-        }),
+        _ => RegistryChange::Deregister(
+            RepoRef {
+                owner: owner(who),
+                rkey: repo_rkey(rkey),
+            }
+            .into(),
+        ),
     }
 }
 

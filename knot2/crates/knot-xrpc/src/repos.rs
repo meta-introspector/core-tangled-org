@@ -11,7 +11,8 @@ use knot_acl::{KnotAcl, Lfs, ReadGrant, Repos, Viewer, can_admin_knot, can_delet
 use knot_atproto::{PreparedRepoDid, RecordPresence};
 use knot_cob::{CobHome, CobStore};
 use knot_cobs::{
-    Registration, RegistryChange, Rename, RepoRef, RepoRegistryCob, deregister_repo, register_repo,
+    Registration, RegistryChange, Rename, RepoRef, RepoRegistryCob, mark_repo_deleted,
+    register_repo,
 };
 use knot_git::{GitError, Repo};
 use knot_index::Resolved;
@@ -125,10 +126,17 @@ pub(crate) async fn reserve_key<H: HttpTransport, C: Clock>(
         Resolved::Ready(None) => {}
     }
 
-    let now = state.now();
-    state.reservations.prune(now);
+    let reserving = Arc::clone(&state);
+    let did = repo_did.clone();
+    let decision = crate::plc::with_meta(&state, move |meta| {
+        refuse_deleted(&reserving, meta, &did)?;
+        let now = reserving.now();
+        reserving.reservations.prune(now);
+        Ok(reserving.reservations.try_reserve(&did, &actor, now))
+    })
+    .await?;
 
-    match state.reservations.try_reserve(&repo_did, &actor, now) {
+    match decision {
         ReserveDecision::HeldByOther => {
             return Err(XrpcError::conflict(
                 "that repo DID is reserved by another account",
@@ -177,6 +185,11 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
     .await?;
 
     let input: CreateInput = decode(&body)?;
+    if let Some(did) = &input.did {
+        let creating = Arc::clone(&state);
+        let did = did.clone();
+        crate::plc::with_meta(&state, move |meta| refuse_deleted(&creating, meta, &did)).await?;
+    }
     let head = input.default_branch;
     let visibility = if input.private {
         Visibility::Private
@@ -427,15 +440,8 @@ pub(crate) async fn seed_repo<H: HttpTransport, C: Clock>(
                     } => crate::plc::enqueue_pending_genesis(&meta, entry),
                     _ => Ok(()),
                 };
-                let registered = queued.and_then(|()| {
-                    register(
-                        &CobStore::new(&meta),
-                        &home,
-                        registration,
-                        &knot_signer,
-                        now,
-                    )
-                });
+                let registered =
+                    queued.and_then(|()| register(&meta, &home, registration, &knot_signer, now));
                 if registered.is_err()
                     && was_queued
                     && let Err(cleanup) = crate::plc::drop_pending_genesis(&meta, &placed)
@@ -775,19 +781,41 @@ pub(crate) fn registry_object(store: &CobStore) -> Result<Option<CobId>, XrpcErr
     }
 }
 
+fn refuse_deleted(
+    state: &XrpcState<impl HttpTransport, impl Clock>,
+    meta: &Repo,
+    did: &RepoDid,
+) -> Result<(), XrpcError> {
+    match state.index.was_deleted(did) {
+        Resolved::Ready(true) => Err(knot_cobs::RegistryError::RepoDeleted.into()),
+        Resolved::Ready(false) => refuse_legacy_deletion(meta, did),
+        Resolved::Warming => Err(crate::reads::warming()),
+    }
+}
+
+// deletes from before the registry tracked them only live in the repo's deleted list
+fn refuse_legacy_deletion(meta: &Repo, did: &RepoDid) -> Result<(), XrpcError> {
+    if crate::plc::deleted_dids(meta)?.contains(did) {
+        return Err(knot_cobs::RegistryError::RepoDeleted.into());
+    }
+    Ok(())
+}
+
 fn register(
-    store: &CobStore,
+    meta: &Repo,
     home: &CobHome,
     registration: Registration,
     signer: &dyn Signer,
     now: UnixSeconds,
 ) -> Result<(), XrpcError> {
-    match registry_object(store)? {
+    refuse_legacy_deletion(meta, &registration.repo)?;
+    let store = CobStore::new(meta);
+    match registry_object(&store)? {
         None => store
             .create(home, &RegistryChange::Register(registration), signer, now)
             .map(|_| ())
             .map_err(XrpcError::from),
-        Some(object) => register_repo(store, home, object, registration, signer, now)
+        Some(object) => register_repo(&store, home, object, registration, signer, now)
             .map(|_| ())
             .map_err(XrpcError::from),
     }
@@ -887,7 +915,7 @@ pub(crate) async fn delete_repo<H: HttpTransport, C: Clock>(
         let store = CobStore::new(&meta);
         tombstone.record_deletion(&meta, &deleted, now_micros)?;
         crate::plc::drop_pending_genesis(&meta, &deleted)?;
-        deregister(&store, &home, target, &deleted, &knot_signer, now)?;
+        mark_deleted(&store, &home, target, &deleted, &knot_signer, now)?;
         let removal = repos.remove(&deleted);
         index.refresh_registry().map_err(|error| {
             XrpcError::internal(format!(
@@ -915,7 +943,7 @@ pub(crate) async fn delete_repo<H: HttpTransport, C: Clock>(
     Ok(ok_empty())
 }
 
-fn deregister(
+fn mark_deleted(
     store: &CobStore,
     home: &CobHome,
     target: RepoRef,
@@ -925,9 +953,11 @@ fn deregister(
 ) -> Result<(), XrpcError> {
     match registry_object(store)? {
         None => Ok(()),
-        Some(object) => deregister_repo(store, home, object, target, expected.clone(), signer, now)
-            .map(|_| ())
-            .map_err(XrpcError::from),
+        Some(object) => {
+            mark_repo_deleted(store, home, object, target, expected.clone(), signer, now)
+                .map(|_| ())
+                .map_err(XrpcError::from)
+        }
     }
 }
 

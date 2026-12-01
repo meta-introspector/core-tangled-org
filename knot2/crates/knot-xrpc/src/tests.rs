@@ -3887,6 +3887,89 @@ async fn a_byo_did_web_repo_is_accepted_and_its_key_is_returned() {
     );
 }
 
+async fn byo_repo(world: &World, did: &RepoDid, name: &str, private: bool) {
+    reserve_repo_key(world, did).await;
+    assert_eq!(
+        create_status(
+            world,
+            &world.member,
+            json!({ "name": name, "did": did, "private": private })
+        )
+        .await,
+        StatusCode::OK
+    );
+}
+
+async fn delete_as_member(world: &World, did: &RepoDid) {
+    let response = as_member(
+        world,
+        crate::repos::delete_repo,
+        &nsid(DELETE),
+        json!({ "repo": did }),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+}
+
+async fn assert_reuse_refused(world: &World, did: &RepoDid, name: &str) {
+    let reserved = reserve_status(world, &world.member, did).await;
+    let created = create_status(world, &world.member, json!({ "name": name, "did": did })).await;
+    assert_eq!(
+        (reserved, created),
+        (StatusCode::CONFLICT, StatusCode::CONFLICT),
+        "reserveKey and createRepo must both refuse {did}"
+    );
+    assert!(
+        world.layout.open(did).is_err(),
+        "a refused create leaves nothing on disk"
+    );
+}
+
+#[tokio::test]
+async fn a_deleted_repo_did_is_never_reserved_or_created_again() {
+    let world = World::new();
+    world.grandfather(MEMBER_HOST);
+    for (host, private) in [
+        ("nautilus.olaren.dev", false),
+        ("argonaut.olaren.dev", true),
+    ] {
+        let did = RepoDid::new(format!("did:web:{host}")).unwrap();
+        byo_repo(&world, &did, "shell", private).await;
+        delete_as_member(&world, &did).await;
+        assert_reuse_refused(&world, &did, "shell").await;
+    }
+}
+
+#[tokio::test]
+async fn old_public_tombstones_still_prevent_did_reuse() {
+    let world = World::new();
+    world.grandfather(MEMBER_HOST);
+    let did = RepoDid::new("did:web:nautilus.olaren.dev").unwrap();
+    let meta = world.state.repos.open_meta(&world.state.knot_did).unwrap();
+    crate::plc::record_deletion(&meta, &did, world.state.atproto.now()).unwrap();
+    assert_eq!(world.state.index.was_deleted(&did), Resolved::Ready(false));
+    assert_reuse_refused(&world, &did, "shell").await;
+}
+
+#[tokio::test]
+async fn a_fresh_did_and_a_minted_one_still_create_after_a_delete() {
+    let world = World::new();
+    world.grandfather(MEMBER_HOST);
+    let gone = RepoDid::new("did:web:nautilus.olaren.dev").unwrap();
+    byo_repo(&world, &gone, "shell", true).await;
+    delete_as_member(&world, &gone).await;
+
+    byo_repo(
+        &world,
+        &RepoDid::new("did:web:argonaut.olaren.dev").unwrap(),
+        "other",
+        true,
+    )
+    .await;
+    let minted = create_registered_repo(&world, "shell").await;
+    assert_ne!(minted, gone, "the name is free again, under a new did");
+}
+
 #[tokio::test]
 async fn create_posts_the_genesis_at_birth() {
     let repo = minted_repo(PlcFake::default()).await;

@@ -580,10 +580,13 @@ fn a_repo_that_goes_public_or_away_drops_its_leases() {
     );
     shore.world.on_meta(
         shore.registry,
-        &RegistryChange::Deregister(knot_cobs::RepoRef {
-            owner: common::own("olaren"),
-            rkey: common::rkey("winkle"),
-        }),
+        &RegistryChange::Deregister(
+            knot_cobs::RepoRef {
+                owner: common::own("olaren"),
+                rkey: common::rkey("winkle"),
+            }
+            .into(),
+        ),
         21,
     );
     index.refresh_registry().unwrap();

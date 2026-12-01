@@ -910,6 +910,10 @@ impl Index {
             .resolve_clone_path(&self.interner, owner, path)
     }
 
+    pub fn was_deleted(&self, repo: &RepoDid) -> Resolved<bool> {
+        self.registry.was_deleted(&self.interner, repo)
+    }
+
     pub fn owner_of(&self, repo: &RepoDid) -> Resolved<Option<OwnerDid>> {
         self.registry.owner_of(&self.interner, repo)
     }

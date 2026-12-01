@@ -6,8 +6,9 @@ use std::sync::{Arc, Mutex};
 
 use knot_cob::{Change, ChangePayload, Checkpoint, CobStore, Evaluate};
 use knot_cobs::{
-    CollaboratorsChange, CollaboratorsCob, Effect, Entry, Grant, GrantChange, GrantList, Policy,
-    Publish, Registration, Registry, RegistryChange, Rename, RepoRef, RepoRegistryCob, Spindle,
+    CollaboratorsChange, CollaboratorsCob, Deregistration, Effect, Entry, Grant, GrantChange,
+    GrantList, Policy, Publish, Registration, Registry, RegistryChange, Rename, RepoRef,
+    RepoRegistryCob, Spindle,
 };
 use knot_types::{
     AccountDid, ChangeId, ClonePath, CobId, ContributionPolicy, OfferedKey, OwnerDid, RepoDid,
@@ -496,6 +497,7 @@ pub(crate) struct RegistryProjection {
     names: scc::HashMap<(OwnerKey, NameKey), BTreeSet<(UnixSeconds, RepoKey)>>,
     records: scc::HashMap<RepoKey, RecordSlot>,
     spindles: scc::HashMap<RepoKey, ServiceDid>,
+    deleted: scc::HashSet<RepoKey>,
     coverage: CoverageCell,
     tip: Mutex<Option<ChangeId>>,
 }
@@ -507,6 +509,7 @@ impl RegistryProjection {
             names: scc::HashMap::new(),
             records: scc::HashMap::new(),
             spindles: scc::HashMap::new(),
+            deleted: scc::HashSet::new(),
             coverage: CoverageCell::new(Coverage::Warming),
             tip: Mutex::new(None),
         }
@@ -531,6 +534,7 @@ impl RegistryProjection {
         self.names.clear_sync();
         self.records.clear_sync();
         self.spindles.clear_sync();
+        self.deleted.clear_sync();
         *tip = None;
         self.coverage.set(Coverage::Ready);
         RegistryTurn {
@@ -603,6 +607,17 @@ impl RegistryProjection {
                     .min()
             })
             .flatten()
+    }
+
+    pub(crate) fn was_deleted(&self, interner: &Interner, repo: &RepoDid) -> Resolved<bool> {
+        match self.coverage.get() {
+            Coverage::Warming => Resolved::Warming,
+            Coverage::Ready => Resolved::Ready(
+                interner
+                    .repo(repo)
+                    .is_some_and(|repo| self.deleted.contains_sync(&repo)),
+            ),
+        }
     }
 
     pub(crate) fn owner_of(
@@ -784,6 +799,10 @@ impl RegistryProjection {
         self.names.clear_sync();
         self.records.clear_sync();
         self.spindles.clear_sync();
+        self.deleted.clear_sync();
+        for did in registry.deleted_repos() {
+            let _ = self.deleted.insert_sync(interner.intern_repo(did));
+        }
         registry.records().for_each(|(repo, record)| {
             let repo = interner.intern_repo(repo);
             let owner = interner.intern_owner(&record.owner);
@@ -864,6 +883,9 @@ impl RegistryProjection {
         mut displaced: Vec<RepoKey>,
     ) -> Vec<RepoKey> {
         let repo = interner.intern_repo(&registration.repo);
+        if self.deleted.contains_sync(&repo) {
+            return displaced;
+        }
         let owner = interner.intern_owner(&registration.owner);
         let rkey = interner.intern_rkey(&registration.rkey);
         let name = interner.intern_name(&registration.name);
@@ -1026,7 +1048,7 @@ impl RegistryProjection {
     fn apply_deregister(
         &self,
         interner: &Interner,
-        target: RepoRef,
+        target: Deregistration,
         mut displaced: Vec<RepoKey>,
     ) -> Vec<RepoKey> {
         let Some(owner) = interner.owner(&target.owner) else {
@@ -1038,6 +1060,12 @@ impl RegistryProjection {
         let Some(repo) = self.aliases.read_sync(&(owner, rkey), |_, repo| *repo) else {
             return displaced;
         };
+        if let Some(deleted) = target.deleted {
+            if interner.repo(&deleted) != Some(repo) {
+                return displaced;
+            }
+            let _ = self.deleted.insert_sync(repo);
+        }
         self.drop_record(repo);
         displaced.push(repo);
         displaced

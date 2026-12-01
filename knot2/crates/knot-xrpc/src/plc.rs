@@ -177,7 +177,7 @@ pub fn deleted_accounts(meta: &Repo) -> Result<Vec<(RepoDid, UnixMicros)>, XrpcE
         .map_err(|_| XrpcError::internal("Deletion tombstone has a did that won't parse"))
 }
 
-async fn with_meta<T, Q>(
+pub(crate) async fn with_meta<T, Q>(
     state: &XrpcState<impl HttpTransport, impl Clock>,
     query: Q,
 ) -> Result<T, XrpcError>

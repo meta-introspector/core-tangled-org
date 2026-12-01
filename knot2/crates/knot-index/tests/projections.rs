@@ -327,6 +327,89 @@ fn an_undecodable_change_fails_closed_with_no_partial_apply() {
 }
 
 #[test]
+fn neither_registry_replay_hosts_a_deleted_did_again() {
+    use knot_cob::Checkpoint;
+    use knot_cobs::{RegistryError, RepoRegistryCob, mark_repo_deleted, register_repo};
+
+    let world = World::new();
+    let did = repo_did("clam");
+    let meta = Repo::open(&world.meta_path).unwrap();
+    let store = CobStore::new(&meta);
+    let home = meta_home();
+    let object = world.seed_registry(&did);
+    let live = world.index();
+    live.rebuild().unwrap();
+    assert_eq!(live.owner_of(&did), Resolved::Ready(Some(own("nel"))));
+
+    mark_repo_deleted(
+        &store,
+        &home,
+        object,
+        RepoRef {
+            owner: own("nel"),
+            rkey: rkey("anemone"),
+        },
+        did.clone(),
+        &world.signer,
+        at(2),
+    )
+    .unwrap();
+    let rename = RegistryChange::Rename(Rename {
+        owner: own("nel"),
+        rkey: rkey("anemone"),
+        name: RepoName::new("anemone").unwrap(),
+        repo: did.clone(),
+    });
+    let later = RepoRegistryCob::SNAPSHOT_STRIDE.get() as i64 + 2;
+    for n in 3..later {
+        store
+            .update(&home, object, &rename, &world.signer, at(n))
+            .unwrap();
+    }
+    let (snapshot, _) = store.materialize::<RepoRegistryCob>(object).unwrap();
+    assert!(snapshot.was_deleted(&did));
+    let checkpoint = knot_cob::checkpoint_ref_name(&RegistryChange::type_name(), object).unwrap();
+    assert!(meta.find_ref(&checkpoint).unwrap().is_some());
+
+    let reused = registration("nel", "anemone", &did, later);
+    assert!(matches!(
+        register_repo(
+            &store,
+            &home,
+            object,
+            reused.clone(),
+            &world.signer,
+            at(later)
+        ),
+        Err(RegistryError::RepoDeleted)
+    ));
+    store
+        .update(
+            &home,
+            object,
+            &RegistryChange::Register(reused),
+            &world.signer,
+            at(later),
+        )
+        .unwrap();
+
+    let (folded, _) = store.materialize::<RepoRegistryCob>(object).unwrap();
+    assert!(folded.was_deleted(&did));
+    assert!(folded.record_of(&did).is_none());
+    live.refresh_registry().unwrap();
+    let cold = world.index();
+    cold.rebuild().unwrap();
+    for index in [live, cold] {
+        assert_eq!(index.was_deleted(&did), Resolved::Ready(true));
+        assert_eq!(index.owner_of(&did), Resolved::Ready(None));
+        assert_eq!(
+            index.resolve_repo(&own("nel"), &rkey("anemone")),
+            Resolved::Ready(None)
+        );
+    }
+}
+
+#[test]
 fn deregister_purges_collaborators_fail_closed() {
     let world = World::new();
     let repo = repo_did("clam");
@@ -366,10 +449,13 @@ fn deregister_purges_collaborators_fail_closed() {
         .update(
             &meta_home(),
             registry,
-            &RegistryChange::Deregister(RepoRef {
-                owner: own("nel"),
-                rkey: rkey("anemone"),
-            }),
+            &RegistryChange::Deregister(
+                RepoRef {
+                    owner: own("nel"),
+                    rkey: rkey("anemone"),
+                }
+                .into(),
+            ),
             &world.signer,
             at(2),
         )
@@ -459,10 +545,13 @@ fn a_renamed_repo_keeps_both_rkeys_and_its_collaborators() {
         .update(
             &meta_home(),
             registry,
-            &RegistryChange::Deregister(RepoRef {
-                owner: own("nel"),
-                rkey: rkey("anemone"),
-            }),
+            &RegistryChange::Deregister(
+                RepoRef {
+                    owner: own("nel"),
+                    rkey: rkey("anemone"),
+                }
+                .into(),
+            ),
             &world.signer,
             at(3),
         )
@@ -519,10 +608,13 @@ fn a_repo_moved_within_one_delta_is_not_evacuated() {
         .update(
             &meta_home(),
             registry,
-            &RegistryChange::Deregister(RepoRef {
-                owner: own("nel"),
-                rkey: rkey("anemone"),
-            }),
+            &RegistryChange::Deregister(
+                RepoRef {
+                    owner: own("nel"),
+                    rkey: rkey("anemone"),
+                }
+                .into(),
+            ),
             &world.signer,
             at(2),
         )
@@ -1523,10 +1615,13 @@ fn deregistering_the_older_registration_moves_a_shared_name_to_the_survivor() {
         .update(
             &meta_home(),
             object,
-            &RegistryChange::Deregister(RepoRef {
-                owner: own("nel"),
-                rkey: rkey("3lubrptx57d22"),
-            }),
+            &RegistryChange::Deregister(
+                RepoRef {
+                    owner: own("nel"),
+                    rkey: rkey("3lubrptx57d22"),
+                }
+                .into(),
+            ),
             &world.signer,
             at(3),
         )

@@ -322,7 +322,8 @@ impl From<knot_cobs::RegistryError> for XrpcError {
             RegistryError::AlreadyRegistered { .. }
             | RegistryError::RepoMismatch { .. }
             | RegistryError::RkeyTaken { .. }
-            | RegistryError::OwnerMoved { .. } => Self::conflict(error.to_string()),
+            | RegistryError::OwnerMoved { .. }
+            | RegistryError::RepoDeleted => Self::conflict(error.to_string()),
             RegistryError::NotRegistered { .. } | RegistryError::NotHosted { .. } => {
                 Self::not_found(error.to_string())
             }

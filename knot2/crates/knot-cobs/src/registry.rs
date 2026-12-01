@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use knot_cob::{
@@ -206,6 +206,24 @@ pub struct RepoRef {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Deregistration {
+    pub owner: OwnerDid,
+    pub rkey: RepoRkey,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deleted: Option<RepoDid>,
+}
+
+impl From<RepoRef> for Deregistration {
+    fn from(target: RepoRef) -> Self {
+        Self {
+            owner: target.owner,
+            rkey: target.rkey,
+            deleted: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Retired {
     pub owner: OwnerDid,
     pub rkey: RepoRkey,
@@ -218,7 +236,7 @@ pub struct Retired {
 pub enum RegistryChange {
     Register(Registration),
     Rename(Rename),
-    Deregister(RepoRef),
+    Deregister(Deregistration),
     SetPolicy(Policy),
     Retired(Retired),
     SetSpindle(Spindle),
@@ -253,6 +271,8 @@ pub struct RepoRecord {
 pub struct Registry {
     records: BTreeMap<RepoDid, RepoRecord>,
     aliases: BTreeMap<OwnerDid, BTreeMap<RepoRkey, RepoDid>>,
+    #[serde(default)]
+    deleted: BTreeSet<RepoDid>,
 }
 
 impl Registry {
@@ -262,6 +282,14 @@ impl Registry {
 
     pub fn record_of(&self, repo: &RepoDid) -> Option<&RepoRecord> {
         self.records.get(repo)
+    }
+
+    pub fn was_deleted(&self, repo: &RepoDid) -> bool {
+        self.deleted.contains(repo)
+    }
+
+    pub fn deleted_repos(&self) -> impl Iterator<Item = &RepoDid> {
+        self.deleted.iter()
     }
 
     pub fn owner_of(&self, repo: &RepoDid) -> Option<OwnerDid> {
@@ -295,6 +323,9 @@ impl Registry {
     }
 
     fn register(mut self, registration: Registration) -> Self {
+        if self.was_deleted(&registration.repo) {
+            return self;
+        }
         self = self.drop_repo(&registration.repo);
         self = self.steal_alias(&registration.owner, &registration.rkey, &registration.repo);
         self.aliases
@@ -335,11 +366,17 @@ impl Registry {
         self
     }
 
-    fn deregister(self, target: RepoRef) -> Self {
-        match self.resolve(&target.owner, &target.rkey).cloned() {
-            Some(repo) => self.drop_repo(&repo),
-            None => self,
+    fn deregister(mut self, change: Deregistration) -> Self {
+        let Some(repo) = self.resolve(&change.owner, &change.rkey).cloned() else {
+            return self;
+        };
+        if let Some(deleted) = change.deleted {
+            if deleted != repo {
+                return self;
+            }
+            self.deleted.insert(deleted);
         }
+        self.drop_repo(&repo)
     }
 
     fn owned_record_mut(&mut self, repo: &RepoDid, owner: &OwnerDid) -> Option<&mut RepoRecord> {
@@ -450,7 +487,7 @@ impl Evaluate for RepoRegistryCob {
 impl Checkpoint for RepoRegistryCob {
     const SNAPSHOT_STRIDE: SnapshotStride = SnapshotStride::new(256);
     fn checkpoint_size(state: &Self::State) -> StateSize {
-        StateSize::new(state.len())
+        StateSize::new(state.len() + state.deleted.len())
     }
 }
 
@@ -480,6 +517,8 @@ pub enum RegistryError {
         rkey: RepoRkey,
         existing: RepoDid,
     },
+    #[error("this repo was deleted and its did can't be reused")]
+    RepoDeleted,
     #[error("repo {repo} isn't hosted on this knot")]
     NotHosted { repo: RepoDid },
     #[error("repo {repo} is private, so only collaborators contribute")]
@@ -534,6 +573,9 @@ pub fn register_repo(
         signer,
         timestamp,
         |registry| {
+            if registry.was_deleted(&registration.repo) {
+                return Err(RegistryError::RepoDeleted);
+            }
             unclaimed_rkey(
                 registry,
                 &registration.owner,
@@ -590,23 +632,59 @@ pub fn deregister_repo(
     signer: &dyn Signer,
     timestamp: UnixSeconds,
 ) -> Result<ChangeId, RegistryError> {
+    remove_repo(
+        store,
+        home,
+        object,
+        target.into(),
+        &expected,
+        signer,
+        timestamp,
+    )
+}
+
+pub fn mark_repo_deleted(
+    store: &CobStore,
+    home: &CobHome,
+    object: CobId,
+    target: RepoRef,
+    expected: RepoDid,
+    signer: &dyn Signer,
+    timestamp: UnixSeconds,
+) -> Result<ChangeId, RegistryError> {
+    let change = Deregistration {
+        deleted: Some(expected.clone()),
+        ..target.into()
+    };
+    remove_repo(store, home, object, change, &expected, signer, timestamp)
+}
+
+fn remove_repo(
+    store: &CobStore,
+    home: &CobHome,
+    object: CobId,
+    change: Deregistration,
+    expected: &RepoDid,
+    signer: &dyn Signer,
+    timestamp: UnixSeconds,
+) -> Result<ChangeId, RegistryError> {
     store.update_with_checkpointed::<RepoRegistryCob, RegistryError>(
         home,
         object,
         signer,
         timestamp,
-        |registry| match registry.resolve(&target.owner, &target.rkey) {
+        |registry| match registry.resolve(&change.owner, &change.rkey) {
             None => Err(RegistryError::NotRegistered {
-                owner: target.owner.clone(),
-                rkey: target.rkey.clone(),
+                owner: change.owner.clone(),
+                rkey: change.rkey.clone(),
             }),
-            Some(found) if found != &expected => Err(RegistryError::RepoMismatch {
-                owner: target.owner.clone(),
-                rkey: target.rkey.clone(),
+            Some(found) if found != expected => Err(RegistryError::RepoMismatch {
+                owner: change.owner.clone(),
+                rkey: change.rkey.clone(),
                 expected: expected.clone(),
                 found: found.clone(),
             }),
-            Some(_) => Ok(RegistryChange::Deregister(target.clone())),
+            Some(_) => Ok(RegistryChange::Deregister(change.clone())),
         },
     )
 }
@@ -750,10 +828,13 @@ mod tests {
     }
 
     fn deregister(owner_id: &str, key: &str) -> RegistryChange {
-        RegistryChange::Deregister(RepoRef {
-            owner: owner(owner_id),
-            rkey: rkey(key),
-        })
+        RegistryChange::Deregister(
+            RepoRef {
+                owner: owner(owner_id),
+                rkey: rkey(key),
+            }
+            .into(),
+        )
     }
 
     fn retired(owner_id: &str, key: &str, repo_id: &str, at: i64) -> RegistryChange {
@@ -772,6 +853,34 @@ mod tests {
             .fold(RepoRegistryCob::initial(), |state, change| {
                 RepoRegistryCob::apply(state, change, &author)
             })
+    }
+
+    #[test]
+    fn old_readers_still_decode_an_intentional_deletion_as_a_deregistration() {
+        #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+        #[serde(tag = "op", content = "data", rename_all = "snake_case")]
+        enum LegacyChange {
+            Deregister(RepoRef),
+        }
+
+        let target = RepoRef {
+            owner: owner("nel"),
+            rkey: rkey("anemone"),
+        };
+        let legacy = LegacyChange::Deregister(target.clone());
+        let plain = serde_ipld_dagcbor::to_vec(&legacy).unwrap();
+        assert_eq!(deregister("nel", "anemone").encode().unwrap(), plain);
+
+        let deleted = RegistryChange::Deregister(Deregistration {
+            deleted: Some(repo("squid")),
+            ..target.into()
+        });
+        let encoded = deleted.encode().unwrap();
+        assert_eq!(
+            serde_ipld_dagcbor::from_slice::<LegacyChange>(&encoded).unwrap(),
+            legacy
+        );
+        assert_eq!(RegistryChange::decode(&encoded).unwrap(), deleted);
     }
 
     #[test]
