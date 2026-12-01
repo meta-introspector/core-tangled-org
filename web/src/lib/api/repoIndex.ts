@@ -25,6 +25,11 @@ export const attempt = <T>(promise: Promise<T>): Promise<Attempt<T>> =>
 		(error) => ({ value: null, error })
 	);
 
+export type RepoSectionData<T> = { status: "loaded"; value: T } | { status: "failed" };
+
+export const sectionData = <T>(value: T | null): RepoSectionData<T> =>
+	value === null ? { status: "failed" } : { status: "loaded", value };
+
 const isNotSynced = (cause: unknown): boolean =>
 	cause instanceof ClientResponseError && cause.error === "RepoNotFound";
 
@@ -39,6 +44,25 @@ export const classifyRepoAvailability = (
 	}
 	return attempts.every((result) => result.value === null) ? "error" : "ok";
 };
+
+export const isEmptyOverview = ({
+	ref,
+	isEmpty,
+	tree,
+	branches
+}: {
+	ref: string | undefined;
+	isEmpty: boolean;
+	tree: Attempt<unknown>;
+	branches: Attempt<{ branches: readonly unknown[]; total?: number }>;
+}): boolean =>
+	ref === undefined &&
+	isEmpty &&
+	tree.error instanceof ClientResponseError &&
+	tree.error.status === 404 &&
+	tree.error.error === "RefNotFound" &&
+	branches.value?.branches.length === 0 &&
+	(branches.value.total ?? 0) === 0;
 
 export const withImportAvailability = (
 	availability: RepoAvailability,

@@ -55,6 +55,38 @@ describe("loadRepoTree", () => {
 });
 
 describe("loadRepoIndex", () => {
+	it.each([false, true])(
+		"keeps partial content when the tree fails (branches fail: %s)",
+		async (branchesFail) => {
+			fetch.mockImplementation(async (input) => {
+				const endpoint = new URL(String(input)).pathname.split(".").at(-1);
+				switch (endpoint) {
+					case "getTree":
+						return Response.json({ error: "RateLimitExceeded" }, { status: 429 });
+					case "listBranches":
+						return branchesFail
+							? Response.json({ error: "RateLimitExceeded" }, { status: 429 })
+							: Response.json({ branches: [] });
+					case "listCommitsByRef":
+						return Response.json({ commits: [] });
+					case "getRef":
+						return Response.json({ totalCommits: 0 });
+					case "listTags":
+						return Response.json({ tags: [] });
+					default:
+						throw new Error(`Unexpected request: ${String(input)}`);
+				}
+			});
+
+			await expect(loadRepoIndex(parent).content).resolves.toMatchObject({
+				availability: "ok",
+				files: { status: "failed" },
+				commits: { status: "loaded", value: [] },
+				branches: branchesFail ? { status: "failed" } : { status: "loaded", value: [] }
+			});
+		}
+	);
+
 	it("returns 404 for an unknown ref in a tag-only repository", async () => {
 		fetch.mockImplementation(async (input) => {
 			const url = new URL(String(input));

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ClientResponseError } from "#lib/api/client.ts";
 import {
 	classifyRepoAvailability,
+	isEmptyOverview,
 	withAuthorHandles,
 	withImportAvailability,
 	type RepoAvailability
@@ -53,6 +54,37 @@ describe("classifyRepoAvailability", () => {
 			{ value: { branches: [] }, error: null }
 		]);
 		expect(result).toBe("ok");
+	});
+});
+
+describe("isEmptyOverview", () => {
+	const refNotFound = new ClientResponseError({ status: 404, data: { error: "RefNotFound" } });
+	const throttled = new ClientResponseError({
+		status: 429,
+		data: { error: "RateLimitExceeded" }
+	});
+	const input: Parameters<typeof isEmptyOverview>[0] = {
+		ref: undefined,
+		isEmpty: true,
+		tree: { value: null, error: refNotFound },
+		branches: { value: { branches: [] }, error: null }
+	};
+
+	it("recognizes a repo with no refs, branches, or default tree", () => {
+		expect(isEmptyOverview(input)).toBe(true);
+	});
+
+	it.each([
+		{ ref: "main" },
+		{ isEmpty: false },
+		{ tree: { value: { files: [] }, error: null } },
+		{ tree: { value: null, error: notSynced() } },
+		{ tree: { value: null, error: throttled } },
+		{ branches: { value: null, error: throttled } },
+		{ branches: { value: { branches: ["main"] }, error: null } },
+		{ branches: { value: { branches: [], total: 1 }, error: null } }
+	] satisfies Partial<typeof input>[])("does not infer emptiness from %j", (override) => {
+		expect(isEmptyOverview({ ...input, ...override })).toBe(false);
 	});
 });
 

@@ -13,10 +13,10 @@
 	interface Props {
 		repo: GitRepoInfo;
 		ref: string;
-		refs: { branches: string[]; tags: string[] };
-		totalCommits: number;
-		totalBranches: number;
-		totalTags: number;
+		refs: { branches?: string[]; tags?: string[] };
+		totalCommits?: number;
+		totalBranches?: number;
+		totalTags?: number;
 		bobbinUrl: string;
 	}
 

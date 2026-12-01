@@ -12,8 +12,8 @@
 		ownerHandle: string;
 		repoName: string;
 		current: string;
-		branches: string[];
-		tags: string[];
+		branches?: string[];
+		tags?: string[];
 		defaultBranch: string;
 		search?: boolean;
 	}
@@ -33,10 +33,18 @@
 		"flex items-center rounded-md border border-border-default px-xs text-foreground-muted no-underline hover:bg-background-subtle hover:no-underline";
 
 	const options = $derived<SelectOption[]>([
-		...branchOptions(branches, defaultBranch, "Branches"),
-		...(tags.length > 0
+		...(branches
+			? branchOptions(branches, defaultBranch, "Branches")
+			: [{ value: "Branches unavailable", disabled: true, group: "Branches" }]),
+		...(tags?.length
 			? tags.map((tag) => ({ value: tag, group: "Tags" }))
-			: [{ value: "No tags found", disabled: true, group: "Tags" }])
+			: [
+					{
+						value: tags ? "No tags found" : "Tags unavailable",
+						disabled: true,
+						group: "Tags"
+					}
+				])
 	]);
 
 	const onSelect = (value: string) => {

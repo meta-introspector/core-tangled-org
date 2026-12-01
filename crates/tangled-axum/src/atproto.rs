@@ -309,7 +309,6 @@ impl<S: AtprotoService> FromRequestParts<S> for ExtractServiceAuthDocument {
     }
 }
 
-/// the token, its issuer and the matched xrpc method
 fn bearer(parts: &Parts) -> Result<(Token, Did, Option<&str>), AuthError> {
     let token = service_jwt::bearer_of(&parts.headers)
         .ok_or(AuthError::MissingHeader)?

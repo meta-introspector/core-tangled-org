@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Component, Snippet } from "svelte";
-	import type { SvelteHTMLElements } from "svelte/elements";
+	import type { ClassValue, SvelteHTMLElements } from "svelte/elements";
 	import { resolve } from "$app/paths";
 	import PanelHeader from "#lib/components/repo/PanelHeader.svelte";
 
@@ -9,7 +9,7 @@
 		href?: string;
 		icon: Component<SvelteHTMLElements["svg"]>;
 		count?: number;
-		class?: string;
+		class?: ClassValue;
 		headerClass?: string;
 		bodyClass?: string;
 		clamp?: boolean;

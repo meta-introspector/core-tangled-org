@@ -27,12 +27,11 @@ pub struct IndexRuntime {
     pub clock: Arc<dyn Clock>,
     pub cancel: CancellationToken,
     pub layout: Layout,
-    /// set when the mirror holds private repos
     pub private: Option<PrivateLayout>,
     pub notify: Arc<Notify>,
 }
 
-/// where a repo's languages are kept. a private repo's never go in the public table
+/// a private repo's languages never go in the public table
 #[derive(Clone, Copy, Debug)]
 enum Store {
     Public,

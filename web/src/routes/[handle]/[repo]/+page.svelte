@@ -29,7 +29,10 @@
 	const pipelineStatuses = liveCommitStatuses(() =>
 		Promise.all([data.content, data.repo]).then(([content, repo]) => ({
 			repo,
-			shas: content?.commits.map((commit) => commit.hash) ?? []
+			shas:
+				content?.commits.status === "loaded"
+					? content.commits.value.map((commit) => commit.hash)
+					: []
 		}))
 	);
 

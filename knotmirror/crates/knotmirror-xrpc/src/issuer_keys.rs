@@ -1,7 +1,6 @@
-//! signing keys of the services that call the mirror, so a service token doesn't fetch its
-//! issuer's did document. any push token reaches this, so it's bounded, and moka admits by
-//! how often a key is used, so strangers don't push out the services that call all day.
-//! a key stays until a signature fails or the mirror restarts, so dropping a revoked key takes a restart
+//! keys of the services that call the mirror, so a service token doesn't fetch its issuer's
+//! did document every time. push tokens from anyone land here, so it's bounded, and moka keeps
+//! the keys used most. a key stays until a signature fails or the mirror restarts
 
 use std::time::Duration;
 
