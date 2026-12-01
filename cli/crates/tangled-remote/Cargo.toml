@@ -1,0 +1,14 @@
+[package]
+name = "tangled-remote"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+gix-url = { workspace = true }
+thiserror = { workspace = true }
+
+[lints]
+workspace = true

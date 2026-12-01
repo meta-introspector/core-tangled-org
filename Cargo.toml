@@ -87,7 +87,7 @@ knot-bench = { path = "knot2/crates/knot-bench" }
 knot-maintenance = { path = "knot2/crates/knot-maintenance" }
 knot-edge = { path = "knot2/crates/knot-edge" }
 
-tangled-remote = { path = "../../sdk-rust/crates/tangled-remote" }
+tangled-remote = { path = "cli/crates/tangled-remote" }
 tangled-render = { path = "cli/crates/tangled-render" }
 tangled-sdk = { path = "../../sdk-rust/crates/tangled-sdk" }
 
@@ -128,6 +128,7 @@ gix-ref = "0.64"
 gix-revision = "0.46"
 gix-traverse = "0.58"
 gix-commitgraph = "0.37"
+gix-url = "0.36"
 # `AsyncWriteExt` for the raw writer `gix-transport` hands back from `RequestWriter::into_parts()`.
 futures-lite = "2"
 flate2 = "1"
