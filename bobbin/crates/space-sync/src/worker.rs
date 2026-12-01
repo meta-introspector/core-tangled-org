@@ -1541,7 +1541,7 @@ impl SyncWorker {
         self.finish_batch(repo, tip.rev)
     }
 
-    // read first so members get in while a big car is still downloading
+    // membership goes first so members get in before the paged collections
     async fn bootstrap_roster(
         &self,
         knot: &Knot,

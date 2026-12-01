@@ -665,7 +665,7 @@ impl Index {
         }
     }
 
-    // warming counts as hosted, nothing has said the repo left
+    // warming counts as hosted, only `Ready(None)` means the repo left
     fn hosts(&self, repo: &RepoDid) -> bool {
         self.visibility_of(repo) != Resolved::Ready(None)
     }

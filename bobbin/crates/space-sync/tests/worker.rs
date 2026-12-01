@@ -2211,7 +2211,6 @@ async fn a_roster_hydrant_cant_vouch_for_is_read_again_on_the_next_tick() {
     members_get_in(&fixture).await;
 }
 
-// a restart rebuilds the index from the mirror and pocket, which can still hold the declaration
 #[tokio::test]
 async fn a_deleted_owner_cant_claim_a_space_their_pocket_still_declares() {
     for (status, readable) in [("deleted", false), ("deactivated", true)] {

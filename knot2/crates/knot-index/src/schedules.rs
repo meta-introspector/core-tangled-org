@@ -393,9 +393,8 @@ static STARTED_AWAY: AtomicUsize = AtomicUsize::new(0);
 struct Flight<'scope> {
     repo: usize,
     refresher: Refresher,
-    // how many changes the repo had seen when this read its lists
+    // change count when the read ran, a later write overtakes it
     read_after: Option<u32>,
-    // the registration it started in, none if the repo wasn't registered
     registration: Option<u32>,
     read: Option<Pause>,
     publish: Pause,
@@ -800,8 +799,7 @@ fn run_schedule(steps: &[Step]) {
             {
                 truth.changes[n] += 1;
             }
-            // a write lands like a locked xrpc write: on disk, then refreshed before it answers.
-            // a repo off the registry has nobody refreshing it, like one coming back changed
+            // same as an xrpc write, which refreshes the index before it answers
             if let Step::Allow(n, ..) | Step::Disallow(n, _) | Step::Block(n, _) = *step
                 && truth.registered[n]
             {
