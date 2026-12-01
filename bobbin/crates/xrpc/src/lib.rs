@@ -4207,8 +4207,8 @@ fn map_proxy_error(err: KnotProxyError) -> XrpcError {
         KnotProxyError::CircuitOpen => {
             XrpcError::UpstreamUnavailable("knot circuit breaker open".into())
         }
-        KnotProxyError::BlockedHost { host, reason } => {
-            XrpcError::InvalidRecord(format!("knot host {host} is {reason} address space"))
+        KnotProxyError::BlockedHost { host } => {
+            XrpcError::InvalidRecord(format!("knot host {host} is not public"))
         }
         KnotProxyError::PlaintextHttp { host } => {
             XrpcError::InvalidRecord(format!("knot host {host} requires https"))
@@ -4223,6 +4223,21 @@ fn map_proxy_error(err: KnotProxyError) -> XrpcError {
             XrpcError::UpstreamUnavailable(format!("status {status}"))
         }
     }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn blocked_knot_host_is_an_invalid_record() {
+    let response = map_proxy_error(KnotProxyError::BlockedHost {
+        host: "localhost".into(),
+    })
+    .into_response();
+    assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
+    let bytes = axum::body::to_bytes(response.into_body(), 1024)
+        .await
+        .unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(body["error"], "InvalidRecord");
 }
 
 fn filter_request_headers(

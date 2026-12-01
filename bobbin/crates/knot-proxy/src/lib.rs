@@ -26,7 +26,7 @@ mod origins;
 
 pub use breaker::{Breaker, BreakerPermit, CircuitOpen, FailureThreshold, ThresholdError};
 pub use dns::PrivateAddressFilter;
-pub use host::{KnotHost, KnotHostError, PrivateHostReason, Scheme, classify_ip};
+pub use host::{KnotHost, KnotHostError, Scheme};
 pub use mirror::{MirrorProxy, MirrorProxyError};
 pub use origins::{FillConfig, TicketAuthors};
 
@@ -79,11 +79,8 @@ impl Default for KnotHttpConfig {
 pub enum KnotProxyError {
     #[error("circuit breaker open")]
     CircuitOpen,
-    #[error("blocked: host {host} resolves to {reason} address space")]
-    BlockedHost {
-        host: String,
-        reason: PrivateHostReason,
-    },
+    #[error("blocked: host {host} is not public")]
+    BlockedHost { host: String },
     #[error("blocked: knot {host} requires https, got plaintext http")]
     PlaintextHttp { host: String },
     #[error("connect failed: {0}")]
@@ -214,16 +211,10 @@ impl KnotProxy {
         if self.require_https && host.url().scheme() != HTTPS_SCHEME {
             return Err(KnotProxyError::PlaintextHttp { host: host_str() });
         }
-        if self.allow_private_hosts {
-            return Ok(());
+        if !self.allow_private_hosts && host.is_blocked() {
+            return Err(KnotProxyError::BlockedHost { host: host_str() });
         }
-        match host.private_literal_reason() {
-            None => Ok(()),
-            Some(reason) => Err(KnotProxyError::BlockedHost {
-                host: host_str(),
-                reason,
-            }),
-        }
+        Ok(())
     }
 
     async fn breaker_for(&self, host: &KnotHost) -> Arc<Breaker> {
@@ -738,6 +729,36 @@ mod tests {
             .await
             .expect_err("loopback must be blocked under strict config");
         assert!(matches!(err, KnotProxyError::BlockedHost { .. }));
+    }
+
+    #[test]
+    fn rejects_literal_hosts_that_netguard_refuses() {
+        let strict = KnotProxyConfig {
+            allow_private_hosts: false,
+            ..config_for_test()
+        };
+        let proxy = KnotProxy::new(
+            strict,
+            http_config_for_test(),
+            Arc::new(SystemClock::new()),
+            RuntimeHasher::default(),
+        )
+        .unwrap();
+        for literal in [
+            "198.18.0.1",
+            "240.0.0.1",
+            "[2002:7f00:1::]",
+            "[64:ff9b::7f00:1]",
+        ] {
+            let host = KnotHost::parse(&format!("https://{literal}")).unwrap();
+            assert!(
+                matches!(
+                    proxy.guard_host(&host),
+                    Err(KnotProxyError::BlockedHost { .. })
+                ),
+                "{literal}"
+            );
+        }
     }
 
     #[tokio::test]

@@ -907,6 +907,7 @@ dependencies = [
  "futures",
  "http",
  "jacquard-common",
+ "netguard",
  "opentelemetry",
  "opentelemetry_sdk",
  "reqwest 0.13.5",

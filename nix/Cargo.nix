@@ -3706,6 +3706,10 @@ rec {
             packageId = "jacquard-common";
           }
           {
+            name = "netguard";
+            packageId = "netguard";
+          }
+          {
             name = "opentelemetry";
             packageId = "opentelemetry";
             usesDefaultFeatures = false;

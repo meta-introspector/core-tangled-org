@@ -1,5 +1,3 @@
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
-
 use jacquard_common::BosStr;
 use jacquard_common::types::nsid::Nsid;
 use thiserror::Error;
@@ -77,20 +75,9 @@ impl KnotHost {
         url
     }
 
-    pub fn private_literal_reason(&self) -> Option<PrivateHostReason> {
-        match self.0.host()? {
-            Host::Ipv4(ip) => classify_v4(ip),
-            Host::Ipv6(ip) => classify_v6(ip),
-            Host::Domain(name) if is_loopback_domain(name) => Some(PrivateHostReason::Loopback),
-            Host::Domain(_) => None,
-        }
-    }
-}
-
-pub fn classify_ip(ip: &IpAddr) -> Option<PrivateHostReason> {
-    match ip {
-        IpAddr::V4(v4) => classify_v4(*v4),
-        IpAddr::V6(v6) => classify_v6(*v6),
+    pub(crate) fn is_blocked(&self) -> bool {
+        netguard::blocked_literal(&self.0).is_some()
+            || matches!(self.0.host(), Some(Host::Domain(name)) if is_loopback_domain(name))
     }
 }
 
@@ -99,86 +86,6 @@ fn is_loopback_domain(name: &str) -> bool {
         || name
             .rsplit_once('.')
             .is_some_and(|(_, label)| label.eq_ignore_ascii_case("localhost"))
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum PrivateHostReason {
-    Loopback,
-    Private,
-    LinkLocal,
-    Unspecified,
-    Multicast,
-    Broadcast,
-    Documentation,
-    UniqueLocal,
-}
-
-impl std::fmt::Display for PrivateHostReason {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            Self::Loopback => "loopback",
-            Self::Private => "private",
-            Self::LinkLocal => "link-local",
-            Self::Unspecified => "unspecified",
-            Self::Multicast => "multicast",
-            Self::Broadcast => "broadcast",
-            Self::Documentation => "documentation",
-            Self::UniqueLocal => "unique-local",
-        })
-    }
-}
-
-fn classify_v4(ip: Ipv4Addr) -> Option<PrivateHostReason> {
-    if ip.is_loopback() {
-        Some(PrivateHostReason::Loopback)
-    } else if ip.is_private() {
-        Some(PrivateHostReason::Private)
-    } else if ip.is_link_local() {
-        Some(PrivateHostReason::LinkLocal)
-    } else if ip.is_unspecified() {
-        Some(PrivateHostReason::Unspecified)
-    } else if ip.is_broadcast() {
-        Some(PrivateHostReason::Broadcast)
-    } else if ip.is_multicast() {
-        Some(PrivateHostReason::Multicast)
-    } else if ip.is_documentation() {
-        Some(PrivateHostReason::Documentation)
-    } else if is_v4_carrier_grade_nat(ip) {
-        Some(PrivateHostReason::Private)
-    } else {
-        None
-    }
-}
-
-fn is_v4_carrier_grade_nat(ip: Ipv4Addr) -> bool {
-    let [a, b, ..] = ip.octets();
-    a == 100 && (0x40..=0x7f).contains(&b)
-}
-
-fn classify_v6(ip: Ipv6Addr) -> Option<PrivateHostReason> {
-    if ip.is_loopback() {
-        Some(PrivateHostReason::Loopback)
-    } else if ip.is_unspecified() {
-        Some(PrivateHostReason::Unspecified)
-    } else if ip.is_multicast() {
-        Some(PrivateHostReason::Multicast)
-    } else if is_v6_link_local(ip) {
-        Some(PrivateHostReason::LinkLocal)
-    } else if is_v6_unique_local(ip) {
-        Some(PrivateHostReason::UniqueLocal)
-    } else if let Some(v4) = ip.to_ipv4_mapped() {
-        classify_v4(v4)
-    } else {
-        None
-    }
-}
-
-fn is_v6_link_local(ip: Ipv6Addr) -> bool {
-    ip.segments()[0] & 0xffc0 == 0xfe80
-}
-
-fn is_v6_unique_local(ip: Ipv6Addr) -> bool {
-    ip.segments()[0] & 0xfe00 == 0xfc00
 }
 
 #[cfg(test)]
@@ -244,122 +151,32 @@ mod tests {
     }
 
     #[test]
-    fn flags_loopback_v4() {
-        let host = KnotHost::parse("http://127.0.0.1").unwrap();
-        assert_eq!(
-            host.private_literal_reason(),
-            Some(PrivateHostReason::Loopback),
-        );
-    }
-
-    #[test]
-    fn flags_private_rfc1918() {
-        for raw in ["http://10.0.0.1", "http://192.168.1.1", "http://172.16.0.1"] {
-            let host = KnotHost::parse(raw).unwrap();
-            assert_eq!(
-                host.private_literal_reason(),
-                Some(PrivateHostReason::Private),
-                "{raw}",
-            );
-        }
-    }
-
-    #[test]
-    fn flags_link_local_v4() {
-        let host = KnotHost::parse("http://169.254.169.254").unwrap();
-        assert_eq!(
-            host.private_literal_reason(),
-            Some(PrivateHostReason::LinkLocal),
-        );
-    }
-
-    #[test]
-    fn flags_carrier_grade_nat() {
-        let host = KnotHost::parse("http://100.64.0.1").unwrap();
-        assert_eq!(
-            host.private_literal_reason(),
-            Some(PrivateHostReason::Private),
-        );
-    }
-
-    #[test]
-    fn flags_loopback_v6() {
-        let host = KnotHost::parse("http://[::1]").unwrap();
-        assert_eq!(
-            host.private_literal_reason(),
-            Some(PrivateHostReason::Loopback),
-        );
-    }
-
-    #[test]
-    fn flags_link_local_v6() {
-        let host = KnotHost::parse("http://[fe80::1]").unwrap();
-        assert_eq!(
-            host.private_literal_reason(),
-            Some(PrivateHostReason::LinkLocal),
-        );
-    }
-
-    #[test]
-    fn flags_unique_local_v6() {
-        let host = KnotHost::parse("http://[fc00::1]").unwrap();
-        assert_eq!(
-            host.private_literal_reason(),
-            Some(PrivateHostReason::UniqueLocal),
-        );
-    }
-
-    #[test]
-    fn flags_v4_mapped_v6() {
-        let host = KnotHost::parse("http://[::ffff:10.0.0.1]").unwrap();
-        assert_eq!(
-            host.private_literal_reason(),
-            Some(PrivateHostReason::Private),
-        );
-    }
-
-    #[test]
-    fn allows_public_v4() {
-        let host = KnotHost::parse("http://93.184.216.34").unwrap();
-        assert_eq!(host.private_literal_reason(), None);
-    }
-
-    #[test]
     fn dns_names_are_not_classified() {
         let host = KnotHost::parse("https://oyster.cafe").unwrap();
-        assert_eq!(host.private_literal_reason(), None);
+        assert!(!host.is_blocked());
     }
 
     #[test]
     fn flags_localhost_domain() {
         let host = KnotHost::parse("http://localhost").unwrap();
-        assert_eq!(
-            host.private_literal_reason(),
-            Some(PrivateHostReason::Loopback),
-        );
+        assert!(host.is_blocked());
     }
 
     #[test]
     fn flags_localhost_subdomain() {
         let host = KnotHost::parse("http://internal.localhost").unwrap();
-        assert_eq!(
-            host.private_literal_reason(),
-            Some(PrivateHostReason::Loopback),
-        );
+        assert!(host.is_blocked());
     }
 
     #[test]
     fn flags_localhost_case_insensitive() {
         let host = KnotHost::parse("http://LOCALHOST").unwrap();
-        assert_eq!(
-            host.private_literal_reason(),
-            Some(PrivateHostReason::Loopback),
-        );
+        assert!(host.is_blocked());
     }
 
     #[test]
     fn does_not_flag_domain_merely_containing_localhost() {
         let host = KnotHost::parse("https://localhost.attacker.example").unwrap();
-        assert_eq!(host.private_literal_reason(), None);
+        assert!(!host.is_blocked());
     }
 }
