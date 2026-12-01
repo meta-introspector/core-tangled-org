@@ -32,7 +32,6 @@
     "unist-util-remove": "^4.0.0"
   },
   "devDependencies": {
-    "@iconify-json/lucide": "^1.2.140",
     "typescript": "^5.9.3",
     "unplugin-icons": "^24.0.0"
   }

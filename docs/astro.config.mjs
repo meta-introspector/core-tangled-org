@@ -8,11 +8,13 @@ import sitemap from "@astrojs/sitemap";
 import svelte from "@astrojs/svelte";
 import tailwindcss from "@tailwindcss/vite";
 import Icons from "unplugin-icons/vite";
+import { FileSystemIconLoader } from "unplugin-icons/loaders";
 import { fontsBase } from "../web/src/fontsBase.mjs";
 
 // the ui components are shared with the web app, imported straight from its
 // source rather than published as a package
 const webLib = fileURLToPath(new URL("../web/src/lib", import.meta.url));
+const iconDir = fileURLToPath(new URL("../icons/svg", import.meta.url));
 const base = "/docs";
 
 const svelteStyleFallback = {
@@ -202,14 +204,19 @@ export default defineConfig({
 		svelte(),
 	],
 	vite: {
-		plugins: [svelteStyleFallback, tailwindcss(), Icons({ compiler: "svelte" }), fontsBase(base)],
+		plugins: [
+			svelteStyleFallback,
+			tailwindcss(),
+			Icons({ compiler: "svelte", customCollections: { tangled: FileSystemIconLoader(iconDir) } }),
+			fontsBase(base),
+		],
 		resolve: {
 			// same aliases the web app's components import through
 			alias: {
 				$lib: webLib,
 				// the web app's own imports (sveltekit 3 subpath imports)
 				"#lib": webLib,
-				"$icon/": "~icons/lucide/",
+				"$icon/": "~icons/tangled/",
 				// routing and environment are sveltekit-only; components that build hrefs or
 				// guard browser apis import them
 				"$app/paths": fileURLToPath(new URL("./src/stubs/app-paths.ts", import.meta.url)),

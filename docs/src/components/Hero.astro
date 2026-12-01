@@ -3,7 +3,7 @@
 // buttons. markup and styles otherwise match upstream
 import { Image } from "astro:assets";
 import Button from "$lib/components/ui/Button.svelte";
-import ArrowRight from "~icons/lucide/arrow-right";
+import ArrowRight from "$icon/arrow-right";
 
 const { data } = Astro.locals.starlightRoute.entry;
 const { title = data.title, tagline, image, actions = [] } = data.hero || {};

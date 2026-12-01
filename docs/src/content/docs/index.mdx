@@ -22,29 +22,29 @@ hero:
 ---
 
 import ButtonCard from "$lib/components/ui/ButtonCard.svelte";
-import Rocket from "~icons/lucide/rocket";
-import GitCompareArrows from "~icons/lucide/git-compare-arrows";
-import Github from "~icons/lucide/github";
-import HardDrive from "~icons/lucide/hard-drive";
-import Braces from "~icons/lucide/braces";
-import FileJson from "~icons/lucide/file-json";
-import MapIcon from "~icons/lucide/map";
-import Plug from "~icons/lucide/plug";
-import Hammer from "~icons/lucide/hammer";
-import BookA from "~icons/lucide/book-a";
+import Play from "$icon/play";
+import Compare from "$icon/compare";
+import Github from "$icon/github";
+import SelfHosted from "$icon/self-hosted";
+import Code from "$icon/code";
+import AtRecord from "$icon/at-record";
+import MapIcon from "$icon/map";
+import At from "$icon/at";
+import Hammer from "$icon/hammer";
+import Pull from "$icon/pull";
 
 <div class="feature-grid not-content">
   <ButtonCard
     class="h-full w-full"
     href="/docs/quick-start/"
-    icon={Rocket}
+    icon={Play}
     title="Quick start"
     description="Sign in, add an SSH key, and push your first repository."
   />
   <ButtonCard
     class="h-full w-full"
     href="/docs/comparison-with-github/"
-    icon={GitCompareArrows}
+    icon={Compare}
     title="Comparison with GitHub"
     description="How GitHub concepts map onto Tangled, and where the models differ."
   />
@@ -58,7 +58,7 @@ import BookA from "~icons/lucide/book-a";
   <ButtonCard
     class="h-full w-full"
     href="/docs/self-hosting/"
-    icon={HardDrive}
+    icon={SelfHosted}
     title="Self-hosting"
     description="Run your own knot, your own spindle, or all of Tangled."
   />
@@ -70,14 +70,14 @@ import BookA from "~icons/lucide/book-a";
   <ButtonCard
     class="h-full w-full"
     href="/docs/api/bobbin/"
-    icon={Braces}
+    icon={Code}
     title="XRPC methods"
     description="The API surface of bobbin, knots and spindles, the interfaces you can build against."
   />
   <ButtonCard
     class="h-full w-full"
     href="/docs/reference/records/"
-    icon={FileJson}
+    icon={AtRecord}
     title="Records"
     description="Every org.tangled record, where it is stored, and what it means."
   />
@@ -91,7 +91,7 @@ import BookA from "~icons/lucide/book-a";
   <ButtonCard
     class="h-full w-full"
     href="/docs/why-atproto/"
-    icon={Plug}
+    icon={At}
     title="Why AT Protocol"
     description="What building on an open protocol gives you over a centralized forge."
   />
@@ -105,7 +105,7 @@ import BookA from "~icons/lucide/book-a";
   <ButtonCard
     class="h-full w-full"
     href="/docs/contributing/guide/"
-    icon={BookA}
+    icon={Pull}
     title="Contributing"
     description="Commit guidelines, code formatting, proposals, and DCO."
   />

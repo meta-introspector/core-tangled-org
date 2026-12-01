@@ -3,6 +3,7 @@ when:
     branch: master
     paths:
       - docs/**
+      - icons/svg/**
       - input.css
       - nix/pkgs/docs.nix
 
