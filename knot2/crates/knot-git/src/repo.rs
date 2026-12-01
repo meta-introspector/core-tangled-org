@@ -749,6 +749,20 @@ impl Repo {
         })
     }
 
+    /// the target `public_refs` lists for the ref `spec` names, found without listing them
+    pub fn public_ref_target(&self, spec: &str) -> Option<Oid> {
+        let mut reference = self.git.try_find_reference(spec).ok()??;
+        let target = self.direct_target(&reference, MAX_SYMREF_DEPTH)?;
+        for _ in 0..=MAX_SYMREF_DEPTH {
+            let name = reference.name().as_bstr().to_string();
+            if RefName::new(name).is_ok_and(|name| RefClass::of(&name).is_public()) {
+                return Some(Oid::from(target));
+            }
+            reference = reference.follow()?.ok()?;
+        }
+        None
+    }
+
     pub fn advertised_refs_for(&self, scope: AdvertScope) -> Result<Vec<RefRecord>, GitError> {
         let patterns = self.hidden_ref_patterns(scope);
         let base = self.advertised_refs()?;

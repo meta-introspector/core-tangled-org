@@ -1152,6 +1152,142 @@ mod tests {
         }
     }
 
+    fn private_source(w: &World) -> Source {
+        let layout = w.state.private.0.clone().unwrap();
+        let repo = Did::new_owned(PRIVATE).unwrap();
+        let lease = layout.lease(&repo).unwrap();
+        Source::Private(PrivateSource {
+            layout,
+            repo,
+            watch: Watch {
+                lease,
+                clock: w.state.clock.clone(),
+            },
+        })
+    }
+
+    fn many_branches(repo: &Path, count: usize, target: &str) {
+        let mut child = Command::new("git")
+            .args(["update-ref", "--stdin"])
+            .current_dir(repo)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut stdin = child.stdin.take().unwrap();
+        for n in 0..count {
+            writeln!(stdin, "create refs/heads/many/{n:05} {target}").unwrap();
+        }
+        drop(stdin);
+        assert!(child.wait().unwrap().success());
+        git(repo, &["pack-refs", "--all"]);
+    }
+
+    #[tokio::test]
+    async fn a_named_private_read_proves_its_tip_without_listing_the_refs() {
+        let w = world(true).await;
+        let path = w.private_root.join(PRIVATE);
+        git(&path, &["update-ref", "refs/heads/main", &w.base]);
+        git(&path, &["tag", "-a", "v1", &w.base, "-m", "v1"]);
+        many_branches(&path, 20_000, &w.base);
+        let source = private_source(&w);
+        let repo = source.open(&Did::new_owned(PRIVATE).unwrap()).unwrap();
+        let names = [
+            "main",
+            "heads/main",
+            "refs/heads/main",
+            "HEAD",
+            "v1",
+            "refs/tags/v1",
+            "many/19999",
+        ];
+        for name in names {
+            let revisions = source.revisions(&repo).unwrap();
+            assert_eq!(
+                revisions.rev(name).unwrap().id().to_string(),
+                w.base,
+                "{name}"
+            );
+            let (from, to) = revisions.ref_range(name).unwrap();
+            assert_eq!(
+                (from, to.id().to_string()),
+                (None, w.base.clone()),
+                "{name}"
+            );
+            assert_eq!(revisions.listed_tips(), 0, "{name}");
+        }
+    }
+
+    // a name the public refs don't prove falls back to the walk, which refuses what it can't reach
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_name_that_resolves_past_the_public_refs_answers_like_an_absent_one() {
+        let w = world(true).await;
+        let path = w.private_root.join(PRIVATE);
+        git(&path, &["update-ref", "refs/heads/main", &w.base]);
+        git(&path, &["update-ref", "refs/tngl/keep/round", &w.head]);
+        git(
+            &path,
+            &["update-ref", "refs/heads/tngl/keep/round", &w.base],
+        );
+        git(&path, &["update-ref", "--no-deref", "HEAD", &w.head]);
+        many_branches(&path, 1_000, &w.base);
+
+        let absent = "refs/heads/absent";
+        let names = ["refs/tngl/keep/round", "tngl/keep/round", "HEAD"];
+        let mut tested = 0;
+        for route in w.routes() {
+            let one_repo = route.params.iter().any(|(key, _)| *key == "repo");
+            let Some(at) = route
+                .params
+                .iter()
+                .position(|(key, _)| ["ref", "ranges", "to"].contains(key))
+                .filter(|_| one_repo)
+            else {
+                continue;
+            };
+            let token = w.token(&w.bobbin, route.nsid, PRIVATE);
+            let ask = |name: &str| {
+                let mut params = route.on(&[PRIVATE]);
+                params[at].1 = name.to_owned();
+                params
+            };
+            let refused = w.ask(route.nsid, &ask(absent), Some(&token)).await;
+            assert!(
+                refused.status.is_client_error(),
+                "{}: {refused:?}",
+                route.nsid
+            );
+            for name in names {
+                let answer = w.ask(route.nsid, &ask(name), Some(&token)).await;
+                assert_eq!(answer.status, refused.status, "{} {name}", route.nsid);
+                assert_eq!(
+                    String::from_utf8_lossy(&answer.body).replace(name, absent),
+                    String::from_utf8_lossy(&refused.body),
+                    "{} {name}",
+                    route.nsid
+                );
+            }
+            tested += 1;
+        }
+        assert!(tested >= 8, "{tested}");
+
+        let source = private_source(&w);
+        let repo = source.open(&Did::new_owned(PRIVATE).unwrap()).unwrap();
+        let head = gix::ObjectId::from_hex(w.head.as_bytes()).unwrap();
+        let named = source.revisions(&repo).unwrap().named_tip(head, "main");
+        assert!(named.is_err(), "{named:?}");
+        git(&path, &["tag", "-a", "restored", &w.head, "-m", "restored"]);
+        for name in names {
+            let revisions = source.revisions(&repo).unwrap();
+            assert_eq!(
+                revisions.rev(name).unwrap().id().to_string(),
+                w.head,
+                "{name}"
+            );
+        }
+    }
+
     #[tokio::test]
     async fn without_a_private_root_nothing_private_is_served() {
         let w = world(false).await;
