@@ -19,7 +19,7 @@
 //! The secrets test also needs the spindle of `core`. The stack runs it with
 //! `--profile spindle`. To use another spindle, set `TANGLED_SPINDLE_URL`.
 //!
-//! Each actor logs in once per run, with an app password, into its own state
+//! Each actor logs in once per run, with a password, into its own state
 //! directory. Every ticket that a test opens is deleted by bob when the test
 //! ends, also when it fails. The manifest test puts the old manifest back.
 //!
@@ -178,7 +178,6 @@ fn actors() -> &'static Actors {
             actor.ok(&[
                 "auth",
                 "login",
-                "--app-password",
                 "--password",
                 PASSWORD,
                 "--insecure-storage",
@@ -623,7 +622,6 @@ fn git_pushes_over_https_with_the_credential_helper() {
     ci.ok(&[
         "auth",
         "login",
-        "--app-password",
         "--password",
         PASSWORD,
         "--insecure-storage",

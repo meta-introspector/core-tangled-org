@@ -177,7 +177,6 @@ impl Env {
             .run(&[
                 "auth",
                 "login",
-                "--app-password",
                 "--password",
                 "secret",
                 "--insecure-storage",

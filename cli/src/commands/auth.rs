@@ -1,6 +1,6 @@
-use std::io::{BufRead, IsTerminal, Write as _};
+use std::io::Write as _;
 
-use anyhow::{Context as _, bail};
+use anyhow::Context as _;
 
 use super::git::{RepoConfig, is_ours};
 use crate::cli::{AuthCommand, Global, LoginArgs};
@@ -17,35 +17,13 @@ pub async fn run(context: Context, global: &Global, command: AuthCommand) -> any
     }
 }
 
-fn read_password() -> anyhow::Result<String> {
-    let stdin = std::io::stdin();
-    let password = if stdin.is_terminal() {
-        rpassword::prompt_password("app password: ").context("reading the password")?
-    } else {
-        let mut line = String::new();
-        stdin
-            .lock()
-            .read_line(&mut line)
-            .context("reading the password")?;
-        line.trim_end_matches(['\n', '\r']).to_owned()
-    };
-    if password.is_empty() {
-        bail!("no password given; pass --password, set TANGLED_PASSWORD, or pipe it in");
-    }
-    Ok(password)
-}
-
 async fn login(context: &Context, global: &Global, args: LoginArgs) -> anyhow::Result<()> {
     let handle = args
         .handle
         .as_deref()
         .or(args.username.as_deref())
         .context("no handle given")?;
-    let account = if args.app_password {
-        let password = match args.password {
-            Some(password) => password,
-            None => read_password()?,
-        };
+    let account = if let Some(password) = args.password {
         let storage = crate::secrets::Storage::choose(args.insecure_storage, &context.ui)?;
         let mut login = context
             .client
@@ -99,7 +77,7 @@ async fn status(context: &Context, global: &Global) -> anyhow::Result<()> {
                 scope.split_whitespace().count()
             )?;
         }
-        Method::Password => writeln!(out, "method: app password (not scoped)")?,
+        Method::Password => writeln!(out, "method: password (not scoped)")?,
     }
     writeln!(
         out,

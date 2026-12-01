@@ -862,7 +862,7 @@ pub struct AuthArgs {
 pub enum AuthCommand {
     #[command(
         about = "Log in through your PDS in the browser",
-        long_about = "Log in through your PDS in the browser.\n\ntangled opens an OAuth login on your PDS, and listens on 127.0.0.1 for the answer. The session asks for the same scopes as the Tangled website, and tangled keeps it in the system keyring.\n\nWith --app-password, log in with an app password instead. An app password is not scoped, so prefer OAuth. tangled reads the password from --password, then TANGLED_PASSWORD, then one line of stdin.\n\nExamples:\n\n    tangled auth login alice.bsky.social\n\n    # on a machine with no browser, open the link somewhere else\n    tangled auth login alice.bsky.social --no-browser"
+        long_about = "Log in through your PDS in the browser.\n\ntangled opens an OAuth login on your PDS, and listens on 127.0.0.1 for the answer. The session asks for the same scopes as the Tangled website, and tangled keeps it in the system keyring.\n\nWith --password, or with TANGLED_PASSWORD set, tangled logs in with the password of the account instead. A password session is not scoped, so prefer OAuth.\n\nExamples:\n\n    tangled auth login alice.bsky.social\n\n    # on a machine with no browser, open the link somewhere else\n    tangled auth login alice.bsky.social --no-browser\n\n    # in CI\n    TANGLED_PASSWORD=$PASSWORD tangled auth login alice.bsky.social"
     )]
     Login(LoginArgs),
     #[command(
@@ -873,7 +873,7 @@ pub enum AuthCommand {
     Logout,
     #[command(
         about = "Let git push this repository over HTTPS with your login",
-        long_about = "Let git push this repository over HTTPS with your login.\n\nA knot accepts a push over HTTPS only with a short-lived token from your PDS. This command sets tangled as the git credential helper for the knot of this repository, in the git config of this repository only. On each push, git asks tangled for a new token, and tangled asks your PDS for one with the session of `tangled auth login`.\n\nRun it in each clone. Run it again if the repository moves to another knot. Pushes over SSH do not use it.\n\nLog in with `tangled auth login` first. In CI, log in with an app password: `TANGLED_PASSWORD=<app password> tangled auth login --app-password <handle>`.\n\nExamples:\n\n    tangled auth setup-git\n    git push origin main"
+        long_about = "Let git push this repository over HTTPS with your login.\n\nA knot accepts a push over HTTPS only with a short-lived token from your PDS. This command sets tangled as the git credential helper for the knot of this repository, in the git config of this repository only. On each push, git asks tangled for a new token, and tangled asks your PDS for one with the session of `tangled auth login`.\n\nRun it in each clone. Run it again if the repository moves to another knot. Pushes over SSH do not use it.\n\nLog in with `tangled auth login` first. In CI, log in with a password: `TANGLED_PASSWORD=<password> tangled auth login <handle>`.\n\nExamples:\n\n    tangled auth setup-git\n    git push origin main"
     )]
     SetupGit,
 }
@@ -901,28 +901,27 @@ pub struct LoginArgs {
         help = "Keep the session in a file in the state directory, not in the system keyring"
     )]
     pub insecure_storage: bool,
-    #[arg(long, help = "Log in with an app password, not OAuth")]
-    pub app_password: bool,
     #[arg(
         short,
         long,
         env = "TANGLED_PASSWORD",
         hide_env_values = true,
-        help = "App password, with --app-password"
+        value_name = "PASSWORD",
+        help = "Log in with the password of the account, not OAuth"
     )]
     pub password: Option<String>,
     #[arg(
         long,
         value_name = "CODE",
-        requires = "app_password",
-        help = "Code from the two-factor email of your PDS, with --app-password"
+        requires = "password",
+        help = "Code from the two-factor email of your PDS, with --password"
     )]
     pub auth_factor: Option<String>,
     #[arg(
         long,
         value_name = "URL",
-        requires = "app_password",
-        help = "PDS to log in to, with --app-password"
+        requires = "password",
+        help = "PDS to log in to, with --password"
     )]
     pub pds: Option<String>,
 }
