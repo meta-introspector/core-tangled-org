@@ -11,6 +11,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const web = path.resolve(here, "../../../web");
 const modules = path.resolve(process.env.E2E_WEB_MODULES ?? path.join(web, "node_modules"));
 const fonts = path.join(web, "static");
+const iconDir = path.resolve(web, "../icons/svg");
 
 interface Resolver {
 	resolve: (id: string, importer: string | undefined, options: object) => Promise<unknown>;
@@ -43,6 +44,7 @@ const renderHtml = async (data: ReportData) => {
 	const { createServer } = await load("vite");
 	const { svelte } = await load("@sveltejs/vite-plugin-svelte");
 	const { default: icons } = await load("unplugin-icons/vite");
+	const { FileSystemIconLoader } = await load("unplugin-icons/loaders");
 	const server = await createServer({
 		configFile: false,
 		root: web,
@@ -58,7 +60,7 @@ const renderHtml = async (data: ReportData) => {
 		resolve: {
 			alias: [
 				{ find: /^\$lib\//, replacement: `${web}/src/lib/` },
-				{ find: /^\$icon\//, replacement: "~icons/lucide/" }
+				{ find: /^\$icon\//, replacement: "~icons/tangled/" }
 			]
 		},
 		plugins: [
@@ -82,7 +84,10 @@ const renderHtml = async (data: ReportData) => {
 				configFile: false,
 				compilerOptions: { css: "injected", runes: true, experimental: { async: true } }
 			}),
-			icons({ compiler: "svelte", collectionsNodeResolvePath: path.dirname(modules) })
+			icons({
+				compiler: "svelte",
+				customCollections: { tangled: FileSystemIconLoader(iconDir) }
+			})
 		]
 	});
 	try {

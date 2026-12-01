@@ -1,10 +1,10 @@
 <script lang="ts">
 	import ChevronRight from "$icon/chevron-right";
-	import CircleCheck from "$icon/circle-check";
 	import Clock from "$icon/clock";
 	import Copy from "$icon/copy";
-	import FoldVertical from "$icon/fold-vertical";
-	import UnfoldVertical from "$icon/unfold-vertical";
+	import Fold from "$icon/fold";
+	import StatusSuccess from "$icon/status-success";
+	import Unfold from "$icon/unfold";
 	import PipelineStatusIcon from "$lib/components/repo/pipelines/PipelineStatusIcon.svelte";
 	import StepStatusIcon from "$lib/components/repo/pipelines/StepStatusIcon.svelte";
 	import PipelineSymbol from "$lib/components/repo/pipelines/PipelineSymbol.svelte";
@@ -547,7 +547,7 @@
 			<Button
 				variant="ghost"
 				size="mini"
-				icon={UnfoldVertical}
+				icon={Unfold}
 				data-unfold
 				aria-label="expand all"
 				title="expand all"
@@ -555,7 +555,7 @@
 			<Button
 				variant="ghost"
 				size="mini"
-				icon={FoldVertical}
+				icon={Fold}
 				data-fold-all
 				aria-label="collapse all"
 				title="collapse all"
@@ -635,7 +635,7 @@
 		{/if}
 		{#if !failures.length}
 			<EmptyState
-				icon={CircleCheck}
+				icon={StatusSuccess}
 				message="all {all.length} {plural(all.length, 'flow', 'flows')} passed"
 			/>
 		{/if}
