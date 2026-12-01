@@ -256,13 +256,20 @@ fn listed(state: &XrpcState<impl HttpTransport, impl Clock>, did: &AccountDid) -
 fn require_listed(
     state: &XrpcState<impl HttpTransport, impl Clock>,
     did: &AccountDid,
+    saved: &Registry,
 ) -> Result<(), XrpcError> {
-    if listed(state, did) == Resolved::Ready(true) {
-        Ok(())
+    let known = state.indexers.get(did).is_some() || saved.contains_key(&ServiceDid::from(did));
+    let admission = if known && !state.index.indexer_lists_ready() {
+        Resolved::Warming
     } else {
-        Err(XrpcError::forbidden(
+        listed(state, did)
+    };
+    match admission {
+        Resolved::Ready(true) => Ok(()),
+        Resolved::Warming if known => Err(crate::reads::warming_for("indexer lists")),
+        _ => Err(XrpcError::forbidden(
             "only listed indexers can register for notices",
-        ))
+        )),
     }
 }
 
@@ -295,7 +302,11 @@ pub(crate) async fn register<H: HttpTransport, C: Clock>(
         .verify_service_jwt(&bearer(&headers)?, route.nsid())
         .await
         .map_err(map_verify_error)?;
-    require_listed(&state, proof.did())?;
+    let registrations = &state.notify.registrations;
+    {
+        let saved = registrations.open(&state).await?.lock().await;
+        require_listed(&state, proof.did(), &saved)?;
+    }
     let RegisterInput { endpoint, token } = decode(&body)?;
     if endpoint.len() > 2048 || token.len() > 128 {
         return Err(XrpcError::invalid_request(
@@ -315,7 +326,6 @@ pub(crate) async fn register<H: HttpTransport, C: Clock>(
     let endpoint = knot_atproto::notify_endpoint(&endpoint)
         .map_err(|error| XrpcError::invalid_request(error.to_string()))?;
     let did = ServiceDid::from(proof.did());
-    let registrations = &state.notify.registrations;
     let before = {
         let saved = registrations.open(&state).await?.lock().await;
         let live = entries(&saved, &did);
@@ -361,7 +371,7 @@ pub(crate) async fn register<H: HttpTransport, C: Clock>(
 
     let created = registrations
         .update(&state, |saved| {
-            require_listed(&state, proof.did())?;
+            require_listed(&state, proof.did(), saved)?;
             let live = entries(saved, &did);
             let current = live.iter().find(|entry| entry.endpoint == endpoint);
             if current.is_some_and(|entry| entry.token_hash == token_hash) {

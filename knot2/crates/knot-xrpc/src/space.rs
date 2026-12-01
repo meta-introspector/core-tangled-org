@@ -1,4 +1,3 @@
-use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use axum::extract::State;
@@ -183,7 +182,7 @@ pub(crate) async fn list_spaces<H: HttpTransport, C: Clock>(
             .index
             .private_repos_of(member.did())
             .map(|repos| repos.into_iter().map(|repo| (repo, None)).collect()),
-        Err(_) => Resolved::Ready(indexer_spaces(&state, proof.did(), method.nsid())),
+        Err(_) => indexer_spaces(&state, proof.did(), method.nsid()),
     };
     let Resolved::Ready(spaces) = spaces else {
         return Err(crate::reads::warming());
@@ -199,24 +198,22 @@ fn indexer_spaces<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     indexer: &AccountDid,
     method: &Nsid,
-) -> Vec<(RepoDid, Option<UnixSeconds>)> {
-    let allowed: BTreeSet<RepoDid> = state
-        .index
-        .repos_listing(indexer)
-        .into_iter()
-        .filter(|repo| {
-            matches!(
-                state.index.indexer_on(repo, indexer),
-                Resolved::Ready(Some(entry)) if state.indexers.allows(&entry, method)
-            )
-        })
-        .collect();
-    let leased = state.index.leases_of(&indexer.into(), state.now());
-    leased
-        .into_iter()
-        .filter(|(repo, _)| allowed.contains(repo))
-        .map(|(repo, expiry)| (repo, Some(expiry)))
-        .collect()
+) -> Resolved<Vec<(RepoDid, Option<UnixSeconds>)>> {
+    let configured = state.indexers.get(indexer).is_some();
+    if configured && !state.index.indexer_lists_ready() {
+        return Resolved::Warming;
+    }
+    let mut spaces = Vec::new();
+    for (repo, expiry) in state.index.leases_of(&indexer.into(), state.now()) {
+        match state.index.indexer_on(&repo, indexer) {
+            Resolved::Ready(Some(entry)) if state.indexers.allows(&entry, method) => {
+                spaces.push((repo, Some(expiry)));
+            }
+            Resolved::Warming if configured => return Resolved::Warming,
+            _ => (),
+        }
+    }
+    Resolved::Ready(spaces)
 }
 
 fn spaces_page(

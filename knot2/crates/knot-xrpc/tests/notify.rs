@@ -1303,6 +1303,45 @@ async fn registered_instances_survive_a_restart() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_restarting_knot_asks_known_indexers_to_retry_registration() {
+    let third = Did::new_owned("did:web:third.example").unwrap();
+    let unlisted = Did::new_owned("did:web:unlisted.example").unwrap();
+    let configured = bobbin();
+    let world = unregistered_world_with(&[&configured]);
+    world.publish_service(&unlisted, "#tangled_indexer", "https://unlisted.example");
+    world.publish_service(&third, "#tangled_indexer", "https://third.example");
+    let hidden = world.fixture_repo("hidden", Visibility::Private);
+    let listed = Indexers::new(vec![declared(third.as_str(), &[DESCRIBE])]).unwrap();
+    world.list_indexers(&hidden, &listed);
+    world.register_notify(&third, "before.example").await;
+
+    let world = world.restarted_while_warming().await;
+    let stranger = knot_types::AccountDid::new(unlisted.as_str()).unwrap();
+    let register = async |actor: &knot_types::AccountDid| {
+        common::post_as(
+            &world,
+            &nsid("org.tangled.space.registerNotify"),
+            actor,
+            &common::knot_service_did(),
+            serde_json::json!({}),
+        )
+        .await
+    };
+    for indexer in [&third, &configured] {
+        let actor = knot_types::AccountDid::new(indexer.as_str()).unwrap();
+        let (status, body) = register(&actor).await;
+        assert_eq!(status, http::StatusCode::SERVICE_UNAVAILABLE, "{body}");
+        assert_eq!(body["error"], "ProjectionWarming");
+    }
+    let refused = register(&stranger).await;
+    assert_eq!(refused.0, http::StatusCode::FORBIDDEN, "{}", refused.1);
+
+    world.state.index.warm_collaborators();
+    assert_eq!(register(&stranger).await, refused);
+    world.register_notify(&third, "after.example").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn registered_instance_with_a_new_token_replaces_the_old_generation() {
     let did = bobbin();
     let world = unregistered_world_with(&[&did]);

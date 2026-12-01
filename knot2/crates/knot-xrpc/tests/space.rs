@@ -179,6 +179,33 @@ async fn list_spaces_for_an_indexer_carries_the_lease_expiry() {
     assert_eq!(covered.live.len(), 1);
 }
 
+// bobbin drops any held repo a listing leaves out, so a warming knot answers 503
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restarting_knot_asks_its_indexer_to_retry_listing() {
+    let world = world_declaring(&[SPACES]);
+    let hidden = repo(&world, "hidden", Visibility::Private);
+    lease_bobbin(&world, &hidden);
+    let (status, listed) = spaces_as(&world, "", &bobbin()).await;
+    assert_eq!(status, StatusCode::OK, "{listed}");
+    assert_eq!(
+        uris(&listed),
+        [hidden.to_string()],
+        "leased before the restart"
+    );
+
+    let world = world.restarted_while_warming().await;
+    let headers = bearer_headers(&nsid(SPACES), &bobbin(), &common::knot_service_did());
+    let (status, headers, body) =
+        get_with_headers(&world, &format!("/xrpc/{SPACES}"), headers).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body:?}");
+    assert_eq!(headers[http::header::RETRY_AFTER], "60");
+
+    world.state.index.warm_collaborators();
+    let (status, listed) = spaces_as(&world, "", &bobbin()).await;
+    assert_eq!(status, StatusCode::OK, "{listed}");
+    assert_eq!(uris(&listed), [hidden.to_string()]);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn list_spaces_for_users_and_anonymous() {
     let world = World::new();

@@ -82,6 +82,12 @@ impl IntoResponse for PackError {
                 self.to_string(),
             )
                 .into_response(),
+            PackError::Unavailable => (
+                self.http_status(),
+                [(header::RETRY_AFTER, HeaderValue::from_static("60"))],
+                self.to_string(),
+            )
+                .into_response(),
             _ => (self.http_status(), self.to_string()).into_response(),
         }
     }

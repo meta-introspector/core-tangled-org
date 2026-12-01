@@ -153,6 +153,43 @@ async fn the_manifests_spindle_reads_a_private_repos_records() {
 }
 
 #[tokio::test]
+async fn a_reconciling_knot_asks_the_named_spindle_to_retry() {
+    const STATUS: &str = "com.atproto.sync.getRepoStatus";
+    let world = World::new();
+    let hidden = world.fixture_repo("hidden", Visibility::Private);
+    name_spindle(&world, &hidden, Some(&ci()));
+    let query = format!("did={hidden}");
+    let (status, _, body) = read_as(&world, STATUS, &query, &hidden, &ci()).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let warm = read_as(&world, STATUS, &query, &hidden, &other_ci()).await;
+
+    let world = world.restarted().await;
+    world.state.index.defer_boot_spindles();
+    let (status, headers, body) = read_as(&world, STATUS, &query, &hidden, &ci()).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    assert!(
+        headers
+            .iter()
+            .any(|(name, value)| name == "retry-after" && value == "60")
+    );
+    assert_eq!(
+        fetch_as(&git_router(&world), &hidden, &ci()).await,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    let warming = asked_as_missing(
+        &hidden,
+        async |repo| read_as(&world, STATUS, &format!("did={repo}"), repo, &other_ci()).await,
+        "another spindle during reconciliation",
+    )
+    .await;
+    assert_eq!(warming, warm);
+
+    world.state.index.finish_spindle_backfill(&hidden);
+    let (status, _, body) = read_as(&world, STATUS, &query, &hidden, &ci()).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+#[tokio::test]
 async fn a_spindle_reads_only_the_repo_that_names_it() {
     let world = World::new();
     let ours = world.fixture_repo("ours", Visibility::Private);

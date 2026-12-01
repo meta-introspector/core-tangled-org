@@ -80,16 +80,18 @@ impl NamedSpindle {
         index: &Index,
         repo: Option<&RepoDid>,
         proof: Authenticated,
-    ) -> Result<Self, Authenticated> {
-        let named = repo.is_some_and(|repo| {
-            matches!(
-                index.spindle_of(repo),
-                Resolved::Ready(Some(spindle)) if spindle.is(proof.did())
-            )
-        });
-        match named {
-            true => Ok(Self(proof)),
-            false => Err(proof),
+    ) -> Resolved<Result<Self, Authenticated>> {
+        let Some(repo) = repo else {
+            return Resolved::Ready(Err(proof));
+        };
+        let named = |slot: &Resolved<Option<ServiceDid>>| match slot {
+            Resolved::Ready(Some(spindle)) => spindle.is(proof.did()),
+            _ => false,
+        };
+        match index.spindle_of(repo) {
+            Resolved::Warming if named(&index.registry_spindle_of(repo)) => Resolved::Warming,
+            spindle if named(&spindle) => Resolved::Ready(Ok(Self(proof))),
+            _ => Resolved::Ready(Err(proof)),
         }
     }
 }

@@ -268,8 +268,9 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
     ) -> Result<Viewer, XrpcError> {
         let proof = match spindle_reads(method) {
             true => match NamedSpindle::admit(&self.index, named, proof) {
-                Ok(spindle) => return Ok(Viewer::repo_spindle(spindle)),
-                Err(proof) => proof,
+                Resolved::Ready(Ok(spindle)) => return Ok(Viewer::repo_spindle(spindle)),
+                Resolved::Ready(Err(proof)) => proof,
+                Resolved::Warming => return Err(reads::warming_for("spindle")),
             },
             false => proof,
         };

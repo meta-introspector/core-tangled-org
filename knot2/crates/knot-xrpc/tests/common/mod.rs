@@ -530,6 +530,7 @@ struct WorldSetup {
     liar: Option<knot_xrpc::foster::LiarHydrant>,
     proxy_trust: knot_types::ProxyTrust,
     indexers: Indexers,
+    warmed: bool,
 }
 
 impl Default for WorldSetup {
@@ -542,6 +543,7 @@ impl Default for WorldSetup {
             liar: None,
             proxy_trust: knot_types::ProxyTrust::default(),
             indexers: Indexers::default(),
+            warmed: true,
         }
     }
 }
@@ -637,6 +639,14 @@ impl World {
     }
 
     pub async fn restarted(self) -> Self {
+        self.reboot(true).await
+    }
+
+    pub async fn restarted_while_warming(self) -> Self {
+        self.reboot(false).await
+    }
+
+    async fn reboot(self, warmed: bool) -> Self {
         let stopped = tokio_util::sync::CancellationToken::new();
         stopped.cancel();
         knot_xrpc::notify::run_sweeper(Arc::clone(&self.state), stopped).await;
@@ -649,6 +659,7 @@ impl World {
         let setup = WorldSetup {
             admins: self.state.admins.clone(),
             indexers: self.state.indexers.clone(),
+            warmed,
             ..WorldSetup::default()
         };
         let now = knot_runtime::Clock::now_unix_micros(&*self.clock);
@@ -888,6 +899,7 @@ impl World {
             liar,
             proxy_trust,
             indexers,
+            warmed,
         } = setup;
         let restarting = reuse.is_some();
         let (dir, started) =
@@ -907,7 +919,9 @@ impl World {
             index.rebuild().unwrap();
         }
         if restarting {
-            index.warm_collaborators();
+            if warmed {
+                index.warm_collaborators();
+            }
             let now = UnixSeconds::new((started.get() / 1_000_000) as i64);
             knot_xrpc::load_leases(&index, &knot_acl::Repos::new(layout.clone()), &knot, now);
         }
