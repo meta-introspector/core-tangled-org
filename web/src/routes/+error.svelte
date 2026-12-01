@@ -15,6 +15,7 @@
 		identifier={handle}
 		name={repo}
 		bobbinUrl={page.data.publicConfig.bobbinUrl}
+		delegationDid={page.data.publicConfig.delegationDid}
 	/>
 {/if}
 

@@ -47,10 +47,20 @@
 		bobbinUrl: string;
 		actAs?: Did | null;
 		privateReposPreview?: boolean;
+		delegationDid: string;
 	}
 
-	let { repo, record, branches, labels, owner, bobbinUrl, actAs, privateReposPreview }: Props =
-		$props();
+	let {
+		repo,
+		record,
+		branches,
+		labels,
+		owner,
+		bobbinUrl,
+		actAs,
+		privateReposPreview,
+		delegationDid
+	}: Props = $props();
 
 	const auth = getAuth();
 	const base = $derived(`/${repo.ownerHandle}/${repo.name}/settings`);
@@ -304,8 +314,8 @@
 		<Separator />
 
 		<SettingsSection name="danger" title="Danger zone" headingGap="4">
-			{#if privateReposPreview && repo.private && !actAs && ownerProfile.data !== undefined && !ownerProfile.data?.isOrganization}
-				<PublishRepo {repo} {bobbinUrl} />
+			{#if privateReposPreview && repo.private}
+				<PublishRepo {repo} {bobbinUrl} {delegationDid} />
 			{/if}
 			<SettingsRow title="Rename">
 				<Button icon={Pencil} href={path(`${base}/rename`)}>Rename repository</Button>

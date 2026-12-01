@@ -72,6 +72,7 @@
 			ownerDid={repo.ownerDid}
 			name={repo.rkey}
 			bobbinUrl={data.publicConfig.bobbinUrl}
+			delegationDid={data.publicConfig.delegationDid}
 		/>
 	{/if}
 	<RepoIndexView

@@ -24,7 +24,8 @@ import { DEFAULT_POCKET_DID } from "#lib/auth/services.ts";
 import {
 	fallbackLoginScope,
 	loopbackClientId,
-	loopbackScopeFor
+	loopbackScopeFor,
+	oauthLoginScope
 } from "#lib/oauth-client-metadata.ts";
 import { ClientResponseError, sendViewerCookie } from "#lib/api/client.ts";
 import { clear as clearCache } from "#lib/api/cache.ts";
@@ -868,13 +869,23 @@ let browserAuth: Auth | null = null;
 let authBuilt: (auth: Auth) => void;
 const built = new Promise<Auth>((resolve) => (authBuilt = resolve));
 
-export const authFor = (
-	bobbinUrl: string,
-	initial?: { did: string; handle: string } | null,
-	options?: Parameters<typeof createAuth>[2]
-): Auth => {
-	if (!browser) return createAuth(bobbinUrl, initial, options);
-	browserAuth ??= createAuth(bobbinUrl, initial, options);
+export const authFor = ({
+	publicConfig,
+	auth,
+	viewer
+}: {
+	publicConfig: Parameters<typeof oauthLoginScope>[0] & { oauthClientAssertion: boolean };
+	auth?: { did: string; handle: string } | null;
+	viewer: ViewerClaims | null;
+}): Auth => {
+	const make = () =>
+		createAuth(publicConfig.bobbinUrl, auth, {
+			...publicConfig,
+			oauthLoginScope: () => oauthLoginScope(publicConfig),
+			initialViewer: viewer
+		});
+	if (!browser) return make();
+	browserAuth ??= make();
 	return browserAuth;
 };
 

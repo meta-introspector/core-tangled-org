@@ -63,18 +63,26 @@ export const startProcess = async (name: string, upTo: "started" | "ready" = "re
 export const isReady = async (name: string) => (await processOf(name)).is_ready === "Ready";
 
 // deliberi has no resend key here, so the token comes from its db instead of a mail
-export const signupToken = (email: string) => {
+const verificationToken = (query: string, email: string) => {
 	const db = new DatabaseSync(`${stateDir()}/data/deliberi/deliberi.db`, { readOnly: true });
 	try {
-		const row = db
-			.prepare("select verification_token as token from signups_inflight where email = ?")
-			.get(email);
-		if (typeof row?.token !== "string") throw new Error(`deliberi has no signup for ${email}`);
+		const row = db.prepare(query).get(email);
+		if (typeof row?.token !== "string" || !row.token)
+			throw new Error(`deliberi has no verification token for ${email}`);
 		return row.token;
 	} finally {
 		db.close();
 	}
 };
+
+export const signupToken = (email: string) =>
+	verificationToken(
+		"select verification_token as token from signups_inflight where email = ?",
+		email
+	);
+
+export const emailVerificationToken = (email: string) =>
+	verificationToken("select verification_code as token from emails where email = ?", email);
 
 // stop spindle first, it reads this at boot and keeps writing it
 export const rewindJetstreamCursor = (microseconds: number) => {

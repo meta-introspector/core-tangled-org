@@ -17,26 +17,36 @@
 		ownerDid?: Did;
 		identifier?: string;
 		bobbinUrl: string;
+		delegationDid: string;
 		name?: string;
 	}
 
-	let { ownerDid, identifier, bobbinUrl, name }: Props = $props();
+	let { ownerDid, identifier, bobbinUrl, delegationDid, name }: Props = $props();
 	const auth = getAuth();
 	const pending = createLoad(async () => {
 		const agent = auth.agent;
-		const [owner, handle, slug, serviceUrl] = [ownerDid, identifier, name, bobbinUrl];
+		const [owner, handle, slug, serviceUrl, delegation] = [
+			ownerDid,
+			identifier,
+			name,
+			bobbinUrl,
+			delegationDid
+		];
 		if (!agent || auth.currentDid !== agent.sub) return [];
 		const did =
 			owner ??
 			(handle && (await resolveMiniDoc(createBobbinClient({ serviceUrl }), handle)).did);
-		if (did !== agent.sub) return [];
+		if (!did) return [];
 		const names = slug ? [slug] : pendingRepoPublications(did);
 		return (
 			await Promise.all(
 				names.map(async (slug) => {
 					try {
-						const manifest = await findRepoPublication(agent, serviceUrl, slug);
-						return manifest ? { did, slug, manifest } : null;
+						const manifest = await findRepoPublication(agent, serviceUrl, slug, {
+							ownerDid: did,
+							delegationDid: delegation
+						});
+						return manifest ? { did, slug, manifest, viewer: agent.sub } : null;
 					} catch {
 						return null;
 					}
@@ -46,14 +56,14 @@
 	});
 	const finish = createAction(async (name: string, did: Did, uri: string) => {
 		const agent = auth.agent;
-		if (agent?.sub !== did || auth.currentDid !== did) return;
-		await resumeRepoPublication(agent, bobbinUrl, name, uri);
+		if (!agent || auth.currentDid !== agent.sub) return;
+		await resumeRepoPublication(agent, bobbinUrl, name, uri, { ownerDid: did, delegationDid });
 		pending.update((rows) => rows.filter((row) => row.slug !== name));
 		await refreshAll();
 	});
 </script>
 
-{#if pending.data?.length && pending.data[0].did === auth.currentDid}
+{#if pending.data?.length && pending.data[0].viewer === auth.currentDid}
 	<div class="mb-md flex flex-col gap-xs">
 		{#each pending.data as { did, slug, manifest } (slug)}
 			<div class="flex flex-wrap items-center justify-between gap-xs">

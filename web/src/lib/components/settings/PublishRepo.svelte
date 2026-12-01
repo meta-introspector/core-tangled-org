@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { refreshAll } from "$app/navigation";
 	import { createAction } from "#lib/action.svelte.ts";
+	import { didOf } from "#lib/api/syntax.ts";
 	import { publishRepo } from "#lib/api/repoPublication.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import SettingsRow from "#lib/components/settings/SettingsRow.svelte";
@@ -9,13 +10,24 @@
 	import Error from "#lib/components/ui/Error.svelte";
 	import Modal from "#lib/components/ui/Modal.svelte";
 
-	let { repo, bobbinUrl }: { repo: RepoInfo; bobbinUrl: string } = $props();
+	let {
+		repo,
+		bobbinUrl,
+		delegationDid
+	}: {
+		repo: RepoInfo;
+		bobbinUrl: string;
+		delegationDid: string;
+	} = $props();
 	const auth = getAuth();
 	let open = $state(false);
 	const publish = createAction(async () => {
 		const agent = auth.agent;
-		if (agent?.sub !== repo.ownerDid || auth.currentDid !== repo.ownerDid) return;
-		await publishRepo(agent, bobbinUrl, repo);
+		if (!agent || auth.currentDid !== agent.sub) return;
+		await publishRepo(agent, bobbinUrl, repo, {
+			ownerDid: didOf(repo.ownerDid),
+			delegationDid
+		});
 		open = false;
 		await refreshAll();
 	});

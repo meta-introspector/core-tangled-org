@@ -146,6 +146,7 @@
 				<RepoPublicationRecovery
 					ownerDid={(await identity).did}
 					bobbinUrl={data.publicConfig.bobbinUrl}
+					delegationDid={data.publicConfig.delegationDid}
 				/>
 			{/if}
 			<ProfileShell

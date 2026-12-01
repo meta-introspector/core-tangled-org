@@ -1,10 +1,12 @@
 import { ClientResponseError } from "@atcute/client";
 import type { Did } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
+import { agentActingAs } from "#lib/api/actAs.ts";
 import { awaitIndexedRecord } from "#lib/api/awaitRecord.ts";
 import { createBobbinClient } from "#lib/api/client.ts";
 import { readCob, updateCob, type CobRecord } from "#lib/api/cob.ts";
 import { DECLARATION_COLLECTION, declarationsIn } from "#lib/api/declaration.ts";
+import { viewerOwnsOrganization } from "#lib/api/organizations.ts";
 import type { RepoRecord } from "#lib/api/records.ts";
 import { cobTarget, fetchRepoByName, knotFor } from "#lib/api/repo.ts";
 import { editedManifest, type RenamedRepo } from "#lib/api/repoSettings.ts";
@@ -14,6 +16,28 @@ import { knotOfRepoDid } from "#lib/auth.svelte.ts";
 import { pollUntil } from "#lib/sleep.ts";
 
 const PUBLIC_ROUTE_BUDGET_MS = 30_000;
+
+interface PublicationAuthority {
+	ownerDid: Did;
+	delegationDid: string;
+}
+
+const publicationAgent = async (viewer: OAuthUserAgent, authority?: PublicationAuthority) => {
+	if (!authority || authority.ownerDid === viewer.sub) return viewer;
+	const { ownerDid, delegationDid } = authority;
+	if (!delegationDid || !(await viewerOwnsOrganization(viewer, delegationDid, ownerDid)))
+		return null;
+	return agentActingAs(viewer, ownerDid);
+};
+
+const requirePublicationAgent = async (
+	viewer: OAuthUserAgent,
+	authority?: PublicationAuthority
+) => {
+	const agent = await publicationAgent(viewer, authority);
+	if (!agent) throw new Error("Only the repository owner can publish it.");
+	return agent;
+};
 
 const matches = (agent: OAuthUserAgent, rkey: Rkey, manifest: RepoRecord) =>
 	manifest.declaration.owner === agent.sub && manifest.declaration.name.toLowerCase() === rkey;
@@ -91,10 +115,12 @@ const finishPublication = async (
 };
 
 export const publishRepo = async (
-	agent: OAuthUserAgent,
+	viewer: OAuthUserAgent,
 	bobbinUrl: string,
-	repo: RenamedRepo
+	repo: RenamedRepo,
+	authority?: PublicationAuthority
 ): Promise<void> => {
+	const agent = await requirePublicationAgent(viewer, authority);
 	const rkey = recordKeyOf(repo.rkey);
 	const uri = atUriOf(repo.uri);
 	const did = didFromUri(uri);
@@ -125,12 +151,11 @@ export const publishRepo = async (
 	forgetRepoPublication(agent.sub, rkey);
 };
 
-export const findRepoPublication = async (
+const findPendingManifest = async (
 	agent: OAuthUserAgent,
 	bobbinUrl: string,
-	name: string
+	rkey: Rkey
 ): Promise<CobRecord<RepoRecord> | null> => {
-	const rkey = recordKeyOf(name.toLowerCase());
 	const pending = await declarationsIn(agent, bobbinUrl, true).read(rkey);
 	if (!pending) {
 		forgetRepoPublication(agent.sub, rkey);
@@ -151,19 +176,31 @@ export const findRepoPublication = async (
 		: null;
 };
 
-export const resumeRepoPublication = async (
-	agent: OAuthUserAgent,
+export const findRepoPublication = async (
+	viewer: OAuthUserAgent,
 	bobbinUrl: string,
 	name: string,
-	expectedUri?: string
+	authority?: PublicationAuthority
+): Promise<CobRecord<RepoRecord> | null> => {
+	const agent = await publicationAgent(viewer, authority);
+	return agent ? findPendingManifest(agent, bobbinUrl, recordKeyOf(name.toLowerCase())) : null;
+};
+
+export const resumeRepoPublication = async (
+	viewer: OAuthUserAgent,
+	bobbinUrl: string,
+	name: string,
+	expectedUri?: string,
+	authority?: PublicationAuthority
 ): Promise<void> => {
-	const manifest = await findRepoPublication(agent, bobbinUrl, name);
+	const agent = await requirePublicationAgent(viewer, authority);
+	const rkey = recordKeyOf(name.toLowerCase());
+	const manifest = await findPendingManifest(agent, bobbinUrl, rkey);
 	if (!manifest || (expectedUri && manifest.uri !== expectedUri)) {
 		throw new Error(
 			"Couldn't find this repository's pending public listing. Reload to check its visibility."
 		);
 	}
-	const rkey = recordKeyOf(name.toLowerCase());
 	await finishPublication(agent, bobbinUrl, rkey, manifest);
 	forgetRepoPublication(agent.sub, rkey);
 };

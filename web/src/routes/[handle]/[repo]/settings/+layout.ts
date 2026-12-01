@@ -45,7 +45,7 @@ export const load: LayoutLoad = async (event) => {
 	let actAs: Did | null = null;
 	if (!access.canAdminister) {
 		const { ownerDid } = await parent.repo;
-		const auth = authFor(parent.publicConfig.bobbinUrl, parent.auth);
+		const auth = authFor(parent);
 		if (
 			await ownsOrganization(
 				auth,

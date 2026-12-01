@@ -24,6 +24,7 @@
 			owner={data.access.canAdminister}
 			bobbinUrl={data.publicConfig.bobbinUrl}
 			actAs={data.actAs}
+			delegationDid={data.publicConfig.delegationDid}
 			privateReposPreview={hasPrivateRepos(data)}
 		/>
 	{/key}

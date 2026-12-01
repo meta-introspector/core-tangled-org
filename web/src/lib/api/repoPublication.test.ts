@@ -3,6 +3,7 @@ import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import fc from "fast-check";
 import { afterEach, expect, it, vi } from "vitest";
 import type { RepoRecord } from "#lib/api/records.ts";
+import { MANAGE_ACCOUNT_SCOPE } from "#lib/oauth-client-metadata.ts";
 
 const owner = "did:plc:owner";
 const did = "did:plc:repo";
@@ -34,8 +35,15 @@ const blob = "the first version of the code";
 const issue = "the first issue";
 const actor = { sub: owner } as unknown as OAuthUserAgent;
 const bobbin = "https://bobbin.test";
+const controller = { sub: "did:plc:controller" } as unknown as OAuthUserAgent;
+const member = { sub: "did:plc:member" } as unknown as OAuthUserAgent;
+const authority = { ownerDid: owner, delegationDid: "did:web:tranquil.test" } as const;
+const grant = { did: owner, grantedScopes: MANAGE_ACCOUNT_SCOPE };
 
 const services = vi.hoisted(() => ({
+	actAs: vi.fn(),
+	listDelegatedAccounts: vi.fn(),
+	pocketActors: new WeakMap<object, OAuthUserAgent>(),
 	pdsRead: vi.fn(),
 	pdsCreate: vi.fn(),
 	pocketRead: vi.fn(),
@@ -46,6 +54,24 @@ const services = vi.hoisted(() => ({
 	bobbinRead: vi.fn(),
 	knotOfRepoDid: vi.fn()
 }));
+vi.mock("./actAs.ts", () => ({
+	agentActingAs: services.actAs,
+	getOrCreateDelegatedSession: services.actAs
+}));
+vi.mock("./delegation.ts", () => ({ listDelegatedAccounts: services.listDelegatedAccounts }));
+vi.mock("./client.ts", async (original) => {
+	const client = await original<typeof import("./client.ts")>();
+	return {
+		...client,
+		createAuthenticatedBobbinClient: (
+			...args: Parameters<typeof client.createAuthenticatedBobbinClient>
+		) => {
+			const ctx = client.createAuthenticatedBobbinClient(...args);
+			services.pocketActors.set(ctx, args[1]);
+			return ctx;
+		}
+	};
+});
 vi.mock("./write.ts", () => ({ readRecord: services.pdsRead, createRecord: services.pdsCreate }));
 vi.mock("./pocket.ts", () => ({
 	readPocketRecord: services.pocketRead,
@@ -63,6 +89,7 @@ vi.mock("#lib/auth.svelte.ts", () => ({
 }));
 
 const stages = [
+	"actAs",
 	"pdsRead",
 	"pocketRead",
 	"knotPut",
@@ -120,12 +147,36 @@ const world = (collision = false) => {
 		fault("after");
 		return result;
 	};
-	services.pdsRead.mockImplementation(async () =>
-		step("pdsRead", () => pds && { value: pds, written: declarationRef })
+	const checkActor = (agent: OAuthUserAgent | undefined, stage: Stage) => {
+		if (agent !== actor) {
+			violations.push(`${stage} used the wrong account`);
+			throw new Error("wrong account");
+		}
+	};
+	services.listDelegatedAccounts.mockImplementation(async (agent) => [
+		agent === controller ? grant : { ...grant, grantedScopes: "atproto" }
+	]);
+	services.actAs.mockImplementation(async (agent, did) =>
+		step("actAs", () => {
+			if (agent !== controller || did !== owner) violations.push("wrong delegation");
+			return actor;
+		})
 	);
-	services.pocketRead.mockImplementation(async () => step("pocketRead", () => pocket));
-	services.knotPut.mockImplementation(async (_actor, _target, _uri, edit) =>
+	services.pdsRead.mockImplementation(async (agent) =>
+		step("pdsRead", () => {
+			checkActor(agent, "pdsRead");
+			return pds && { value: pds, written: declarationRef };
+		})
+	);
+	services.pocketRead.mockImplementation(async (ctx) =>
+		step("pocketRead", () => {
+			checkActor(services.pocketActors.get(ctx), "pocketRead");
+			return pocket;
+		})
+	);
+	services.knotPut.mockImplementation(async (agent, _target, _uri, edit) =>
 		step("knotPut", () => {
+			checkActor(agent, "knotPut");
 			body = edit(body);
 			if (stopBeforeFlip) {
 				stopBeforeFlip = false;
@@ -144,8 +195,9 @@ const world = (collision = false) => {
 		})
 	);
 	services.knotOfRepoDid.mockImplementation(async () => step("knotOfRepoDid", () => repo.knot));
-	services.pdsCreate.mockImplementation(async (_actor, _collection, claim, slug) =>
+	services.pdsCreate.mockImplementation(async (agent, _collection, claim, slug) =>
 		step("pdsCreate", () => {
+			checkActor(agent, "pdsCreate");
 			if (slug !== rkey) violations.push("wrong public name");
 			if (!publicKnot) violations.push("claimed while private");
 			if (collideAtCreate) pds = other;
@@ -169,8 +221,9 @@ const world = (collision = false) => {
 			return { uri: repo.uri, value: body };
 		})
 	);
-	services.pocketDelete.mockImplementation(async () =>
+	services.pocketDelete.mockImplementation(async (ctx) =>
 		step("pocketDelete", () => {
+			checkActor(services.pocketActors.get(ctx), "pocketDelete");
 			if (!sawPublicRoute) violations.push("deleted before the public route was verified");
 			pocket = null;
 		})
@@ -200,14 +253,25 @@ const api = await import("./repoPublication.ts");
 const entryPoints = ["settings", "profile", "name"] as const;
 type EntryPoint = (typeof entryPoints)[number];
 
-const reopen = async (entry: EntryPoint) => {
-	if (entry === "settings") return api.publishRepo(actor, bobbin, repo);
+const reopen = async (entry: EntryPoint, agent = actor) => {
+	const context = agent === actor ? undefined : authority;
+	if (entry === "settings") return api.publishRepo(agent, bobbin, repo, context);
 	if (entry === "name") vi.stubGlobal("localStorage", storage());
 	const names = entry === "name" ? [rkey] : api.pendingRepoPublications(owner);
 	for (const slug of names) {
-		const manifest = await api.findRepoPublication(actor, bobbin, slug);
-		if (manifest) await api.resumeRepoPublication(actor, bobbin, slug, manifest.uri);
+		const manifest = await api.findRepoPublication(agent, bobbin, slug, context);
+		if (manifest) await api.resumeRepoPublication(agent, bobbin, slug, manifest.uri, context);
 	}
+};
+
+const refusesMember = async (w: ReturnType<typeof world>) => {
+	const before = [...w.calls];
+	await expect(reopen("settings", member)).rejects.toThrow();
+	await expect(api.findRepoPublication(member, bobbin, rkey, authority)).resolves.toBeNull();
+	await expect(
+		api.resumeRepoPublication(member, bobbin, rkey, repo.uri, authority)
+	).rejects.toThrow();
+	expect(w.calls).toEqual(before);
 };
 
 const finished = (w: ReturnType<typeof world>) => {
@@ -223,58 +287,66 @@ const finished = (w: ReturnType<typeof world>) => {
 	expect(api.pendingRepoPublications(owner)).toEqual([]);
 };
 
-it("keeps a repo missing before confirmation and finishes an accepted publish after repeated outages", async () => {
-	const failure = fc.record({
-		stage: fc.constantFrom(...stages),
-		when: fc.constantFrom<Failure["when"]>("before", "after")
-	});
-	await fc.assert(
-		fc.asyncProperty(
-			fc.array(failure, { maxLength: 14 }),
-			fc.constantFrom(...entryPoints),
-			async (cuts, entry) => {
-				const w = world();
-				await reopen("profile");
-				await reopen("name");
-				expect(w.stranger()).toEqual(w.missing);
-				expect(w.calls).not.toContain("knotPut");
-				expect(w.calls).not.toContain("pdsCreate");
-				for (const cut of cuts) {
-					w.fail(cut);
-					await reopen(w.published() ? entry : "settings").catch(() => {});
-					if (!w.published()) {
-						expect(w.claim()).toBeNull();
-						expect(w.stranger()).toEqual(w.missing);
+it.each([
+	{ owner: "personal", agent: actor, stages: stages.filter((stage) => stage !== "actAs") },
+	{ owner: "organization", agent: controller, stages }
+])(
+	"keeps the $owner repo missing before confirmation and finishes an accepted publish after repeated outages",
+	async ({ agent, stages }) => {
+		const failure = fc.record({
+			stage: fc.constantFrom(...stages),
+			when: fc.constantFrom<Failure["when"]>("before", "after")
+		});
+		await fc.assert(
+			fc.asyncProperty(
+				fc.array(failure, { maxLength: 14 }),
+				fc.constantFrom(...entryPoints),
+				async (cuts, entry) => {
+					const w = world();
+					await reopen("profile", agent);
+					await reopen("name", agent);
+					expect(w.stranger()).toEqual(w.missing);
+					expect(w.calls).not.toContain("knotPut");
+					expect(w.calls).not.toContain("pdsCreate");
+					for (const cut of cuts) {
+						w.fail(cut);
+						await reopen(w.published() ? entry : "settings", agent).catch(() => {});
+						if (!w.published()) {
+							expect(w.claim()).toBeNull();
+							expect(w.stranger()).toEqual(w.missing);
+						}
 					}
+					if (agent === controller) await refusesMember(w);
+					if (!w.published()) {
+						w.fail({ stage: "knotPut", when: "after" });
+						await expect(reopen("settings", agent)).rejects.toThrow();
+					}
+					w.fail();
+					await reopen(entry, agent);
+					finished(w);
 				}
-				if (!w.published()) {
-					w.fail({ stage: "knotPut", when: "after" });
-					await expect(api.publishRepo(actor, bobbin, repo)).rejects.toThrow();
-				}
-				w.fail();
-				await reopen(entry);
-				finished(w);
-			}
-		),
-		{ numRuns: 200 }
-	);
-});
-
-it.each(stages.flatMap((stage) => (["before", "after"] as const).map((when) => ({ stage, when }))))(
-	"resumes after losing the connection $when $stage",
-	async (cut) => {
-		const w = world();
-		const recoveryRead = cut.stage === "knotGet" || cut.stage === "knotOfRepoDid";
-		if (recoveryRead) {
-			w.fail({ stage: "knotPut", when: "after" });
-			await expect(api.publishRepo(actor, bobbin, repo)).rejects.toThrow();
-		}
-		w.fail(cut);
-		await expect(reopen(recoveryRead ? "profile" : "settings")).rejects.toThrow();
-		await reopen(w.published() ? "profile" : "settings");
-		finished(w);
+			),
+			{ numRuns: 200 }
+		);
 	}
 );
+
+it.each(
+	stages
+		.filter((stage) => stage !== "actAs")
+		.flatMap((stage) => (["before", "after"] as const).map((when) => ({ stage, when })))
+)("resumes after losing the connection $when $stage", async (cut) => {
+	const w = world();
+	const recoveryRead = cut.stage === "knotGet" || cut.stage === "knotOfRepoDid";
+	if (recoveryRead) {
+		w.fail({ stage: "knotPut", when: "after" });
+		await expect(api.publishRepo(actor, bobbin, repo)).rejects.toThrow();
+	}
+	w.fail(cut);
+	await expect(reopen(recoveryRead ? "profile" : "settings")).rejects.toThrow();
+	await reopen(w.published() ? "profile" : "settings");
+	finished(w);
+});
 
 it("refuses an existing public declaration before touching the knot", async () => {
 	const w = world(true);
@@ -344,3 +416,33 @@ it("keeps the Pocket declaration when the route wait expires and resumes later",
 		vi.useRealTimers();
 	}
 });
+
+it("publishes an organization repo as the organization", async () => {
+	const w = world();
+	await reopen("settings", controller);
+	finished(w);
+});
+
+it("refuses to publish or finish publishing as an organization member without owner scope", async () => {
+	const w = world();
+	await refusesMember(w);
+	expect(w.stranger()).toEqual(w.missing);
+	w.fail({ stage: "pdsCreate", when: "before" });
+	await expect(reopen("settings", controller)).rejects.toThrow(/already public/);
+	await refusesMember(w);
+	expect(w.claim()).toBeNull();
+	expect(w.pocket()?.repo).toBe(did);
+});
+
+it.each(["profile", "name"] as const)(
+	"finishes an interrupted organization publication from %s",
+	async (entry) => {
+		const w = world();
+		w.fail({ stage: "pdsCreate", when: "before" });
+		await expect(reopen("settings", controller)).rejects.toThrow(/already public/);
+		expect(api.pendingRepoPublications(owner)).toEqual([rkey]);
+		expect(w.stranger()).toEqual(w.missing);
+		await reopen(entry, controller);
+		finished(w);
+	}
+);

@@ -11,6 +11,7 @@ import {
 	knotReadAs,
 	pdsCall,
 	repos,
+	serviceDo,
 	tickets
 } from "../harness/api";
 import {
@@ -110,6 +111,7 @@ import {
 	workflow,
 	workflowPath
 } from "../harness/shared";
+import { emailVerificationToken } from "../harness/processes";
 import { currentDidCookie } from "../harness/signin";
 
 const mergeCommitRoute = "**/xrpc/sh.tangled.git.mergeCommit";
@@ -991,6 +993,149 @@ for (const recovery of ["repo name", "owner profile"] as const) {
 		.step("the stranger sees the repo on the owner's profile", reloadsUntil(repoLink))
 		.sees(not(lock));
 }
+
+const orgPds = "https://tranquil.tngl.boltless.dev";
+const orgSlug = `org${stamp()}`.slice(0, 20);
+const orgHandle = `${orgSlug}.${new URL(orgPds).hostname}`;
+const orgRepoName = `e2e-${stamp()}`;
+const orgRepo = where("the organization repository", () => `/${orgHandle}/${orgRepoName}`);
+const orgDeclarationWrite = `${orgPds}/xrpc/com.atproto.repo.createRecord`;
+const orgSettings = where(
+	"the organization's repo settings",
+	(ctx) => `${orgRepo.path(ctx)}/settings`
+);
+const orgRepos = where("the organization's repositories", () => `/${orgHandle}?tab=repos`);
+const resolveOrgDid = async (): Promise<Did> => {
+	const { body } = await request(
+		xrpc(orgPds, "com.atproto.identity.resolveHandle", { handle: orgHandle })
+	);
+	expect(body?.did).toMatch(/^did:/);
+	return body.did;
+};
+
+flow("an organization owner can finish publishing its private repository")
+	.step("leave room for the public mirror and social index", async () => {
+		test.setTimeout(test.info().timeout + 120_000);
+	})
+	.actor("owner")
+	.step("the controller has a verified email", async ({ actor }) => {
+		const email = `org-${actor.name}@pds.tngl.boltless.dev`;
+		const deliberiDid = `did:web:${new URL(config.deliberiUrl).host}`;
+		ok(
+			"register the controller's email",
+			await serviceDo(
+				actor,
+				config.deliberiUrl,
+				deliberiDid,
+				"org.tangled.temp.account.addEmail",
+				{ json: { email } }
+			)
+		);
+		ok(
+			"verify the controller's email",
+			await request(xrpc(config.deliberiUrl, "org.tangled.temp.account.verifyEmail"), {
+				method: "POST",
+				json: { token: emailVerificationToken(email) }
+			})
+		);
+	})
+	.open(page.profile)
+	.device("publisher")
+	.open(where("the new organization form", () => "/organizations/new"))
+	.fill(testid("organizationHandle"), () => orgSlug)
+	.click(testid("submit"))
+	.at(
+		where("the organization welcome", () => `/organizations/${orgHandle}/welcome`),
+		30_000
+	)
+	.step("the organization can create repositories on the knot", async (ctx) => {
+		const account = { name: orgSlug, did: await resolveOrgDid(), handle: orgHandle };
+		await accounts.makeMember(account);
+		ctx.owe("organization knot membership", { kind: "member", account });
+	})
+	.open(
+		where("the organization's invite form", () => `/${orgHandle}?tab=settings&section=invite`)
+	)
+	.step("invite a member without owner scope", async ({ page }) => {
+		const handles = page.getByRole("textbox", { name: "Handles" });
+		await handles.fill(seeded.bob.handle);
+		await handles.press("Enter");
+		await page.getByRole("button", { name: "Invite 1 member" }).click();
+	})
+	.at(where("the organization's members", () => `/${orgHandle}?tab=settings&section=members`))
+	.open(where("the organization's new repo form", () => `/repo/new?owner=${orgHandle}`))
+	.sees(button(`Repository owner ${orgHandle}`))
+	.fill(testid("name"), () => orgRepoName)
+	.step("choose private visibility", (ctx) =>
+		ctx.page.getByRole("radio", { name: "Private" }).check()
+	)
+	.click(testid("submit"))
+	.at(orgRepo, 60_000)
+	.actor(seeded.bob)
+	.open(orgSettings)
+	.step("the member reaches general settings", async ({ page }) => {
+		await expect(page.getByRole("heading", { name: "General", exact: true })).toBeVisible();
+	})
+	.sees(not(button("Make public")))
+	.sendsNothing(manifestId)
+	.actor(seeded.charlie)
+	.open(page.profile)
+	.step("a stranger cannot see the private repo", missing(orgRepo))
+	.actor("owner")
+	.device("publisher")
+	.open(orgSettings)
+	.step(
+		"the organization's PDS is down",
+		answerWith(orgDeclarationWrite, 502, "UpstreamFailure", "the PDS is down")
+	)
+	.click(button("Make public"))
+	.step("the organization owner confirms publication", async ({ page }) => {
+		const dialog = page.getByRole("dialog", { name: "Make this repository public?" });
+		await dialog.getByRole("button", { name: "Make public" }).click();
+		await expect(dialog.getByText(/already public/i)).toBeVisible();
+		await page.unroute(orgDeclarationWrite);
+	})
+	.actor(seeded.charlie)
+	.step("a stranger still cannot see the public name", missing(orgRepo))
+	.actor(seeded.bob)
+	.step("the member sees the public manifest", async (ctx) => {
+		const owner = await resolveOrgDid();
+		await until("the member can see the public manifest", 60_000, async () => {
+			const { status, body } = await bobbinAs(
+				ctx.actor,
+				"org.tangled.temp.repo.getRepoByName",
+				{
+					owner,
+					name: orgRepoName
+				}
+			);
+			return [
+				status === 200 && body?.value?.visibility === "public",
+				`getRepoByName answered ${status} ${JSON.stringify(body)}`
+			];
+		});
+	})
+	.step("the member can open the repository", answers(200, orgRepo))
+	.sees(not(finishPublishing))
+	.sendsNothing(declarationId)
+	.actor("owner")
+	.device("publisher")
+	.open(orgRepos)
+	.step("recovery creates the declaration in the organization's PDS", async (ctx) => {
+		const [response] = await Promise.all([
+			ctx.page.waitForResponse(
+				(response) =>
+					response.url() === orgDeclarationWrite &&
+					response.request().postDataJSON()?.collection === declarationId.nsid
+			),
+			finishPublishing.locate(ctx.page, ctx).click()
+		]);
+		expect(response.ok(), `createRecord answered ${response.status()}`).toBe(true);
+		expect(response.request().postDataJSON()?.repo).toBe(await resolveOrgDid());
+	})
+	.sees(not(finishPublishing))
+	.actor(seeded.charlie)
+	.step("a stranger can open the public repository", answers(200, orgRepo));
 
 flow("a private repo made in the form is listed with a lock to its members and to nobody else")
 	.step("leave room for four readers", async () => {
