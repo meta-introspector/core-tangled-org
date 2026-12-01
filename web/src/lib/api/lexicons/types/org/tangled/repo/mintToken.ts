@@ -8,7 +8,7 @@ const _mainSchema = /*#__PURE__*/ v.procedure("org.tangled.repo.mintToken", {
     type: "lex",
     schema: /*#__PURE__*/ v.object({
       /**
-       * Audience of the minted token, a DID service ref for the service, that the token is addressed to.
+       * The repo's named spindle for spindle methods, or an indexer the repo allows for other methods.
        */
       aud: /*#__PURE__*/ v.didString(),
       /**

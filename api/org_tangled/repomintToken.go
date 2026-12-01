@@ -16,7 +16,7 @@ const (
 
 // RepoMintToken_Input is the input argument to a org.tangled.repo.mintToken call.
 type RepoMintToken_Input struct {
-	// aud: Audience of the minted token, a DID service ref for the service, that the token is addressed to.
+	// aud: The repo's named spindle for spindle methods, or an indexer the repo allows for other methods.
 	Aud string `json:"aud" cborgen:"aud"`
 	// exp: Unix seconds. Must be in the future; the knot caps it at 60s after mint time.
 	Exp int64 `json:"exp" cborgen:"exp"`
