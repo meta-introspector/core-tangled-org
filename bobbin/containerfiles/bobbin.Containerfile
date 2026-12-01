@@ -25,6 +25,7 @@ COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
 COPY lexicons ./lexicons
 COPY crates ./crates
 COPY bobbin ./bobbin
+COPY netguard ./netguard
 # keep image lighter by not copying in shuttle, knotmirror, knot2
 # does however need some cargo toml patchings
 RUN sed -i \
