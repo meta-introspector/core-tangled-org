@@ -8,7 +8,9 @@ use ipld_core::ipld::Ipld;
 use jacquard_repo::commit::Commit;
 use jacquard_repo::mst::VerifiedWriteOp;
 use knot_storage::{RepoKv, RepoKvKey};
-use knot_types::{AccountDid, Did, Indexers, RepoDid, ServiceDid, UnixSeconds, Visibility};
+use knot_types::{
+    AccountDid, ContributionPolicy, Did, Indexers, RepoDid, ServiceDid, UnixSeconds, Visibility,
+};
 use serde_json::{Value, json};
 use tokio_tungstenite::tungstenite::Message;
 
@@ -92,6 +94,13 @@ fn visibility(world: &World, repo: &RepoDid) -> Visibility {
     match world.state.index.visibility_of(repo) {
         knot_index::Resolved::Ready(Some(visibility)) => visibility,
         other => panic!("{repo} has no settled visibility: {other:?}"),
+    }
+}
+
+fn policy(world: &World, repo: &RepoDid) -> ContributionPolicy {
+    match world.state.index.contribution_policy(repo) {
+        knot_index::Resolved::Ready(Some(row)) => row.policy(),
+        other => panic!("{repo} has no settled policy: {other:?}"),
     }
 }
 
@@ -378,6 +387,71 @@ async fn visibility_only_goes_from_private_to_public() {
     .await;
     assert_ne!(status, StatusCode::OK, "{answer}");
     assert_eq!(visibility(&world, &hidden), Visibility::Private);
+}
+
+#[tokio::test]
+async fn a_private_repo_starts_collaborators_only_in_its_manifest_and_its_row() {
+    let world = world();
+    assert_eq!(world.state.contribution_policy, ContributionPolicy::Anyone);
+    let hidden = create_repo(&world, "vault", true).await;
+    let open = create_repo(&world, "daisy", false).await;
+
+    let (_, manifest) = owners_record(&world, &hidden, MANIFEST).await;
+    assert_eq!(manifest["value"]["contributionPolicy"], "collaborators");
+    assert_eq!(policy(&world, &hidden), ContributionPolicy::Collaborators);
+    let (_, manifest) = owners_record(&world, &open, MANIFEST).await;
+    assert_eq!(manifest["value"]["contributionPolicy"], "anyone");
+    assert_eq!(policy(&world, &open), ContributionPolicy::Anyone);
+}
+
+#[tokio::test]
+async fn a_private_repo_takes_a_policy_change_like_a_public_one() {
+    let world = world();
+    let hidden = create_repo(&world, "vault", true).await;
+
+    let (status, answer) = put_manifest(&world, &owner(), &hidden, |manifest| {
+        manifest["contributionPolicy"] = json!("members");
+    })
+    .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(visibility(&world, &hidden), Visibility::Private);
+    assert_eq!(policy(&world, &hidden), ContributionPolicy::Members);
+}
+
+#[tokio::test]
+async fn publishing_and_opening_to_anyone_take_one_edit() {
+    let world = world();
+    let hidden = create_repo(&world, "vault", true).await;
+
+    let (status, answer) = put_manifest(&world, &owner(), &hidden, |manifest| {
+        manifest["visibility"] = json!("public");
+        manifest["contributionPolicy"] = json!("anyone");
+    })
+    .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(visibility(&world, &hidden), Visibility::Public);
+    assert_eq!(policy(&world, &hidden), ContributionPolicy::Anyone);
+}
+
+#[tokio::test]
+async fn repeating_a_publish_that_stopped_after_its_policy_write_finishes_it() {
+    let world = world();
+    let hidden = create_repo(&world, "vault", true).await;
+    world.set_policy(&hidden, ContributionPolicy::Anyone);
+
+    let (status, answer) = put_manifest(&world, &owner(), &hidden, |manifest| {
+        manifest["visibility"] = json!("public");
+        manifest["contributionPolicy"] = json!("anyone");
+    })
+    .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(visibility(&world, &hidden), Visibility::Public);
+    assert_eq!(policy(&world, &hidden), ContributionPolicy::Anyone);
+    let (status, manifest) = record(&world, &hidden, MANIFEST, HeaderMap::new()).await;
+    assert_eq!(status, StatusCode::OK, "{manifest}");
+    assert_eq!(manifest["value"]["visibility"], "public");
+    let (status, _) = owners_record(&world, &hidden, BLOCKS).await;
+    assert_ne!(status, StatusCode::OK, "the indexer blocks are erased");
 }
 
 #[tokio::test]

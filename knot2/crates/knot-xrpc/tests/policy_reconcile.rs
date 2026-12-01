@@ -1,6 +1,8 @@
 mod common;
 
-use common::{World, get_json, nsid, owner, post_as, post_authed};
+use common::{
+    World, bearer_headers, get_with_headers, knot_service_did, nsid, owner, post_as, post_authed,
+};
 use knot_index::Resolved;
 use knot_types::{ContributionPolicy, RepoDid, ServiceDid, UnixSeconds};
 
@@ -18,6 +20,39 @@ async fn create(world: &World, name: &str, private: bool) -> RepoDid {
     .await;
     assert_eq!(status, http::StatusCode::OK, "create failed: {created}");
     RepoDid::new(created["did"].as_str().unwrap()).unwrap()
+}
+
+async fn declare(
+    world: &World,
+    did: &RepoDid,
+    policy: &str,
+) -> (http::StatusCode, serde_json::Value) {
+    let headers = bearer_headers(
+        &nsid("com.atproto.repo.getRecord"),
+        &owner(),
+        &knot_service_did(),
+    );
+    let path = format!(
+        "/xrpc/com.atproto.repo.getRecord?repo={did}&collection=org.tangled.repo.manifest&rkey=self"
+    );
+    let (_, _, body) = get_with_headers(world, &path, headers).await;
+    let live: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let mut record = live["value"].clone();
+    record["contributionPolicy"] = serde_json::json!(policy);
+    post_as(
+        world,
+        &nsid("com.atproto.repo.putRecord"),
+        &owner(),
+        &ServiceDid::new(did.as_str()).unwrap(),
+        serde_json::json!({
+            "repo": did,
+            "collection": "org.tangled.repo.manifest",
+            "rkey": "self",
+            "record": record,
+            "swapRecord": live["cid"],
+        }),
+    )
+    .await
 }
 
 fn reconciled_policy(world: &World, did: &RepoDid) -> ContributionPolicy {
@@ -68,29 +103,7 @@ async fn deliberate_narrowing_in_manifests_survives_boot_reconcile() {
     world.add_member(&owner(), &owner(), UnixSeconds::new(1_000));
     let did = create_repo(&world, "conch").await;
 
-    let live = get_json(
-        &world,
-        &format!(
-            "/xrpc/com.atproto.repo.getRecord?repo={did}&collection=org.tangled.repo.manifest&rkey=self"
-        ),
-    )
-    .await;
-    let mut record = live["value"].clone();
-    record["contributionPolicy"] = serde_json::json!("members");
-    let (status, body) = post_as(
-        &world,
-        &nsid("com.atproto.repo.putRecord"),
-        &owner(),
-        &ServiceDid::new(did.as_str()).unwrap(),
-        serde_json::json!({
-            "repo": did,
-            "collection": "org.tangled.repo.manifest",
-            "rkey": "self",
-            "record": record,
-            "swapRecord": live["cid"],
-        }),
-    )
-    .await;
+    let (status, body) = declare(&world, &did, "members").await;
     assert_eq!(
         status,
         http::StatusCode::OK,
@@ -113,25 +126,21 @@ async fn deliberate_narrowing_in_manifests_survives_boot_reconcile() {
 }
 
 #[tokio::test]
-async fn a_private_repo_keeps_its_collaborators_row_at_boot() {
+async fn a_private_repos_row_follows_its_manifest_at_boot_like_a_public_ones() {
     let world = World::new();
     world.add_member(&owner(), &owner(), UnixSeconds::new(1_000));
     let did = create(&world, "vault", true).await;
-    assert_eq!(world.state.contribution_policy, ContributionPolicy::Anyone);
+    let (status, body) = declare(&world, &did, "anyone").await;
+    assert_eq!(status, http::StatusCode::OK, "{body}");
+    world.set_policy(&did, ContributionPolicy::Collaborators);
 
     let state = std::sync::Arc::clone(&world.state);
     let failed =
         tokio::task::spawn_blocking(move || knot_xrpc::materialize::enable_surfaces(&state))
             .await
             .unwrap();
-    assert_eq!(
-        failed, 0,
-        "a private repo's row isn't the manifest's to move"
-    );
-    assert_eq!(
-        reconciled_policy(&world, &did),
-        ContributionPolicy::Collaborators
-    );
+    assert_eq!(failed, 0, "boot pass reconciles state");
+    assert_eq!(reconciled_policy(&world, &did), ContributionPolicy::Anyone);
 }
 
 #[tokio::test]

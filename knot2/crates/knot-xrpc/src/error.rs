@@ -328,7 +328,6 @@ impl From<knot_cobs::RegistryError> for XrpcError {
             RegistryError::NotRegistered { .. } | RegistryError::NotHosted { .. } => {
                 Self::not_found(error.to_string())
             }
-            RegistryError::PrivatePolicy { .. } => Self::invalid_request(error.to_string()),
             RegistryError::Cob(cob) => cob.into(),
         }
     }

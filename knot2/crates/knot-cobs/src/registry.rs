@@ -102,11 +102,6 @@ impl Registration {
         visibility: Visibility,
         spindle: Option<ServiceDid>,
     ) -> Self {
-        // private is collaborators-only whatever policy says
-        let policy = match visibility {
-            Visibility::Private => ContributionPolicy::Collaborators,
-            Visibility::Public => policy,
-        };
         Self {
             owner,
             rkey,
@@ -386,10 +381,7 @@ impl Registry {
     }
 
     fn set_policy(mut self, change: Policy) -> Self {
-        if let Some(record) = self
-            .owned_record_mut(&change.repo, &change.owner)
-            .filter(|record| record.visibility == Visibility::Public)
-        {
+        if let Some(record) = self.owned_record_mut(&change.repo, &change.owner) {
             record.policy = change.policy;
         }
         self
@@ -417,7 +409,6 @@ impl Registry {
         self
     }
 
-    // the policy stays collaborators, the owner can open it up once the repo is public
     fn publish(mut self, change: Publish) -> Self {
         if let Some(record) = self.owned_record_mut(&change.repo, &change.owner) {
             record.visibility = Visibility::Public;
@@ -521,8 +512,6 @@ pub enum RegistryError {
     RepoDeleted,
     #[error("repo {repo} isn't hosted on this knot")]
     NotHosted { repo: RepoDid },
-    #[error("repo {repo} is private, so only collaborators contribute")]
-    PrivatePolicy { repo: RepoDid },
     #[error("repo {repo} is no longer registered to {expected}")]
     OwnerMoved { repo: RepoDid, expected: OwnerDid },
 }
@@ -706,11 +695,6 @@ pub fn set_repo_policy(
         writer,
         |registry| {
             let record = owned_record(registry, &change.repo, &change.owner)?;
-            if record.visibility == Visibility::Private {
-                return Err(RegistryError::PrivatePolicy {
-                    repo: change.repo.clone(),
-                });
-            }
             Ok((record.policy != change.policy).then(|| RegistryChange::SetPolicy(change.clone())))
         },
     )
@@ -1097,7 +1081,7 @@ mod tests {
     }
 
     #[test]
-    fn a_private_repo_is_collaborators_only_however_it_is_built_or_decoded() {
+    fn a_private_repo_keeps_the_policy_it_is_built_or_decoded_or_set_with() {
         let RegistryChange::Register(plain) = register("nel", "anemone", "squid", 5) else {
             unreachable!()
         };
@@ -1111,7 +1095,7 @@ mod tests {
             Visibility::Private,
             None,
         );
-        assert_eq!(open.policy(), ContributionPolicy::Collaborators);
+        assert_eq!(open.policy(), ContributionPolicy::Anyone);
         let bytes = serde_ipld_dagcbor::to_vec(&RegistryChange::Register(Registration {
             policy: ContributionPolicy::Anyone,
             visibility: Visibility::Private,
@@ -1121,18 +1105,18 @@ mod tests {
         let Ok(RegistryChange::Register(decoded)) = RegistryChange::decode(&bytes) else {
             panic!("a registration decodes")
         };
-        assert_eq!(decoded.policy(), ContributionPolicy::Collaborators);
+        assert_eq!(decoded.policy(), ContributionPolicy::Anyone);
         let state = fold(vec![
             RegistryChange::Register(decoded),
             RegistryChange::SetPolicy(Policy {
                 owner: owner("nel"),
                 repo: repo("squid"),
-                policy: ContributionPolicy::Anyone,
+                policy: ContributionPolicy::Members,
             }),
         ]);
         assert_eq!(
             state.record_of(&repo("squid")).unwrap().policy,
-            ContributionPolicy::Collaborators
+            ContributionPolicy::Members
         );
     }
 
@@ -1157,7 +1141,7 @@ mod tests {
         let state = fold(vec![private, publish("nel")]);
         let record = state.record_of(&repo("squid")).unwrap();
         assert_eq!(record.visibility, Visibility::Public);
-        assert_eq!(record.policy, ContributionPolicy::Collaborators);
+        assert_eq!(record.policy, ContributionPolicy::default());
         let bytes = serde_ipld_dagcbor::to_vec(&publish("nel")).unwrap();
         assert_eq!(RegistryChange::decode(&bytes).unwrap(), publish("nel"));
     }

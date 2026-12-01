@@ -982,7 +982,7 @@ impl RegistryProjection {
             .records
             .update_sync(&repo, |_, slot| {
                 let owner_match = slot.owner == owner;
-                if owner_match && slot.visibility == Visibility::Public {
+                if owner_match {
                     slot.policy = change.policy;
                 }
                 owner_match

@@ -897,7 +897,7 @@ async fn foster_repo<H: HttpTransport, C: Clock>(
     object_format: Option<knot_types::ObjectFormat>,
 ) -> Result<(RepoDid, ActorId), XrpcError> {
     let meta = ManifestMeta {
-        contribution_policy: Some(policy.unwrap_or(state.contribution_policy)),
+        contribution_policy: policy,
         spindle: None,
         description: None,
         website: None,

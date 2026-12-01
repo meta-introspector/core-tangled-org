@@ -21,8 +21,8 @@ use knot_record::manifest::{
 };
 use knot_runtime::{Clock, HttpTransport, Signer};
 use knot_types::{
-    AccountDid, ActorId, BranchName, CobId, OwnerDid, RecordBody, RepoDid, RepoName, RepoRkey,
-    ServiceDid, UnixSeconds, Visibility,
+    AccountDid, ActorId, BranchName, CobId, ContributionPolicy, OwnerDid, RecordBody, RepoDid,
+    RepoName, RepoRkey, ServiceDid, UnixSeconds, Visibility,
 };
 
 use crate::body::{Source, SourceUrl};
@@ -220,7 +220,7 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
         ));
     }
     let mut meta = ManifestMeta {
-        contribution_policy: Some(state.contribution_policy),
+        contribution_policy: None,
         spindle: input.spindle,
         description: input.description,
         website: input.website,
@@ -337,7 +337,7 @@ pub(crate) async fn seed_repo<H: HttpTransport, C: Clock>(
     viewer: &Viewer,
     owner: OwnerDid,
     name: RepoName,
-    meta: ManifestMeta,
+    mut meta: ManifestMeta,
     rkey: RepoRkey,
     repo_did: RepoDid,
     seeding: Seeding,
@@ -349,9 +349,10 @@ pub(crate) async fn seed_repo<H: HttpTransport, C: Clock>(
     let knot_signer = state.secrets.signer(&state.knot_did)?;
     let key = ActorId::from_secp256k1(knot_signer.public_key().as_bytes());
 
-    let policy = meta
-        .contribution_policy
-        .unwrap_or(state.contribution_policy);
+    let policy = *meta.contribution_policy.get_or_insert(match visibility {
+        Visibility::Private => ContributionPolicy::Collaborators,
+        Visibility::Public => state.contribution_policy,
+    });
     let spindle = meta.spindle.clone();
     let manifest = match &seeding {
         Seeding::Fostered { manifest, .. } => manifest.clone(),
