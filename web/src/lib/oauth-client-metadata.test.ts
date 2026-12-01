@@ -121,6 +121,20 @@ describe("loopbackClientId", () => {
 		expect(url.href.length).toBeLessThanOrEqual(4096);
 	});
 
+	it("preserves the login RPC grants without broadening Pocket access", () => {
+		const scope = loopbackScopeFor();
+		const rpc = loginScope
+			.split(" ")
+			.filter((grant) => grant.startsWith("rpc:"))
+			.join(" ");
+		expect(delegatedScope(scope, rpc)).toBe(rpc);
+		const lxm = "com.bad-example.pocket.getRecord";
+		expect(hasPinnedRpc(scope, lxm, "did:web:tangled.org#tangled_pocket")).toBe(true);
+		expect(
+			missingPermissions(scope, [{ resource: "rpc", lxm, aud: "did:web:other.test" }])
+		).toHaveLength(1);
+	});
+
 	it("pins the local notification grant without also granting wildcard access", () => {
 		const did = "did:web:localhost%3A2586";
 		const scope = loopbackScopeFor(undefined, did);

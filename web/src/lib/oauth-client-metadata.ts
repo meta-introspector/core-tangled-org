@@ -119,25 +119,38 @@ export default {
 	scope: `${loginScope} ${MANAGE_ACCOUNT_SCOPE}`
 };
 
-const rpcAnyAudience = /^rpc:(.+)\?aud=\*$/;
+const rpcScope = /^rpc:([^?]+)\?aud=(.+)$/;
 
-const groupedRpc = (methods: Iterable<string>, audience: string) =>
-	`rpc?${Array.from(methods, (nsid) => `lxm=${nsid}`).join("&")}&aud=${escapeAudience(audience)}`;
+const groupedRpc = (methods: Iterable<string>, escapedAudience: string) =>
+	`rpc?${Array.from(methods, (nsid) => `lxm=${nsid}`).join("&")}&aud=${escapedAudience}`;
 
 export const loopbackScopeFor = (
 	pocketServiceDid = DEFAULT_POCKET_DID,
 	deliberiDid?: Did
 ): string => {
-	const lxm: string[] = [];
+	const byAudience = new Map<string, string[]>();
 	const rest: string[] = [];
 	for (const scope of fallbackLoginScope(pocketServiceDid).split(" ")) {
-		const match = rpcAnyAudience.exec(scope);
-		if (match) lxm.push(match[1]);
-		else if (!scope.startsWith("repo:")) rest.push(scope);
+		const match = rpcScope.exec(scope);
+		if (match) {
+			const [, lxm, audience] = match;
+			const methods = byAudience.get(audience);
+			if (methods) methods.push(lxm);
+			else byAudience.set(audience, [lxm]);
+		} else if (!scope.startsWith("repo:")) rest.push(scope);
 	}
 	if (deliberiDid)
-		rest.push(groupedRpc(privateNotificationMethods, serviceAudience("deliberi", deliberiDid)));
-	return [...rest, "repo:*", groupedRpc(lxm, "*")].join(" ");
+		rest.push(
+			groupedRpc(
+				privateNotificationMethods,
+				escapeAudience(serviceAudience("deliberi", deliberiDid))
+			)
+		);
+	return [
+		...rest,
+		"repo:*",
+		...Array.from(byAudience, ([audience, methods]) => groupedRpc(methods, audience))
+	].join(" ");
 };
 
 const queryValue = (value: string) =>
