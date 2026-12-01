@@ -12,7 +12,7 @@ const environment = (tokens: Partial<Env> = { FEATURE_PREVIEWS_TOKEN: READ, FEAT
   const env = {
     ...tokens,
     RESOLVE_HANDLE_URL: "https://resolver.test/resolve",
-    // every get is a fresh object over the same storage, like a durable object that was evicted
+    // a new instance on every get, like a durable object after eviction
     PREVIEWS: {
       idFromName: (name: string) => name,
       get: () => {

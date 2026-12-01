@@ -1,4 +1,4 @@
-// stand-in for workerd's webcrypto extension, which node lacks; tests only need equality
+// node has no crypto.subtle.timingSafeEqual, and this one is not constant time
 const bytes = (v: ArrayBufferView | ArrayBuffer) =>
   ArrayBuffer.isView(v) ? new Uint8Array(v.buffer, v.byteOffset, v.byteLength) : new Uint8Array(v);
 
