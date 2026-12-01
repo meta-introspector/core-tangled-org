@@ -430,6 +430,35 @@ describe("keeping leases with the private knots preference", () => {
 		});
 	});
 
+	it("keeps renewing the signed-in account's leases after leasing a repo as another account", async () => {
+		vi.useFakeTimers();
+		vi.setSystemTime(now);
+		const refreshed: string[] = [];
+		knotAnswers((url, init) => {
+			const org = new Headers(init?.headers).get("authorization") === "Bearer org-jwt";
+			if (url.pathname.endsWith(LIST))
+				return Response.json({
+					spaces: [{ uri: org ? "did:plc:orgrepo" : secret.repoDid }]
+				});
+			const { repo } = JSON.parse(String(init?.body)) as { repo: string };
+			refreshed.push(`${org ? "org" : "alice"} ${repo}`);
+			return leased(Date.now() + DAY);
+		});
+		const { leases } = await loaded();
+		const { agent } = agentWith();
+		await leases.keepLeases(agent, [knot]);
+		const org = {
+			...agent,
+			sub: "did:plc:org",
+			handle: vi.fn(async () => Response.json({ token: "org-jwt" }))
+		} as unknown as OAuthUserAgent;
+
+		leases.keepLeaseOn(org, { repoDid: "did:plc:orgrepo", knot, private: true });
+		await vi.advanceTimersByTimeAsync(DAY / 2);
+
+		expect(refreshed.filter((entry) => entry === `alice ${secret.repoDid}`)).toHaveLength(2);
+	});
+
 	it("never saves one account's knots into another's preference", async () => {
 		knotsSpaces({});
 		const { leases, edits } = await loaded();
