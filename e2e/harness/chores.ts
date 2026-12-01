@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { accounts, alreadyGone, erase, quotas, repos } from "./api";
 import type { Account } from "./config";
 import { forgetKey } from "./git";
-import type { Written } from "./net";
+import { partsOf, type Written } from "./net";
 import type { Slot } from "./vocabulary";
 
 export type Chore =
@@ -170,6 +170,7 @@ export class Tidy {
 	private closed = false;
 	private erasers = new Map<Slot, Account>();
 	private owedUris = new Set<string>();
+	private repoOwners = new Map<string, Account>();
 
 	constructor() {
 		tidyWhenStopped();
@@ -177,6 +178,7 @@ export class Tidy {
 
 	// a step still running at timeout lands after close, so it is tried right now
 	add(label: string, chore: Chore) {
+		if (chore.kind === "repo") this.repoOwners.set(chore.made.did, chore.owner);
 		const entry = { label, id: owe(label, chore), chore };
 		if (!this.closed) {
 			this.undo.unshift(entry);
@@ -196,14 +198,15 @@ export class Tidy {
 		}
 	}
 
-	// the first account to write to a slot erases every record version of it
+	// the first account to write to a slot erases every record version of it, except in a run's
+	// repo, where only a collaborator may erase, so its owner does
 	record(slot: Slot, by: Account, written: Written) {
 		if (this.owedUris.has(written.uri)) return;
 		this.owedUris.add(written.uri);
 		if (!this.erasers.has(slot)) this.erasers.set(slot, by);
 		this.add(`${slot.nsid} record`, {
 			kind: "record",
-			by: this.erasers.get(slot)!,
+			by: this.repoOwners.get(partsOf(written.uri).repo) ?? this.erasers.get(slot)!,
 			uri: written.uri
 		});
 	}
