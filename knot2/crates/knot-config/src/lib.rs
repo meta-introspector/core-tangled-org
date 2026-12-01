@@ -321,6 +321,8 @@ pub struct AtprotoConfig {
 
 #[derive(Debug, Config)]
 pub struct XrpcConfig {
+    /// Default XRPC request body limit in bytes. `createRecord` and `putRecord`
+    /// use at least the record byte limit plus room for the JSON envelope.
     #[config(env = "KNOT_XRPC_MAX_BODY_BYTES", default = 65_536)]
     pub max_body_bytes: u64,
 

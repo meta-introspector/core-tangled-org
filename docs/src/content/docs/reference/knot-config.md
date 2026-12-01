@@ -357,7 +357,7 @@ Path to a per-repo signing key archive from `knot-migrate`. Its keys are sealed 
 
 ### `xrpc.max_body_bytes`
 
-XRPC request body limit.
+Default XRPC request body limit in bytes. `createRecord` and `putRecord` use at least the record byte limit plus room for the JSON envelope.
 
 - Env var: `KNOT_XRPC_MAX_BODY_BYTES`
 - Default: `65536`

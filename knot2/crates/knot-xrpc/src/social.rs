@@ -3,10 +3,10 @@ use std::sync::{Arc, Mutex};
 
 use axum::Json;
 use axum::body::Bytes;
-use axum::extract::State;
+use axum::extract::{DefaultBodyLimit, FromRequest, Request, State};
 use axum::response::{IntoResponse, Response};
 use cid::Cid;
-use http::HeaderMap;
+use http::{HeaderMap, StatusCode};
 use jacquard_common::types::tid::Ticker;
 use knot_acl::{ContributeGrant, KnotAcl, Member, ReadGrant, RepoAccess, Viewer};
 use knot_cob::{
@@ -45,9 +45,9 @@ use knot_resource::StructureBytes;
 use knot_runtime::{Clock, HttpTransport, Signer};
 use knot_types::{
     AccountDid, AtUri, Blocked, BranchName, ChangeId, CobId, ContributionPermission,
-    ContributionPolicy, Decision, MstKey, Oid, OwnerDid, RecordAddress, RecordBody, RecordCid,
-    RecordCollection, RecordRkey, RepoDid, RepoName, RepoRkey, RepoRole, ServiceDid, SubjectNumber,
-    Tid, TypeName, UnixMicros, UnixSeconds, Visibility,
+    ContributionPolicy, Decision, MAX_RECORD_BYTES, MstKey, Oid, OwnerDid, RecordAddress,
+    RecordBody, RecordCid, RecordCollection, RecordRkey, RepoDid, RepoName, RepoRkey, RepoRole,
+    ServiceDid, SubjectNumber, Tid, TypeName, UnixMicros, UnixSeconds, Visibility,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -104,6 +104,44 @@ impl RecordKeys {
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .next(None),
         )
+    }
+}
+
+pub(crate) struct RecordWriteBody(Bytes);
+
+impl<H: HttpTransport, C: Clock> FromRequest<Arc<XrpcState<H, C>>> for RecordWriteBody {
+    type Rejection = XrpcError;
+
+    async fn from_request(
+        mut request: Request,
+        state: &Arc<XrpcState<H, C>>,
+    ) -> Result<Self, Self::Rejection> {
+        const JSON_ENVELOPE_BYTES: usize = 64 * 1024;
+        let limit = state
+            .byte_limits
+            .body
+            .get()
+            .max(MAX_RECORD_BYTES + JSON_ENVELOPE_BYTES);
+        DefaultBodyLimit::max(limit).apply(&mut request);
+        Bytes::from_request(request, state)
+            .await
+            .map(Self)
+            .map_err(|rejection| {
+                if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE {
+                    XrpcError::request_too_large(
+                        "this record is too large to send, try less text or fewer attachments",
+                    )
+                } else {
+                    XrpcError::from_status(rejection.status(), rejection.body_text())
+                }
+            })
+    }
+}
+
+#[cfg(test)]
+impl From<Bytes> for RecordWriteBody {
+    fn from(body: Bytes) -> Self {
+        Self(body)
     }
 }
 
@@ -1508,7 +1546,7 @@ pub(crate) async fn create_record<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
     headers: HeaderMap,
     method: crate::Method,
-    body: Bytes,
+    RecordWriteBody(body): RecordWriteBody,
 ) -> Result<Response, XrpcError> {
     let CreateRecordInput {
         repo,
@@ -2221,7 +2259,7 @@ pub(crate) async fn put_record<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
     headers: HeaderMap,
     method: crate::Method,
-    body: Bytes,
+    RecordWriteBody(body): RecordWriteBody,
 ) -> Result<Response, XrpcError> {
     let PutRecordInput { swap, record } = decode::<PutRecordInput>(&body)?;
     let SwapInput { collection, .. } = &swap;

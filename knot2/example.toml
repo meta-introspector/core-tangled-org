@@ -213,7 +213,11 @@
 #crawlers = ["https://index.tangled.network", "https://relay.fire.hose.cam", "https://relay3.fr.hose.cam", "https://bsky.network", "https://northamerica.firehose.network", "https://europe.firehose.network", "https://asia.firehose.network", "https://atproto.africa", "https://relay.upcloud.world"]
 
 [xrpc]
+# Default XRPC request body limit in bytes. `createRecord` and `putRecord`
+# use at least the record byte limit plus room for the JSON envelope.
+#
 # Can also be specified via environment variable `KNOT_XRPC_MAX_BODY_BYTES`.
+#
 # Default value: 65536
 #max_body_bytes = 65536
 

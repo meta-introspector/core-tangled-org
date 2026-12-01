@@ -99,7 +99,13 @@ export const buildUrl = (
 };
 
 export const toResponseError = async (response: Response): Promise<ClientResponseError> => {
-	let data: XRPCErrorPayload = { error: "XRPCError", message: response.statusText };
+	let data: XRPCErrorPayload =
+		response.status === 413
+			? {
+					error: "RequestTooLarge",
+					message: "This request is too large. Try less text or a smaller file."
+				}
+			: { error: "XRPCError", message: response.statusText };
 	try {
 		const body: unknown = await response.json();
 		if (isXRPCErrorPayload(body)) data = body;

@@ -212,7 +212,7 @@ async fn repo_status(world: &World, did: &RepoDid) -> serde_json::Value {
     json_of(response).await
 }
 
-async fn call<F, Fut>(
+async fn call<F, Fut, B>(
     world: &World,
     handler: F,
     actor: &Actor,
@@ -220,7 +220,8 @@ async fn call<F, Fut>(
     value: serde_json::Value,
 ) -> Response
 where
-    F: FnOnce(State<SharedState>, HeaderMap, crate::Method, Bytes) -> Fut,
+    F: FnOnce(State<SharedState>, HeaderMap, crate::Method, B) -> Fut,
+    B: From<Bytes>,
     Fut: std::future::Future<Output = Result<Response, crate::XrpcError>>,
 {
     let token = mint(actor, nsid);
@@ -229,7 +230,7 @@ where
             world.state(),
             bearer(&token),
             crate::Method::from_nsid(nsid.as_str()),
-            body(value),
+            body(value).into(),
         )
         .await,
     )
@@ -1348,7 +1349,7 @@ const DELETE_RECORD: &str = "com.atproto.repo.deleteRecord";
 const TICKET: &str = "org.tangled.track.ticket";
 const CLOSED: &str = "closed";
 
-async fn on_repo<F, Fut>(
+async fn on_repo<F, Fut, B>(
     world: &World,
     handler: F,
     actor: &Actor,
@@ -1357,7 +1358,8 @@ async fn on_repo<F, Fut>(
     value: serde_json::Value,
 ) -> (StatusCode, serde_json::Value)
 where
-    F: FnOnce(State<SharedState>, HeaderMap, crate::Method, Bytes) -> Fut,
+    F: FnOnce(State<SharedState>, HeaderMap, crate::Method, B) -> Fut,
+    B: From<Bytes>,
     Fut: Future<Output = Result<Response, crate::XrpcError>>,
 {
     let token = mint_for(actor, nsid, &ServiceDid::new(repo.as_str()).unwrap());
@@ -1366,7 +1368,7 @@ where
             world.state(),
             bearer(&token),
             crate::Method::from_nsid(nsid.as_str()),
-            body(value),
+            body(value).into(),
         )
         .await,
     );
@@ -3332,7 +3334,7 @@ async fn member_offer_auth_outcomes() {
                         world_ref.state(),
                         case.headers,
                         crate::Method::from_nsid(CREATE_RECORD),
-                        body(payload),
+                        body(payload).into(),
                     )
                     .await,
                 )
@@ -3365,7 +3367,8 @@ async fn a_transient_upstream_identity_failure_is_a_503_named_upstream_unavailab
                 &knot_repo,
                 &member_collection(),
                 &account(MEMBER_HOST),
-            )),
+            ))
+            .into(),
         )
         .await,
     );
@@ -3447,7 +3450,7 @@ async fn re_adding_a_member_under_warming_appends_no_redundant_change() {
                 State(Arc::clone(&state)),
                 bearer(&token),
                 crate::Method::from_nsid(CREATE_RECORD),
-                body(grant_body(&knot_repo, &member_collection(), &subject)),
+                body(grant_body(&knot_repo, &member_collection(), &subject)).into(),
             )
             .await
         )
@@ -3607,7 +3610,8 @@ async fn writes_to_a_private_repo_answer_a_stranger_like_a_missing_repo() {
                         "repo": repo,
                         "collection": TICKET,
                         "record": ticket_record(&repo, "kelp", "a forest"),
-                    })),
+                    }))
+                    .into(),
                 )
                 .await,
             ))
@@ -4842,7 +4846,8 @@ async fn a_manifest_write_against_a_warming_registry_is_unavailable_not_forbidde
                         "declaration": { "owner": "did:web:squid.nel.pet", "name": "kelp" },
                         "createdAt": "2026-09-11T00:00:00Z",
                     },
-                })),
+                }))
+                .into(),
             )
             .await
         )

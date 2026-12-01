@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { hostForKnot, tryHostForKnot } from "#lib/api/_request.ts";
+import { hostForKnot, toResponseError, tryHostForKnot } from "#lib/api/_request.ts";
 
 describe("hostForKnot", () => {
 	it.each([
@@ -103,5 +103,23 @@ describe("tryHostForKnot", () => {
 		[undefined, undefined]
 	])("%s -> %s", (input, expected) => {
 		expect(tryHostForKnot(input)).toBe(expected);
+	});
+});
+
+describe("toResponseError", () => {
+	it("explains a 413 with no XRPC payload or status text", async () => {
+		const error = await toResponseError(new Response("body limit exceeded", { status: 413 }));
+		expect(error).toMatchObject({ status: 413, error: "RequestTooLarge" });
+		expect(error.message).toMatch(/too large/i);
+	});
+
+	it("keeps the service's reason for refusing a large request", async () => {
+		const data = { error: "RequestTooLarge", message: "this record is over the byte limit" };
+		const error = await toResponseError(Response.json(data, { status: 413 }));
+		expect(error).toMatchObject({
+			...data,
+			status: 413,
+			message: expect.stringContaining(data.message)
+		});
 	});
 });
