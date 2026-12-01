@@ -12,7 +12,6 @@
 	import TicketMoreMenu from "#lib/components/repo/tickets/TicketMoreMenu.svelte";
 	import TicketBody from "#lib/components/repo/tickets/TicketBody.svelte";
 	import TicketForm from "#lib/components/repo/tickets/TicketForm.svelte";
-	import { sameAssignees } from "#lib/components/repo/tickets/AssigneeField.svelte";
 	import TicketInfoBar from "#lib/components/repo/tickets/TicketInfoBar.svelte";
 	import { createAction } from "#lib/action.svelte.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
@@ -187,19 +186,22 @@
 				{assignees}
 				{assigneeOptions}
 				{canEditAssignee}
-				onsubmit={async ({ assignees: picked, pending, ...input }) => {
-					const blobs =
-						pending.length && auth.agent
-							? await uploadPending(
-									auth.agent,
-									createBobbinClient({ serviceUrl: auth.bobbinUrl }),
-									owner,
-									pending,
-									input.body
-								)
-							: [];
-					await onedit({ ...input, blobs });
-					if (!sameAssignees(picked, assignees)) await onAssigneesChange?.(picked);
+				onsubmit={async ({ edit, assignees: picked }) => {
+					if (edit) {
+						const { pending, ...input } = edit;
+						const blobs =
+							pending.length && auth.agent
+								? await uploadPending(
+										auth.agent,
+										createBobbinClient({ serviceUrl: auth.bobbinUrl }),
+										owner,
+										pending,
+										input.body
+									)
+								: [];
+						await onedit({ ...input, blobs });
+					}
+					if (picked) await onAssigneesChange?.(picked);
 					editing = false;
 				}}
 				oncancel={() => (editing = false)}

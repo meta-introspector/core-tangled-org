@@ -17,6 +17,7 @@
 	import type { MarkdownMention } from "#lib/api/markupMentions.ts";
 	import type { PendingImage } from "#lib/api/markupBlobs.ts";
 	import StaleReload from "#lib/components/ui/StaleReload.svelte";
+	import { sameAssignees } from "#lib/components/repo/tickets/AssigneeField.svelte";
 
 	interface Props {
 		mentions?: MarkdownMention[];
@@ -33,13 +34,16 @@
 		assigneeOptions?: Person[];
 		canEditAssignee?: boolean;
 		submitLabel?: string;
-		onsubmit: (input: {
-			title: string;
-			body: string;
-			targetBranch?: string;
-			assignees: Person[];
-			pending: PendingImage[];
-			mentions: MarkdownMention[];
+		// the knot refuses a write that changes nothing with a 409
+		onsubmit: (changes: {
+			edit?: {
+				title: string;
+				body: string;
+				targetBranch?: string;
+				pending: PendingImage[];
+				mentions: MarkdownMention[];
+			};
+			assignees?: Person[];
 		}) => Promise<void>;
 		oncancel: () => void;
 	}
@@ -75,13 +79,16 @@
 	const save = createAction(async (event: SubmitEvent) => {
 		event.preventDefault();
 		if (title.trim() === "") return;
+		const edited =
+			title !== initialTitle ||
+			body !== initialBody ||
+			targetBranch !== initialTargetBranch ||
+			pending.length > 0;
 		await onsubmit({
-			title,
-			body,
-			targetBranch,
-			assignees,
-			pending,
-			mentions: await editor.resolveMentions()
+			edit: edited
+				? { title, body, targetBranch, pending, mentions: await editor.resolveMentions() }
+				: undefined,
+			assignees: sameAssignees(assignees, initialAssignees) ? undefined : assignees
 		});
 	});
 	const canSubmit = $derived(title.trim() !== "" && !save.loading);
