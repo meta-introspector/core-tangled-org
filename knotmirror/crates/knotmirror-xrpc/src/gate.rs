@@ -19,7 +19,7 @@ use knotmirror_git::scratch::TempRepository;
 use service_jwt::{
     Audience, Checks, Expect, Malformed, MethodRule, Token, bearer_of, link_of, names,
 };
-use tangled_axum::atproto::{AtprotoService as _, ClaimsPolicy, Method, resolve_signing_key};
+use tangled_axum::atproto::{AtprotoService as _, ClaimsPolicy, Method};
 
 use crate::AppState;
 use crate::error::XrpcError;
@@ -384,10 +384,11 @@ async fn accepts(
     let Ok(issuer) = Did::new_owned(&claims.iss) else {
         return false;
     };
-    let Ok(key) = resolve_signing_key(state.resolver(), &issuer).await else {
-        return false;
-    };
-    token.verify(&key).is_ok() && admission.record().await.is_ok()
+    state
+        .issuer_keys
+        .verifies(state.resolver(), state.clock.as_ref(), token, &issuer)
+        .await
+        && admission.record().await.is_ok()
 }
 
 fn bound_to(token: &Token, now: i64, needs_ref: bool, repo: &Did, rev: Option<&str>) -> bool {
@@ -2021,5 +2022,72 @@ mod tests {
         let mut listed = GATED.to_vec();
         listed.sort_unstable();
         assert_eq!(gated, listed);
+    }
+
+    const OVERVIEW: &[&str] = &[
+        "org.tangled.temp.git.getTree",
+        "org.tangled.temp.git.listCommitsByRef",
+        "org.tangled.temp.git.getRef",
+        "org.tangled.temp.git.listBranches",
+        "org.tangled.temp.git.listTags",
+        "org.tangled.temp.git.getBlob",
+    ];
+
+    #[tokio::test]
+    async fn a_page_of_private_reads_fetches_the_issuers_key_once() {
+        let w = world(true).await;
+        let routes = w.routes();
+        let reads = OVERVIEW.iter().map(|nsid| {
+            let route = routes.iter().find(|route| route.nsid == *nsid).unwrap();
+            let token = w.token(&w.bobbin, nsid, PRIVATE);
+            let w = &w;
+            async move { w.ask(nsid, &route.on(&[PRIVATE]), Some(&token)).await }
+        });
+        for answer in futures::future::join_all(reads).await {
+            assert_eq!(answer.status, StatusCode::OK, "{answer:?}");
+        }
+        assert_eq!(w.plc_lookups.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn a_rotated_key_costs_one_refetch_and_a_forged_one_none() {
+        let w = world(true).await;
+        let clock = Arc::new(crate::routes::proxy::tests::TestClock::new());
+        let mut state = w.state.clone();
+        state.clock = clock.clone();
+        let url = serve(crate::router(state)).await;
+        let tree = "org.tangled.temp.git.getTree";
+        let params = w
+            .routes()
+            .into_iter()
+            .find(|r| r.nsid == tree)
+            .unwrap()
+            .on(&[PRIVATE]);
+        let ask = |token: String| {
+            let url = reqwest::Url::parse_with_params(&format!("{url}/xrpc/{tree}"), &params);
+            async move {
+                let request = reqwest::Client::new().get(url.unwrap()).bearer_auth(token);
+                request.send().await.unwrap().status()
+            }
+        };
+        let forged = || sign_with(9, &w.claims_on(&w.bobbin, tree, PRIVATE));
+        let lookups = || w.plc_lookups.load(Ordering::SeqCst);
+
+        assert_eq!(ask(w.token(&w.bobbin, tree, PRIVATE)).await, StatusCode::OK);
+        assert_eq!(ask(forged()).await, StatusCode::NOT_FOUND);
+        assert_eq!(lookups(), 1, "a bad signature just after a fetch refetched");
+
+        let rotated = Actor::new("bobbin", 12);
+        let document = rotated.signer.did_document();
+        w.docs.lock().unwrap().insert(rotated.did.clone(), document);
+        clock.advance(crate::issuer_keys::REFETCH_AFTER.as_secs());
+        assert_eq!(ask(w.token(&rotated, tree, PRIVATE)).await, StatusCode::OK);
+        assert_eq!(lookups(), 2);
+        for _ in 0..3 {
+            assert_eq!(ask(forged()).await, StatusCode::NOT_FOUND);
+        }
+        let old = w.token(&w.bobbin, tree, PRIVATE);
+        assert_eq!(ask(old).await, StatusCode::NOT_FOUND);
+        assert_eq!(lookups(), 2, "bad signatures refetched within the window");
     }
 }

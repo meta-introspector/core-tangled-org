@@ -8,6 +8,7 @@ mod format_patch;
 mod gate;
 mod git_transport;
 mod history;
+mod issuer_keys;
 mod last_commit;
 mod merge;
 pub mod metrics;
@@ -53,6 +54,7 @@ pub struct AppState {
     pub(crate) db: knotmirror_db::Db,
     pub(crate) layout: Arc<Layout>,
     pub(crate) private: gate::PrivateRepos,
+    pub(crate) issuer_keys: Arc<issuer_keys::IssuerKeys>,
     pub(crate) http: reqwest::Client,
     pub(crate) service_auth: service_auth::ServiceAuthConfig<Arc<Directory>>,
     pub(crate) knot_policy: KnotPolicy,
@@ -92,6 +94,7 @@ impl AppState {
             db,
             layout,
             private: gate::PrivateRepos::default(),
+            issuer_keys: Arc::default(),
             http,
             service_auth,
             knot_policy,
