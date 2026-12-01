@@ -33,6 +33,8 @@ import {
 	exactLink,
 	type Flow,
 	flow,
+	hydrant,
+	knot,
 	link,
 	manifestId,
 	mergeButton,
@@ -43,6 +45,7 @@ import {
 	pullId,
 	record,
 	rkeyOf,
+	subscriptionId,
 	target,
 	type Slot,
 	testid,
@@ -926,6 +929,7 @@ const listsTheRepo =
 const repoSettings = where("the repository settings", (ctx) => `${ctx.repo.path}/settings`);
 const finishPublishing = button("Finish publishing");
 const publicDeclarationWrite = `${new URL(config.pdsUrl).origin}/xrpc/com.atproto.repo.createRecord`;
+const strangersTicketId = record("org.tangled.track.ticket");
 
 for (const recovery of ["repo name", "owner profile"] as const) {
 	const interrupted = flow(`an owner can finish publishing a private repo from the ${recovery}`)
@@ -1016,6 +1020,8 @@ for (const recovery of ["repo name", "owner profile"] as const) {
 		.open(page.newIssue)
 		.fill(testid("title"), strangersIssue)
 		.click(testid("submit"))
+		.trace(strangersTicketId, through(knot, hydrant, bobbin))
+		.trace(subscriptionId, through(pds))
 		.at(page.issues)
 		.sees(link(strangersIssue));
 }
