@@ -1,122 +1,109 @@
-diff --git a/bun.lock b/bun.lock
-index 12bc3ba..3d6395a 100644
---- a/bun.lock
-+++ b/bun.lock
-@@ -37,14 +37,14 @@
-         "@takumi-rs/wasm": "^1.8.7",
-         "@tanstack/solid-virtual": "^3.13.31",
-         "codemirror": "^6.0.2",
--        "solid-js": "^1.9.13",
-+        "solid-js": "^1.9.14",
-         "valibot": "^1.4.2",
-       },
-       "devDependencies": {
-         "@iconify-json/lucide": "^1.2.115",
-         "@iconify/tailwind4": "^1.2.3",
-         "@tailwindcss/vite": "^4.3.2",
--        "@types/node": "^26.0.1",
-+        "@types/node": "^26.1.0",
-         "esbuild": "^0.28.1",
-         "oxfmt": "^0.57.0",
-         "tailwindcss": "^4.3.2",
 diff --git a/src/auth/account.tsx b/src/auth/account.tsx
-index e660c1a..7ae64b1 100644
+index 4d27a39..3858e06 100644
 --- a/src/auth/account.tsx
 +++ b/src/auth/account.tsx
-@@ -43,6 +43,7 @@ const AccountDropdown = (props: { did: Did; onEditPermissions: (did: Did) => voi
-     } catch {
-       deleteStoredSession(did);
-     }
-+    localStorage.removeItem(`pass_session:${did}`);
-     setSessions(
-       produce((accs) => {
-         delete accs[did];
+@@ -40,6 +40,7 @@ export const AccountManager = (props: { onCreateRecord?: () => void }) => {
+       } catch {
+         deleteStoredSession(did);
+       }
++      localStorage.removeItem(`pass_session:${did}`);
+       setSessions(
+         produce((accounts) => {
+           delete accounts[did];
+diff --git a/src/auth/scope-utils.ts b/src/auth/scope-utils.ts
+index e586bd1..aaad478 100644
+--- a/src/auth/scope-utils.ts
++++ b/src/auth/scope-utils.ts
+@@ -1,4 +1,5 @@
+ import { Did } from "@atcute/lexicons";
++import { OAuthUserAgent } from "@atcute/oauth-browser-client";
+ 
+ import { agent, sessions } from "./state";
+ 
+@@ -131,7 +132,12 @@ export const hasAccountScope = (did: Did, scopeId: ScopeId): boolean => {
+   const currentAgent = agent();
+ 
+   const configuredScope = GRANULAR_SCOPES.find(({ id }) => id === scopeId)?.scope;
+-  if (currentAgent?.sub === did && configuredScope && currentAgent.session.token.scope) {
++  if (
++    currentAgent instanceof OAuthUserAgent &&
++    currentAgent.sub === did &&
++    configuredScope &&
++    currentAgent.session.token.scope
++  ) {
+     return oauthScopeIsGranted(currentAgent.session.token.scope, configuredScope, did);
+   }
+ 
 diff --git a/src/auth/session-manager.ts b/src/auth/session-manager.ts
-index 6ac8570..bca6de4 100644
+index 40f9217..89831e7 100644
 --- a/src/auth/session-manager.ts
 +++ b/src/auth/session-manager.ts
-@@ -42,8 +42,79 @@ export const loadHandleForSession = async (did: Did, storedSessions: Sessions) =
+@@ -1,11 +1,6 @@
+ import { Client, simpleFetchHandler } from "@atcute/client";
+ import { Did } from "@atcute/lexicons";
+-import {
+-  finalizeAuthorization,
+-  getSession,
+-  OAuthUserAgent,
+-  type Session,
+-} from "@atcute/oauth-browser-client";
++import { finalizeAuthorization, getSession, OAuthUserAgent } from "@atcute/oauth-browser-client";
+ 
+ import { resolveDidDoc } from "../lib/api";
+ import { takeCallbackParams } from "./return-to";
+@@ -44,8 +39,50 @@ export const loadHandleForSession = async (did: Did, storedSessions: Sessions) =
    }
  };
  
++const LOCALINFRA_PDS = "https://pds.tngl.boltless.dev";
++const LOCALINFRA_SCOPES = "atproto,create,update,delete,blob";
++
 +export class PasswordUserAgent {
-+  sub: Did;
-+  service: string;
-+  accessJwt: string;
-+  constructor(sub: Did, service: string, accessJwt: string) {
-+    this.sub = sub;
-+    this.service = service;
-+    this.accessJwt = accessJwt;
-+  }
-+  async signOut() {}
++  constructor(
++    readonly sub: Did,
++    readonly service: string,
++    readonly accessJwt: string,
++  ) {}
 +  async handle(pathname: string, init?: RequestInit): Promise<Response> {
-+    const url = new URL(pathname, this.service);
 +    const headers = new Headers(init?.headers);
 +    headers.set("Authorization", `Bearer ${this.accessJwt}`);
-+    return await fetch(url.href, { ...init, headers });
++    return fetch(new URL(pathname, this.service), { ...init, headers });
 +  }
 +}
 +
-+export const autoLoginLocalinfra = async (): Promise<void> => {
-+  try {
-+    const pdsUrl = "https://pds.tngl.boltless.dev";
-+    
-+    const healthRes = await fetch(`${pdsUrl}/xrpc/_health`, { signal: AbortSignal.timeout(2000) });
-+    if (!healthRes.ok) return;
-+    
-+    const resolveAndLogin = async (username: string) => {
-+      const handle = `${username}.pds.tngl.boltless.dev`;
-+      const resolveRes = await fetch(`${pdsUrl}/xrpc/com.atproto.identity.resolveHandle?handle=${handle}`);
-+      if (!resolveRes.ok) return null;
-+      const { did } = await resolveRes.json();
-+      
-+      const loginRes = await fetch(`${pdsUrl}/xrpc/com.atproto.server.createSession`, {
-+        method: "POST",
-+        headers: { "Content-Type": "application/json" },
-+        body: JSON.stringify({ identifier: handle, password: "password" }),
-+      });
-+      if (!loginRes.ok) return null;
-+      const { accessJwt } = await loginRes.json();
-+      return { did, handle, accessJwt };
-+    };
-+
-+    const alice = await resolveAndLogin("alice");
-+    const bob = await resolveAndLogin("bob");
-+
-+    const sessions = loadSessionsFromStorage() || {};
-+    let lastSignedIn = localStorage.getItem("lastSignedIn");
-+
-+    if (alice) {
-+      sessions[alice.did] = { signedIn: true, handle: alice.handle, grantedScopes: "atproto,create,update,delete,blob" };
-+      localStorage.setItem(`pass_session:${alice.did}`, JSON.stringify({ service: pdsUrl, accessJwt: alice.accessJwt }));
-+      if (!lastSignedIn) lastSignedIn = alice.did;
-+    }
-+    if (bob) {
-+      sessions[bob.did] = { signedIn: true, handle: bob.handle, grantedScopes: "atproto,create,update,delete,blob" };
-+      localStorage.setItem(`pass_session:${bob.did}`, JSON.stringify({ service: pdsUrl, accessJwt: bob.accessJwt }));
-+      if (!lastSignedIn) lastSignedIn = lastSignedIn || bob.did;
-+    }
-+
-+    if (alice || bob) {
-+      saveSessionToStorage(sessions);
-+      if (lastSignedIn) {
-+        localStorage.setItem("lastSignedIn", lastSignedIn);
-+      }
-+    }
-+  } catch (e) {
-+    console.error("Auto login failed:", e);
++const autoLoginLocalinfra = async () => {
++  const health = await fetch(`${LOCALINFRA_PDS}/xrpc/_health`, {
++    signal: AbortSignal.timeout(2000),
++  }).catch(() => undefined);
++  if (!health?.ok) return;
++  const sessions = loadSessionsFromStorage() || {};
++  for (const name of ["alice", "bob"]) {
++    const res = await fetch(`${LOCALINFRA_PDS}/xrpc/com.atproto.server.createSession`, {
++      method: "POST",
++      headers: { "Content-Type": "application/json" },
++      body: JSON.stringify({ identifier: `${name}.pds.tngl.boltless.dev`, password: "password" }),
++    });
++    if (!res.ok) continue;
++    const { did, handle, accessJwt } = await res.json();
++    sessions[did] = { signedIn: true, handle, grantedScopes: LOCALINFRA_SCOPES };
++    localStorage.setItem(
++      `pass_session:${did}`,
++      JSON.stringify({ service: LOCALINFRA_PDS, accessJwt }),
++    );
++    if (!localStorage.getItem("lastSignedIn")) localStorage.setItem("lastSignedIn", did);
 +  }
++  saveSessionToStorage(sessions);
 +};
 +
  export const retrieveSession = async (): Promise<void> => {
 -  const init = async (): Promise<Session | undefined> => {
 +  await autoLoginLocalinfra();
 +
-+  const init = async (): Promise<any> => {
-     const params = new URLSearchParams(decodeURIComponent(location.hash.slice(1)));
++  const init = async (): Promise<OAuthUserAgent | PasswordUserAgent | undefined> => {
+     const params = takeCallbackParams();
  
-     if (params.has("state") && (params.has("code") || params.has("error"))) {
-@@ -61,21 +133,34 @@ export const retrieveSession = async (): Promise<void> => {
+     if (params) {
+@@ -60,13 +97,20 @@ export const retrieveSession = async (): Promise<void> => {
        const newSessions: Sessions = sessions || {};
        newSessions[did] = { signedIn: true, grantedScopes };
        saveSessionToStorage(newSessions);
@@ -128,71 +115,85 @@ index 6ac8570..bca6de4 100644
        if (lastSignedIn) {
          const sessions = loadSessionsFromStorage();
          const newSessions: Sessions = sessions || {};
-+
 +        const passSession = localStorage.getItem(`pass_session:${lastSignedIn}`);
 +        if (passSession) {
-+          try {
-+            const { service, accessJwt } = JSON.parse(passSession);
-+            const agent = new PasswordUserAgent(lastSignedIn as Did, service, accessJwt);
-+            newSessions[lastSignedIn].signedIn = true;
-+            saveSessionToStorage(newSessions);
-+            return agent;
-+          } catch {}
++          const { service, accessJwt } = JSON.parse(passSession);
++          newSessions[lastSignedIn].signedIn = true;
++          saveSessionToStorage(newSessions);
++          return new PasswordUserAgent(lastSignedIn as Did, service, accessJwt);
 +        }
-+
          try {
            const session = await getSession(lastSignedIn as Did);
--          const rpc = new Client({ handler: new OAuthUserAgent(session) });
-+          const agent = new OAuthUserAgent(session);
-+          const rpc = new Client({ handler: agent });
-           const res = await rpc.get("com.atproto.server.getSession");
-           newSessions[lastSignedIn].signedIn = true;
+           const rpc = new Client({ handler: new OAuthUserAgent(session) });
+@@ -77,7 +121,7 @@ export const retrieveSession = async (): Promise<void> => {
+           );
            saveSessionToStorage(newSessions);
            if (!res.ok) throw res.data.error;
 -          return session;
-+          return agent;
++          return new OAuthUserAgent(session);
          } catch (err) {
            newSessions[lastSignedIn].signedIn = false;
            saveSessionToStorage(newSessions);
-@@ -85,9 +170,9 @@ export const retrieveSession = async (): Promise<void> => {
+@@ -87,9 +131,9 @@ export const retrieveSession = async (): Promise<void> => {
      }
    };
  
 -  const session = await init();
-+  const agentInstance = await init();
++  const agent = await init();
  
 -  if (session) setAgent(new OAuthUserAgent(session));
-+  if (agentInstance) setAgent(agentInstance);
++  if (agent) setAgent(agent);
  };
  
  export const resumeSession = async (did: Did): Promise<void> => {
+diff --git a/src/auth/state.ts b/src/auth/state.ts
+index 87a8706..224dba6 100644
+--- a/src/auth/state.ts
++++ b/src/auth/state.ts
+@@ -3,6 +3,8 @@ import { OAuthUserAgent } from "@atcute/oauth-browser-client";
+ import { createSignal } from "solid-js";
+ import { createStore } from "solid-js/store";
+ 
++import type { PasswordUserAgent } from "./session-manager";
++
+ type Account = {
+   signedIn: boolean;
+   handle?: string;
+@@ -11,6 +13,6 @@ type Account = {
+ 
+ export type Sessions = Record<string, Account>;
+ 
+-export const [agent, setAgent] = createSignal<OAuthUserAgent | undefined>();
++export const [agent, setAgent] = createSignal<OAuthUserAgent | PasswordUserAgent | undefined>();
+ export const [sessions, setSessions] = createStore<Sessions>();
+ export const [avatars, setAvatars] = createStore<Record<Did, string>>();
 diff --git a/src/layout.tsx b/src/layout.tsx
-index 51757fa..b76e556 100644
+index c17040c..433684a 100644
 --- a/src/layout.tsx
 +++ b/src/layout.tsx
-@@ -195,7 +195,7 @@ const Layout = (props: RouteSectionProps<unknown>) => {
-       </div>
+@@ -249,7 +249,7 @@ const Layout = (props: RouteSectionProps<unknown>) => {
+       <CarDropOverlay />
        <NotificationContainer />
        <PermissionPromptContainer />
 -      <Show when={plcDirectory() !== "https://plc.directory"}>
 +      <Show when={plcDirectory() !== "https://plc.tngl.boltless.dev"}>
-         <div class="dark:bg-dark-500 fixed right-0 bottom-0 left-0 z-10 flex items-center justify-center bg-neutral-100 px-3 py-1 text-xs">
-           <span>
-             PLC directory: <span class="font-medium">{plcDirectory()}</span>
+         <div
+           data-bottom-bar
+           class="dark:bg-dark-500 fixed right-0 bottom-0 left-0 z-10 flex items-center justify-center bg-neutral-100 px-3 py-1 text-xs"
 diff --git a/src/views/settings.tsx b/src/views/settings.tsx
-index 5f16783..7621cf8 100644
+index d303bc5..ea049bb 100644
 --- a/src/views/settings.tsx
 +++ b/src/views/settings.tsx
-@@ -5,7 +5,7 @@ import { ThemeSelection } from "../components/theme.jsx";
- 
- export const [hideMedia, setHideMedia] = createSignal(localStorage.hideMedia === "true");
- export const [plcDirectory, setPlcDirectory] = createSignal(
+@@ -6,7 +6,7 @@ import { ThemeSelection } from "../components/ui/theme.jsx";
+ const [hideMedia, setHideMedia] = createSignal(localStorage.hideMedia === "true");
+ export { hideMedia };
+ const [plcDirectory, setPlcDirectory] = createSignal(
 -  localStorage.plcDirectory || "https://plc.directory",
 +  localStorage.plcDirectory || "https://plc.tngl.boltless.dev",
  );
+ export { plcDirectory };
  
- const Settings = () => {
-@@ -18,13 +18,13 @@ const Settings = () => {
+@@ -20,13 +20,13 @@ const Settings = () => {
            <label for="plcDirectory" class="font-medium select-none">
              PLC Directory
            </label>
@@ -208,7 +209,7 @@ index 5f16783..7621cf8 100644
                }}
              >
                Reset
-@@ -41,7 +41,7 @@ const Settings = () => {
+@@ -43,7 +43,7 @@ const Settings = () => {
                setPlcDirectory(value);
              } else {
                localStorage.removeItem("plcDirectory");
@@ -217,3 +218,42 @@ index 5f16783..7621cf8 100644
              }
            }}
          />
+diff --git a/src/views/spaces/index.tsx b/src/views/spaces/index.tsx
+index b64302f..95c6d63 100644
+--- a/src/views/spaces/index.tsx
++++ b/src/views/spaces/index.tsx
+@@ -1,3 +1,4 @@
++import { OAuthUserAgent } from "@atcute/oauth-browser-client";
+ import { A, type RouteSectionProps, useLocation, useNavigate, useParams } from "@solidjs/router";
+ import { createEffect, createMemo, createSignal, For, type JSX, Show } from "solid-js";
+ 
+@@ -21,6 +22,11 @@ import { CreateSpaceDialog } from "./create-space.jsx";
+ import { SpacesNav } from "./nav.jsx";
+ import { SpaceLayout } from "./space.jsx";
+ 
++const oauthAgent = () => {
++  const current = agent();
++  return current instanceof OAuthUserAgent ? current : undefined;
++};
++
+ const SignInPrompt = () => {
+   const navigate = useNavigate();
+ 
+@@ -333,7 +339,7 @@ const SpacesShell = (props: { children?: JSX.Element }) => {
+         <SpacesNav
+           action={
+             <Show when={!hasChild() && hasUserScope(SPACE_READ_SCOPE_ID)}>
+-              <Show when={agent()}>
++              <Show when={oauthAgent()}>
+                 {(auth) => (
+                   <SpacesAuthContext.Provider value={auth}>
+                     <CreateSpaceDialog onCreated={handleCreated} />
+@@ -344,7 +350,7 @@ const SpacesShell = (props: { children?: JSX.Element }) => {
+           }
+         />
+         <div>
+-          <Show when={agent()} fallback={<SignInPrompt />}>
++          <Show when={oauthAgent()} fallback={<SignInPrompt />}>
+             {(auth) => (
+               <Show when={hasUserScope(SPACE_READ_SCOPE_ID)} fallback={<PermissionPrompt />}>
+                 <SpacesAuthContext.Provider value={auth}>

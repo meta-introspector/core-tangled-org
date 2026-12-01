@@ -1,11 +1,15 @@
 #!/bin/sh
 set -eu
 pdsls=$TNGL_STATE/src/pdsls
+rev=9d07c4c3bfd193536a3bad7ef48e9a0c64c56657
+if [ -d "$pdsls/.git" ] && [ "$(git -C "$pdsls" rev-parse HEAD)" != "$rev" ]; then
+	rm -rf "$pdsls"
+fi
 if [ ! -d "$pdsls/.git" ]; then
 	mkdir -p "$pdsls"
-	git clone https://tangled.org/did:plc:e4omo2ri4mb2lhcgkhx3rje4 "$pdsls"
-	(cd "$pdsls" && git checkout b52109b6a98953701aa2bf8038568eabc787251a)
-	patch -p1 -d "$pdsls" -i "$TNGL_ROOT/localinfra/pdsls.patch"
+	git clone https://tangled.org/did:plc:4n6y76535vzui37ukgjmeak6 "$pdsls"
+	(cd "$pdsls" && git checkout "$rev")
+	patch -p1 -d "$pdsls" -i "$TNGL_ROOT/localinfra/pdsls.patch" || { rm -rf "$pdsls"; exit 1; }
 fi
 if [ ! -d "$pdsls/dist" ]; then
 	(cd "$pdsls" && bun install && bun run build)
