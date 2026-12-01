@@ -189,6 +189,24 @@ pub fn schema() -> Schema {
                 .field("created_by", Type::object("Handle"), "who added it"),
         )
         .with(
+            ObjectType::new("Artifact", "a file attached to a tag of the repository")
+                .field("id", Type::String, "its record key; `artifact delete` takes it")
+                .field("name", Type::String, "the file name")
+                .field("tag", Type::String, "the tags that point at its commit, or empty")
+                .field(
+                    "commit",
+                    Type::CommitId,
+                    "the commit it is attached to; its shortest prefix is unique among the artifacts shown",
+                )
+                .field("size", Type::String, "the size, such as 1.2 MiB")
+                .field("bytes", Type::Integer, "the size in bytes")
+                .field("mime", Type::String, "the media type, such as application/gzip")
+                .field("created", Type::Timestamp, "when it was uploaded")
+                .field("author", Type::object("Handle"), "who uploaded it")
+                .field("url", Type::String, "link to download it")
+                .field("uri", Type::String, "the AT URI of its record"),
+        )
+        .with(
             ObjectType::new("Workflow", "a workflow of a pipeline")
                 .field("name", Type::String, "the name of the workflow, such as build.yml")
                 .field("status", Type::object("Status"), "the status of the workflow")

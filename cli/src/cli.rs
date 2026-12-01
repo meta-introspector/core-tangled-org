@@ -181,6 +181,11 @@ pub enum Command {
         long_about = "Add, delete and list the CI secrets of the repository.\n\nSecrets are values that your workflows need but that must not be in the repository, such as the token of a deployment. The spindle of the repository keeps them, and gives each one to every step of a workflow as the environment variable with the same name as its key.\n\nRequires a login as the owner or a collaborator of the repository, also to list the secrets. Nobody can read a value back, not even the account that added it.\n\nExamples:\n\n    # tangled asks for the value, and does not show what you type\n    tangled secrets add DEPLOY_TOKEN\n\n    # or pipe it in\n    cat token.txt | tangled secrets add DEPLOY_TOKEN\n\n    tangled secrets list\n    tangled secrets delete DEPLOY_TOKEN"
     )]
     Secrets(SecretsArgs),
+    #[command(
+        about = "Upload, list and delete the artifacts of the tags of the repository",
+        long_about = "Upload, list and delete the artifacts of the tags of the repository.\n\nAn artifact is a file attached to a tag, such as a release build. The knot of the repository stores the file and the record of the artifact. Uploading and deleting require a login as an account that can triage the repository; listing needs no login.\n\nExamples:\n\n    tangled artifact upload --tag v1.2.0 dist/core-1.2.tar.gz dist/core-1.2.zip\n\n    tangled artifact list --tag v1.2.0\n\n    # by its name on the tag, or by its id from `artifact list`\n    tangled artifact delete --tag v1.2.0 core-1.2.zip\n    tangled artifact delete 3mzcmrxt3wqeh"
+    )]
+    Artifact(ArtifactArgs),
     #[command(about = "Call an XRPC method on the appview and print the JSON")]
     Api(ApiArgs),
     #[command(about = "Listen to repository and ticket record events")]
@@ -1205,6 +1210,73 @@ fn secret_key(raw: &str) -> Result<String, String> {
     } else {
         Err("use letters, digits and `_`, not a digit first, at most 50 bytes".to_owned())
     }
+}
+
+#[derive(Debug, clap::Args)]
+pub struct ArtifactArgs {
+    #[command(subcommand)]
+    pub command: ArtifactCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub enum ArtifactCommand {
+    #[command(about = "List the artifacts of the repository, or of one tag")]
+    List(ArtifactListArgs),
+    #[command(
+        about = "Upload files and attach them to a tag",
+        long_about = "Upload files and attach them to a tag.\n\nFor each file, tangled uploads the file to the knot, then writes the record of the artifact. The artifact points at the commit of the tag. If a file fails, tangled stops, and the files before it stay attached."
+    )]
+    Upload(ArtifactUploadArgs),
+    #[command(
+        about = "Delete an artifact",
+        long_about = "Delete an artifact, by its id, or by its name on a tag.\n\nWithout --tag, ARTIFACT is the id of the artifact, as `artifact list` shows it, or its AT URI. With --tag, ARTIFACT is the name of the file on that tag."
+    )]
+    Delete(ArtifactDeleteArgs),
+}
+
+#[derive(Debug, clap::Args)]
+pub struct ArtifactListArgs {
+    #[arg(long, value_name = "TAG", help = "Only the artifacts of this tag")]
+    pub tag: Option<String>,
+    #[command(flatten)]
+    pub list: ListArgs,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct ArtifactUploadArgs {
+    #[arg(long, value_name = "TAG", help = "Tag to attach the files to")]
+    pub tag: String,
+    #[arg(
+        value_name = "FILE",
+        required = true,
+        help = "Files to upload; each one becomes an artifact"
+    )]
+    pub files: Vec<std::path::PathBuf>,
+    #[arg(
+        long,
+        value_name = "NAME",
+        help = "Name of the artifact, if it is not the file name; only with one file"
+    )]
+    pub name: Option<String>,
+    #[command(flatten)]
+    pub write: WriteArgs,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct ArtifactDeleteArgs {
+    #[arg(
+        value_name = "ARTIFACT",
+        help = "Id or AT URI of the artifact; with --tag, its name on that tag"
+    )]
+    pub artifact: String,
+    #[arg(
+        long,
+        value_name = "TAG",
+        help = "Find the artifact by its name on this tag"
+    )]
+    pub tag: Option<String>,
+    #[command(flatten)]
+    pub write: WriteArgs,
 }
 
 #[derive(Debug, clap::Args)]

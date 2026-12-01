@@ -1,4 +1,5 @@
 mod api;
+mod artifact;
 mod auth;
 mod comment;
 mod config;
@@ -63,6 +64,10 @@ async fn run_with(context: Context, global: &Global, command: Command) -> anyhow
         Command::Repo(args) => run_repo(context, global, args.command).await,
         Command::Pipelines(args) => run_pipelines(context, global, args.command).await,
         Command::Secrets(args) => secret::run(context, global, args.command).await,
+        Command::Artifact(args) => {
+            let context = context.with_collection(Collection::Artifacts);
+            artifact::run(context, global, args.command).await
+        }
         Command::Api(args) => api::run(&context, global, args).await,
         Command::Event(args) => run_event(context, args.command).await,
         Command::Generate(_) | Command::Config(_) => Ok(()),

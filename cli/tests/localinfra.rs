@@ -454,6 +454,299 @@ fn the_owner_creates_and_deletes_a_repository() {
     assert_eq!(deleted.json()["deleted"], true);
 }
 
+// Artifacts.
+
+const TAG: &str = "v1.16.0-alpha";
+const TAG_COMMIT: &str = "c5406c96b38abf3be5e4e515124d7492ede2e8ce";
+
+struct Artifact(String);
+
+impl Drop for Artifact {
+    fn drop(&mut self) {
+        let _ = actors().alice.run(&["artifact", "delete", &self.0]);
+    }
+}
+
+fn tag_artifacts(actor: &Actor) -> Vec<Value> {
+    actor
+        .ok(&["artifact", "list", "--tag", TAG, "-F", "json", "-L", "100"])
+        .json()
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+}
+
+fn names(items: &[Value]) -> Vec<String> {
+    items
+        .iter()
+        .filter_map(|item| item["value"]["name"].as_str().map(str::to_owned))
+        .collect()
+}
+
+#[track_caller]
+fn settled(actor: &Actor, ready: impl Fn(&[String]) -> bool) -> Vec<Value> {
+    let mut items = tag_artifacts(actor);
+    for _ in 0..40 {
+        if ready(&names(&items)) {
+            return items;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        items = tag_artifacts(actor);
+    }
+    panic!("the artifacts of {TAG} did not settle: {:?}", names(&items));
+}
+
+fn stamp() -> u128 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis()
+}
+
+#[test]
+#[ignore = "needs the localinfra stack"]
+fn artifact_commands_refuse_bad_input() {
+    let Actors { alice, david, .. } = actors();
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("refused.txt");
+    std::fs::write(&file, "never uploaded\n").unwrap();
+    let file = file.to_string_lossy().into_owned();
+    let missing = dir
+        .path()
+        .join("missing.txt")
+        .to_string_lossy()
+        .into_owned();
+
+    let out = alice.run(&["artifact", "upload", &file]);
+    assert_eq!(out.code, Some(2), "{}", out.stderr);
+    assert!(out.stderr.contains("--tag <TAG>"), "{}", out.stderr);
+    alice.fails(
+        &["artifact", "upload", "--tag", "no-such-tag", &file],
+        &["`no-such-tag` is not a tag of"],
+    );
+    alice.fails(
+        &[
+            "artifact", "upload", "--tag", TAG, &file, &file, "--name", "x",
+        ],
+        &["--name works with one file only"],
+    );
+    alice.fails(
+        &["artifact", "upload", "--tag", TAG, &missing],
+        &["reading", "missing.txt"],
+    );
+    david.fails(
+        &["artifact", "list", "--tag", "no-such-tag"],
+        &["`no-such-tag` is not a tag of"],
+    );
+    alice.fails(
+        &["artifact", "delete", "--tag", TAG, "no-such-file"],
+        &["has no artifact `no-such-file`"],
+    );
+    alice.fails(
+        &["artifact", "delete", "--tag", "no-such-tag", "x"],
+        &["`no-such-tag` is not a tag of"],
+    );
+    alice.fails(
+        &["artifact", "delete", "a/b"],
+        &["`a/b` is not the id of an artifact"],
+    );
+    alice.fails(
+        &[
+            "artifact",
+            "delete",
+            &format!("at://{CORE}/org.tangled.track.ticket/3mzcmrxt3wqeh"),
+        ],
+        &["is not the AT URI of an artifact"],
+    );
+    alice.fails(
+        &[
+            "artifact",
+            "delete",
+            "https://tangled.org/alice/core/issues/1",
+        ],
+        &["is not an artifact; give its record key"],
+    );
+}
+
+#[test]
+#[ignore = "needs the localinfra stack"]
+fn artifacts_are_uploaded_listed_and_deleted_on_a_tag() {
+    let Actors {
+        alice,
+        charlie,
+        david,
+        ..
+    } = actors();
+    let stamp = stamp();
+    let dir = tempfile::tempdir().unwrap();
+    let notes = format!("e2e-{stamp}-notes.txt");
+    let build = format!("e2e-{stamp}-build.bin");
+    let renamed = format!("e2e-{stamp}-renamed.txt");
+    std::fs::write(dir.path().join(&notes), "release notes\n").unwrap();
+    std::fs::write(dir.path().join(&build), vec![7_u8; 3000]).unwrap();
+    let path = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
+
+    charlie.forbidden(&["artifact", "upload", "--tag", TAG, &path(&notes)]);
+
+    let both = alice.ok(&[
+        "artifact",
+        "upload",
+        "--tag",
+        TAG,
+        &path(&notes),
+        &path(&build),
+    ]);
+    let uris: Vec<String> = both
+        .stdout
+        .lines()
+        .filter_map(|line| line.strip_prefix("uploaded "))
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(uris.len(), 2, "{}", both.stdout);
+    let rkey = |uri: &str| uri.rsplit('/').next().unwrap().to_owned();
+    let _notes_guard = Artifact(rkey(&uris[0]));
+    let _build_guard = Artifact(rkey(&uris[1]));
+    for name in [&notes, &build] {
+        let link = format!("/core/tags/{TAG}/download/{name}");
+        assert!(both.stdout.contains(&link), "{}", both.stdout);
+    }
+
+    let written = alice
+        .ok(&[
+            "artifact",
+            "upload",
+            "--tag",
+            &format!("refs/tags/{TAG}"),
+            &path(&notes),
+            "--name",
+            &renamed,
+            "--json",
+        ])
+        .json();
+    let renamed_guard = Artifact(rkey(written["uri"].as_str().unwrap()));
+    assert_eq!(written["attestation"]["state"], "attested", "{written}");
+    assert!(
+        written["url"]
+            .as_str()
+            .unwrap()
+            .ends_with(&format!("/download/{renamed}")),
+        "{written}"
+    );
+
+    let listed = settled(david, |names| {
+        [&notes, &build, &renamed]
+            .iter()
+            .all(|name| names.contains(name))
+    });
+    for item in &listed {
+        let name = item["value"]["name"].as_str().unwrap_or_default();
+        if name.starts_with(&format!("e2e-{stamp}")) {
+            assert_eq!(item["value"]["subject"]["oid"], TAG_COMMIT, "{item}");
+        }
+    }
+    let sized = listed
+        .iter()
+        .find(|item| item["value"]["name"] == build.as_str())
+        .unwrap();
+    assert_eq!(sized["value"]["artifact"]["size"], 3000, "{sized}");
+
+    let text = david.ok(&["artifact", "list", "--tag", TAG]).stdout;
+    let row = text.lines().find(|line| line.contains(&build)).unwrap();
+    assert!(row.contains(TAG) && row.contains("2.9 KiB"), "{text}");
+    assert!(row.contains("@alice.pds.tngl.boltless.dev"), "{text}");
+
+    let markdown = david
+        .ok(&["artifact", "list", "--tag", TAG, "-F", "markdown"])
+        .stdout;
+    assert!(
+        markdown.starts_with("| id | name | tag | size | uploaded by | uploaded |"),
+        "{markdown}"
+    );
+    assert!(
+        markdown.contains(&format!("| {renamed} | {TAG} |")),
+        "{markdown}"
+    );
+
+    let template = david
+        .ok(&[
+            "artifact",
+            "list",
+            "--tag",
+            TAG,
+            "-F",
+            r#"name ++ " " ++ bytes ++ " " ++ commit.shortest(12) ++ "\n""#,
+        ])
+        .stdout;
+    assert!(
+        template.contains(&format!("{build} 3000 {}", &TAG_COMMIT[..12])),
+        "{template}"
+    );
+
+    let newest = david
+        .ok(&["artifact", "list", "--tag", TAG, "-L", "1", "-F", "json"])
+        .json();
+    assert_eq!(newest.as_array().unwrap().len(), 1, "{newest}");
+    assert_eq!(newest[0]["value"]["name"], renamed.as_str(), "{newest}");
+    let oldest = david
+        .ok(&[
+            "artifact", "list", "--tag", TAG, "--order", "oldest", "-F", "json",
+        ])
+        .json();
+    let oldest = names(oldest.as_array().unwrap());
+    let at = |name: &String| oldest.iter().position(|seen| seen == name).unwrap();
+    assert!(at(&notes) < at(&renamed), "{oldest:?}");
+
+    let all = david.ok(&["artifact", "list", "-L", "100"]).stdout;
+    let row = all.lines().find(|line| line.contains(&renamed)).unwrap();
+    assert!(row.contains(TAG), "{all}");
+
+    let twin = Artifact(
+        alice
+            .ok(&[
+                "artifact",
+                "upload",
+                "--tag",
+                TAG,
+                &path(&build),
+                "--name",
+                &renamed,
+                "--json",
+            ])
+            .rkey(),
+    );
+    settled(david, |names| {
+        names.iter().filter(|name| *name == &renamed).count() == 2
+    });
+    let ambiguous = alice.fails(
+        &["artifact", "delete", "--tag", TAG, &renamed],
+        &["has 2 artifacts named", "pass one of these"],
+    );
+    assert!(ambiguous.contains(&twin.0), "{ambiguous}");
+
+    charlie.forbidden(&["artifact", "delete", &twin.0]);
+    let deleted = alice
+        .ok(&[
+            "artifact",
+            "delete",
+            &format!("at://{CORE}/org.tangled.repo.artifact/{}", twin.0),
+            "--json",
+        ])
+        .json();
+    assert_eq!(deleted["deleted"], true, "{deleted}");
+    alice.ok(&["artifact", "delete", "--tag", TAG, &renamed]);
+    alice.ok(&["artifact", "delete", "--tag", TAG, &notes]);
+    alice.ok(&["artifact", "delete", &rkey(&uris[1])]);
+    alice.fails(
+        &["artifact", "delete", &renamed_guard.0],
+        &["was not found"],
+    );
+    settled(david, |names| {
+        names
+            .iter()
+            .all(|name| !name.starts_with(&format!("e2e-{stamp}")))
+    });
+}
+
 // Issues.
 
 #[test]
@@ -1005,11 +1298,20 @@ fn writes_need_a_login() {
         vec!["comment", "create", "1", "-b", "x"],
         vec!["reaction", "create", "rocket", "--on", "1"],
         vec!["repo", "edit", "--description", "x"],
+        vec![
+            "artifact",
+            "upload",
+            "--tag",
+            TAG,
+            concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml"),
+        ],
+        vec!["artifact", "delete", "3mzcmrxt3wqeh"],
     ] {
         nobody.fails(&args, &["not logged in", "tangled auth login"]);
     }
     let viewed = nobody.ok(&["repo", "view", "-F", "json"]).json();
     assert_eq!(viewed["did"], CORE);
+    nobody.ok(&["artifact", "list", "--tag", TAG]);
 }
 
 // Secrets.

@@ -49,6 +49,8 @@ pub enum Slot {
     PipelineView,
     SecretList,
     SecretListHeader,
+    ArtifactList,
+    ArtifactListHeader,
 }
 
 impl Slot {
@@ -64,24 +66,33 @@ impl Slot {
             Self::PipelineView => "pipeline_view",
             Self::SecretList => "secret_list",
             Self::SecretListHeader => "secret_list_header",
+            Self::ArtifactList => "artifact_list",
+            Self::ArtifactListHeader => "artifact_list_header",
         }
     }
 
     fn this(self) -> &'static str {
         match self {
             Self::TicketList | Self::TicketView => "Ticket",
-            Self::TicketListHeader | Self::PipelineListHeader | Self::SecretListHeader => "Listing",
+            Self::TicketListHeader
+            | Self::PipelineListHeader
+            | Self::SecretListHeader
+            | Self::ArtifactListHeader => "Listing",
             Self::CommentView => "Comment",
             Self::RepoView => "Repo",
             Self::PipelineList | Self::PipelineView => "Pipeline",
             Self::SecretList => "Secret",
+            Self::ArtifactList => "Artifact",
         }
     }
 
     fn is_header(self) -> bool {
         matches!(
             self,
-            Self::TicketListHeader | Self::PipelineListHeader | Self::SecretListHeader
+            Self::TicketListHeader
+                | Self::PipelineListHeader
+                | Self::SecretListHeader
+                | Self::ArtifactListHeader
         )
     }
 }

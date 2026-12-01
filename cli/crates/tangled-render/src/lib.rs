@@ -1,9 +1,11 @@
+mod artifacts;
 mod formats;
 mod model;
 mod objects;
 mod pipelines;
 mod schema;
 
+pub use artifacts::{ArtifactFields, artifacts, size};
 pub use formats::{Choice, FormatDef, Renderer, SetupError, Slot, Theme, list, single};
 pub use model::{Comment, Kind, Label, LabelDef, Markup, Profile, Ticket};
 pub use objects::{

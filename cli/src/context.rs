@@ -3,6 +3,7 @@ use std::io::Write as _;
 use std::sync::Arc;
 
 use anyhow::{Context as _, anyhow, bail};
+use tangled::models::artifacts::ARTIFACT_COLLECTION;
 use tangled::models::comments::COMMENT_COLLECTION;
 use tangled::models::reactions::REACTION_COLLECTION;
 use tangled::models::tickets::TICKET_COLLECTION;
@@ -55,6 +56,7 @@ pub enum Collection {
     Tickets,
     Comments,
     Reactions,
+    Artifacts,
 }
 
 impl Collection {
@@ -63,6 +65,7 @@ impl Collection {
             Self::Issues | Self::Pulls | Self::Tickets => TICKET_COLLECTION,
             Self::Comments => COMMENT_COLLECTION,
             Self::Reactions => REACTION_COLLECTION,
+            Self::Artifacts => ARTIFACT_COLLECTION,
         }
     }
 
@@ -81,6 +84,7 @@ impl Collection {
             Self::Tickets => "an issue or a pull request",
             Self::Comments => "a comment",
             Self::Reactions => "a reaction",
+            Self::Artifacts => "an artifact",
         }
     }
 }
@@ -362,7 +366,9 @@ fn parse_id(
                         .hint("copy the link of the comment, which ends in #comment-RKEY"));
                 }
             },
-            Collection::Reactions => bail!("`{id}` is not {noun}; give its record key"),
+            Collection::Reactions | Collection::Artifacts => {
+                bail!("`{id}` is not {noun}; give its record key")
+            }
             _ => decoded(ticket),
         };
         if !is_rkey(&rkey) {
@@ -375,7 +381,7 @@ fn parse_id(
         return Ok((Some(path), rkey));
     }
     let rkey = match collection {
-        Collection::Comments | Collection::Reactions => id,
+        Collection::Comments | Collection::Reactions | Collection::Artifacts => id,
         _ => id.trim_start_matches('#'),
     };
     if !is_rkey(rkey) {

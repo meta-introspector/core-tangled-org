@@ -41,6 +41,12 @@ pub const TEMPLATE_KEYS: &[(&str, &str, &str)] = &[
         "Listing",
         "printed once above a secret list",
     ),
+    ("artifact_list", "Artifact", "one row of `artifact list`"),
+    (
+        "artifact_list_header",
+        "Listing",
+        "printed once above an artifact list",
+    ),
     (
         "status",
         "Status",
