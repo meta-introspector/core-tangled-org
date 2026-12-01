@@ -519,6 +519,29 @@ func TestPulledWriteNotifiesOnceAndReplaysAddNothing(t *testing.T) {
 	}
 }
 
+func TestAWriteWhoseNoticeWasLostIsPulledAgainWithoutARestart(t *testing.T) {
+	w := newSpaceWorld(t)
+	w.synced(t)
+	w.lists("")
+	w.tickAndWork()
+	w.mirror.write(jetstream.CommitOperationCreate, ticketNSID, "2", ticketJSON("open", editorDid, ""))
+
+	if w.tickedAfter(59 * time.Minute) {
+		t.Fatal("pulled again before the hour was up")
+	}
+	w.mirror.listErr = errors.New("the mirror is down")
+	if w.tickedAfter(time.Minute) {
+		t.Fatal("pulled without a complete listing")
+	}
+	w.mirror.listErr = nil
+	if !w.tickedAfter(time.Minute) {
+		t.Fatal("the missed hourly pull did not retry on the next tick")
+	}
+	if got := deldb.GetEntity(w.ing.db, secondTicketUri); got.Kind == "" {
+		t.Error("the retry never pulled the ticket whose notice was lost")
+	}
+}
+
 func TestAPulledTicketKeepsItsOpenerWhenItClosesInTheSameBatch(t *testing.T) {
 	w := newSpaceWorld(t)
 	w.synced(t)
@@ -793,7 +816,7 @@ func TestARestartPullsWhatWasMissedAndNotifiesNothingTwice(t *testing.T) {
 	w.mirror.write(jetstream.CommitOperationCreate, ticketNSID, "3", ticketJSON("open", editorDid, ""))
 	w.lists("")
 	restarted := newPrivateSync(w.ing, w.mirror, w.pocket)
-	restarted.recall(context.Background(), true)
+	restarted.recall(context.Background())
 	restarted.work(context.Background())
 
 	if got := len(notifsFor(t, w.ing, ownerDid)); got != 2 {
@@ -804,7 +827,7 @@ func TestARestartPullsWhatWasMissedAndNotifiesNothingTwice(t *testing.T) {
 	}
 
 	again := newPrivateSync(w.ing, w.mirror, w.pocket)
-	again.recall(context.Background(), true)
+	again.recall(context.Background())
 	again.work(context.Background())
 	if got := len(notifsFor(t, w.ing, ownerDid)); got != 2 {
 		t.Errorf("a second restart gave the owner %d notices", got)
@@ -868,7 +891,7 @@ func (w *spaceWorld) failingFill(t *testing.T) {
 	w.mirror.write(jetstream.CommitOperationCreate, ticketNSID, "2", ticketJSON("open", editorDid, ""))
 	w.mirror.opsDown = errors.New("the knot refused the mirror")
 	w.lists("")
-	w.recalled = true
+	w.lastResync = w.now
 	w.changed()
 }
 

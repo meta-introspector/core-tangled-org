@@ -48,7 +48,7 @@ type privateSync struct {
 	notifyToken        string
 
 	notices       <-chan delxrpc.SpaceNotice
-	recalled      bool
+	lastResync    time.Time
 	looked        map[syntax.DID]time.Time
 	dirty, failed sets.Set[syntax.DID]
 	failures      map[syntax.DID]failure
@@ -78,6 +78,7 @@ func newPrivateSync(ing *Ingester, mirror spaceMirror, pocket declarations) *pri
 
 const (
 	tickEvery    = time.Minute
+	resyncEvery  = time.Hour
 	goneRecheck  = time.Hour
 	fillBudget   = 128 << 20
 	fillDeadline = 10 * time.Minute
@@ -85,7 +86,7 @@ const (
 
 func (s *privateSync) Run(ctx context.Context) {
 	s.register(ctx)
-	s.recalled = s.recall(ctx, true)
+	s.recall(ctx)
 	ticker := time.NewTicker(tickEvery)
 	defer ticker.Stop()
 	for {
@@ -180,11 +181,9 @@ func (s *privateSync) register(ctx context.Context) bool {
 func (s *privateSync) tick(ctx context.Context) {
 	if s.register(ctx) {
 		// keep the catch-up pending if the first listing fails
-		s.recalled = false
+		s.lastResync = time.Time{}
 	}
-	if s.recall(ctx, !s.recalled) {
-		s.recalled = true
-	}
+	s.recall(ctx)
 	s.checkClaims(ctx)
 	for space := range s.failed.All() {
 		if !s.now().Before(s.failures[space].retry) {
@@ -199,13 +198,13 @@ func (s *privateSync) forgive(space syntax.DID) {
 	delete(s.failures, space)
 }
 
-func (s *privateSync) recall(ctx context.Context, markDirty bool) bool {
+func (s *privateSync) recall(ctx context.Context) {
 	held := sets.New[syntax.DID]()
 	for cursor := ""; ; {
 		page, err := s.mirror.PrivateRepos(ctx, cursor)
 		if err != nil {
 			s.logger.Warn("listing the mirror's private repos", "err", err)
-			return false
+			return
 		}
 		for _, view := range page.Spaces {
 			did, err := syntax.ParseDID(view.Uri)
@@ -222,7 +221,7 @@ func (s *privateSync) recall(ctx context.Context, markDirty bool) bool {
 	known, err := deldb.ListPrivate(s.ing.db)
 	if err != nil {
 		s.logger.Warn("listing the private repos", "err", err)
-		return false
+		return
 	}
 	for _, repo := range known {
 		did, err := syntax.ParseDID(repo.Did)
@@ -235,12 +234,12 @@ func (s *privateSync) recall(ctx context.Context, markDirty bool) bool {
 		s.looked[did] = s.now()
 		s.drop(ctx, did, repo.Held)
 	}
-	if markDirty {
+	if now := s.now(); s.lastResync.IsZero() || now.Sub(s.lastResync) >= resyncEvery {
 		for space := range held.All() {
 			s.dirty.Insert(space)
 		}
+		s.lastResync = now
 	}
-	return true
 }
 
 func (s *privateSync) expired(view *org_tangled.SpaceListSpaces_SpaceView) bool {

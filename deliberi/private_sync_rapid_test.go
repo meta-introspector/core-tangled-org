@@ -140,8 +140,8 @@ type modelOp struct {
 }
 
 type syncModel struct {
-	t0, now  time.Time
-	recalled bool
+	t0, now    time.Time
+	lastResync time.Time
 
 	tip, owner, name string
 	ops              []modelOp
@@ -336,9 +336,9 @@ func (m *syncModel) handle(kind delxrpc.SpaceNoticeKind) {
 	}
 }
 
-func (m *syncModel) recall(queue bool) bool {
+func (m *syncModel) recall() {
 	if m.listErr {
-		return false
+		return
 	}
 	held := m.held()
 	if m.known && !held && (m.watermark != "" || m.now.Sub(m.looked) >= time.Hour) {
@@ -352,14 +352,14 @@ func (m *syncModel) recall(queue bool) bool {
 			m.lapse()
 		}
 	}
-	if queue && held {
-		m.dirty = true
+	if m.lastResync.IsZero() || !m.now.Before(m.lastResync.Add(time.Hour)) {
+		m.dirty = m.dirty || held
+		m.lastResync = m.now
 	}
-	return true
 }
 
 func (m *syncModel) tick() {
-	m.recalled = m.recall(!m.recalled) || m.recalled
+	m.recall()
 	if m.known && m.watermark != "" && m.dbOwner != "" && m.claimRetry <= m.now.Unix() && !m.claimed() {
 		m.checkClaim()
 	}
@@ -413,7 +413,7 @@ func startModel(t *rapid.T, path string) *modelWorld {
 	ing := NewIngester(db, fakeBobbin{}, "ws://hydrant/subscribe", discard)
 	mw.w = newPrivateSync(ing, mw.mirror, mw.pocket)
 	mw.w.notices = mw.notices
-	m.recalled = m.recall(true)
+	m.recall()
 	m.work()
 
 	ctx, cancel := context.WithCancel(context.Background())
