@@ -48,15 +48,8 @@ impl KnotPolicy {
         if self.require_https && host.url().scheme() != "https" {
             return Err("is not https");
         }
-        if !self.allow_private {
-            let blocked_ip = match host.url().host() {
-                Some(url::Host::Ipv4(ip)) => knot_runtime::is_blocked_ip(ip.into()),
-                Some(url::Host::Ipv6(ip)) => knot_runtime::is_blocked_ip(ip.into()),
-                _ => host.private_literal_reason().is_some(),
-            };
-            if blocked_ip {
-                return Err("is a private address");
-            }
+        if !self.allow_private && host.is_blocked() {
+            return Err("is a private address");
         }
         Ok(host)
     }

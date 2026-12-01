@@ -75,7 +75,7 @@ impl KnotHost {
         url
     }
 
-    pub(crate) fn is_blocked(&self) -> bool {
+    pub fn is_blocked(&self) -> bool {
         netguard::blocked_literal(&self.0).is_some()
             || matches!(self.0.host(), Some(Host::Domain(name)) if is_loopback_domain(name))
     }

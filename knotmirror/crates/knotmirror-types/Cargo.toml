@@ -16,7 +16,6 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 bs58 = { workspace = true }
 k256 = { workspace = true }
-knot-runtime = { workspace = true }
 service-jwt = { workspace = true }
 sha2 = { workspace = true }
 

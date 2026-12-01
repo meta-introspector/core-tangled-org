@@ -22345,10 +22345,6 @@ rec {
             features = [ "ecdsa" ];
           }
           {
-            name = "knot-runtime";
-            packageId = "knot-runtime";
-          }
-          {
             name = "serde";
             packageId = "serde";
             features = [ "derive" ];

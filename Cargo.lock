@@ -6126,7 +6126,6 @@ dependencies = [
  "hmac 0.13.0",
  "jacquard-common",
  "k256",
- "knot-runtime",
  "serde",
  "serde_json",
  "service-jwt",
