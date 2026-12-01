@@ -50,7 +50,7 @@ pub fn write_pack(
     let oids: OidStream = Box::new(oids.into_iter().map(|oid| Ok(oid.object_id())));
 
     let (counts, _) = output::count::objects(
-        odb.clone(),
+        WithEmptyTree::new(odb.clone(), kind),
         oids,
         &Discard,
         &interrupt,
@@ -99,10 +99,13 @@ pub fn count_expanded(
     let result = {
         let _watchdog = Watchdog::arm(interrupt.clone(), Arc::clone(&counter), max_objects, stall);
         output::count::objects(
-            Interruptible {
-                inner: odb.clone(),
-                flag: Arc::clone(&interrupt),
-            },
+            WithEmptyTree::new(
+                Interruptible {
+                    inner: odb.clone(),
+                    flag: Arc::clone(&interrupt),
+                },
+                kind,
+            ),
             oids,
             &progress,
             &interrupt,
@@ -146,7 +149,7 @@ fn write_counts(
     let allow_thin_pack = permitted_bases.is_some();
     let counted = output::entry::iter_from_counts(
         counts,
-        odb.clone(),
+        WithEmptyTree::new(odb.clone(), kind),
         Box::new(Discard),
         output::entry::iter_from_counts::Options {
             thread_limit: knot_resource::gix_thread_limit().map(knot_resource::ThreadCount::get),
@@ -230,6 +233,74 @@ impl gix_pack::Find for Interruptible {
             return Err(Box::new(Halted));
         }
         self.inner.try_find_cached(id, buffer, pack_cache)
+    }
+
+    fn location_by_oid(
+        &self,
+        id: &gix::hash::oid,
+        buf: &mut Vec<u8>,
+    ) -> Option<gix_pack::data::entry::Location> {
+        self.inner.location_by_oid(id, buf)
+    }
+
+    fn pack_offsets_and_oid(
+        &self,
+        pack_id: u32,
+    ) -> Option<Vec<(gix_pack::data::Offset, gix::hash::ObjectId)>> {
+        self.inner.pack_offsets_and_oid(pack_id)
+    }
+
+    fn entry_by_location(
+        &self,
+        location: &gix_pack::data::entry::Location,
+    ) -> Option<gix_pack::find::Entry> {
+        self.inner.entry_by_location(location)
+    }
+}
+
+// a commit can name the empty tree with no object stored, receive-pack takes it and
+// upload-pack sends it anyway, so the empty tree always counts as present
+#[derive(Clone)]
+struct WithEmptyTree<F> {
+    inner: F,
+    empty_tree: ObjectId,
+}
+
+impl<F> WithEmptyTree<F> {
+    fn new(inner: F, kind: gix::hash::Kind) -> Self {
+        Self {
+            inner,
+            empty_tree: ObjectId::empty_tree(kind),
+        }
+    }
+}
+
+impl<F: gix_pack::Find> gix_pack::Find for WithEmptyTree<F> {
+    fn contains(&self, id: &gix::hash::oid) -> bool {
+        id == self.empty_tree || self.inner.contains(id)
+    }
+
+    fn try_find_cached<'a>(
+        &self,
+        id: &gix::hash::oid,
+        buffer: &'a mut Vec<u8>,
+        pack_cache: &mut dyn gix_pack::cache::DecodeEntry,
+    ) -> Result<
+        Option<(gix::objs::Data<'a>, Option<gix_pack::data::entry::Location>)>,
+        gix::objs::find::Error,
+    > {
+        if id != self.empty_tree || self.inner.contains(id) {
+            return self.inner.try_find_cached(id, buffer, pack_cache);
+        }
+        buffer.clear();
+        Ok(Some((
+            gix::objs::Data {
+                kind: gix::objs::Kind::Tree,
+                object_hash: self.empty_tree.kind(),
+                data: buffer,
+            },
+            None,
+        )))
     }
 
     fn location_by_oid(

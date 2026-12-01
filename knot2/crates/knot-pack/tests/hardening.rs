@@ -364,7 +364,7 @@ fn pack_with_a_submodule_gitlink_is_accepted() {
 }
 
 #[test]
-fn empty_root_commit_over_the_virtual_tree_is_accepted() {
+fn empty_root_commit_over_the_virtual_tree_is_accepted_and_served() {
     let scan = tempfile::tempdir().unwrap();
     let layout = Layout::new(scan.path());
     let did = RepoDid::new("did:plc:squid").unwrap();
@@ -390,6 +390,16 @@ fn empty_root_commit_over_the_virtual_tree_is_accepted() {
             .any(|name| name.as_str() == "refs/heads/main"),
         "the empty root ref must be created"
     );
+
+    let clone = knot_pack::upload_pack(&bare, &v2_fetch(&[&head], &[], true))
+        .expect("git's upload-pack serves the empty tree whether or not it's stored");
+    let pack = unsideband(&clone);
+    assert_eq!(
+        pack.get(8..12),
+        Some(&2u32.to_be_bytes()[..]),
+        "the clone must carry the commit and its tree"
+    );
+    assert!(index_into_bare(&[], &pack), "the clone's pack must index");
 }
 
 fn sole_idx(pack_dir: std::path::PathBuf) -> Vec<u8> {
