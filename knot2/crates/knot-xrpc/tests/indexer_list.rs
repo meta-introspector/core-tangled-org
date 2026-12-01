@@ -684,6 +684,121 @@ async fn an_entry_stops_counting_when_its_editor_loses_access_and_the_owner_revi
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn adding_a_collaborator_back_does_not_revive_the_indexer_entries_they_wrote_before_removal()
+{
+    check_erased_indexers(false).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_ban_cascade_erases_indexer_entries_written_by_the_banned_account() {
+    check_erased_indexers(true).await;
+}
+
+async fn check_erased_indexers(ban: bool) {
+    let world = world();
+    let hidden = create_repo(&world, "vault", true).await;
+    world.add_collaborator(&hidden, &helper(), &owner(), UnixSeconds::new(1_000));
+    let (status, answer) = add_entry(
+        &world,
+        &helper(),
+        &hidden,
+        deliberi(),
+        entry(&[DESCRIBE], None),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let indexer = Did::new_owned(deliberi()).unwrap();
+    world.register_notify(&indexer, "deliberi.example").await;
+    refresh(&world, &hidden).await;
+    let mut memory = knot_xrpc::notify::SweepMemory::default();
+    knot_xrpc::notify::sweep(&world.state, &mut memory).await;
+    assert!(leased(&world, &hidden, deliberi()).is_some());
+    world.sent();
+    world.set_host_down("deliberi.example", true);
+
+    let subject = helper();
+    if ban {
+        let repo = &world.state.knot_repo;
+        let collection = knot_record::grant::GrantCollection::Block.records();
+        let body = common::grant_body(repo, &collection, &subject, "1970-01-01T00:16:40Z");
+        let (status, answer) = post_authed(&world, &nsid(CREATE_RECORD), &owner(), body).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        let body = common::grant_delete_body(repo, &collection, &subject);
+        let (status, answer) = post_authed(&world, &nsid(DELETE_RECORD), &owner(), body).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+    } else {
+        let collection = knot_record::grant::GrantCollection::Collaborator.records();
+        let body = common::grant_delete_body(&hidden, &collection, &subject);
+        let (status, answer) = write_as(&world, DELETE_RECORD, &owner(), &hidden, body).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+    }
+    assert_eq!(
+        counting(&world, &hidden),
+        vec![common::bobbin().to_string()],
+        "an entry its editor can no longer reach doesn't count"
+    );
+
+    let (status, body) = record(&world, &hidden, ALLOW, deliberi()).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["error"], "RecordNotFound");
+    knot_xrpc::notify::sweep(&world.state, &mut memory).await;
+    assert!(lapses_now(&world).is_empty());
+    world.set_host_down("deliberi.example", false);
+    knot_xrpc::notify::sweep(&world.state, &mut memory).await;
+    let sent = lapses_now(&world);
+    assert_eq!(
+        sent.len(),
+        1,
+        "the retired entry still owes the recipient a lapse"
+    );
+    assert_eq!(sent[0].body, json!({ "spaces": [hidden] }));
+    world.add_collaborator(&hidden, &helper(), &owner(), UnixSeconds::new(3_000));
+    assert_eq!(
+        counting(&world, &hidden),
+        vec![common::bobbin().to_string()],
+        "the owner never agreed to that indexer again, only to the collaborator"
+    );
+    refresh(&world, &hidden).await;
+    assert_eq!(leased(&world, &hidden, deliberi()), None);
+
+    let (status, body) = add_entry(
+        &world,
+        &owner(),
+        &hidden,
+        deliberi(),
+        entry(&[DESCRIBE], None),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, current) = record(&world, &hidden, ALLOW, deliberi()).await;
+    assert_eq!(status, StatusCode::OK, "{current}");
+    assert_eq!(current["value"]["x-tngl-editor"], owner().as_str());
+    assert_eq!(leased(&world, &hidden, deliberi()), None);
+
+    let grant = knot_acl::ReadGrant::internal(hidden.clone());
+    let erased = world
+        .state
+        .social
+        .of(&grant)
+        .entries()
+        .ready_or_default()
+        .into_iter()
+        .find(|entry| entry.address.rkey().as_str() == deliberi() && entry.state.erased())
+        .expect("the old indexer entry stays erased in history");
+    let git = world.layout.open(&hidden).unwrap();
+    let (old, _) = knot_cob::CobStore::new(&git)
+        .materialize::<knot_cobs::IndexerAllowCob>(erased.object)
+        .unwrap();
+    let owner = owner();
+    let actor = if ban {
+        world.state.knot_did.as_str()
+    } else {
+        owner.as_str()
+    };
+    assert_eq!(old.object().unwrap().editor().as_str(), actor);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_ttl_change_applies_right_away_in_both_directions() {
     let world = world();
     let hidden = create_repo(&world, "vault", true).await;

@@ -92,6 +92,7 @@ struct Objected {
     labeled: Option<Labelings>,
     created_at: UnixSeconds,
     version: Option<RecordCid>,
+    holds_key: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -163,10 +164,12 @@ impl RepoSocial {
         );
         let arrived = projected.objected.map(|objected| {
             let ordered = Ordered::of(&objected, object);
-            self.claiming
-                .entry(objected.slot)
-                .or_default()
-                .insert(ordered);
+            if objected.holds_key {
+                self.claiming
+                    .entry(objected.slot)
+                    .or_default()
+                    .insert(ordered);
+            }
             self.numbered
                 .entry(objected.slot.collection)
                 .or_default()
@@ -321,6 +324,9 @@ impl RepoSocial {
     }
 
     fn state_of(&self, object: CobId, objected: &Objected) -> SocialEntryState {
+        if !objected.holds_key {
+            return SocialEntryState::Erased;
+        }
         self.contests(&object, &objected.slot)
             .then_some(SocialEntryState::Contested)
             .or_else(|| objected.version.map(SocialEntryState::Serving))
@@ -1000,6 +1006,8 @@ fn objected(
         labeled,
         created_at: object.created_at(),
         version: object.version(),
+        holds_key: object.version().is_some()
+            || knot_cobs::reserves_erased_key(object.address().collection()),
     })
 }
 

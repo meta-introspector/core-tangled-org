@@ -696,6 +696,22 @@ impl Index {
 
     // every allow entry, including blocked ones and ones whose editor lost access
     pub fn indexer_entries(&self, repo: &RepoDid) -> Resolved<Vec<Indexer>> {
+        self.indexer_entries_matching(repo, |_| true)
+    }
+
+    pub fn indexer_entries_by(
+        &self,
+        repo: &RepoDid,
+        editor: &AccountDid,
+    ) -> Resolved<Vec<Indexer>> {
+        self.indexer_entries_matching(repo, |entry| &entry.editor == editor)
+    }
+
+    fn indexer_entries_matching(
+        &self,
+        repo: &RepoDid,
+        keep: impl Fn(&indexer_lists::Entry) -> bool,
+    ) -> Resolved<Vec<Indexer>> {
         self.interner
             .repo(repo)
             .and_then(|key| self.indexer_lists.get(key))
@@ -704,6 +720,7 @@ impl Index {
                     lists
                         .entries()
                         .iter()
+                        .filter(|entry| keep(entry))
                         .map(|entry| entry.indexer.clone())
                         .collect(),
                 )

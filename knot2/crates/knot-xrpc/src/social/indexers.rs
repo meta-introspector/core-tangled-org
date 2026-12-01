@@ -388,6 +388,57 @@ fn newly_blocked<H: HttpTransport, C: Clock>(
         .collect())
 }
 
+fn erase_allow<H: HttpTransport, C: Clock>(
+    ledger: &Ledger<'_, H, C>,
+    cx: &WriteContext<'_>,
+    indexer: &ServiceDid,
+) -> Result<(), XrpcError> {
+    let address = entry_address(indexer)?;
+    let (object, live) = standing(ledger, &address)?;
+    let from = live
+        .version()
+        .ok_or_else(|| XrpcError::internal("a live indexer entry is missing its version"))?;
+    let change: IndexerAllowChange = SocialChange::Erase {
+        erasure: Erasure {
+            author: cx.actor().clone(),
+            from,
+            erased_at: ledger.now,
+        },
+    };
+    ledger.write(cx, &address, change, Doing::Erase { object, from })?;
+    Ok(())
+}
+
+pub(super) fn erase_indexers_by<H: HttpTransport, C: Clock>(
+    ledger: &Ledger<'_, H, C>,
+    cx: &WriteContext<'_>,
+    editor: &AccountDid,
+) -> Result<(), XrpcError> {
+    let index = &ledger.state.index;
+    let entries = ready(index.indexer_entries_by(ledger.repo(), editor), "indexer")?;
+    if entries.is_empty() {
+        return Ok(());
+    }
+    let mut revoking = Vec::new();
+    let erased = entries.iter().try_for_each(|indexer| {
+        let did = indexer.did();
+        let expiry = index.lease_expiry(ledger.repo(), did, ledger.now);
+        revoking.push((did, expiry));
+        erase_allow(ledger, cx, did)
+    });
+    let refreshed = refresh_indexers(ledger);
+    for (did, expiry) in revoking {
+        index.drop_lease(ledger.repo(), did);
+        if let Some(expiry) = expiry {
+            ledger
+                .state
+                .notify
+                .dropped(did, ledger.repo().clone(), expiry);
+        }
+    }
+    erased.and(refreshed)
+}
+
 // going public is one way, the indexer records just go and nobody gets a lapse notice
 pub(super) fn erase_indexer_records<H: HttpTransport, C: Clock>(
     ledger: &Ledger<'_, H, C>,
@@ -396,19 +447,7 @@ pub(super) fn erase_indexer_records<H: HttpTransport, C: Clock>(
     let index = &ledger.state.index;
     let entries = ready(index.indexer_entries(ledger.repo()), "indexer")?;
     for indexer in entries {
-        let address = entry_address(indexer.did())?;
-        let (object, live) = standing(ledger, &address)?;
-        let from = live
-            .version()
-            .ok_or_else(|| XrpcError::internal("a live indexer entry is missing its version"))?;
-        let change: IndexerAllowChange = SocialChange::Erase {
-            erasure: Erasure {
-                author: cx.actor().clone(),
-                from,
-                erased_at: ledger.now,
-            },
-        };
-        ledger.write(cx, &address, change, Doing::Erase { object, from })?;
+        erase_allow(ledger, cx, indexer.did())?;
     }
     let address = blocks_address();
     let (object, live) = standing(ledger, &address)?;

@@ -57,24 +57,51 @@ pub(crate) async fn collaborator_add<H: HttpTransport, C: Clock>(
         state,
         grant,
         owner,
-        Authorized::by_decree(CollaboratorsChange::Add(Grant {
+        Change::Add(Grant {
             subject,
             added_by: actor.clone(),
             created_at: now,
-        })),
-        None,
+        }),
         now,
     )
     .await
     .map(|_| ())
 }
 
+pub(crate) struct Revocation {
+    subject: AccountDid,
+    actor: AccountDid,
+}
+
+impl Revocation {
+    pub(crate) fn subject(&self) -> &AccountDid {
+        &self.subject
+    }
+
+    pub(crate) fn actor(&self) -> &AccountDid {
+        &self.actor
+    }
+}
+
+enum Change {
+    Add(Grant),
+    Remove(Revocation),
+}
+
+impl Change {
+    fn subject(&self) -> &AccountDid {
+        match self {
+            Self::Add(grant) => &grant.subject,
+            Self::Remove(revocation) => revocation.subject(),
+        }
+    }
+}
+
 async fn commit_collaborators<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     grant: ReadGrant,
     owner: knot_types::OwnerDid,
-    change: Authorized<CollaboratorsChange>,
-    leaving: Option<AccountDid>,
+    change: Change,
     now: UnixSeconds,
 ) -> Result<Response, XrpcError> {
     let signer = state.secrets.signer(&state.knot_did)?;
@@ -90,9 +117,9 @@ async fn commit_collaborators<H: HttpTransport, C: Clock>(
             return Ok(());
         }
         let git = repos.open(&grant)?;
-        match &leaving {
-            None => match index.is_blocked(change.subject()) {
-                Resolved::Ready(false) => {}
+        let change = match change {
+            Change::Add(grant) => match index.is_blocked(&grant.subject) {
+                Resolved::Ready(false) => CollaboratorsChange::Add(grant),
                 Resolved::Ready(true) => {
                     return Err(XrpcError::forbidden(
                         "that account is banned from this knot, so it can't be a collaborator",
@@ -100,22 +127,32 @@ async fn commit_collaborators<H: HttpTransport, C: Clock>(
                 }
                 Resolved::Warming => return Err(crate::reads::warming_for("blocklist")),
             },
-            Some(leaving) => {
+            Change::Remove(revocation) => {
                 index.ensure_collaborators(repo)?;
-                crate::grants::sync_collaborators(&surfaces, &git, repo, Some(leaving)).map_err(
+                crate::social::erase_indexers_of_leaving_collaborator(
+                    &surfaces,
+                    &git,
+                    &grant,
+                    &signer,
+                    &revocation,
+                    now,
+                )?;
+                let subject = revocation.subject;
+                crate::grants::sync_collaborators(&surfaces, &git, repo, Some(&subject)).map_err(
                     |error| {
                         XrpcError::internal(format!(
-                            "{leaving}'s collaborator record on {repo} wouldn't go, so they stay a \
+                            "{subject}'s collaborator record on {repo} wouldn't go, so they stay a \
                              collaborator: {error}"
                         ))
                     },
                 )?;
+                CollaboratorsChange::Remove(Removal { subject })
             }
-        }
+        };
         grant_list_apply::<CollaboratorsCob>(
             &CobStore::new(&git),
             &CobHome::from(repo),
-            change,
+            Authorized::by_decree(change),
             &signer,
             now,
         )?;
@@ -181,10 +218,10 @@ pub(crate) async fn remove_everywhere<H: HttpTransport, C: Clock>(
                 state,
                 ReadGrant::internal(repo.clone()),
                 owner,
-                Authorized::by_decree(CollaboratorsChange::Remove(Removal {
+                Change::Remove(Revocation {
                     subject: subject.clone(),
-                })),
-                Some(subject.clone()),
+                    actor: AccountDid::new(state.knot_did.as_str()).expect("the knot has a DID"),
+                }),
                 state.now(),
             )
             .await
@@ -216,10 +253,10 @@ pub(crate) async fn collaborator_remove<H: HttpTransport, C: Clock>(
         state,
         grant,
         owner,
-        Authorized::by_decree(CollaboratorsChange::Remove(Removal {
-            subject: subject.clone(),
-        })),
-        Some(subject),
+        Change::Remove(Revocation {
+            subject,
+            actor: actor.clone(),
+        }),
         state.now(),
     )
     .await

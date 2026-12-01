@@ -794,19 +794,6 @@ fn write_covered(
     crate::plc::store(&meta, &covered_ref(), Some(&pairs)).map_err(|error| error.to_string())
 }
 
-// a blocked indexer heard the block only once, and one whose editor lost access never heard anything
-fn lapse_notice_for(state: &XrpcState<impl HttpTransport, impl Clock>, pair: &Covered) -> bool {
-    let index = &state.index;
-    index.visibility_of(&pair.space) == Resolved::Ready(Some(Visibility::Private))
-        && (matches!(
-            index.indexer_entry(&pair.space, &AccountDid::from(&pair.recipient.indexer)),
-            Resolved::Ready(Some(_))
-        ) || matches!(
-            index.blocked_indexers(&pair.space),
-            Resolved::Ready(blocked) if blocked.contains(&pair.recipient.indexer)
-        ))
-}
-
 fn per_recipient<'a>(
     pairs: impl Iterator<Item = (&'a Covered, UnixSeconds)>,
 ) -> impl Iterator<Item = (Recipient, Vec<(RepoDid, UnixSeconds)>)> {
@@ -911,7 +898,9 @@ pub async fn sweep<H: HttpTransport, C: Clock>(
             continue;
         } else if expiry <= now {
             next.remove(pair);
-        } else if lapse_notice_for(state, pair) {
+        } else if state.index.visibility_of(&pair.space)
+            == Resolved::Ready(Some(Visibility::Private))
+        {
             lapsed.push((pair, expiry));
         } else if state.index.visibility_of(&pair.space) == Resolved::Ready(None) {
             let receipt = state.notify.send(
@@ -975,7 +964,11 @@ pub async fn sweep<H: HttpTransport, C: Clock>(
             next.insert(pair, expiry);
         }
     }
-    match registry.prune(state, registrations.keys()).await {
+    let still_covered: BTreeSet<_> = next.keys().map(|pair| &pair.recipient.indexer).collect();
+    let unlisted = registrations
+        .keys()
+        .filter(|did| !still_covered.contains(did));
+    match registry.prune(state, unlisted).await {
         Ok(retired) if !retired.is_empty() => {
             let retired: BTreeSet<_> = retired.into_iter().collect();
             next.retain(|pair, _| !retired.contains(&pair.recipient));

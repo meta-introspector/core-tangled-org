@@ -16,6 +16,7 @@ crate::social_cob! {
     cob = IndexerAllowCob,
     collection = ALLOW_COLLECTION,
     opening = crate::Opening::Allowlist,
+    reserves_erased_key = false,
     stored = decode_allow,
 }
 

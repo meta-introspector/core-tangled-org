@@ -46,8 +46,8 @@ use knot_runtime::{Clock, HttpTransport, Signer};
 use knot_types::{
     AccountDid, AtUri, Blocked, BranchName, ChangeId, CobId, ContributionPermission,
     ContributionPolicy, Decision, MstKey, Oid, OwnerDid, RecordAddress, RecordBody, RecordCid,
-    RecordCollection, RecordRkey, RepoDid, RepoName, RepoRkey, ServiceDid, SubjectNumber, Tid,
-    TypeName, UnixMicros, UnixSeconds, Visibility,
+    RecordCollection, RecordRkey, RepoDid, RepoName, RepoRkey, RepoRole, ServiceDid, SubjectNumber,
+    Tid, TypeName, UnixMicros, UnixSeconds, Visibility,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -1458,6 +1458,36 @@ where
     .await
 }
 
+pub(crate) fn erase_indexers_of_leaving_collaborator<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    git: &Repo,
+    grant: &ReadGrant,
+    signer: &dyn Signer,
+    revocation: &crate::collaborators::Revocation,
+    now: UnixSeconds,
+) -> Result<(), XrpcError> {
+    let repo = grant.repo();
+    if ready(state.index.visibility_of(repo), "registry")? != Some(Visibility::Private) {
+        return Ok(());
+    }
+    let _guard = state.social.of(grant).guard()?;
+    let ledger = Ledger {
+        state,
+        git,
+        grant,
+        signer,
+        now,
+    };
+    // the removal already needs owner or knot authority, ban cascades included
+    let permission = ContributionPermission::new(
+        Blocked::No,
+        RepoRole::Owner,
+        ContributionPolicy::Collaborators,
+    );
+    let cx = WriteContext::new(revocation.actor(), repo, permission);
+    indexers::erase_indexers_by(&ledger, &cx, revocation.subject())
+}
+
 async fn on_repo<H, C, T, F>(
     state: &Arc<XrpcState<H, C>>,
     session: Session,
@@ -2434,8 +2464,7 @@ pub(crate) async fn delete_record<H: HttpTransport, C: Clock>(
             grant_erase(&state, &headers, &method, swap).await
         }
         knot_record::indexers::ALLOW_COLLECTION => Err(XrpcError::invalid_request(
-            "an indexer's entry can't be deleted because a deleted record's address is retired for good, \
-             so block the indexer instead",
+            "block the indexer instead of deleting its entry",
         )),
         knot_record::indexers::BLOCKS_COLLECTION => Err(XrpcError::invalid_request(
             "a private repo always has its indexer blocks, put an empty list to unblock every indexer",

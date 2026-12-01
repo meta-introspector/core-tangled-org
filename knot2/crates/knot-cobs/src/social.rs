@@ -97,6 +97,7 @@ pub trait SocialBody:
 {
     const COLLECTION: &'static str;
     const OPENING: Opening;
+    const RESERVES_ERASED_KEY: bool = true;
     fn from_stored(body: &RecordBody) -> Result<Self, String>;
 }
 
@@ -281,11 +282,13 @@ macro_rules! social_cob {
         cob = $cob:ident,
         collection = $collection:expr,
         opening = $opening:expr,
+        $(reserves_erased_key = $reserves_erased_key:expr,)?
         stored = $stored:path $(,)?
     ) => {
         impl $crate::SocialBody for $body {
             const COLLECTION: &'static str = $collection;
             const OPENING: $crate::Opening = $opening;
+            $(const RESERVES_ERASED_KEY: bool = $reserves_erased_key;)?
 
             fn from_stored(body: &knot_types::RecordBody) -> Result<Self, String> {
                 $stored(body)
