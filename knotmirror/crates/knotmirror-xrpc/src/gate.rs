@@ -1288,6 +1288,42 @@ mod tests {
         }
     }
 
+    #[tokio::test(flavor = "multi_thread")]
+    async fn private_and_public_walks_of_one_tip_are_kept_apart() {
+        async fn read(w: &World, tip: &str, token: Option<&str>) {
+            let nsid = "org.tangled.temp.git.getTree";
+            let params = [("repo", PRIVATE.to_owned()), ("ref", tip.to_owned())];
+            let answer = w.ask(nsid, &params, token).await;
+            assert_eq!(answer.status, StatusCode::OK, "{answer:?}");
+            assert_eq!(answer.no_store(), token.is_some());
+        }
+        let w = world(true).await;
+        let public = w.private_root.with_file_name("public").join(PRIVATE);
+        let private = w.private_root.join(PRIVATE);
+        git(
+            w._root.path(),
+            &[
+                "clone",
+                "-q",
+                "--bare",
+                private.to_str().unwrap(),
+                public.to_str().unwrap(),
+            ],
+        );
+        let token = w.token(&w.bobbin, "org.tangled.temp.git.getTree", PRIVATE);
+        read(&w, &w.head, Some(&token)).await;
+        read(&w, &w.head, Some(&token)).await;
+        assert_eq!(w.state.walks.led(), (0, 1));
+        read(&w, &w.head, None).await;
+        assert_eq!(w.state.walks.led(), (1, 1));
+
+        read(&w, &w.base, None).await;
+        read(&w, &w.base, None).await;
+        assert_eq!(w.state.walks.led(), (2, 1));
+        read(&w, &w.base, Some(&token)).await;
+        assert_eq!(w.state.walks.led(), (2, 2));
+    }
+
     #[tokio::test]
     async fn without_a_private_root_nothing_private_is_served() {
         let w = world(false).await;

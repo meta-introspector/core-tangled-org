@@ -35,7 +35,7 @@ use crate::{
     error::XrpcError,
     gate::{CheckedCommit, Reader, Source, Watch},
     last_commit, sniff,
-    walk_cache::{WalkKey, WalkKind, WalkResult},
+    walk_cache::{WalkCache, WalkKey, WalkKind, WalkResult},
 };
 use knot_git::limits::allocation_limited;
 
@@ -212,7 +212,8 @@ fn hydrate_all(repo: &gix::Repository, walk: last_commit::Walk, deadline: Instan
 async fn last_commits(
     state: &AppState,
     repo: gix::Repository,
-    cache_repo: Option<Did>,
+    walks: Arc<WalkCache>,
+    did: Did,
     head: ObjectId,
     path: &CanonicalPath,
     names: Option<Arc<Vec<BString>>>,
@@ -224,8 +225,7 @@ async fn last_commits(
     } else {
         WalkKind::Entry
     };
-    // the same did and tip can be present in both layouts
-    let key = cache_repo.and_then(|did| WalkKey::new(&repo, did, head, path, kind));
+    let key = WalkKey::new(&repo, did, head, path, kind);
     let path = path.clone();
     let compute = async move {
         blocking(&pool, BlockingKind::LongGit, move || {
@@ -244,8 +244,7 @@ async fn last_commits(
         .await
     };
     if let Some(key) = key {
-        state
-            .walks
+        walks
             .get_or_walk(key, deadline, VisibilityScope::carry_future(compute))
             .await
     } else {
@@ -371,7 +370,7 @@ pub(crate) async fn get_entry(
 
     let source = reader.source(&state, &[&args.repo]).await;
     let did = args.repo;
-    let cache_repo = matches!(source, Source::Public(_)).then(|| did.clone());
+    let (walks, walk_did) = (state.walks.of(&source), did.clone());
     let limit = state.max_blob_bytes;
     let path = entry_path.clone();
     let (repo, head, mut output) = blocking(&state.blocking, BlockingKind::Git, move || {
@@ -415,7 +414,7 @@ pub(crate) async fn get_entry(
 
     let pinned = pinned && !knot_git::has_replacements(&repo);
     let complete = if args.include_last_commit.unwrap_or(true) {
-        let found = last_commits(&state, repo, cache_repo, head, &entry_path, None).await?;
+        let found = last_commits(&state, repo, walks, walk_did, head, &entry_path, None).await?;
         output.last_commit = found.get(entry_path.as_str());
         found.complete() && output.last_commit.is_some()
     } else {
@@ -448,7 +447,7 @@ pub(crate) async fn get_tree(
     let path = tree_path.clone();
     let source = reader.source(&state, &[&args.repo]).await;
     let did = args.repo;
-    let cache_repo = matches!(source, Source::Public(_)).then(|| did.clone());
+    let (walks, walk_did) = (state.walks.of(&source), did.clone());
     let (repo, head, tree) = blocking(&state.blocking, BlockingKind::Git, move || {
         let repo = source.open(&did)?;
         let (head, tree) = {
@@ -508,7 +507,8 @@ pub(crate) async fn get_tree(
         let found = last_commits(
             &state,
             repo,
-            cache_repo,
+            walks,
+            walk_did,
             head,
             &tree_path,
             Some(names.clone()),
