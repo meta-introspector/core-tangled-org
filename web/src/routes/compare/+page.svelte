@@ -45,7 +45,7 @@ SPDX-License-Identifier: LicenseRef-Tangled-Brand
 		{ name: "Tangled", note: "Git forge on the AT Protocol" },
 		{ name: "GitHub", note: "Hosted, proprietary", icon: Github },
 		{ name: "GitLab", note: "Hosted or self-managed, open core", icon: Gitlab },
-		{ name: "Codeberg / Forgejo", note: "Community-run, open source", icon: Mountain }
+		{ name: "Forgejo", note: "Codeberg or self-hosted, open source", icon: Mountain }
 	];
 
 	const GROUPS: { title: string; rows: Row[] }[] = [
@@ -407,6 +407,7 @@ SPDX-License-Identifier: LicenseRef-Tangled-Brand
 		font-size: 1rem;
 		font-weight: 500;
 		color: var(--text);
+		white-space: nowrap;
 
 		:global(svg) {
 			width: 16px;
