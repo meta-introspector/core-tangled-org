@@ -55,11 +55,11 @@
 		}
 	}}
 	play={async ({ canvas }) => {
-		await expect(canvas.getByRole("link", { name: "Following" })).toHaveAttribute(
+		await expect(canvas.getByRole("link", { name: "Global" })).toHaveAttribute(
 			"aria-current",
 			"page"
 		);
-		await expect(canvas.getByRole("link", { name: "Global" })).not.toHaveAttribute(
+		await expect(canvas.getByRole("link", { name: "Following" })).not.toHaveAttribute(
 			"aria-current"
 		);
 	}}
