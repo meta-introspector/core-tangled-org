@@ -5,12 +5,28 @@ import { jsonGet } from "#lib/api/_request.ts";
 import type { BobbinContext, XrpcRequestInit } from "#lib/api/client.ts";
 import { nsidOf, recordKeyOf } from "#lib/api/syntax.ts";
 import { rkeyFromUri } from "#lib/api/uri.ts";
-import { createRecord, deleteRecord } from "#lib/api/write.ts";
+import {
+	createRecord,
+	deleteRecord,
+	putRecord,
+	readRecord,
+	type WrittenRecord
+} from "#lib/api/write.ts";
 import type * as OrgTangledKeySshKey from "#lib/api/lexicons/types/org/tangled/key/sshKey.ts";
 
 export type PublicKeyRecord = OrgTangledKeySshKey.Main;
 
-const PUBLIC_KEY_COLLECTION = nsidOf("org.tangled.key.sshKey");
+export type KeyUsage = "auth" | "sign";
+export const KEY_USAGES: readonly KeyUsage[] = ["auth", "sign"];
+
+export const keyUsages = (record: PublicKeyRecord): KeyUsage[] =>
+	KEY_USAGES.filter((usage) => !record.usages || record.usages.includes(usage));
+
+// a record without usages means every usage, so that one stays the omitted form
+const usagesField = (usages: readonly KeyUsage[]) =>
+	KEY_USAGES.every((usage) => usages.includes(usage)) ? {} : { usages: [...usages] };
+
+export const PUBLIC_KEY_COLLECTION = nsidOf("org.tangled.key.sshKey");
 // ssh SHA256 fingerprint of the base64 key blob, matching `ssh-keygen -lf`.
 export const sshFingerprint = async (pubkey: string): Promise<string | null> => {
 	const parts = pubkey.trim().split(/\s+/);
@@ -120,7 +136,7 @@ export const createPubKey = async (
 	agent: OAuthUserAgent,
 	name: string,
 	key: string,
-	usages?: string[]
+	usages: readonly KeyUsage[] = KEY_USAGES
 ): Promise<CreatedPubKey> => {
 	// the rkey is a tid the client mints, rather than one the pds assigns
 	const rkey = recordKeyOf(tidNow());
@@ -131,12 +147,33 @@ export const createPubKey = async (
 			$type: "org.tangled.key.sshKey",
 			name,
 			publicKey: key.trim().split(/\s+/).slice(0, 2).join(" "),
-			...(usages ? { usages } : {}),
+			...usagesField(usages),
 			createdAt: new Date().toISOString()
 		},
 		rkey
 	);
 	return { uri, cid, rkey };
+};
+
+export const updatePubKeyUsages = async (
+	agent: OAuthUserAgent,
+	rkey: string,
+	usages: readonly KeyUsage[]
+): Promise<WrittenRecord> => {
+	const current = await readRecord<PublicKeyRecord>(
+		agent,
+		PUBLIC_KEY_COLLECTION,
+		recordKeyOf(rkey)
+	);
+	if (!current) throw new Error("This key no longer exists.");
+	const { usages: _previous, ...rest } = current.value;
+	return putRecord(
+		agent,
+		PUBLIC_KEY_COLLECTION,
+		recordKeyOf(rkey),
+		{ ...rest, ...usagesField(usages) },
+		current.written?.cid
+	);
 };
 
 export const deletePubKey = async (

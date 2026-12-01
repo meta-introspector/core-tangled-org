@@ -5,10 +5,13 @@
 	import {
 		listPubKeys,
 		deletePubKey,
+		keyUsages,
 		sshFingerprint,
+		type KeyUsage,
 		type ListedRecord,
 		type PublicKeyRecord
 	} from "#lib/api/settings.ts";
+	import Tag from "#lib/components/ui/Tag.svelte";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Bones from "#lib/components/ui/Bones.svelte";
 	import settingsSettingspanelContentSkeletonFixture from "#lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
@@ -24,6 +27,7 @@
 	import Plus from "$icon/plus";
 	import Trash from "$icon/trash-2";
 	import Key from "$icon/key";
+	import Pencil from "$icon/pencil";
 
 	const auth = getAuth();
 	const user = $derived(auth.currentUser);
@@ -61,6 +65,8 @@
 		}));
 	});
 
+	const usageLabels: Record<KeyUsage, string> = { auth: "Authentication", sign: "Signing" };
+
 	let deleteConfirmOpen = $state(false);
 	let keyPendingDelete = $state<ListedRecord<PublicKeyRecord> | null>(null);
 
@@ -79,7 +85,7 @@
 
 <SettingsHeader
 	title="Keys"
-	description="SSH public keys added here will be broadcasted to knots that you are a member of, allowing you to push to repositories there and verify commit signatures."
+	description="SSH public keys added here will be broadcasted to knots that you are a member of, allowing you to push to repositories there and verify commit signatures. Each key can be limited to one of those uses."
 />
 
 <div class="flex w-full flex-col gap-md">
@@ -101,6 +107,11 @@
 		<SettingsList>
 			{#each data.keys as k (k.rkey)}
 				<SettingsRow icon={Key} title={k.value.name} stack>
+					{#snippet tags()}
+						{#each keyUsages(k.value) as usage (usage)}
+							<Tag color="muted">{usageLabels[usage]}</Tag>
+						{/each}
+					{/snippet}
 					{#snippet meta()}
 						{#if data.fingerprints[k.rkey]}
 							<span
@@ -115,6 +126,7 @@
 							added <TimeAgo value={k.value.createdAt} variant="full" />
 						</span>
 					{/snippet}
+					<Button href="/settings/keys/{k.rkey}" icon={Pencil}>Edit</Button>
 					<Button
 						variant="danger"
 						icon={Trash}

@@ -39,5 +39,5 @@
 			<span class="typography-paragraph-regular text-foreground-muted">{line}</span>
 		{/each}
 	</div>
-	<div class="w-full shrink-0 sm:w-80">{@render children()}</div>
+	<div class="w-full shrink-0 sm:w-100">{@render children()}</div>
 </div>

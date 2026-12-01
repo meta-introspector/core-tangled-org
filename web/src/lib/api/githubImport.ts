@@ -7,7 +7,7 @@ import { validateRepoName } from "#lib/api/repoCreate.ts";
 import { createMigrationTask, type MigrationTask } from "#lib/api/migrator.ts";
 import { uploadProfileAvatar } from "#lib/api/profile.ts";
 import { createRecord, putRecord, readRecord } from "#lib/api/write.ts";
-import { createPubKey } from "#lib/api/settings.ts";
+import { createPubKey, type KeyUsage } from "#lib/api/settings.ts";
 import { addEmail, listEmails } from "#lib/api/emails.ts";
 import { createDeliberiClient } from "#lib/api/deliberi.ts";
 import { nsidOf, recordKeyOf } from "#lib/api/syntax.ts";
@@ -374,7 +374,7 @@ export const importGitHubProfile = async (
 
 			const batch = new Map<
 				string,
-				{ key: GitHubKey; rawKey: string; usages: Set<string> }
+				{ key: GitHubKey; rawKey: string; usages: Set<KeyUsage> }
 			>();
 			for (const [usage, keys] of [
 				["auth", account.keys],
@@ -388,7 +388,7 @@ export const importGitHubProfile = async (
 						continue;
 					}
 					if (existingTokens.has(token)) continue;
-					const entry = batch.get(token) ?? { key, rawKey, usages: new Set<string>() };
+					const entry = batch.get(token) ?? { key, rawKey, usages: new Set<KeyUsage>() };
 					entry.usages.add(usage);
 					batch.set(token, entry);
 				}
@@ -397,12 +397,7 @@ export const importGitHubProfile = async (
 			for (const { key, rawKey, usages } of batch.values()) {
 				try {
 					const title = key.title?.trim() || `github-${key.id}`;
-					const written = await createPubKey(
-						agent,
-						title,
-						rawKey,
-						usages.size === 1 ? [...usages] : undefined
-					);
+					const written = await createPubKey(agent, title, rawKey, [...usages]);
 					writtenKeys.push({ rkey: written.rkey, name: title, key: rawKey });
 					imported.push(`key:${key.id}`);
 				} catch (cause) {

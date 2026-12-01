@@ -635,7 +635,7 @@ describe("importGitHubProfile", () => {
 
 		expect(mockCreatePubKey.mock.calls.map(([, name, , usages]) => [name, usages])).toEqual([
 			["auth", ["auth"]],
-			["both", undefined],
+			["both", ["auth", "sign"]],
 			["sign", ["sign"]]
 		]);
 	});
