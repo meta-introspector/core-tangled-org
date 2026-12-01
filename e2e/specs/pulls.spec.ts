@@ -201,7 +201,7 @@ onBranches("resubmitting a pull request after pushing to its source branch", { c
 	);
 
 const moreActions = within(component("Ticket"), testid("moreMenu"));
-const editPull = within(component("Ticket"), testid("setEditing"));
+const editPull = within(component("Ticket"), testid("edit"));
 
 const strangerTitle = "a pull from someone who can't contribute";
 
