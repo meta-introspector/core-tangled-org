@@ -23,15 +23,25 @@ import {
 	ticketId,
 	within
 } from "../harness/flow";
-import { stamp } from "../harness/net";
-import { deletesIssue, forgetTheLogin } from "../harness/shared";
+import { partsOf, stamp } from "../harness/net";
+import { forgetTheLogin } from "../harness/shared";
 
 const shownByButton = testid("stateChangeError");
 
 const title = "the build is broken";
 const fixedTitle = "a typo in the title";
 
-flow("an outsider keeps erase but loses edit and close when the policy tightens")
+const charlieErases = (ctx: Ctx) => {
+	const ticket = ctx.get(ticketId);
+	const { repo, collection, rkey } = partsOf(ticket.uri);
+	return knotReply(ctx.actor, repo, "com.atproto.repo.deleteRecord", {
+		collection,
+		rkey,
+		swapRecord: ticket.cid
+	});
+};
+
+flow("an outsider can't erase their issue and loses edit and close when the policy tightens")
 	.actor("owner")
 	.repo()
 	.actor(seeded.charlie)
@@ -40,6 +50,8 @@ flow("an outsider keeps erase but loses edit and close when the policy tightens"
 	.click(testid("submit"))
 	.trace(ticketId, through(knot, hydrant, bobbin))
 	.trace(subscriptionId, through(pds))
+	.rejects("charlie erasing their issue", charlieErases, 403)
+	.knotStored(ticketId, "open")
 
 	.actor("owner")
 	.policy("collaborators")
@@ -51,17 +63,15 @@ flow("an outsider keeps erase but loses edit and close when the policy tightens"
 	.sees(shownByButton)
 	.knotStored(ticketId, "open")
 	.click(moreActions)
-	.click(testid("setEditing"))
+	.click(testid("edit"))
 	.fill(testid("title"), fixedTitle)
 	.click(within(component("TicketForm"), testid("submit")))
 	.refused(refusedTicketId, 403)
 	.sees(refusal)
 	.knotStored(ticketId, "open")
 	.click(testid("cancel"))
-
-	.use(deletesIssue)
-	.at(page.issues)
-	.sees(not(link(title)));
+	.rejects("charlie erasing their issue", charlieErases, 403)
+	.knotStored(ticketId, "open");
 
 flow(
 	"the issue page stops offering close and edit to an author the policy no longer lets change it"
