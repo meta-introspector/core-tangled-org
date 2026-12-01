@@ -6476,6 +6476,44 @@ mod fork_endpoints {
     }
 
     #[tokio::test]
+    async fn a_fork_stores_the_empty_tree_its_first_commit_names() {
+        let world = World::new();
+        world.grandfather(MEMBER_HOST);
+        let source_did = create_registered_repo(&world, "kelp").await;
+        let source = world.layout.open(&source_did).unwrap();
+        let tree =
+            knot_git::ObjectStore::put(&source.object_store(), knot_git::ObjectType::Tree, b"")
+                .unwrap();
+        let root = source
+            .write_commit(&NewCommit {
+                tree,
+                parents: Vec::new(),
+                author: ident(1_000),
+                committer: ident(1_000),
+                message: "init".to_string(),
+                extra_headers: Vec::new(),
+            })
+            .unwrap();
+        source
+            .update_ref(&RefUpdate::Create {
+                name: main_ref(),
+                new: root,
+            })
+            .unwrap();
+
+        let fork_did = fork_repo(
+            &world,
+            &Did::new_owned(source_did.as_str()).unwrap(),
+            &KnotServiceUrl::new(format!("https://{KNOT_HOST}")).unwrap(),
+            "uni",
+        )
+        .await;
+        let fork = world.layout.open(&fork_did).unwrap();
+        assert_eq!(fork.find_ref(&main_ref()).unwrap(), Some(root));
+        knot_fixtures::fsck(fork.path()).expect("the fork must store the empty tree");
+    }
+
+    #[tokio::test]
     async fn submit_patch_fetches_the_head_from_a_fork() {
         let setup = forked_world().await;
         let world = &setup.world;

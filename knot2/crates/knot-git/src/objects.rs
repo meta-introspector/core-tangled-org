@@ -458,14 +458,14 @@ impl Repo {
         if nesting == 0 {
             return Err(GitError::DepthExceeded("tree nesting"));
         }
-        if tree == gix::ObjectId::empty_tree(self.git().object_hash()) {
-            return Ok(());
-        }
         if !seen.insert(tree) {
             return Ok(());
         }
         emit(Oid::from(tree));
         accumulator.tick()?;
+        if tree == gix::ObjectId::empty_tree(self.git().object_hash()) {
+            return Ok(());
+        }
         let object = self.load_object(Oid::from(tree))?;
         let decoded = object
             .try_into_tree()
@@ -506,7 +506,7 @@ impl Repo {
         if nesting == 0 {
             return Err(GitError::DepthExceeded("tree nesting"));
         }
-        if remaining.is_exhausted() || tree == gix::ObjectId::empty_tree(self.git().object_hash()) {
+        if remaining.is_exhausted() {
             return Ok(());
         }
         if expanded
@@ -519,6 +519,9 @@ impl Repo {
         if seen.insert(tree) {
             emit(Oid::from(tree));
             accumulator.tick()?;
+        }
+        if tree == gix::ObjectId::empty_tree(self.git().object_hash()) {
+            return Ok(());
         }
         let object = self.load_object(Oid::from(tree))?;
         let decoded = object
@@ -574,14 +577,14 @@ impl Repo {
         if nesting == 0 {
             return Err(GitError::DepthExceeded("tree nesting"));
         }
-        if tree == gix::ObjectId::empty_tree(self.git().object_hash()) {
-            return Ok(());
-        }
         if seen.insert_sync(tree).is_err() {
             return Ok(());
         }
         out.push(Oid::from(tree));
         accumulator.tick()?;
+        if tree == gix::ObjectId::empty_tree(self.git().object_hash()) {
+            return Ok(());
+        }
         let object = self.load_object(Oid::from(tree))?;
         let decoded = object
             .try_into_tree()
