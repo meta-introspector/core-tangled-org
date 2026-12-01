@@ -125,7 +125,7 @@ describe("IdentityCache.prime & map selection", () => {
 });
 
 describe("dids without a handle", () => {
-	const handleless = (did: string): MiniDoc => ({ ...DOC, did, handle: INVALID_HANDLE });
+	const handleless = (did: MiniDoc["did"]): MiniDoc => ({ ...DOC, did, handle: INVALID_HANDLE });
 
 	afterEach(() => lookups.configure(0));
 

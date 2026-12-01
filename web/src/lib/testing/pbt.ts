@@ -21,10 +21,18 @@ export const expectProp = (condition: boolean, label: string) =>
 	expect(condition, label).toBe(true);
 
 // enables a random subset of ops per case. weight sets enable odds, not pick rate
-export const swarm = <M extends object, R>(
+export function swarm<M extends object, R>(
+	ops: fc.MaybeWeightedArbitrary<fc.AsyncCommand<M, R>>[],
+	constraints?: fc.CommandsContraints
+): fc.Arbitrary<Iterable<fc.AsyncCommand<M, R>>>;
+export function swarm<M extends object, R>(
+	ops: fc.MaybeWeightedArbitrary<fc.Command<M, R>>[],
+	constraints?: fc.CommandsContraints
+): fc.Arbitrary<Iterable<fc.Command<M, R>>>;
+export function swarm<M extends object, R>(
 	ops: fc.MaybeWeightedArbitrary<fc.Command<M, R>>[],
 	constraints: fc.CommandsContraints = {}
-): fc.Arbitrary<Iterable<fc.Command<M, R>>> => {
+): fc.Arbitrary<Iterable<fc.Command<M, R>>> {
 	const plain = ops.map((op) => ("arbitrary" in op ? op.arbitrary : op));
 	const masks = ops.map((op) =>
 		fc.oneof(
@@ -38,7 +46,7 @@ export const swarm = <M extends object, R>(
 			? fc.constant<Iterable<fc.Command<M, R>>>([])
 			: fc.commands(on, { maxCommands: 100, ...constraints });
 	});
-};
+}
 
 export interface Saved {
 	seed: number;

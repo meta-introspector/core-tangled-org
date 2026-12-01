@@ -28,7 +28,7 @@ vi.mock("#lib/api/artifact.ts", async (importOriginal) => ({
 	])
 }));
 
-const download = (fetch: () => Promise<Response>) =>
+const download = async (fetch: () => Promise<Response>) =>
 	GET({
 		params: { handle: "alice", repo: "secret", rkey: "3kabc" },
 		request: new Request("https://tangled.org/alice/secret/artifacts/3kabc"),

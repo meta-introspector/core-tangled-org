@@ -71,8 +71,8 @@ const id = fc.constantFrom("a", "b", "c");
 
 const keeperOps = () => [
 	{ arbitrary: id.map((i) => new Hold(i)), weight: 3 },
-	{ arbitrary: id.map((i) => new Drop(i)) },
-	{ arbitrary: fc.integer({ min: 0, max: 99 }).map((ms) => new Tick(ms)) },
+	{ arbitrary: id.map((i) => new Drop(i)), weight: 1 },
+	{ arbitrary: fc.integer({ min: 0, max: 99 }).map((ms) => new Tick(ms)), weight: 1 },
 	{ arbitrary: id.map((i) => new Check(i)), weight: 4 }
 ];
 

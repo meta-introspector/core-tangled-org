@@ -3,6 +3,7 @@ import { ClientResponseError } from "@atcute/client";
 import type { Did } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import type { BobbinContext } from "#lib/api/client.ts";
+import type { RepoCreationInput } from "#lib/api/repoCreate.ts";
 
 const agent = {
 	sub: "did:plc:alice"
@@ -376,7 +377,7 @@ describe("private repository creation", () => {
 		expect(events).toEqual([]);
 	});
 
-	it.each([
+	it.each<{ case: string; creation: RepoCreationInput; spindle: string | null }>([
 		{
 			case: "hostname",
 			creation: { ...secret, spindle: "spindle.test" },

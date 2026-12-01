@@ -431,7 +431,8 @@ const ops = () => [
 					? metadata.scope
 					: "atproto repo:org.tangled.feed.star";
 			})
-		)
+		),
+		weight: 1
 	}
 ];
 
@@ -473,7 +474,7 @@ it(
 		await regressions(fileURLToPath(new URL("leases.pbt.regressions", import.meta.url))).run(
 			fc.asyncProperty(
 				fc.scheduler(),
-				swarm(ops(), { maxCommands: 30, size: "medium" }),
+				swarm<Model, Env>(ops(), { maxCommands: 30, size: "medium" }),
 				runModel
 			)
 		);

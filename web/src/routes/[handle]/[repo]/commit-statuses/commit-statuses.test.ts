@@ -19,7 +19,7 @@ const getStatuses = (visibility: "public" | "private") => {
 	const fetch = vi.fn<Fetch>(async () => Response.json({ pipelines: [] }));
 	vi.stubGlobal("fetch", fetch);
 	const url = new URL(`https://tangled.org/alice/owned/commit-statuses?sha=${sha}`);
-	const response = GET({ url, fetch } as Parameters<typeof GET>[0]);
+	const response = GET({ url, fetch } as unknown as Parameters<typeof GET>[0]);
 	return { response, fetch };
 };
 
