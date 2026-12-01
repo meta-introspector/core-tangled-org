@@ -2294,6 +2294,67 @@ async fn a_space_that_moved_is_taken_from_its_new_knot_while_the_old_one_still_l
 }
 
 #[tokio::test]
+async fn a_space_handed_back_to_its_old_knot_isnt_taken_again_on_every_change() {
+    let fixture = fixture(live_space(), json!({"ops": []})).await;
+    seed(&fixture.server).await;
+    fixture.worker.round().await;
+    let repo = did(REPO);
+
+    let foster = MockServer::start().await;
+    mount(
+        &foster,
+        "/xrpc/org.tangled.knot.describeKnot",
+        None,
+        json!({"did": "did:web:foster"}),
+    )
+    .await;
+    mount(&foster, LIST_SPACES, None, live_space()).await;
+    mount(&foster, LIST_OPS, Some(("space", REPO)), json!({"ops": []})).await;
+    seed(&foster).await;
+    for subject in [REPO, "did:web:foster"] {
+        let fostered = json!({"did": subject, "didDoc": doc(&foster.uri())});
+        over(
+            &fixture.server,
+            DESCRIBE_REPO,
+            Some(("repo", subject)),
+            200,
+            fostered,
+            2,
+        )
+        .await;
+    }
+    let changed = || {
+        fixture
+            .worker
+            .handle(SpaceNotice::Changed(vec![repo.clone()]))
+    };
+    changed().await;
+    assert_eq!(
+        fixture.index.origin(&repo),
+        Some(Url::parse(&foster.uri()).unwrap())
+    );
+
+    let home = json!({"did": REPO, "didDoc": doc(&fixture.server.uri())});
+    over(
+        &fixture.server,
+        DESCRIBE_REPO,
+        Some(("repo", REPO)),
+        200,
+        home,
+        1,
+    )
+    .await;
+    changed().await;
+    assert_eq!(
+        fixture.index.origin(&repo),
+        Some(Url::parse(&fixture.server.uri()).unwrap())
+    );
+    let listings = hits(&fixture.server, LIST_SPACES).await;
+    changed().await;
+    assert_eq!(hits(&fixture.server, LIST_SPACES).await, listings);
+}
+
+#[tokio::test]
 async fn a_knot_the_did_doc_stopped_naming_cant_keep_filling_a_space() {
     let fixture = fixture(live_space(), json!({"ops": []})).await;
     seed(&fixture.server).await;

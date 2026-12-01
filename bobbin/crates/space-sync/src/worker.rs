@@ -964,7 +964,7 @@ impl SyncWorker {
     async fn take(&self, repos: Vec<Did<DefaultStr>>) -> Vec<Did<DefaultStr>> {
         let homes: Vec<_> = futures::stream::iter(repos)
             .map(|repo| async move {
-                let home = self.hydrant.repo_knot(&repo).await;
+                let home = self.home_of(&repo).await;
                 (repo, home)
             })
             .buffer_unordered(LOOKUP_CONCURRENCY)
@@ -973,18 +973,14 @@ impl SyncWorker {
         let mut by_knot: HashMap<KnotHost, HashSet<Did<DefaultStr>>> = HashMap::new();
         for (repo, home) in homes {
             match home {
-                Ok(home) => {
-                    match home.and_then(|home| KnotHost::from_parts(self.scheme, &home).ok()) {
-                        Some(host) => {
-                            if let Some(retry) = self.dirty.lock().get_mut(&repo) {
-                                *retry = None;
-                            }
-                            by_knot.entry(host).or_default().insert(repo);
-                        }
-                        None => {
-                            self.dirty.lock().remove(&repo);
-                        }
+                Ok(Some(host)) => {
+                    if let Some(retry) = self.dirty.lock().get_mut(&repo) {
+                        *retry = None;
                     }
+                    by_knot.entry(host).or_default().insert(repo);
+                }
+                Ok(None) => {
+                    self.dirty.lock().remove(&repo);
                 }
                 Err(error) => {
                     if let Some(retry) = self.dirty.lock().get_mut(&repo) {
@@ -1334,6 +1330,18 @@ impl SyncWorker {
         }
     }
 
+    async fn home_of(&self, repo: &Did<DefaultStr>) -> Result<Option<KnotHost>, HydrantError> {
+        let home = self
+            .hydrant
+            .repo_knot(repo)
+            .await?
+            .and_then(|home| KnotHost::from_parts(self.scheme, &home).ok());
+        if let Some(host) = &home {
+            self.not_here.lock().remove(&(host.clone(), repo.clone()));
+        }
+        Ok(home)
+    }
+
     // any knot can list any repo, but only the one its did doc points to may fill or drop the space
     async fn lives_on(&self, host: &KnotHost, repo: &Did<DefaultStr>) -> Option<bool> {
         let key = (host.clone(), repo.clone());
@@ -1346,13 +1354,8 @@ impl SyncWorker {
         {
             return Some(false);
         }
-        match self.hydrant.repo_knot(repo).await {
-            Ok(Some(home))
-                if KnotHost::from_parts(self.scheme, &home).is_ok_and(|home| &home == host) =>
-            {
-                self.not_here.lock().remove(&key);
-                Some(true)
-            }
+        match self.home_of(repo).await {
+            Ok(Some(home)) if &home == host => Some(true),
             Ok(home) => {
                 debug!(repo = %repo, knot = %host.url(), ?home, "a knot listed a space its did doc puts elsewhere, skipping");
                 let mut not_here = self.not_here.lock();
@@ -1894,8 +1897,8 @@ impl SyncWorker {
     // a host that gets the token can replay it, so send it only where the did doc points
     async fn names(&self, did: &Did<DefaultStr>, host: &KnotHost) -> bool {
         matches!(
-            self.hydrant.repo_knot(did).await,
-            Ok(Some(home)) if KnotHost::from_parts(self.scheme, &home).is_ok_and(|home| &home == host)
+            self.home_of(did).await,
+            Ok(Some(home)) if &home == host
         )
     }
 
