@@ -1,5 +1,17 @@
-import { describe, expect, it } from "vitest";
-import { ensureNewSshKey, isSshPublicKey, sshFingerprint } from "#lib/api/settings.ts";
+import { describe, expect, it, vi } from "vitest";
+import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
+import {
+	createPubKey,
+	ensureNewSshKey,
+	isSshPublicKey,
+	sshFingerprint
+} from "#lib/api/settings.ts";
+
+const mockCreateRecord = vi.fn();
+vi.mock("#lib/api/write.ts", () => ({
+	createRecord: (...args: unknown[]) => mockCreateRecord(...args),
+	deleteRecord: vi.fn()
+}));
 
 const ed25519 =
 	"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHEisipfUi+zRyW1reo72Rt4+EUbM5mKZrI9/PkyHMpR qa";
@@ -47,5 +59,19 @@ describe("ensureNewSshKey", () => {
 		await expect(
 			ensureNewSshKey(ed25519.replace(" qa", " another name"), [fingerprint])
 		).rejects.toThrow(`This key is already added (${fingerprint}).`);
+	});
+});
+
+describe("createPubKey", () => {
+	it("writes the key without its comment", async () => {
+		mockCreateRecord.mockResolvedValue({ uri: "at://did:plc:a/c/r", cid: "cid" });
+		await createPubKey(
+			{} as OAuthUserAgent,
+			"laptop",
+			"  ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHEisipfUi+zRyW1reo72Rt4+EUbM5mKZrI9/PkyHMpR\t user@host.example extra \n"
+		);
+		expect(mockCreateRecord.mock.calls[0][2].publicKey).toBe(
+			"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHEisipfUi+zRyW1reo72Rt4+EUbM5mKZrI9/PkyHMpR"
+		);
 	});
 });
