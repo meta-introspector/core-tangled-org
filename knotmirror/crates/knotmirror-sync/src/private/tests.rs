@@ -602,6 +602,62 @@ fn knot_doc(name: &str, home: &TestKnot) -> Value {
     })
 }
 
+/// the did doc is right, the policy just drops its http endpoint
+#[tokio::test]
+async fn a_knot_whose_doc_declares_http_is_refused_when_https_is_required() {
+    let (mirror, mirror_signer) = signer("mirror", 1);
+    let knot = TestKnot::start("httpsless", &mirror, &mirror_signer).await;
+    let docs: Arc<Mutex<HashMap<String, Value>>> = Arc::default();
+    type Docs = Arc<Mutex<HashMap<String, Value>>>;
+    let plc_url = serve(
+        Router::new()
+            .route(
+                "/{did}",
+                get(
+                    |State(docs): State<Docs>, UrlPath(did): UrlPath<String>| async move {
+                        docs.lock()
+                            .unwrap()
+                            .get(&did)
+                            .cloned()
+                            .map(axum::Json)
+                            .ok_or(StatusCode::NOT_FOUND)
+                    },
+                ),
+            )
+            .with_state(docs.clone()),
+    )
+    .await;
+    docs.lock()
+        .unwrap()
+        .insert(plc("httpsless"), knot_doc("httpsless", &knot));
+    let http = reqwest::Client::new();
+    let directory = JacquardResolver::new(ReqwestHttp::new(http.clone()), Default::default())
+        .with_plc_source(PlcSource::PlcDirectory {
+            base: BaseUri::parse(format!("{plc_url}/").as_str())
+                .unwrap()
+                .to_owned(),
+        });
+    let host = KnotHost::parse(&knot.url).unwrap();
+
+    let strict = KnotPolicy {
+        allow_private: true,
+        require_https: true,
+    };
+    let refused = vouched_knot(&http, &directory, strict, &host).await;
+    let error = match refused.unwrap_err() {
+        PrivateError::Request { error, .. } => error,
+        other => panic!("expected the vouch refusal, got {other:?}"),
+    };
+    assert_eq!(error, "the knot's did doesn't name this endpoint");
+
+    let permissive = KnotPolicy {
+        allow_private: true,
+        require_https: false,
+    };
+    let vouched = vouched_knot(&http, &directory, permissive, &host).await;
+    assert_eq!(vouched.unwrap().as_str(), plc("httpsless"));
+}
+
 async fn world() -> Option<World> {
     world_at(Arc::new(SystemClock::new())).await
 }
