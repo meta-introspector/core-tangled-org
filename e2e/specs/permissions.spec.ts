@@ -73,9 +73,7 @@ flow("an outsider can't erase their issue and loses edit and close when the poli
 	.rejects("charlie erasing their issue", charlieErases, 403)
 	.knotStored(ticketId, "open");
 
-flow(
-	"the issue page stops offering close and edit to an author the policy no longer lets change it"
-)
+flow("the issue page offers its author close and edit but never delete")
 	.actor("owner")
 	.repo()
 	.actor(seeded.charlie)
@@ -84,7 +82,10 @@ flow(
 	.policy("collaborators")
 	.actor(seeded.charlie)
 	.open(page.issue(ticketId))
-	.sees(not(testid("requestClose")));
+	.sees(testid("requestClose"))
+	.click(moreActions)
+	.sees(testid("edit"))
+	.sees(not(testid("delete")));
 
 flow("a members only repo takes a knot member's issue and refuses a stranger's")
 	.actor("owner")
