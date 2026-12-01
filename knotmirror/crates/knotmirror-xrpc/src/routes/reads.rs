@@ -1189,13 +1189,14 @@ pub(crate) async fn format_patch(
 
 pub(crate) async fn list_languages(
     State(state): State<AppState>,
+    reader: Reader,
     ExtractXrpc(args): ExtractXrpc<list_languages::ListLanguagesRequest>,
 ) -> Result<XrpcResponse<list_languages::ListLanguagesRequest>, XrpcError> {
     tracing::Span::current().record("repo", args.repo.as_str());
     let refspec = args.r#ref.as_deref().unwrap_or("HEAD").to_owned();
 
     let spec = refspec.clone();
-    let source = Source::Public(state.layout.clone());
+    let source = reader.source(&state, &[&args.repo]).await;
     let language_source = source.clone();
     let did = args.repo.clone();
     let commit = blocking(&state.blocking, BlockingKind::Git, move || {
