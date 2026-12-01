@@ -293,6 +293,7 @@ struct SessionEnd {
 }
 
 pub type RepoClaimedHook = dyn Fn(&Did<DefaultStr>) + Send + Sync;
+pub type AccountDeletedHook = dyn Fn(&Did<DefaultStr>) + Send + Sync;
 
 pub struct IngestRuntime<S: SearchSink + 'static> {
     pub store: Arc<EdgeStore>,
@@ -313,6 +314,7 @@ pub struct IngestRuntime<S: SearchSink + 'static> {
     pub warming_buffer: Option<Arc<WarmingBuffer>>,
     pub settlements: Option<Arc<Settlements>>,
     pub on_repo_claimed: Option<Arc<RepoClaimedHook>>,
+    pub on_account_deleted: Option<Arc<AccountDeletedHook>>,
     pub analytics: Option<Arc<Analytics>>,
     pub ticket_authorship: Option<Arc<TicketAuthorship>>,
     pub identity_wait: Option<Arc<IdentityWait>>,
@@ -342,6 +344,7 @@ impl<S: SearchSink + 'static> Clone for IngestRuntime<S> {
             warming_buffer: self.warming_buffer.clone(),
             settlements: self.settlements.clone(),
             on_repo_claimed: self.on_repo_claimed.clone(),
+            on_account_deleted: self.on_account_deleted.clone(),
             analytics: self.analytics.clone(),
             ticket_authorship: self.ticket_authorship.clone(),
             identity_wait: self.identity_wait.clone(),
@@ -1361,11 +1364,18 @@ async fn commit_stage<S: SearchSink + 'static>(
             _ => {}
         }
     }
+    let deleted = match &pending.op {
+        PendingOp::Account(Some(account)) if account.deleted() => Some(account.did.clone()),
+        _ => None,
+    };
     let (settled, transitions) = commit_pending(pending, &rt.pipeline_ctx()).await;
     if let Some(on_claimed) = &rt.on_repo_claimed {
         for transition in &transitions {
             on_claimed(&transition.repo);
         }
+    }
+    if let Some((on_deleted, did)) = rt.on_account_deleted.as_ref().zip(deleted) {
+        on_deleted(&did);
     }
     if let Some((analytics, (version, rev))) = analytics.zip(repo_event_version) {
         for transition in &transitions {
@@ -1729,7 +1739,7 @@ async fn commit_pending<S: SearchSink + 'static>(
                 Some(account) if account.active => identity.reactivate(&account.did),
                 Some(account) => {
                     // hydrant keeps the records on temporary deactivation and may not send them again
-                    if account.status.as_deref() == Some("deleted") {
+                    if account.deleted() {
                         delete_repo(ctx, &account.did).await;
                     }
                     identity.deactivate(account.did);
@@ -3870,6 +3880,7 @@ mod tests {
             warming_buffer: None,
             settlements: None,
             on_repo_claimed: None,
+            on_account_deleted: None,
             analytics: None,
             ticket_authorship: None,
             identity_wait: None,
@@ -5342,6 +5353,7 @@ mod tests {
             warming_buffer: None,
             settlements: None,
             on_repo_claimed: None,
+            on_account_deleted: None,
             analytics: None,
             ticket_authorship: None,
             identity_wait: None,
@@ -5466,6 +5478,34 @@ mod tests {
             run_stages(second, &runtime).await;
             assert_eq!(*claimed.lock().unwrap(), std::slice::from_ref(&repo));
         }
+    }
+
+    #[tokio::test]
+    async fn only_a_deleted_account_reaches_the_account_deleted_hook() {
+        let mut runtime = fresh_runtime(CancellationToken::new());
+        let deleted = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let heard = deleted.clone();
+        runtime.on_account_deleted = Some(Arc::new(move |did| {
+            heard.lock().unwrap().push(did.clone());
+        }));
+        let statuses = [
+            (true, None),
+            (false, Some("deactivated")),
+            (false, Some("takendown")),
+            (false, Some("deleted")),
+        ];
+        for (id, (active, status)) in statuses.into_iter().enumerate() {
+            let frame = parse_frame(json!({
+                "id": id + 1,
+                "type": "account",
+                "account": {"did": "did:plc:nel", "active": active, "status": status}
+            }));
+            run_stages(frame, &runtime).await;
+        }
+        assert_eq!(
+            *deleted.lock().unwrap(),
+            [Did::new_static("did:plc:nel").unwrap()]
+        );
     }
 
     fn published(watch: &Arc<Settlements>, uri: &str) -> Option<RecordOutcome> {
@@ -5896,6 +5936,7 @@ mod tests {
                 warming_buffer: None,
                 settlements: None,
                 on_repo_claimed: None,
+                on_account_deleted: None,
                 analytics: None,
                 ticket_authorship: Some(TicketAuthorship::new(
                     authors.clone(),

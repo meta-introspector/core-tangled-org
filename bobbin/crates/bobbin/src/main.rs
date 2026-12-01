@@ -556,6 +556,12 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
                 Arc::new(move |repo| notices.public_claimed(repo));
             wake
         }),
+        on_account_deleted: {
+            let private = Arc::clone(&private);
+            let purge: Arc<bobbin_ingest::AccountDeletedHook> =
+                Arc::new(move |did| private.account_deleted(did));
+            Some(purge)
+        },
         analytics,
         ticket_authorship: Some(TicketAuthorship::new(
             ticket_authors.clone(),
