@@ -174,10 +174,11 @@ pub struct DiskCache {
 impl DiskCache {
     pub fn load() -> Self {
         let dir = cache_dir().ok();
-        let entries = dir
+        let mut entries: BTreeMap<String, DiskEntry> = dir
             .as_ref()
             .and_then(|dir| read_json(&dir.join(RESOLVED)).ok().flatten())
             .unwrap_or_default();
+        entries.retain(|_, entry| !matches!(entry.value, tangled::resolve::CacheValue::Missing));
         Self {
             dir,
             entries: std::sync::Mutex::new(entries),
@@ -220,6 +221,9 @@ impl tangled::resolve::Cache for DiskCache {
         ttl: Duration,
     ) -> futures::future::BoxFuture<'_, ()> {
         Box::pin(async move {
+            if matches!(value, tangled::resolve::CacheValue::Missing) {
+                return;
+            }
             let mut entries = self.lock();
             entries.insert(
                 key.to_string(),
@@ -279,14 +283,18 @@ mod tests {
                 ),
             };
             assert!(again.get(&key).await.is_some());
+            let missing = tangled::resolve::CacheKey::Handle("gone.test".into());
             cache
                 .put(
-                    key.clone(),
+                    missing.clone(),
                     tangled::resolve::CacheValue::Missing,
-                    Duration::ZERO,
+                    Duration::from_secs(60),
                 )
                 .await;
-            assert_eq!(cache.get(&key).await, None);
+            assert_eq!(cache.get(&missing).await, None);
+            let stored: BTreeMap<String, DiskEntry> =
+                read_json(&dir.path().join(RESOLVED)).unwrap().unwrap();
+            assert!(!stored.contains_key(&missing.to_string()));
         });
     }
 }
