@@ -72,6 +72,7 @@ const MAX_NOTICE_OPS: usize = 1024;
 const LOOKUP_CONCURRENCY: usize = 16;
 const POCKET_GET_RECORD: &str = "com.bad-example.pocket.getRecord";
 const DECLARATION: &str = "org.tangled.repo.declaration";
+const COLLABORATOR: &str = "org.tangled.graph.collaborator";
 const POCKET_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_POCKET_BODY_BYTES: u64 = 64 * 1024;
 const NOT_DECLARED_FIRST: Duration = Duration::from_secs(60);
@@ -1554,6 +1555,26 @@ impl SyncWorker {
             })
             .await?;
         }
+        // the knot keeps a deleted collaborator's record, so the account gets checked
+        let collaborators: Vec<_> = roster
+            .iter()
+            .filter(|(collection, _)| collection.as_str() == COLLABORATOR)
+            .filter_map(|(_, rkey)| Did::new_owned(rkey.as_ref()).ok())
+            .collect();
+        let looked_up: Result<Vec<_>, _> = futures::stream::iter(collaborators)
+            .map(|did| async move {
+                let deleted = self.hydrant.account_deleted(&did).await?;
+                Ok::<_, SyncError>(deleted.then_some(did))
+            })
+            .buffer_unordered(LOOKUP_CONCURRENCY)
+            .try_collect()
+            .await;
+        // the roster is already indexed, so a failed lookup resets the whole space
+        let deleted = looked_up.inspect_err(|_| self.index.reset_space(repo))?;
+        deleted
+            .into_iter()
+            .flatten()
+            .for_each(|did| self.index.account_deleted(&did));
         Ok(roster)
     }
 

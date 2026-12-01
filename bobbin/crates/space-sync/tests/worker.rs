@@ -2149,6 +2149,52 @@ async fn a_declaration_that_went_away_takes_the_claim_with_it() {
     }
 }
 
+async fn crewed(server: &MockServer) {
+    let crew = [PEER, "did:plc:kelp"].map(|member| {
+        json!({"uri": format!("at://{REPO}/{COLLABORATOR}/{member}"), "cid": CID, "value": {"$type": COLLABORATOR}})
+    });
+    listing(server, COLLABORATOR, json!({"records": crew}), 1).await;
+    let mut rows = roster().to_vec();
+    rows.push((COLLABORATOR, "did:plc:kelp", json!({"$type": COLLABORATOR})));
+    mount_car(server, None, snapshot(rows, TIP), 1).await;
+}
+
+#[tokio::test]
+async fn a_rebuilt_roster_leaves_out_a_deleted_collaborator() {
+    let fixture = fixture(live_space(), json!({"ops": []})).await;
+    seed(&fixture.server).await;
+    crewed(&fixture.server).await;
+    let account = json!({"did": PEER, "active": false, "status": "deleted"});
+    mount(&fixture.server, REPO_STATUS, Some(("did", PEER)), account).await;
+
+    fixture.worker.round().await;
+    let repo = did(REPO);
+    for (viewer, readable) in [(OWNER, true), ("did:plc:kelp", true), (PEER, false)] {
+        let permitted = viewed(|| fixture.index.permits(&repo, Some(&did(viewer)))).await;
+        assert_eq!(permitted, readable, "{viewer}");
+    }
+}
+
+#[tokio::test]
+async fn a_roster_hydrant_cant_vouch_for_is_read_again_on_the_next_tick() {
+    let fixture = fixture(live_space(), json!({"ops": []})).await;
+    seed(&fixture.server).await;
+    crewed(&fixture.server).await;
+    Mock::given(method("GET"))
+        .and(path(REPO_STATUS))
+        .and(query_param("did", "did:plc:kelp"))
+        .respond_with(ResponseTemplate::new(500).set_body_json(json!({"error": "boooo"})))
+        .up_to_n_times(1)
+        .with_priority(1)
+        .mount(&fixture.server)
+        .await;
+
+    fixture.worker.round().await;
+    nobody_gets_in(&fixture).await;
+    fixture.worker.tick().await;
+    members_get_in(&fixture).await;
+}
+
 // a restart rebuilds the index from the mirror and pocket, which can still hold the declaration
 #[tokio::test]
 async fn a_deleted_owner_cant_claim_a_space_their_pocket_still_declares() {
