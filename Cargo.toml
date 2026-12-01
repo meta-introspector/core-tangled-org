@@ -89,7 +89,8 @@ knot-edge = { path = "knot2/crates/knot-edge" }
 
 tangled-remote = { path = "cli/crates/tangled-remote" }
 tangled-render = { path = "cli/crates/tangled-render" }
-tangled-sdk = { path = "../../sdk-rust/crates/tangled-sdk" }
+# tangled-sdk = { path = "../../sdk-rust/crates/tangled-sdk" }
+tangled-sdk = { git = "https://tangled.org/oppi.li/sdk" }
 
 knotmirror-db = { path = "knotmirror/crates/knotmirror-db" }
 knotmirror-git = { path = "knotmirror/crates/knotmirror-git" }

@@ -10371,6 +10371,7 @@ dependencies = [
 [[package]]
 name = "tangled-lexicons"
 version = "0.0.1"
+source = "git+https://tangled.org/oppi.li/sdk#7e8f54bfb9ee8b35b89243c9dce01365c078bdda"
 dependencies = [
  "anyhow",
  "bytes",
@@ -10409,6 +10410,7 @@ dependencies = [
 [[package]]
 name = "tangled-sdk"
 version = "0.0.1"
+source = "git+https://tangled.org/oppi.li/sdk#7e8f54bfb9ee8b35b89243c9dce01365c078bdda"
 dependencies = [
  "async-stream",
  "backon",
