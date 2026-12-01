@@ -27,7 +27,8 @@ const toRepoInfo = ({ owner, repo, public: isPublic }: RepoViewData): RepoHeader
 		knot: knot ?? "",
 		spindle: tryHostForKnot(spindle),
 		spindleNamed: spindle,
-		private: !isPublic,
+		// bobbin can lag the knot, so the record's own visibility counts too
+		private: !isPublic && value.visibility !== "public",
 		description,
 		displayDescription: description
 			? { html: renderInline(description), text: markdownToText(description.trim()) }

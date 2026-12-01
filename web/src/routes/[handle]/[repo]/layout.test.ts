@@ -203,6 +203,23 @@ describe("repository layout", () => {
 		expect(fetch).toHaveBeenCalledTimes(3);
 	});
 
+	it("shows its owner a repo the knot already published as public", async () => {
+		const published = { ...fixture.repo.value, visibility: "public" };
+		const fetch = vi.fn<Fetch>(async (input) => {
+			if (new URL(String(input)).searchParams.get("viewer") !== OWNER_DID) {
+				return Response.json({ error: "RecordNotFound" }, { status: 404 });
+			}
+			return Response.json({
+				...fixture,
+				repo: { ...fixture.repo, value: published },
+				public: false,
+				viewer: { role: "owner" }
+			});
+		});
+		expect((await result(fetch, { viewer: OWNER_DID })).repo).toMatchObject({ private: false });
+		await expect(load(makeEvent(fetch))).rejects.toMatchObject({ status: 404 });
+	});
+
 	it("does not retain an unexpectedly private response", async () => {
 		const fetch = caller({
 			...fixture,
