@@ -26,13 +26,12 @@
 <style>
 	.dot {
 		--dot: var(--color-foreground-placeholder);
-		position: relative;
 		display: inline-block;
 		flex: none;
 		width: 0.5rem;
 		height: 0.5rem;
 		margin-inline-start: 0.4em;
-		vertical-align: middle;
+		vertical-align: calc(0.5cap - 0.25rem + 1px);
 		border-radius: 9999px;
 		background: var(--dot);
 	}
@@ -45,26 +44,5 @@
 	}
 	.dot[data-status="down"] {
 		--dot: var(--color-foreground-danger);
-	}
-	.dot:not([data-status="unknown"])::after {
-		content: "";
-		position: absolute;
-		inset: 0;
-		border-radius: inherit;
-		background: var(--dot);
-		animation: ping 2s cubic-bezier(0, 0, 0.2, 1) infinite;
-	}
-	@keyframes ping {
-		75%,
-		100% {
-			transform: scale(2.4);
-			opacity: 0;
-		}
-	}
-	@media (prefers-reduced-motion: reduce) {
-		.dot::after {
-			animation: none;
-			display: none;
-		}
 	}
 </style>
