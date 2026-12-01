@@ -104,7 +104,6 @@
 				<DropdownItem
 					data-testid="option"
 					data-index={index}
-					icon={option.icon}
 					danger={option.danger}
 					disabled={option.disabled}
 					class={option.description ? "disabled:text-foreground-default" : undefined}
