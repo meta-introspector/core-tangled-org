@@ -85,11 +85,11 @@ impl AppState {
         max_archive_bytes: u64,
     ) -> Self {
         let layout = Arc::new(Layout::new((*repo_base).clone()));
-        let cores = std::thread::available_parallelism().map_or(1, usize::from);
+        let (requests, blocking, walks) = Slots::default().pools();
         Self {
-            requests: Arc::new(Semaphore::new(2 * cores)),
+            requests,
             spools: Arc::new(Semaphore::new(8)),
-            blocking: BlockingPool::new(cores + cores.div_ceil(2)),
+            blocking,
             db,
             layout,
             private: gate::PrivateRepos::default(),
@@ -99,8 +99,7 @@ impl AppState {
             knot_policy,
             clock,
             stats: Arc::default(),
-            // reserve half the request slots for reads that don't wait on a walk
-            walks: Arc::new(walk_cache::WalkCache::new(cores)),
+            walks,
             redis,
             max_blob_bytes,
             max_archive_bytes,
@@ -109,6 +108,11 @@ impl AppState {
             proxy: None,
             private_notices: None,
         }
+    }
+
+    pub fn with_slots(mut self, slots: Slots) -> Self {
+        (self.requests, self.blocking, self.walks) = slots.pools();
+        self
     }
 
     pub fn with_private(mut self, private: PrivateLayout) -> Self {
@@ -154,6 +158,45 @@ impl AppState {
             self.clock.clone(),
         )?));
         Ok(self)
+    }
+}
+
+/// how much work runs at once per core before the mirror answers 429. more slots let bigger
+/// bursts through, but run more git at once and hold more memory before anything is refused
+#[derive(Clone, Copy, Debug)]
+pub struct Slots {
+    pub requests_per_core: f64,
+    /// git workers, half of them for long reads
+    pub git_workers_per_core: f64,
+}
+
+impl Default for Slots {
+    fn default() -> Self {
+        Self {
+            requests_per_core: 2.0,
+            git_workers_per_core: 1.5,
+        }
+    }
+}
+
+impl Slots {
+    fn sizes(self, cores: usize) -> (usize, usize) {
+        let per_core = |ratio: f64| ((cores as f64 * ratio).ceil() as usize).max(1);
+        (
+            per_core(self.requests_per_core),
+            per_core(self.git_workers_per_core),
+        )
+    }
+
+    fn pools(self) -> (Arc<Semaphore>, BlockingPool, Arc<walk_cache::WalkCache>) {
+        let cores = std::thread::available_parallelism().map_or(1, usize::from);
+        let (requests, workers) = self.sizes(cores);
+        (
+            Arc::new(Semaphore::new(requests)),
+            BlockingPool::new(workers),
+            // reserve half the request slots for reads that don't wait on a walk
+            Arc::new(walk_cache::WalkCache::new((requests / 2).max(1))),
+        )
     }
 }
 
@@ -246,3 +289,31 @@ pub fn router(state: AppState) -> Router {
 }
 
 pub use knotmirror_types::KnotPolicy;
+
+#[cfg(test)]
+mod tests {
+    use super::Slots;
+
+    #[test]
+    fn the_default_slots_are_the_old_pool_sizes() {
+        for cores in [1_usize, 2, 3, 16, 32] {
+            let old = (2 * cores, cores + cores.div_ceil(2));
+            assert_eq!(Slots::default().sizes(cores), old, "{cores} cores");
+        }
+    }
+
+    #[test]
+    fn configured_slots_size_the_pools() {
+        let slots = Slots {
+            requests_per_core: 3.0,
+            git_workers_per_core: 0.5,
+        };
+        assert_eq!(slots.sizes(2), (6, 1));
+        assert_eq!(slots.sizes(3), (9, 2));
+        let none = Slots {
+            requests_per_core: 0.0,
+            git_workers_per_core: 0.0,
+        };
+        assert_eq!(none.sizes(4), (1, 1));
+    }
+}

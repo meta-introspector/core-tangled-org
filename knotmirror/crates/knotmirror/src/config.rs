@@ -67,6 +67,16 @@ pub struct ServerConfig {
     /// Seconds to let the remaining task drain after the server or ingest stops before aborting it.
     #[config(env = "KNOTMIRROR_SHUTDOWN_GRACE_SECS", default = 30)]
     pub shutdown_grace_secs: u64,
+
+    /// XRPC requests served at once per core, rounded up; the rest get 429 right away.
+    /// More lets bigger bursts through, but runs more git work and holds more memory at once.
+    #[config(env = "KNOTMIRROR_REQUEST_SLOTS_PER_CORE", default = 2.0)]
+    pub request_slots_per_core: f64,
+
+    /// Git workers per core, rounded up, half of them for long reads like walks and archives.
+    /// More runs more git at once, which costs cpu and memory before anything is refused.
+    #[config(env = "KNOTMIRROR_GIT_WORKERS_PER_CORE", default = 1.5)]
+    pub git_workers_per_core: f64,
 }
 
 // TODO: share codes with bobbin
