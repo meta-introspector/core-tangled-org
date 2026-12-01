@@ -865,7 +865,7 @@ pub(crate) async fn delete_repo<H: HttpTransport, C: Clock>(
                 "only knot admin may force a delete past the PDS record check",
             ));
         }
-    } else if state.index.visibility_of(&repo_did) == Resolved::Ready(Some(Visibility::Public)) {
+    } else if knot_acl::publicly_readable(&state.index, &repo_did) {
         let owner = AccountDid::from(did.clone());
         match state.atproto.repo_record_present(&owner, &rkey).await {
             Ok(RecordPresence::Present) => {

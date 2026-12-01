@@ -14,7 +14,8 @@ mod viewer;
 
 pub use lfs::{Lfs, RepoLfs, RepoLfsWriter, StillAllowed};
 pub use repos::{
-    ContributeGrant, PushGrant, ReadGrant, Recheck, Repos, Social, fork_import_grant, owns,
+    ContributeGrant, LeaseRefreshAccess, PushGrant, ReadGrant, Recheck, Repos, Social,
+    can_attach_private_import, fork_import_grant, lease_refresh_access, owns, publicly_readable,
     push_grant, read_grant, read_grant_by_path, still_pushes,
 };
 pub use viewer::{

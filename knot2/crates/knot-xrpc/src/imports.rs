@@ -308,7 +308,7 @@ pub(crate) async fn replay_import<H: HttpTransport, C: Clock>(
         .repo_kv(grant)
         .map_err(|error| crate::XrpcError::internal(error.to_string()))?;
     let replay = || {
-        if state.index.visibility_of(repo) != Resolved::Ready(Some(visibility)) {
+        if !grant.still_has_visibility(&state.index, visibility) {
             return ImportReplay::Conflict;
         }
         ImportJob::read(&kv)
@@ -387,20 +387,12 @@ fn attach_allowed(
     destination: &ReadGrant,
     private_source: Option<&RepoDid>,
 ) -> Result<(), XrpcError> {
-    let private =
-        index.visibility_of(destination.repo()) == Resolved::Ready(Some(Visibility::Private));
-    let readable = private_source.is_none_or(|source| {
-        index.ensure_collaborators(source).is_ok()
-            && knot_acl::fork_import_grant(index, source.clone(), destination)
-                .ready_or_default()
-                .is_some()
-    });
-    match private && readable {
-        true => Ok(()),
-        false => Err(XrpcError::conflict(
+    if !knot_acl::can_attach_private_import(index, destination, private_source) {
+        return Err(XrpcError::conflict(
             "the repository or its source changed while it was being imported",
-        )),
+        ));
     }
+    Ok(())
 }
 
 // the job keeps its previous on-disk state when this write fails, so the log line is the

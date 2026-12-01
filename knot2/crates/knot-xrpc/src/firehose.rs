@@ -47,10 +47,10 @@ pub fn feed_of<H: HttpTransport, C: Clock>(
     did: &RepoDid,
 ) -> Arc<dyn Feed> {
     // we can't unsend a frame so a repo we don't know yet stays off the public feed
-    let visibility = match state.index.visibility_of(did) {
-        _ if *did == state.knot_repo => Visibility::Public,
-        Resolved::Ready(Some(visibility)) => visibility,
-        _ => Visibility::Private,
+    let visibility = if *did == state.knot_repo || knot_acl::publicly_readable(&state.index, did) {
+        Visibility::Public
+    } else {
+        Visibility::Private
     };
     feed_for(&state.firehose, &state.notify, visibility)
 }

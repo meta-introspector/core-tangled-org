@@ -23,7 +23,6 @@ use knot_index::Resolved;
 use knot_runtime::{Clock, HttpTransport};
 use knot_types::{
     AuthorName, BranchName, Email, Oid, RefName, RepoDid, RepoPath, TagName, UnixSeconds,
-    Visibility,
 };
 
 use crate::error::XrpcError;
@@ -794,9 +793,10 @@ fn quoted_etag(digest: &[u8]) -> String {
 }
 
 fn file_cache_control(index: &knot_index::Index, grant: &ReadGrant) -> &'static str {
-    match index.visibility_of(grant.repo()) {
-        Resolved::Ready(Some(Visibility::Public)) => "no-cache",
-        _ => "no-store",
+    if knot_acl::publicly_readable(index, grant.repo()) {
+        "no-cache"
+    } else {
+        "no-store"
     }
 }
 

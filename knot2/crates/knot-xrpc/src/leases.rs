@@ -4,11 +4,11 @@ use axum::body::Bytes;
 use axum::extract::State;
 use axum::response::Response;
 use http::HeaderMap;
-use knot_acl::Repos;
+use knot_acl::{LeaseRefreshAccess, Repos, lease_refresh_access};
 use knot_git::Repo;
 use knot_index::{Index, LeaseRecord, Resolved};
 use knot_runtime::{Clock, HttpTransport};
-use knot_types::{KnotId, RefName, RepoDid, ServiceDid, UnixSeconds, Visibility};
+use knot_types::{KnotId, RefName, RepoDid, ServiceDid, UnixSeconds};
 use serde::{Deserialize, Serialize};
 
 use crate::error::XrpcError;
@@ -69,7 +69,16 @@ pub(crate) async fn refresh_lease<H: HttpTransport, C: Clock>(
         .authenticate_naming_repo(&headers, &method, &repo)
         .await?;
     let now = actor.verified_at();
-    reads_as_member(&state, &repo, actor.did())?;
+    match lease_refresh_access(&state.index, &repo, actor.did()) {
+        LeaseRefreshAccess::Allowed => {}
+        LeaseRefreshAccess::Warming => return Err(warming()),
+        LeaseRefreshAccess::Refused => return Err(repo_not_found()),
+        LeaseRefreshAccess::Public => {
+            return Err(XrpcError::invalid_request(
+                "public repos don't have leases because every indexer can read them",
+            ));
+        }
+    }
     let listed = match state.index.indexers_of(&repo) {
         Resolved::Ready(listed) => listed,
         Resolved::Warming => return Err(crate::reads::warming_for("indexer list")),
@@ -100,34 +109,6 @@ pub(crate) async fn refresh_lease<H: HttpTransport, C: Clock>(
         })
         .collect();
     json(Refreshed { leases }, state.byte_limits.response)
-}
-
-fn reads_as_member<H: HttpTransport, C: Clock>(
-    state: &XrpcState<H, C>,
-    repo: &RepoDid,
-    who: &knot_types::AccountDid,
-) -> Result<(), XrpcError> {
-    match state.index.visibility_of(repo) {
-        Resolved::Warming => return Err(warming()),
-        Resolved::Ready(None) => return Err(repo_not_found()),
-        Resolved::Ready(Some(Visibility::Public)) => {
-            return Err(XrpcError::invalid_request(
-                "public repos don't have leases because every indexer can read them",
-            ));
-        }
-        Resolved::Ready(Some(Visibility::Private)) => {}
-    }
-    let spindle = match state.index.spindle_of(repo) {
-        Resolved::Warming => return Err(repo_not_found()),
-        Resolved::Ready(named) => named.is_some_and(|named| named.is(who)),
-    };
-    // warming access must 404 because 503 leaks the private repo exists
-    let access = matches!(state.index.can_access(repo, who), Resolved::Ready(true));
-    if access && !spindle {
-        Ok(())
-    } else {
-        Err(repo_not_found())
-    }
 }
 
 pub fn load_leases(index: &Index, repos: &Repos, knot: &KnotId, now: UnixSeconds) {

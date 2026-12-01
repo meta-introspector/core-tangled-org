@@ -10,7 +10,6 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use knot_acl::{Lfs, PushGrant, ReadGrant, RepoLfs, RepoLfsWriter, StillAllowed, Viewer};
-use knot_index::Resolved;
 use knot_lfs::{
     BATCH_MEDIA_TYPE, BatchAction, BatchActions, BatchObject, BatchObjectError, BatchOperation,
     BatchRequest, BatchResponse, BatchResponseObject, ClaimedSize, LfsError, LfsOid, LfsSize,
@@ -18,7 +17,7 @@ use knot_lfs::{
 };
 use knot_pack::{HaveOids, SocketPeer, WantOids};
 use knot_runtime::{Clock, HttpTransport};
-use knot_types::{AccountDid, ClonePath, HttpStatus, KnotServiceUrl, RepoDid, Visibility};
+use knot_types::{AccountDid, ClonePath, HttpStatus, KnotServiceUrl, RepoDid};
 use serde_json::json;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 use tower::ServiceExt;
@@ -750,7 +749,7 @@ fn cache_control<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     repo: &RepoDid,
 ) -> HeaderValue {
-    if state.index.visibility_of(repo) == Resolved::Ready(Some(Visibility::Public)) {
+    if knot_acl::publicly_readable(&state.index, repo) {
         HeaderValue::from_static(IMMUTABLE_CACHE)
     } else {
         HeaderValue::from_static(PRIVATE_CACHE)

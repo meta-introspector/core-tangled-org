@@ -97,6 +97,10 @@ impl ReadGrant {
     pub fn into_repo(self) -> RepoDid {
         self.0
     }
+
+    pub fn still_has_visibility(&self, index: &Index, visibility: Visibility) -> bool {
+        index.visibility_of(self.repo()) == Resolved::Ready(Some(visibility))
+    }
 }
 
 impl PushGrant {
@@ -126,6 +130,36 @@ impl Social {
     }
 }
 
+pub fn publicly_readable(index: &Index, repo: &RepoDid) -> bool {
+    index.visibility_of(repo) == Resolved::Ready(Some(Visibility::Public))
+}
+
+pub enum LeaseRefreshAccess {
+    Allowed,
+    Public,
+    Refused,
+    Warming,
+}
+
+pub fn lease_refresh_access(index: &Index, repo: &RepoDid, who: &AccountDid) -> LeaseRefreshAccess {
+    use LeaseRefreshAccess::*;
+    match index.visibility_of(repo) {
+        Resolved::Warming => return Warming,
+        Resolved::Ready(None) => return Refused,
+        Resolved::Ready(Some(Visibility::Public)) => return Public,
+        Resolved::Ready(Some(Visibility::Private)) => {}
+    }
+    match index.spindle_of(repo) {
+        Resolved::Ready(named) if !named.as_ref().is_some_and(|named| named.is(who)) => {}
+        _ => return Refused,
+    }
+    if account_reads_private(index, repo, who) {
+        Allowed
+    } else {
+        Refused
+    }
+}
+
 pub fn read_grant(index: &Index, repo: RepoDid, viewer: &Viewer) -> Resolved<Option<ReadGrant>> {
     index
         .visibility_of(&repo)
@@ -145,7 +179,7 @@ fn reads_private(index: &Index, repo: &RepoDid, viewer: &Viewer) -> bool {
         Who::Spindle(did) => {
             matches!(index.spindle_of(repo), Resolved::Ready(Some(named)) if named == *did)
         }
-        Who::Account(who, _) => matches!(index.can_access(repo, who), Resolved::Ready(true)),
+        Who::Account(who, _) => account_reads_private(index, repo, who),
         Who::Key(key, now) => {
             let candidates = index.with_access(repo).ready_or_default();
             index
@@ -154,6 +188,11 @@ fn reads_private(index: &Index, repo: &RepoDid, viewer: &Viewer) -> bool {
                 .is_some()
         }
     }
+}
+
+// warming is a no, since a 503 would tell a stranger the private repo exists
+fn account_reads_private(index: &Index, repo: &RepoDid, who: &AccountDid) -> bool {
+    matches!(index.can_access(repo, who), Resolved::Ready(true))
 }
 
 pub fn fork_import_grant(
@@ -166,19 +205,29 @@ pub fn fork_import_grant(
         .map(|visibility| match visibility? {
             Visibility::Public => Some((ReadGrant(source), Visibility::Public)),
             Visibility::Private => {
-                if index.visibility_of(destination.repo())
-                    != Resolved::Ready(Some(Visibility::Private))
-                {
+                if !destination.still_has_visibility(index, Visibility::Private) {
                     return None;
                 }
                 let owner = index.owner_of(destination.repo()).ready_or_default()?;
-                matches!(
-                    index.can_access(&source, &AccountDid::from(owner)),
-                    Resolved::Ready(true)
-                )
-                .then_some((ReadGrant(source), Visibility::Private))
+                account_reads_private(index, &source, &AccountDid::from(owner))
+                    .then_some((ReadGrant(source), Visibility::Private))
             }
         })
+}
+
+pub fn can_attach_private_import(
+    index: &Index,
+    destination: &ReadGrant,
+    source: Option<&RepoDid>,
+) -> bool {
+    let private = destination.still_has_visibility(index, Visibility::Private);
+    let readable = source.is_none_or(|source| {
+        index.ensure_collaborators(source).is_ok()
+            && fork_import_grant(index, source.clone(), destination)
+                .ready_or_default()
+                .is_some()
+    });
+    private && readable
 }
 
 pub fn read_grant_by_path(
