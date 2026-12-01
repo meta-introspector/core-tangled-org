@@ -1475,6 +1475,46 @@ async fn indexers_and_spindles_change_nothing_through_any_write_route_of_a_priva
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_knot_admin_and_a_member_write_to_a_private_repo_like_a_stranger() {
+    let rig = rig(Mode::Full, Depth::Rich).await;
+    let world = &rig.world;
+    world.add_member(&common::squid(), &common::fencer(), at(1_000));
+    let target = Target::of(&rig.hidden.did, "vault", "");
+    let form = &forms_of(&ROUTES[0])[0];
+    let before = snapshot(world, &[&rig.hidden.did, &rig.open.did]);
+    let mut answered = 0;
+    let named = ROUTES.iter().filter(|route| {
+        route.kind == RouteKind::Write
+            && !matches!(
+                route.lxm.unwrap().rsplit('.').next(),
+                Some("createRepo" | "reserveKey")
+            )
+    });
+    for route in named {
+        let lxm = route.lxm.unwrap();
+        let probe = write_probe(route, &rig.hidden.facts);
+        let token =
+            |who: &AccountDid| Some(jwt(lxm, who, &audience_of(lxm, &rig.hidden.did), LIVE));
+        let plain = send(
+            &rig.router,
+            &probe,
+            form,
+            &target,
+            token(&common::stranger()),
+        )
+        .await;
+        for who in [common::fencer(), common::squid()] {
+            let answer = send(&rig.router, &probe, form, &target, token(&who)).await;
+            assert_eq!(answer, plain, "{who} on {lxm}");
+            assert_eq!(answer.0, spindle_write_status(lxm), "{who} on {lxm}");
+            answered += 1;
+        }
+    }
+    assert!(answered > 0);
+    assert_eq!(before, snapshot(world, &[&rig.hidden.did, &rig.open.did]));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn an_indexer_that_is_also_a_collaborator_cant_refresh_or_read_its_way_to_a_lease() {
     let world = World::declaring(indexers());
     let hidden = site(&world, "vault", Visibility::Private, Depth::Bare, true).await;
