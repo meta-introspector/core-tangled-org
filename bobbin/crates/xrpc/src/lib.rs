@@ -500,6 +500,11 @@ impl AppState {
         self
     }
 
+    pub fn with_clock(mut self, clock: Arc<dyn Clock>) -> Self {
+        self.clock = clock;
+        self
+    }
+
     pub fn with_mirror_notices(
         mut self,
         mirror: Did,

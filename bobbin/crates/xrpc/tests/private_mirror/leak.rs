@@ -1,6 +1,8 @@
 use std::path::Path;
+use std::sync::LazyLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use bobbin_runtime::Clock;
 use bobbin_search::SearchKey;
 use jacquard_common::DefaultStr;
 use jacquard_common::types::recordkey::Rkey;
@@ -10,6 +12,13 @@ use service_jwt::Bound;
 use tokio::net::TcpListener;
 
 use super::*;
+
+/// a paused vm moves the wall clock ahead of bobbin's, so an expired wall dated token looks fresh
+static CLOCK: LazyLock<SystemClock> = LazyLock::new(SystemClock::new);
+
+fn now() -> u64 {
+    CLOCK.now_unix_micros().raw() / 1_000_000
+}
 
 /// `CRAB`'s own private repo. owning one private repo must not get a caller into another
 const OWN: &str = "did:plc:moss";
@@ -280,7 +289,8 @@ async fn leaky() -> Leaky {
         "moss-den".into(),
     );
     let state = state(&km, &slingshot, directory, edges, Arc::new(private))
-        .with_await_timeout(Duration::from_millis(50));
+        .with_await_timeout(Duration::from_millis(50))
+        .with_clock(Arc::new(*CLOCK));
     common::claim(&state, PUBLIC, OWNER, "kelp-forest");
     let (app, served) = bobbin_xrpc::router_and_served(state);
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
