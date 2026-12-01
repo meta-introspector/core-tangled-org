@@ -454,6 +454,191 @@ fn the_owner_creates_and_deletes_a_repository() {
     assert_eq!(deleted.json()["deleted"], true);
 }
 
+// Pushes over HTTPS.
+
+const CERT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../localinfra/certs/root.crt");
+const KNOT: &str = "knot2.tngl.boltless.dev";
+
+struct Repo(String);
+
+impl Drop for Repo {
+    fn drop(&mut self) {
+        actors().alice.run_in(&self.0, &["repo", "delete", "--yes"]);
+    }
+}
+
+impl From<std::process::Output> for Out {
+    fn from(output: std::process::Output) -> Self {
+        Self {
+            code: output.status.code(),
+            stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+        }
+    }
+}
+
+struct Checkout {
+    dir: tempfile::TempDir,
+    global: tempfile::NamedTempFile,
+}
+
+impl Checkout {
+    fn new(remote: &str) -> Self {
+        let checkout = Self {
+            dir: tempfile::tempdir().unwrap(),
+            global: tempfile::NamedTempFile::new().unwrap(),
+        };
+        let empty = tempfile::tempdir().unwrap();
+        checkout.ok(empty.path(), &["init", "--object-format=sha256", "."]);
+        checkout.ok(empty.path(), &["remote", "add", "origin", remote]);
+        checkout
+    }
+
+    fn git(&self, state: &std::path::Path, args: &[&str]) -> Out {
+        self.git_with(state, &[], args)
+    }
+
+    fn git_with(&self, state: &std::path::Path, env: &[(&str, &str)], args: &[&str]) -> Out {
+        Command::new("git")
+            .args(args)
+            .current_dir(self.dir.path())
+            .env("GIT_CONFIG_GLOBAL", self.global.path())
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .env("GIT_SSL_CAINFO", CERT)
+            .env("SSL_CERT_FILE", CERT)
+            .env("TANGLED_APPVIEW", APPVIEW)
+            .env("TANGLED_WEB", WEB)
+            .env("TANGLED_STATE_DIR", state)
+            .env("TANGLED_CONFIG_DIR", state)
+            .env("TANGLED_CACHE_DIR", state)
+            .env_remove("TANGLED_HANDLE")
+            .env_remove("TANGLED_PASSWORD")
+            .envs(env.iter().copied())
+            .output()
+            .unwrap()
+            .into()
+    }
+
+    #[track_caller]
+    fn ok(&self, state: &std::path::Path, args: &[&str]) -> Out {
+        let out = self.git(state, args);
+        assert_eq!(out.code, Some(0), "git {args:?} failed:\n{}", out.stderr);
+        out
+    }
+
+    fn commit(&self) {
+        let empty = tempfile::tempdir().unwrap();
+        self.ok(
+            empty.path(),
+            &[
+                "-c",
+                "user.name=e2e",
+                "-c",
+                "user.email=e2e@tngl.boltless.dev",
+                "commit",
+                "--allow-empty",
+                "-m",
+                "push over https",
+            ],
+        );
+    }
+
+    fn helpers(&self) -> Vec<String> {
+        let empty = tempfile::tempdir().unwrap();
+        let key = format!("credential.https://{KNOT}.helper");
+        self.ok(empty.path(), &["config", "--local", "--get-all", &key])
+            .stdout
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
+
+    fn setup_git(&self, actor: &Actor, repo: &str) -> Out {
+        actor
+            .command_in(repo, &["auth", "setup-git"])
+            .current_dir(self.dir.path())
+            .env("GIT_CONFIG_GLOBAL", self.global.path())
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .output()
+            .unwrap()
+            .into()
+    }
+}
+
+#[test]
+#[ignore = "needs the localinfra stack"]
+fn git_pushes_over_https_with_the_credential_helper() {
+    let Actors { alice, charlie, .. } = actors();
+    let name = format!("push-{}", stamp());
+    let created = alice
+        .ok(&["repo", "create", &name, "--knot", KNOT, "--json"])
+        .json();
+    let repo = Repo(created["did"].as_str().unwrap().to_owned());
+    let web_url = format!("{WEB}/alice.pds.tngl.boltless.dev/{name}");
+
+    let checkout = Checkout::new(&web_url);
+    let nobody = tempfile::tempdir().unwrap();
+    for _ in 0..60 {
+        if checkout.git(nobody.path(), &["ls-remote", "origin"]).code == Some(0) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+
+    checkout.commit();
+    let unset = checkout.git(&alice.dir, &["push", "origin", "HEAD:refs/heads/main"]);
+    assert_ne!(unset.code, Some(0));
+    assert!(
+        unset.stderr.contains("could not read Username"),
+        "{}",
+        unset.stderr
+    );
+
+    let setup = checkout.setup_git(alice, &repo.0);
+    assert_eq!(setup.code, Some(0), "{}", setup.stderr);
+    assert!(setup.stdout.contains(KNOT), "{}", setup.stdout);
+    let helpers = checkout.helpers();
+    assert_eq!(helpers.len(), 2, "{helpers:?}");
+    assert_eq!(helpers[0], "");
+    assert!(helpers[1].ends_with(" git credential"), "{helpers:?}");
+    checkout.setup_git(alice, &repo.0);
+    assert_eq!(checkout.helpers(), helpers);
+    let global = std::fs::read_to_string(checkout.global.path()).unwrap();
+    assert!(!global.contains("credential"), "{global}");
+
+    checkout.ok(&alice.dir, &["push", "origin", "HEAD:refs/heads/main"]);
+    checkout.commit();
+    let knot_url = format!("https://{KNOT}/{}", repo.0);
+    checkout.ok(&alice.dir, &["push", &knot_url, "HEAD:refs/heads/main"]);
+
+    checkout.commit();
+    let stranger = checkout.git(&charlie.dir, &["push", "origin", "HEAD:refs/heads/main"]);
+    assert_ne!(stranger.code, Some(0));
+    assert!(stranger.stderr.contains("403"), "{}", stranger.stderr);
+
+    let logged_out = checkout.git(nobody.path(), &["push", "origin", "HEAD:refs/heads/main"]);
+    assert_ne!(logged_out.code, Some(0));
+    for part in ["not logged in", "told us to quit"] {
+        assert!(logged_out.stderr.contains(part), "{}", logged_out.stderr);
+    }
+
+    let app_password = checkout.git_with(
+        nobody.path(),
+        &[
+            ("TANGLED_HANDLE", "alice.pds.tngl.boltless.dev"),
+            ("TANGLED_PASSWORD", PASSWORD),
+        ],
+        &["push", "origin", "HEAD:refs/heads/main"],
+    );
+    assert_eq!(app_password.code, Some(0), "{}", app_password.stderr);
+    assert!(!nobody.path().join("account.json").exists());
+
+    let head = checkout.ok(nobody.path(), &["rev-parse", "HEAD"]).stdout;
+    let remote = checkout.ok(nobody.path(), &["ls-remote", "origin", "refs/heads/main"]);
+    assert!(remote.stdout.starts_with(head.trim()), "{}", remote.stdout);
+}
+
 // Artifacts.
 
 const TAG: &str = "v1.16.0-alpha";

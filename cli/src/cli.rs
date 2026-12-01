@@ -195,6 +195,8 @@ pub enum Command {
         long_about = "Show the configuration and where it comes from.\n\ntangled reads the settings in this order, and a later one wins: the built-in defaults, NO_COLOR and PAGER, the user config file, the TANGLED_* variables, then --config-file, --config and flags such as --color.\n\nExamples:\n\n    # every value you set, and where you set it\n    tangled config list --show-origin\n\n    # the template of `issue list`\n    tangled config get formats.default.ticket_list"
     )]
     Config(ConfigArgs),
+    #[command(hide = true, about = "Commands that git runs")]
+    Git(GitArgs),
     #[command(
         name = "__generate",
         hide = true,
@@ -826,6 +828,35 @@ fn author_parser(raw: &str) -> Result<(String, String), String> {
 }
 
 #[derive(Debug, clap::Args)]
+pub struct GitArgs {
+    #[command(subcommand)]
+    pub command: GitCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub enum GitCommand {
+    #[command(about = "Answer git with a push token, as a git credential helper")]
+    Credential(CredentialArgs),
+}
+
+#[derive(Debug, clap::Args)]
+pub struct CredentialArgs {
+    #[arg(value_enum, help = "What git asks the helper to do")]
+    pub operation: CredentialOperation,
+    #[arg(long, env = "TANGLED_HANDLE", hide = true)]
+    pub handle: Option<String>,
+    #[arg(long, env = "TANGLED_PASSWORD", hide = true, hide_env_values = true)]
+    pub password: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum CredentialOperation {
+    Get,
+    Store,
+    Erase,
+}
+
+#[derive(Debug, clap::Args)]
 pub struct AuthArgs {
     #[command(subcommand)]
     pub command: AuthCommand,
@@ -844,6 +875,11 @@ pub enum AuthCommand {
     Status,
     #[command(about = "End the session and delete it from this machine")]
     Logout,
+    #[command(
+        about = "Let git push this repository over HTTPS with your login",
+        long_about = "Let git push this repository over HTTPS with your login.\n\nA knot accepts a push over HTTPS only with a short-lived token from your PDS. This command sets tangled as the git credential helper for the knot of this repository, in the git config of this repository only. On each push, git asks tangled for a new token, and tangled asks your PDS for one with the session of `tangled auth login`.\n\nRun it in each clone. Run it again if the repository moves to another knot. Pushes over SSH do not use it.\n\nIn CI, set TANGLED_HANDLE and TANGLED_PASSWORD to an app password, and tangled logs in for each push without saving a session.\n\nExamples:\n\n    tangled auth setup-git\n    git push origin main"
+    )]
+    SetupGit,
 }
 
 #[derive(Debug, clap::Args)]

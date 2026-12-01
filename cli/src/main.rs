@@ -4,6 +4,7 @@ mod commands;
 mod config;
 mod context;
 mod detect;
+mod git_credential;
 mod secrets;
 mod session;
 mod stdin;

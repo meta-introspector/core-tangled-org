@@ -2,15 +2,18 @@ use std::io::{BufRead, IsTerminal, Write as _};
 
 use anyhow::{Context as _, bail};
 
+use super::git::{RepoConfig, is_ours};
 use crate::cli::{AuthCommand, Global, LoginArgs};
 use crate::context::Context;
+use crate::git_credential::Knot;
 use crate::session::{self, Method, OAuthLogin};
 
-pub async fn run(context: &Context, global: &Global, command: AuthCommand) -> anyhow::Result<()> {
+pub async fn run(context: Context, global: &Global, command: AuthCommand) -> anyhow::Result<()> {
     match command {
-        AuthCommand::Login(args) => login(context, global, args).await,
-        AuthCommand::Status => status(context, global).await,
-        AuthCommand::Logout => logout(context, global).await,
+        AuthCommand::Login(args) => login(&context, global, args).await,
+        AuthCommand::Status => status(&context, global).await,
+        AuthCommand::Logout => logout(&context, global).await,
+        AuthCommand::SetupGit => super::git::setup(context).await,
     }
 }
 
@@ -112,7 +115,20 @@ async fn status(context: &Context, global: &Global) -> anyhow::Result<()> {
     if info.active == Some(false) {
         writeln!(out, "account: deactivated")?;
     }
+    if let Some(line) = git_status(context).await {
+        writeln!(out, "git: {line}")?;
+    }
     Ok(())
+}
+
+async fn git_status(context: &Context) -> Option<String> {
+    let context = context.clone().with_repo().await.ok()?;
+    let knot = Knot::new(context.repo().ok()?.repo.knot().ok()?);
+    let helper = RepoConfig::find().ok()?.helper(&knot).ok()?;
+    Some(match helper {
+        Some(helper) if is_ours(&helper) => format!("pushes to {knot} over HTTPS use tangled"),
+        _ => format!("run `tangled auth setup-git` to push to {knot} over HTTPS"),
+    })
 }
 
 async fn logout(context: &Context, global: &Global) -> anyhow::Result<()> {

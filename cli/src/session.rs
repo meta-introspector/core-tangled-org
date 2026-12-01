@@ -8,10 +8,11 @@ use secrecy::ExposeSecret as _;
 use crate::cli::Global;
 use crate::context::Context;
 use crate::secrets::Storage;
-use crate::store::{remove, state_dir, write_atomic};
+use crate::store::{lock_state, remove, state_dir, write_atomic};
 use crate::ui::Ui;
 
 const ACCOUNT: &str = "account.json";
+const SESSION_LOCK: &str = "session.lock";
 const CLI_METADATA: &str = "oauth-cli-client-metadata.json";
 const WEB_METADATA: &str = "oauth-client-metadata.json";
 const MANAGE_ACCOUNT_SCOPE: &str = "account:*?action=manage";
@@ -40,7 +41,7 @@ pub struct StoredAccount {
     pub method: Method,
 }
 
-fn load_account() -> anyhow::Result<Option<StoredAccount>> {
+pub fn load_account() -> anyhow::Result<Option<StoredAccount>> {
     let path = state_dir()?.join(ACCOUNT);
     let bytes = match std::fs::read(&path) {
         Ok(bytes) => bytes,
@@ -359,6 +360,12 @@ pub async fn open(context: &Context, global: &Global) -> anyhow::Result<Opened> 
             Ok(Opened { client, account })
         }
     }
+}
+
+pub struct SessionLock(#[expect(dead_code)] std::fs::File);
+
+pub fn lock() -> anyhow::Result<SessionLock> {
+    lock_state(SESSION_LOCK).map(SessionLock)
 }
 
 pub async fn logout(opened: Opened, ui: &Ui) -> anyhow::Result<()> {

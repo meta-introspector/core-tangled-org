@@ -5,6 +5,7 @@ mod comment;
 mod config;
 mod event;
 mod generate;
+mod git;
 mod pipelines;
 mod reaction;
 mod repo;
@@ -13,8 +14,8 @@ mod ticket;
 mod write;
 
 use crate::cli::{
-    AttestCommand, Cli, Command, EventCommand, Global, IssueCommand, PipelinesCommand, PrCommand,
-    RepoCommand,
+    AttestCommand, Cli, Command, EventCommand, GitCommand, Global, IssueCommand, PipelinesCommand,
+    PrCommand, RepoCommand,
 };
 use std::sync::Arc;
 
@@ -59,7 +60,10 @@ async fn run_with(context: Context, global: &Global, command: Command) -> anyhow
             let context = context.with_collection(Collection::Reactions);
             reaction::run(context, global, args.command).await
         }
-        Command::Auth(args) => auth::run(&context, global, args.command).await,
+        Command::Auth(args) => auth::run(context, global, args.command).await,
+        Command::Git(args) => match args.command {
+            GitCommand::Credential(args) => git::credential(&context, global, args).await,
+        },
         Command::Attest(args) => run_attest(&context, global, args.command).await,
         Command::Repo(args) => run_repo(context, global, args.command).await,
         Command::Pipelines(args) => run_pipelines(context, global, args.command).await,
