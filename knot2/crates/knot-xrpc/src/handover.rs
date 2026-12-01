@@ -14,7 +14,7 @@ use knot_acl::{KnotAcl, ReadGrant, can_admin_knot};
 use knot_capability::Capability;
 use knot_cob::{COBS_PREFIX, CobHome, CobStore, cob_ref_name, parse_cob_ref};
 use knot_git::{RefUpdate, Repo};
-use knot_index::Resolved;
+use knot_index::{PublicRepo, Resolved};
 use knot_lfs::{ClaimedSize, LfsOid, Pool};
 use knot_record::chain;
 use knot_runtime::{Clock, HttpRequest, HttpTransport, Signer};
@@ -99,9 +99,23 @@ fn repo_kv<H: HttpTransport, C: Clock>(
 }
 
 pub(crate) fn pending<H: HttpTransport, C: Clock>(state: &XrpcState<H, C>, repo: &RepoDid) -> bool {
-    repo_kv(state, repo).is_ok_and(|kv| {
-        crate::has(&kv, RepoKvKey::HandoverJob) && !crate::has(&kv, RepoKvKey::HandoverDone)
-    })
+    state.index.public_repo(repo) != Resolved::Ready(None)
+        && repo_kv(state, repo).is_ok_and(|kv| {
+            crate::has(&kv, RepoKvKey::HandoverJob) && !crate::has(&kv, RepoKvKey::HandoverDone)
+        })
+}
+
+fn public_repo(
+    state: &XrpcState<impl HttpTransport, impl Clock>,
+    repo: &RepoDid,
+) -> Result<PublicRepo, XrpcError> {
+    match state.index.public_repo(repo) {
+        Resolved::Ready(Some(public)) => Ok(public),
+        Resolved::Ready(None) => Err(XrpcError::invalid_request(
+            "only public repos can be handed over",
+        )),
+        Resolved::Warming => Err(crate::reads::warming()),
+    }
 }
 
 fn mark_settled(kv: &dyn RepoKv) -> Result<(), StorageError> {
@@ -160,6 +174,22 @@ impl HandoverJob {
         crate::read_json_sidecar(kv, RepoKvKey::HandoverJob)
     }
 
+    fn stage(
+        kv: &dyn RepoKv,
+        repo: &PublicRepo,
+        foster: &FosterKnot,
+        now: UnixSeconds,
+    ) -> Result<(), StorageError> {
+        Self {
+            repo: repo.repo().clone(),
+            foster: foster.clone(),
+            triggered_at: now,
+            error: None,
+            consecutive_failures: 0,
+        }
+        .write(kv)
+    }
+
     fn write(&self, kv: &dyn RepoKv) -> Result<(), StorageError> {
         crate::write_json_sidecar(kv, RepoKvKey::HandoverJob, self)
     }
@@ -188,6 +218,7 @@ pub(crate) async fn trigger<H: HttpTransport, C: Clock>(
     }
     let input: HandoverInput = decode(&body)?;
     let grant = crate::reads::require_hosted(&state, input.repo_did.clone(), &viewer)?;
+    let public = public_repo(&state, &input.repo_did)?;
     let foster = FosterKnot::new(&input.foster_url).map_err(XrpcError::invalid_request)?;
     let kv = state
         .repo_kv(&grant)
@@ -208,15 +239,8 @@ pub(crate) async fn trigger<H: HttpTransport, C: Clock>(
         .ok_or_else(|| {
             XrpcError::conflict("a handover for this repo is already running on this knot")
         })?;
-    HandoverJob {
-        repo: input.repo_did.clone(),
-        foster: foster.clone(),
-        triggered_at: state.now(),
-        error: None,
-        consecutive_failures: 0,
-    }
-    .write(&kv)
-    .map_err(|error| XrpcError::internal(format!("writing the handover job: {error}")))?;
+    HandoverJob::stage(&kv, &public, &foster, state.now())
+        .map_err(|error| XrpcError::internal(format!("writing the handover job: {error}")))?;
     tokio::spawn(drive(
         Arc::clone(&state),
         input.repo_did.clone(),
@@ -322,7 +346,8 @@ pub(crate) async fn finish<H: HttpTransport, C: Clock>(
             )));
         }
     };
-    match handover(state, repo, &job.foster, identities).await {
+    let public = public_repo(state, repo)?;
+    match handover(state, &public, &job.foster, identities).await {
         Ok(records) => {
             kv.delete(RepoKvKey::HandoverJob).map_err(|error| {
                 XrpcError::internal(format!("retiring the finished handover job: {error}"))
@@ -408,10 +433,11 @@ pub async fn repair_all<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>)
 
 async fn handover<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
-    repo: &RepoDid,
+    public: &PublicRepo,
     foster: &FosterKnot,
     identities: &IdentityCache,
 ) -> Result<crate::foster::RecordCount, XrpcError> {
+    let repo = public.repo();
     let url = foster.url(repo.as_str());
     let (object_format, advertised) = match advertised_cobs(state, &url).await? {
         Shadow::Absent => {
@@ -1143,7 +1169,7 @@ pub fn recover(state: &XrpcState<impl HttpTransport, impl Clock>) -> Vec<RepoDid
                     );
                     return None;
                 }
-                matches!(state.index.owner_of(&job.repo), Resolved::Ready(Some(_)))
+                matches!(state.index.public_repo(&job.repo), Resolved::Ready(Some(_)))
                     .then_some(job.repo)
             }
             Some(Err(error)) => {
@@ -1161,23 +1187,17 @@ fn stage_all(state: &XrpcState<impl HttpTransport, impl Clock>, foster: &FosterK
         .native_repos()
         .into_iter()
         .filter_map(|repo| {
+            let Resolved::Ready(Some(public)) = state.index.public_repo(&repo) else {
+                return None;
+            };
             let kv = repo_kv(state, &repo).ok()?;
             (!crate::has(&kv, RepoKvKey::HandoverJob) && !crate::has(&kv, RepoKvKey::HandoverDone))
-                .then_some((repo, kv))
+                .then_some((public, kv))
         })
-        .filter(|(repo, kv)| {
-            HandoverJob {
-                repo: repo.clone(),
-                foster: foster.clone(),
-                triggered_at: state.now(),
-                error: None,
-                consecutive_failures: 0,
-            }
-            .write(kv)
-            .map_err(
-                |error| tracing::error!(repo = %repo, %error, "couldn't stage the handover job"),
-            )
-            .is_ok()
+        .filter(|(public, kv)| {
+            HandoverJob::stage(kv, public, foster, state.now())
+                .inspect_err(|error| tracing::error!(repo = %public.repo(), %error, "couldn't stage the handover job"))
+                .is_ok()
         })
         .count()
 }
@@ -1196,7 +1216,7 @@ pub async fn run_boot<H: HttpTransport, C: Clock>(
                 if staged > 0 {
                     tracing::info!(
                         repos = staged,
-                        "a configured foster knot means every hosted repo gets its shadowed records pulled home"
+                        "the public repos will pull their shadowed records home"
                     );
                 }
             }

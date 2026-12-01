@@ -947,6 +947,10 @@ impl Index {
         self.registry.visibility_of(&self.interner, repo)
     }
 
+    pub fn public_repo(&self, repo: &RepoDid) -> Resolved<Option<PublicRepo>> {
+        self.registry.public_repo(&self.interner, repo)
+    }
+
     pub fn public_repos(&self) -> Resolved<Vec<PublicRepo>> {
         self.registry.public_repos(&self.interner)
     }

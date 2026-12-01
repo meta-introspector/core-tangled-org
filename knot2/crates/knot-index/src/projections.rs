@@ -694,6 +694,16 @@ impl RegistryProjection {
         self.repos_where(interner, |_| true)
     }
 
+    pub(crate) fn public_repo(
+        &self,
+        interner: &Interner,
+        repo: &RepoDid,
+    ) -> Resolved<Option<PublicRepo>> {
+        self.visibility_of(interner, repo).map(|visibility| {
+            (visibility == Some(Visibility::Public)).then(|| PublicRepo(repo.clone()))
+        })
+    }
+
     pub(crate) fn public_repos(&self, interner: &Interner) -> Resolved<Vec<PublicRepo>> {
         if self.coverage.get() == Coverage::Warming {
             return Resolved::Warming;

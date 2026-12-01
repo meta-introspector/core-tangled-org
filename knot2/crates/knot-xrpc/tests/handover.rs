@@ -11,7 +11,7 @@ use knot_cob::{ChangePayload, CobHome, CobStore, KnotAuthored};
 use knot_git::RefUpdate;
 use knot_runtime::{HttpLimits, ReqwestHttp, Signature, Signer as _};
 use knot_types::{
-    AccountDid, Oid, RefName, RepoDid, RepoName, RepoRkey, ServiceDid, Tid, UnixSeconds,
+    AccountDid, Oid, RefName, RepoDid, RepoName, RepoRkey, ServiceDid, Tid, UnixSeconds, Visibility,
 };
 use parking_lot::Mutex;
 use tokio_util::sync::CancellationToken;
@@ -1142,6 +1142,86 @@ async fn a_configured_foster_url_pulls_every_hosted_repo_home_and_never_asks_aga
         1,
         "a happily done repo is never pulled/acked a second time"
     );
+}
+
+#[tokio::test]
+async fn a_boot_handover_never_names_a_private_repo_to_the_foster_knot() {
+    let foster = fostering();
+    let asked = Arc::new(Mutex::new(Vec::<String>::new()));
+    let seen = Arc::clone(&asked);
+    let spy = axum::middleware::from_fn(
+        move |request: axum::http::Request<axum::body::Body>, next: axum::middleware::Next| {
+            let seen = Arc::clone(&seen);
+            async move {
+                seen.lock().push(request.uri().to_string());
+                next.run(request).await
+            }
+        },
+    );
+    let foster_addr = serve_router(
+        ack_edge(ok_sink())
+            .fallback_service(git_router(&foster))
+            .layer(spy),
+    )
+    .await;
+    let upgrade = upgrading();
+    let open = host_extra(&upgrade, "did:plc:openpearl", "openpearl");
+    let hidden = upgrade.fixture_repo("hidden", Visibility::Private);
+    let stale = upgrade.fixture_repo("stale", Visibility::Private);
+    let job_path = |repo: &RepoDid| {
+        upgrade
+            .layout
+            .repo_path(repo)
+            .unwrap()
+            .join("tangled.handover.json")
+    };
+    std::fs::write(
+        job_path(&stale),
+        serde_json::to_vec(&serde_json::json!({
+            "repo": stale,
+            "foster": foster_knot(foster_addr),
+            "triggered_at": 1000,
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+
+    let (status, body) = post_authed(
+        &upgrade,
+        &nsid(HANDOVER),
+        &owner(),
+        serde_json::json!({
+            "repoDid": hidden,
+            "fosterUrl": format!("http://{foster_addr}"),
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+
+    knot_xrpc::handover::run_boot(
+        Arc::clone(&upgrade.state),
+        CancellationToken::new(),
+        Some(foster_knot(foster_addr)),
+        4,
+    )
+    .await;
+
+    let named = |repo: &RepoDid| {
+        asked
+            .lock()
+            .iter()
+            .filter(|uri| uri.contains(repo.as_str()))
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    assert!(!named(&open).is_empty(), "a public repo is asked about");
+    for repo in [&hidden, &stale] {
+        assert!(
+            named(repo).is_empty(),
+            "the foster knot was asked about {repo}"
+        );
+    }
+    assert!(!job_path(&hidden).exists());
 }
 
 #[tokio::test(start_paused = true)]
