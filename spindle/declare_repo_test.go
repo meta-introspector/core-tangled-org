@@ -149,6 +149,46 @@ func TestADeletionWipesAPrivateRepoThatMovedAway(t *testing.T) {
 	wantWipeFinished(t, env.s, testRepoDid)
 }
 
+func TestANewPrivateRepoAtADeletedRepoNameStartsWithoutTheLegacySecrets(t *testing.T) {
+	env := newEnsureEnv(t)
+	created := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
+	mustAddSecret(t, env.s.vault, testOwner.String()+"/secret", "API_KEY", "alpha", created, testOwner.String())
+	env.privateManifest(env.spindleDid())
+	env.declarePrivateFixture(t)
+	if n := env.secrets(t); n != 1 {
+		t.Fatalf("secrets = %d, want the legacy one copied", n)
+	}
+
+	env.knot.deleteRepo(testRepoDid)
+	env.ensure(t)
+	if n := env.secrets(t); n != 0 {
+		t.Fatalf("secrets = %d after the knot deleted the repo", n)
+	}
+
+	const next = syntax.DID("did:plc:nextrepo")
+	dir := env.s.res.Directory().(*identity.MockDirectory)
+	dir.Insert(identity.Identity{
+		DID:      next,
+		Services: map[string]identity.ServiceEndpoint{"tangled_knot": {Type: "TangledKnot", URL: env.knot.srv.URL}},
+	})
+	m := manifestRecord(testOwner, "secret", env.spindleDid())
+	m.CreatedAt = created.Add(time.Hour).Format(time.RFC3339)
+	m.Visibility = ptr("private")
+	env.knot.put(next, org_tangled.RepoManifestNSID, knotclient.ManifestRkey, m)
+	if err := env.s.db.DeclareRepo(next, testOwner); err != nil {
+		t.Fatal(err)
+	}
+	if err := env.s.RefreshRepo(context.Background(), next); err != nil {
+		t.Fatal(err)
+	}
+	if rows := repoRows(t, env.s, next); len(rows) != 1 {
+		t.Fatalf("rows = %+v, want the new repo served", rows)
+	}
+	if n := secretCount(t, env.s, next); n != 0 {
+		t.Errorf("a new repo named like a deleted one started with %d of its secrets", n)
+	}
+}
+
 func TestEnsureRepoRemembersAPrivateManifestEvenWhenItServesNothing(t *testing.T) {
 	env := newEnsureEnv(t)
 	env.privateManifest("did:web:other.spindle.example")

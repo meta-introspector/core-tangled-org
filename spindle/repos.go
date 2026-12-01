@@ -305,9 +305,8 @@ func (s *Spindle) registerRepo(ctx context.Context, l *slog.Logger, repo *db.Rep
 		return fmt.Errorf("add repo: %w", err)
 	}
 
-	// the migrations read the old rows, so the stale ones get deleted after
-	if !known {
-		migrateLegacyRepoSecrets(ctx, s.db, s.vault, l, repo.Owner, repo.Name, repo.Rkey, repo.RepoDid)
+	if prior == nil {
+		migrateLegacyRepoSecrets(ctx, s.db, s.vault, l, *repo)
 	}
 	for _, r := range stale {
 		if err := s.db.DeleteRepoByOwnerRkey(r.Owner, r.Rkey); err != nil {

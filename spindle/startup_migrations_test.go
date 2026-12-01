@@ -60,6 +60,13 @@ func mustAddCollab(t *testing.T, d *db.DB, owner, rkey, subject, repoDid string)
 	}
 }
 
+func legacyTestRepo(owner syntax.DID, name string, rkey syntax.RecordKey, did syntax.DID) db.Repo {
+	return db.Repo{
+		Owner: owner, Name: name, Rkey: rkey, RepoDid: did,
+		CreatedAt: "2024-01-01T00:00:00Z",
+	}
+}
+
 func TestMigrateLegacyRepoSecrets_NameCandidate(t *testing.T) {
 	ctx := context.Background()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -77,7 +84,7 @@ func TestMigrateLegacyRepoSecrets_NameCandidate(t *testing.T) {
 	mustAddSecret(t, vault, oldNameKey, "API_KEY", "alpha", created, owner.String())
 	mustAddSecret(t, vault, oldNameKey, "DB_PASSWORD", "bravo", created.Add(1*time.Hour), owner.String())
 
-	migrateLegacyRepoSecrets(ctx, d, vault, logger, owner, displayName, rkey, repoDid)
+	migrateLegacyRepoSecrets(ctx, d, vault, logger, legacyTestRepo(owner, displayName, rkey, repoDid))
 
 	copied, err := vault.GetSecretsUnlocked(ctx, secrets.RepoIdentifier(repoDid))
 	if err != nil {
@@ -119,7 +126,7 @@ func TestMigrateLegacyRepoSecrets_NameCandidate(t *testing.T) {
 		t.Errorf("expected old-key secrets preserved, got %d", len(orig))
 	}
 
-	migrateLegacyRepoSecrets(ctx, d, vault, logger, owner, displayName, rkey, repoDid)
+	migrateLegacyRepoSecrets(ctx, d, vault, logger, legacyTestRepo(owner, displayName, rkey, repoDid))
 	again, err := vault.GetSecretsUnlocked(ctx, secrets.RepoIdentifier(repoDid))
 	if err != nil {
 		t.Fatalf("GetSecretsUnlocked(new) after re-run: %v", err)
@@ -157,7 +164,7 @@ func TestMigrateLegacyRepoSecrets_RkeyCandidate(t *testing.T) {
 	mustAddSecret(t, vault, oldRkeyKey, "API_KEY", "alpha", created, owner.String())
 	mustAddSecret(t, vault, oldRkeyKey, "DB_PASSWORD", "bravo", created, owner.String())
 
-	migrateLegacyRepoSecrets(ctx, d, vault, logger, owner, displayName, rkey, repoDid)
+	migrateLegacyRepoSecrets(ctx, d, vault, logger, legacyTestRepo(owner, displayName, rkey, repoDid))
 
 	got, err := vault.GetSecretsUnlocked(ctx, secrets.RepoIdentifier(repoDid))
 	if err != nil {
@@ -186,7 +193,7 @@ func TestMigrateLegacyRepoSecrets_BothCandidates(t *testing.T) {
 	mustAddSecret(t, vault, oldNameKey, "FROM_NAME", "n", created, owner.String())
 	mustAddSecret(t, vault, oldRkeyKey, "FROM_RKEY", "r", created, owner.String())
 
-	migrateLegacyRepoSecrets(ctx, d, vault, logger, owner, displayName, rkey, repoDid)
+	migrateLegacyRepoSecrets(ctx, d, vault, logger, legacyTestRepo(owner, displayName, rkey, repoDid))
 
 	got, err := vault.GetSecretsUnlocked(ctx, secrets.RepoIdentifier(repoDid))
 	if err != nil {
@@ -225,7 +232,7 @@ func TestMigrateLegacyRepoSecrets_PreExistingTakesPriority(t *testing.T) {
 	mustAddSecret(t, vault, oldKey, "DB_PASSWORD", "bravo", created, owner.String())
 	mustAddSecret(t, vault, repoDid.String(), "API_KEY", "pre-existing", created.Add(-24*time.Hour), owner.String())
 
-	migrateLegacyRepoSecrets(ctx, d, vault, logger, owner, displayName, rkey, repoDid)
+	migrateLegacyRepoSecrets(ctx, d, vault, logger, legacyTestRepo(owner, displayName, rkey, repoDid))
 
 	got, err := vault.GetSecretsUnlocked(ctx, secrets.RepoIdentifier(repoDid))
 	if err != nil {
@@ -258,7 +265,7 @@ func TestMigrateLegacyRepoSecrets_EmptyName(t *testing.T) {
 	oldRkeyKey := owner.String() + "/" + rkey.String()
 	mustAddSecret(t, vault, oldRkeyKey, "API_KEY", "alpha", created, owner.String())
 
-	migrateLegacyRepoSecrets(ctx, d, vault, logger, owner, "", rkey, repoDid)
+	migrateLegacyRepoSecrets(ctx, d, vault, logger, legacyTestRepo(owner, "", rkey, repoDid))
 
 	got, err := vault.GetSecretsUnlocked(ctx, secrets.RepoIdentifier(repoDid))
 	if err != nil {
@@ -278,7 +285,7 @@ func TestMigrateLegacyRepoSecrets_BothEmpty(t *testing.T) {
 	owner := syntax.DID("did:plc:akshay")
 	repoDid := syntax.DID("did:plc:boltless")
 
-	migrateLegacyRepoSecrets(ctx, d, vault, logger, owner, "", "", repoDid)
+	migrateLegacyRepoSecrets(ctx, d, vault, logger, legacyTestRepo(owner, "", "", repoDid))
 
 	got, err := vault.GetSecretsUnlocked(ctx, secrets.RepoIdentifier(repoDid))
 	if err != nil {
