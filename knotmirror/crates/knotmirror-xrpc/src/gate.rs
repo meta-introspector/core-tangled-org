@@ -24,6 +24,9 @@ use tangled_axum::atproto::{AtprotoService as _, ClaimsPolicy, Method, resolve_s
 use crate::AppState;
 use crate::error::XrpcError;
 
+mod revisions;
+pub(crate) use revisions::{CheckedCommit, CheckedRange, Revisions};
+
 const GET_ARCHIVE: &str = "org.tangled.temp.git.getArchive";
 
 /// the methods a service can list in its `lxm` for private repos, checked at boot
@@ -128,6 +131,13 @@ impl Watch {
 }
 
 impl Source {
+    pub(crate) fn revisions<'repo>(
+        &self,
+        git: &'repo gix::Repository,
+    ) -> Result<Revisions<'repo>, XrpcError> {
+        Revisions::new(self, git)
+    }
+
     pub(crate) fn watch(&self) -> Option<Watch> {
         match self {
             Self::Public(_) => None,
@@ -745,7 +755,7 @@ mod tests {
                 ),
                 route(
                     "org.tangled.temp.git.getTree",
-                    &[("repo", PRIVATE), ("ref", "main")],
+                    &[("repo", PRIVATE), ("ref", &c2)],
                 ),
                 route(
                     "org.tangled.temp.git.getBlob",
@@ -767,7 +777,7 @@ mod tests {
                 ),
                 route(
                     "sh.tangled.git.temp2.getBlame",
-                    &[("repo", PRIVATE), ("ref", "main"), ("path", "file.txt")],
+                    &[("repo", PRIVATE), ("ref", &c2), ("path", "file.txt")],
                 ),
                 route(
                     "sh.tangled.git.temp2.getDiff",
@@ -798,10 +808,13 @@ mod tests {
                         ("sourceCommit", &c2),
                     ],
                 ),
-                route("org.tangled.temp.git.listCommits", &[("repos", PRIVATE)]),
+                route(
+                    "org.tangled.temp.git.listCommits",
+                    &[("repos", PRIVATE), ("ranges", &c2)],
+                ),
                 route(
                     "org.tangled.temp.git.listCommitsByRef",
-                    &[("repo", PRIVATE), ("ranges", "main")],
+                    &[("repo", PRIVATE), ("ranges", &c2)],
                 ),
                 route(
                     "org.tangled.temp.repo.listRecordOrigins",
@@ -1041,6 +1054,81 @@ mod tests {
             let token = w.token(&w.bobbin, route.nsid, PRIVATE);
             let answer = w.ask(route.nsid, &route.on(&[PRIVATE]), Some(&token)).await;
             assert_eq!(answer, w.missing(&route).await, "{}", route.nsid);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_commit_no_ref_reaches_is_missing_from_a_private_repo() {
+        let w = world(true).await;
+        git(
+            &w.private_root.join(PRIVATE),
+            &["update-ref", "refs/heads/main", &w.base],
+        );
+        let nsid = "org.tangled.temp.git.getBlob";
+        for rev in [w.head.clone(), w.head[..7].to_owned()] {
+            let token = w.token(&w.bobbin, nsid, PRIVATE);
+            let params = [
+                ("repo", PRIVATE.to_owned()),
+                ("ref", rev.clone()),
+                ("path", "file.txt".to_owned()),
+            ];
+            let answer = w.ask(nsid, &params, Some(&token)).await;
+            assert_eq!(answer.status, StatusCode::NOT_FOUND, "{rev}: {answer:?}");
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn private_revision_routes_require_public_refs() {
+        let w = world(true).await;
+        let repo = w.private_root.join(PRIVATE);
+        git(&repo, &["update-ref", "refs/tngl/keep/round", &w.head]);
+        git(&repo, &["update-ref", "refs/heads/main", &w.base]);
+
+        let mut tested = Vec::new();
+        for route in w.routes() {
+            if !route.params.iter().any(|(_, value)| value == &w.head) {
+                continue;
+            }
+            let token = w.token(&w.bobbin, route.nsid, PRIVATE);
+            let answer = w.ask(route.nsid, &route.on(&[PRIVATE]), Some(&token)).await;
+            tested.push((route.nsid, answer.status));
+        }
+        let nsid = "org.tangled.temp.git.getRef";
+        let token = w.token(&w.bobbin, nsid, PRIVATE);
+        let params = [
+            ("repo", PRIVATE.into()),
+            ("ref", "refs/tngl/keep/round".into()),
+        ];
+        tested.push((nsid, w.ask(nsid, &params, Some(&token)).await.status));
+
+        let (knot, audience) = w.knot().await;
+        let push = w.owner.sign(&w.owner.claims(&audience, PUSH));
+        let link = w.token(&w.bobbin, MERGE, PRIVATE);
+        let merge = merge_body(PRIVATE, PRIVATE, &w.base, &w.head);
+        tested.push((
+            MERGE,
+            post(&w, MERGE, &merge, &push, Some(&link)).await.status,
+        ));
+        assert!(
+            tested
+                .iter()
+                .any(|(nsid, _)| nsid.ends_with("getInterdiff"))
+        );
+        assert!(
+            tested
+                .iter()
+                .all(|(_, status)| *status == StatusCode::NOT_FOUND),
+            "{tested:?}"
+        );
+
+        assert!(knot.heard.lock().unwrap().is_empty());
+        git(&repo, &["tag", "-a", "restored", &w.head, "-m", "restored"]);
+        for route in w.routes() {
+            if route.params.iter().any(|(_, value)| value == &w.head) {
+                let token = w.token(&w.bobbin, route.nsid, PRIVATE);
+                let answer = w.ask(route.nsid, &route.on(&[PRIVATE]), Some(&token)).await;
+                assert_eq!(answer.status, StatusCode::OK, "{}: {answer:?}", route.nsid);
+            }
         }
     }
 

@@ -1,15 +1,12 @@
 use std::collections::BTreeSet;
-use std::path::Path;
 use std::time::{Duration, Instant};
 
 use axum::extract::State;
 use bobbin_knot_proxy::KnotHost;
-use bobbin_runtime::visibility::Visibility;
 use gix::ObjectId;
 use gix::bstr::ByteSlice as _;
 use gix::commitgraph::Graph;
 use gix::commitgraph::bloom::BloomKey;
-use gix::revision::plumbing::Spec as RevSpec;
 use jacquard_axum::{ExtractXrpc, XrpcResponse};
 use jacquard_common::ToSmolStr;
 use jacquard_common::deps::smol_str::SmolStr;
@@ -34,9 +31,9 @@ use tracing::{info, warn};
 
 use crate::canonical_path::CanonicalPath;
 use crate::did_ext::DidDocumentExt as _;
-use crate::gate::{Reader, Source};
+use crate::gate::{CheckedCommit, CheckedRange, Reader, Revisions, Source};
 use crate::history::{merge_base_before, range_walk};
-use crate::routes::reads::{CommitRef, record_repos};
+use crate::routes::reads::record_repos;
 use crate::{
     AppState,
     blocking::{BlockingKind, blocking},
@@ -310,29 +307,6 @@ impl From<crate::diff::Diff> for sh_tangled::git::FileDiff {
     }
 }
 
-/// Resolve a full hex oid to a commit that actually exists in `repo`.
-pub(crate) fn find_commit(repo: &gix::Repository, sha: &str) -> Result<gix::ObjectId, XrpcError> {
-    let oid = gix::ObjectId::from_hex(sha.as_bytes())
-        .map_err(|e| XrpcError::InvalidRequest(format!("bad commit sha {sha:?}: {e}")))?;
-    repo.find_commit(oid)
-        .map_err(|_| XrpcError::RevisionNotFound {
-            rev: sha.to_owned(),
-        })?;
-    Ok(oid)
-}
-
-pub(crate) fn find_diff_base(
-    repo: &gix::Repository,
-    sha: &str,
-) -> Result<Option<gix::ObjectId>, XrpcError> {
-    let oid = gix::ObjectId::from_hex(sha.as_bytes())
-        .map_err(|e| XrpcError::InvalidRequest(format!("bad commit sha {sha:?}: {e}")))?;
-    if oid == gix::ObjectId::empty_tree(repo.object_hash()) {
-        return Ok(None);
-    }
-    find_commit(repo, sha).map(Some)
-}
-
 // ── blame ──────────────────────────────────────────────────────────────
 
 fn map_blame_error(error: &(dyn std::error::Error + 'static)) -> XrpcError {
@@ -346,30 +320,15 @@ fn map_blame_error(error: &(dyn std::error::Error + 'static)) -> XrpcError {
 }
 
 fn get_blame_inner(
-    repo_path: &Path,
-    refspec: &str,
+    repo: &gix::Repository,
+    revision: CheckedCommit,
     path: &str,
     deadline: Instant,
 ) -> Result<get_blame::GetBlameOutput, XrpcError> {
-    if path.is_empty() {
-        return Err(XrpcError::InvalidRequest(
-            "missing path parameter".to_owned(),
-        ));
-    }
-    let revision = CommitRef::new(refspec)?;
-    let repo = gix::open_opts(
-        repo_path,
-        gix::open::Options::default().config_overrides([format!(
-            "gitoxide.objects.allocLimit={MAX_BLAME_OBJECT_BYTES}"
-        )]),
-    )
-    .map_err(|e| XrpcError::RepoNotFound {
-        detail: e.to_string(),
-    })?;
-
-    Visibility::Public.resolve();
-    let commit = revision.resolve(&repo)?;
-    let commit_oid = commit.id;
+    let commit_oid = revision.id();
+    let commit = repo
+        .find_commit(commit_oid)
+        .map_err(|e| XrpcError::Internal(e.to_string()))?;
     let tree = commit
         .tree()
         .map_err(|e| XrpcError::Internal(e.to_string()))?;
@@ -396,7 +355,7 @@ fn get_blame_inner(
     }
 
     let file_path = path.as_bytes().as_bstr();
-    let cache = knot_git::commit_graph(&repo).map_err(|e| XrpcError::Internal(e.to_string()))?;
+    let cache = knot_git::commit_graph(repo).map_err(|e| XrpcError::Internal(e.to_string()))?;
     let mut resource_cache = repo
         .diff_resource_cache_for_tree_diff()
         .map_err(|e| XrpcError::Internal(e.to_string()))?;
@@ -408,7 +367,7 @@ fn get_blame_inner(
         ..Default::default()
     };
     let outcome = gix::blame::file(
-        DeadlineObjects::new(&repo, Deadline(deadline)),
+        DeadlineObjects::new(repo, Deadline(deadline)),
         commit_oid,
         cache,
         &mut resource_cache,
@@ -482,12 +441,19 @@ pub(crate) async fn get_blame(
     ExtractXrpc(args): ExtractXrpc<get_blame::GetBlameRequest>,
 ) -> Result<XrpcResponse<get_blame::GetBlameRequest>, XrpcError> {
     tracing::Span::current().record("repo", args.repo.as_str());
+    if args.path.is_empty() {
+        return Err(XrpcError::InvalidRequest(
+            "missing path parameter".to_owned(),
+        ));
+    }
     let source = reader.source(&state, &[&args.repo]).await;
     let deadline = Instant::now() + BLAME_TIMEOUT;
     let task = blocking(&state.blocking, BlockingKind::LongGit, move || {
+        let repo = source.open_capped(&args.repo, MAX_BLAME_OBJECT_BYTES)?;
+        let revisions = source.revisions(&repo)?;
         get_blame_inner(
-            &source.repo_path(&args.repo)?,
-            args.r#ref.as_ref(),
+            &repo,
+            revisions.rev(args.r#ref.as_ref())?,
             args.path.as_ref(),
             deadline,
         )
@@ -500,12 +466,14 @@ pub(crate) async fn get_blame(
 
 fn get_diff_inner(
     repo: &gix::Repository,
-    base: Option<gix::ObjectId>,
-    head: gix::ObjectId,
+    base: Option<CheckedCommit>,
+    head: CheckedCommit,
     limits: DiffLimits,
 ) -> Result<Vec<sh_tangled::git::FileDiff>, XrpcError> {
+    let head = head.id();
     let old_commit = base
         .map(|base| {
+            let base = base.id();
             merge_base_before(repo, base, head, limits.deadline.0)
                 .map_err(|error| match error {
                     XrpcError::MergeBaseTimeout => XrpcError::DiffTimeout,
@@ -547,8 +515,9 @@ pub(crate) async fn get_diff(
     let limits = DiffLimits::starting_now();
     let task = blocking(&state.blocking, BlockingKind::LongGit, move || {
         let scratch = source.open_repos(&[&args.head_repo, &args.base_repo])?;
-        let base = find_diff_base(&scratch, args.base_commit.as_ref())?;
-        let head = find_commit(&scratch, args.head_commit.as_ref())?;
+        let revisions = source.revisions(&scratch)?;
+        let base = revisions.diff_base(args.base_commit.as_ref())?;
+        let head = revisions.sha(args.head_commit.as_ref())?;
         get_diff_inner(&scratch, base, head, limits)
     });
     timeout(DIFF_TIMEOUT, task)
@@ -564,16 +533,16 @@ pub(crate) async fn get_diff(
 
 fn get_interdiff_inner(
     repo: &gix::Repository,
-    (from_base_id, from_head_id): (ObjectId, ObjectId),
-    (to_base_id, to_head_id): (ObjectId, ObjectId),
+    (from_base, from_head): (CheckedCommit, CheckedCommit),
+    (to_base, to_head): (CheckedCommit, CheckedCommit),
     limits: DiffLimits,
 ) -> Result<Vec<sh_tangled::git::FileDiff>, XrpcError> {
     let to_head = repo
-        .find_commit(to_head_id)
+        .find_commit(to_head.id())
         .map_err(|e| XrpcError::Internal(e.to_string()))?;
     let to_head_tree = diff::commit_tree(&to_head).map_err(compare_error)?;
     let rebased_tree =
-        diff::prepare_interdiff(repo, (from_base_id, from_head_id), to_base_id, limits)
+        diff::prepare_interdiff(repo, (from_base.id(), from_head.id()), to_base.id(), limits)
             .map_err(compare_error)?;
     let diffs =
         diff::diff(repo, &rebased_tree, &to_head_tree, true, limits).map_err(compare_error)?;
@@ -604,10 +573,12 @@ pub(crate) async fn get_interdiff(
     let limits = DiffLimits::starting_now();
     let task = blocking(&state.blocking, BlockingKind::LongGit, move || {
         let scratch = source.open_scratch(&[&args.head_repo, &args.base_repo])?;
+        let revisions = source.revisions(&scratch)?;
+        let check = |id| revisions.interdiff(id);
         get_interdiff_inner(
             &scratch,
-            (from_base_id, from_head_id),
-            (to_base_id, to_head_id),
+            (check(from_base_id)?, check(from_head_id)?),
+            (check(to_base_id)?, check(to_head_id)?),
             limits,
         )
     });
@@ -624,22 +595,14 @@ pub(crate) async fn get_interdiff(
 
 fn commit_log_walk<'repo>(
     repo: &'repo gix::Repository,
-    ranges: &[SmolStr],
+    ranges: Vec<CheckedRange>,
     deadline: Instant,
 ) -> Result<crate::history::CommitWalk<'repo>, XrpcError> {
     let mut tips = Vec::new();
     let mut hidden = Vec::new();
-    for range in ranges {
-        Deadline(deadline)
-            .check()
-            .map_err(|_| XrpcError::ListCommitsTimeout)?;
-        match range.split_once("..") {
-            Some((from, to)) => {
-                hidden.push(find_commit(repo, from)?);
-                tips.push(find_commit(repo, to)?);
-            }
-            None => tips.push(find_commit(repo, range)?),
-        }
+    for (from, to) in ranges {
+        hidden.extend(from.map(CheckedCommit::id));
+        tips.push(to.id());
     }
 
     range_walk(
@@ -740,7 +703,7 @@ impl CommitPage {
 fn list_commits_inner(
     repo: &gix::Repository,
     stats: &diff::StatCache,
-    ranges: &[SmolStr],
+    ranges: Result<Vec<CheckedRange>, XrpcError>,
     page: CommitPage,
     path_log: Option<&PathLog>,
     deadline: Instant,
@@ -752,7 +715,7 @@ fn list_commits_inner(
             Err(XrpcError::ListCommitsTimeout)
         }
     };
-    let mut walk = match commit_log_walk(repo, ranges, deadline) {
+    let mut walk = match ranges.and_then(|ranges| commit_log_walk(repo, ranges, deadline)) {
         Err(XrpcError::ListCommitsTimeout) => return exhausted(Vec::new()),
         result => result?,
     };
@@ -816,14 +779,13 @@ pub(crate) async fn list_commits(
         let deadline = Instant::now() + LIST_COMMITS_BUDGET;
         let repos: Vec<_> = args.repos.iter().collect();
         let repo = source.open_repos(&repos)?;
-        list_commits_inner(
-            &repo,
-            &stats,
+        let revisions = source.revisions(&repo)?;
+        let ranges = checked_ranges(
             args.ranges.as_deref().unwrap_or_default(),
-            page,
-            None,
             deadline,
-        )
+            |range| revisions.range(range),
+        );
+        list_commits_inner(&repo, &stats, ranges, page, None, deadline)
     })
     .await?
     .map(|commits| {
@@ -834,42 +796,32 @@ pub(crate) async fn list_commits(
     })
 }
 
-fn resolve_ref_ranges(
-    repo: &gix::Repository,
+fn checked_ranges(
     ranges: &[SmolStr],
     deadline: Instant,
-) -> Result<Vec<SmolStr>, XrpcError> {
-    let peel = |id| -> anyhow::Result<ObjectId> { Ok(repo.find_object(id)?.peel_to_commit()?.id) };
+    resolve: impl Fn(&str) -> Result<CheckedRange, XrpcError>,
+) -> Result<Vec<CheckedRange>, XrpcError> {
     ranges
         .iter()
         .map(|range| {
             Deadline(deadline)
                 .check()
                 .map_err(|_| XrpcError::ListCommitsTimeout)?;
-            let resolve = || -> anyhow::Result<SmolStr> {
-                Ok(match repo.rev_parse(range.as_bytes().as_bstr())?.detach() {
-                    RevSpec::Include(id) => peel(id)?.to_smolstr(),
-                    RevSpec::Range { from, to } => format!("{}..{}", peel(from)?, peel(to)?).into(),
-                    spec => anyhow::bail!("The spec isn't currently supported: {spec:?}"),
-                })
-            };
-            resolve().map_err(|e| XrpcError::RefNotFound {
-                rev: range.to_string(),
-                detail: e.to_string(),
-            })
+            resolve(range)
         })
         .collect()
 }
 
 fn list_commits_by_ref_inner(
-    repo: &gix::Repository,
+    revisions: &Revisions<'_>,
     stats: &diff::StatCache,
     ranges: &[SmolStr],
     page: CommitPage,
     path: Option<&str>,
     deadline: Instant,
 ) -> Result<Vec<list_commits::Commit>, XrpcError> {
-    let ranges = match resolve_ref_ranges(repo, ranges, deadline) {
+    let repo = revisions.git();
+    let ranges = match checked_ranges(ranges, deadline, |range| revisions.ref_range(range)) {
         Err(XrpcError::ListCommitsTimeout) if path.is_some() => return Ok(Vec::new()),
         result => result?,
     };
@@ -877,7 +829,7 @@ fn list_commits_by_ref_inner(
         .map(CanonicalPath::new)
         .transpose()?
         .map(|path| PathLog::new(repo, path));
-    list_commits_inner(repo, stats, &ranges, page, path_log.as_ref(), deadline)
+    list_commits_inner(repo, stats, Ok(ranges), page, path_log.as_ref(), deadline)
 }
 
 #[axum::debug_handler]
@@ -894,7 +846,7 @@ pub(crate) async fn list_commits_by_ref(
         let deadline = Instant::now() + LIST_COMMITS_BUDGET;
         let repo = source.open(&args.repo)?;
         list_commits_by_ref_inner(
-            &repo,
+            &source.revisions(&repo)?,
             &stats,
             args.ranges.as_deref().unwrap_or_default(),
             page,
@@ -925,8 +877,9 @@ pub(crate) async fn merge_check(
         .await;
     blocking(&state.blocking, BlockingKind::LongGit, move || {
         let scratch = source.open_scratch(&[&params.target_repo, &params.source_repo])?;
-        let target = find_commit(&scratch, params.target_commit.as_ref())?;
-        let source = find_commit(&scratch, params.source_commit.as_ref())?;
+        let revisions = source.revisions(&scratch)?;
+        let target = revisions.sha(params.target_commit.as_ref())?.id();
+        let source = revisions.sha(params.source_commit.as_ref())?.id();
         crate::merge::merge_check(&scratch, target, source)
             .map(XrpcResponse)
             .map_err(|e| XrpcError::Internal(e.to_string()))
@@ -959,8 +912,9 @@ pub(crate) async fn merge_commit(
     let (scratch, source_commit_id, target_commit_id) =
         blocking(&state.blocking, BlockingKind::Git, move || {
             let scratch = source.open_scratch(&[&repos.0, &repos.1])?;
-            let source = find_commit(&scratch, tip.as_str())?;
-            let target = find_commit(&scratch, target.as_str())?;
+            let revisions = source.revisions(&scratch)?;
+            let source = revisions.sha(tip.as_str())?.id();
+            let target = revisions.sha(target.as_str())?.id();
             Ok::<_, XrpcError>((scratch, source, target))
         })
         .await??;
@@ -1466,8 +1420,9 @@ mod diff_tests {
         let repo_base = root.join("repos");
         let scratch = Layout::new(repo_base)
             .open_scratch(&[&Did::raw(HEAD_DID.into()), &Did::raw(BASE_DID.into())])?;
-        let base = find_diff_base(&scratch, base_commit)?;
-        let head = find_commit(&scratch, head_commit)?;
+        let revisions = Revisions::unrestricted(&scratch);
+        let base = revisions.diff_base(base_commit)?;
+        let head = revisions.sha(head_commit)?;
         get_diff_inner(&scratch, base, head, limits)
     }
 
@@ -1482,7 +1437,9 @@ mod diff_tests {
         list_commits_inner(
             repo,
             &diff::StatCache::default(),
-            &[range.into()],
+            Revisions::unrestricted(repo)
+                .range(range)
+                .map(|range| vec![range]),
             CommitPage::new(None, None, None).unwrap(),
             None,
             Instant::now() + Duration::from_secs(60),
@@ -1528,17 +1485,20 @@ mod diff_tests {
         let repo = scratch(root.path(), &[HEAD_DID, BASE_DID]);
         let shared = rev_parse(&root.path().join("upstream"), "HEAD~1");
 
+        let revisions = Revisions::unrestricted(&repo);
+        let base = revisions.sha(&base).unwrap();
+        let head = revisions.sha(&head).unwrap();
         let commit = crate::routes::reads::merge_base_inner(
             &repo,
-            &base,
-            &head,
+            base,
+            head,
             Instant::now() + Duration::from_secs(60),
         )
         .unwrap();
 
         assert_eq!(commit, shared);
         assert!(matches!(
-            crate::routes::reads::merge_base_inner(&repo, &base, &head, Instant::now()),
+            crate::routes::reads::merge_base_inner(&repo, base, head, Instant::now()),
             Err(XrpcError::MergeBaseTimeout)
         ));
     }
@@ -1645,8 +1605,9 @@ mod diff_tests {
     fn interdiff_bounds_both_merge_inputs_before_building_the_rebased_tree() {
         let (root, upstream, fork) = fork_fixture();
         let repo = scratch(root.path(), &[HEAD_DID, BASE_DID]);
-        let upstream = find_commit(&repo, &upstream).unwrap();
-        let fork = find_commit(&repo, &fork).unwrap();
+        let revisions = Revisions::unrestricted(&repo);
+        let upstream = revisions.sha(&upstream).unwrap().id();
+        let fork = revisions.sha(&fork).unwrap().id();
         let base = repo
             .find_commit(fork)
             .unwrap()
@@ -1731,7 +1692,7 @@ mod stat_tests {
         include_stats: bool,
     ) -> Vec<list_commits::Commit> {
         list_commits_by_ref_inner(
-            repo,
+            &Revisions::unrestricted(repo),
             stats,
             &[range.into()],
             CommitPage::new(None, None, Some(include_stats)).unwrap(),
@@ -1767,12 +1728,23 @@ mod stat_tests {
         for (skip, include_stats) in [(Some(4500), false), (None, true)] {
             let page = || CommitPage::new(None, skip, Some(include_stats)).unwrap();
             let deadline = Instant::now();
+            let revisions = Revisions::unrestricted(&repo);
+            let ranges = checked_ranges(&[oid.to_smolstr()], deadline, |range| {
+                revisions.range(range)
+            });
             assert!(matches!(
-                list_commits_inner(&repo, &stats, &[oid.to_smolstr()], page(), None, deadline),
+                list_commits_inner(&repo, &stats, ranges, page(), None, deadline),
                 Err(XrpcError::ListCommitsTimeout)
             ));
             assert!(matches!(
-                list_commits_by_ref_inner(&repo, &stats, &["HEAD".into()], page(), None, deadline),
+                list_commits_by_ref_inner(
+                    &revisions,
+                    &stats,
+                    &["HEAD".into()],
+                    page(),
+                    None,
+                    deadline
+                ),
                 Err(XrpcError::ListCommitsTimeout)
             ));
         }
@@ -1811,10 +1783,16 @@ mod stat_tests {
         limit: i64,
         deadline: Instant,
     ) -> Vec<list_commits::Commit> {
+        let revisions = Revisions::unrestricted(repo);
+        let ranges = checked_ranges(
+            &[repo.head_id().unwrap().detach().to_smolstr()],
+            deadline,
+            |range| revisions.range(range),
+        );
         list_commits_inner(
             repo,
             &diff::StatCache::default(),
-            &[repo.head_id().unwrap().detach().to_smolstr()],
+            ranges,
             CommitPage::new(Some(limit), Some(skip), None).unwrap(),
             Some(log),
             deadline,
@@ -1850,12 +1828,15 @@ mod stat_tests {
         let head = repo.head_id().unwrap().detach();
         let parent = repo.rev_parse_single("HEAD~1").unwrap().detach();
 
-        assert_eq!(
-            resolve_ref_ranges(&repo, &["main".into(), "HEAD~1..main".into()], far()).unwrap(),
-            [head.to_smolstr(), format!("{parent}..{head}").into()]
-        );
+        let revisions = Revisions::unrestricted(&repo);
+        let (from, to) = revisions.ref_range("main").unwrap();
+        assert!(from.is_none());
+        assert_eq!(to.id(), head);
+        let (from, to) = revisions.ref_range("HEAD~1..main").unwrap();
+        assert_eq!(from.unwrap().id(), parent);
+        assert_eq!(to.id(), head);
         assert!(matches!(
-            resolve_ref_ranges(&repo, &["nope".into()], far()),
+            revisions.ref_range("nope"),
             Err(XrpcError::RefNotFound { .. })
         ));
     }
