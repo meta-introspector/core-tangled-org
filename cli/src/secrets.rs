@@ -1,12 +1,10 @@
 use std::collections::BTreeMap;
-use std::fs::OpenOptions;
 use std::io::Write as _;
-use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
 use anyhow::{Context as _, anyhow};
 
-use crate::store::{read_json, state_dir, write_atomic};
+use crate::store::{lock_state, read_json, state_dir, write_atomic};
 
 const KEYRING_SERVICE: &str = "tangled";
 const SECRETS: &str = "secrets.json";
@@ -132,16 +130,7 @@ fn entry(key: &str) -> anyhow::Result<keyring_core::Entry> {
 }
 
 fn file_lock() -> anyhow::Result<std::fs::File> {
-    let dir: PathBuf = state_dir()?;
-    std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
-    let lock = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(dir.join(SECRETS_LOCK))
-        .context("opening the secrets lock")?;
-    lock.lock().context("locking the secrets file")?;
-    Ok(lock)
+    lock_state(SECRETS_LOCK)
 }
 
 fn read_file() -> anyhow::Result<BTreeMap<String, String>> {
