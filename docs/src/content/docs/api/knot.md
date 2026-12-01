@@ -499,12 +499,12 @@ Output:
 
 ## org.tangled.repo.mintToken
 
-`POST`. Mint a service-auth JWT whose issuer is this repo's DID, signed by the knot that owns the repo's signing key. When calling this, you'll need the same perms as git push, ie. being repo owner/collaborator/knot-admin.
+`POST`. Mint a service-auth JWT issued by the repo DID and signed by its knot. Spindle reads require read access to the repo; other methods require the same permissions as git push.
 
 Input:
 
 - `repo` (string, did, required): DID of the repo that becomes the token's issuer. Must be the audience of a given calling session.
-- `aud` (string, did, required): Audience of the minted token, a DID service ref for the service, that the token is addressed to.
+- `aud` (string, did, required): The repo's named spindle for spindle methods, or an indexer the repo allows for other methods.
 - `lxm` (string, nsid, required): Lexicon method to which minted token binds.
 - `exp` (integer, required): Unix seconds. Must be in the future; the knot caps it at 60s after mint time.
 

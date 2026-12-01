@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "procedure",
-      "description": "Mint a service-auth JWT whose issuer is this repo's DID, signed by the knot that owns the repo's signing key. When calling this, you'll need the same perms as git push, ie. being repo owner/collaborator/knot-admin.",
+      "description": "Mint a service-auth JWT issued by the repo DID and signed by its knot. Spindle reads require read access to the repo; other methods require the same permissions as git push.",
       "input": {
         "encoding": "application/json",
         "schema": {
@@ -24,7 +24,7 @@
             "aud": {
               "type": "string",
               "format": "did",
-              "description": "Audience of the minted token, a DID service ref for the service, that the token is addressed to."
+              "description": "The repo's named spindle for spindle methods, or an indexer the repo allows for other methods."
             },
             "lxm": {
               "type": "string",

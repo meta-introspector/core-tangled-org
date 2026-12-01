@@ -18,7 +18,7 @@ use crate::decode;
 use crate::error::XrpcError;
 use crate::links::LINKABLE;
 use crate::out::datetime_of;
-use crate::reads::{require_hosted, warming};
+use crate::reads::{require_hosted, warming, warming_for};
 use knot_atproto::{JwtNonce, RepoTokenExpiry};
 
 pub(crate) const MINT_TOKEN_ROUTE: &str = "/xrpc/org.tangled.repo.mintToken";
@@ -28,6 +28,7 @@ const MINT_DENIED: &str = "A repo token grants the same authority as a push, and
      or a knot admin to act for you.";
 
 const WRONG_SPINDLE: &str = "This token only goes to the spindle this repo names.";
+const WRONG_INDEXER: &str = "This token only goes to an indexer this repo allows.";
 
 const SPINDLE_REPO_READS: &[&str] = &[
     "org.tangled.ci.getPipeline",
@@ -95,6 +96,31 @@ async fn reader<H: HttpTransport, C: Clock>(
     Ok((actor, hosted))
 }
 
+fn authorize_audience(
+    state: &XrpcState<impl HttpTransport, impl Clock>,
+    repo: &RepoDid,
+    audience: &DidService,
+    method: &Nsid,
+) -> Result<(), XrpcError> {
+    if SPINDLE_REPO_READS.contains(&method.as_str())
+        || SPINDLE_REPO_PUSH_METHODS.contains(&method.as_str())
+    {
+        return match state.index.spindle_of(repo) {
+            Resolved::Ready(Some(named)) if named.as_str() == audience.as_str() => Ok(()),
+            Resolved::Ready(_) => Err(XrpcError::forbidden(WRONG_SPINDLE)),
+            Resolved::Warming => Err(warming()),
+        };
+    }
+
+    let indexer =
+        AccountDid::new(audience.as_str()).map_err(|_| XrpcError::forbidden(WRONG_INDEXER))?;
+    match state.index.indexer_on(repo, &indexer) {
+        Resolved::Ready(Some(_)) => Ok(()),
+        Resolved::Ready(None) => Err(XrpcError::forbidden(WRONG_INDEXER)),
+        Resolved::Warming => Err(warming_for("indexer lists")),
+    }
+}
+
 pub(crate) async fn mint_token<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
     headers: HeaderMap,
@@ -114,13 +140,7 @@ pub(crate) async fn mint_token<H: HttpTransport, C: Clock>(
         pusher(&state, &headers, &method, repo).await?
     };
     let repo = hosted.repo();
-    if spindle_read || SPINDLE_REPO_PUSH_METHODS.contains(&lxm.as_str()) {
-        match state.index.spindle_of(repo) {
-            Resolved::Ready(Some(named)) if named.as_str() == aud.as_str() => {}
-            Resolved::Ready(_) => return Err(XrpcError::forbidden(WRONG_SPINDLE)),
-            Resolved::Warming => return Err(warming()),
-        }
-    }
+    authorize_audience(&state, repo, &aud, &lxm)?;
 
     let now = state.now();
     let expires_at = RepoTokenExpiry::mint(exp, now)

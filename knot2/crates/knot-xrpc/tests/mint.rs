@@ -35,15 +35,15 @@ fn spindle() -> DidService {
     DidService::new_owned("did:web:spindle.test").expect("the spindle fixture DID parses")
 }
 
-fn other_method() -> Nsid {
-    Nsid::new_owned("org.tangled.ci.example").expect("the unrelated NSID parses")
+fn syncer() -> DidService {
+    DidService::new_owned(bobbin().as_str()).unwrap()
 }
 
 fn mint_body(repo: &RepoDid, exp: i64) -> serde_json::Value {
     serde_json::json!({
         "repo": repo,
-        "aud": spindle(),
-        "lxm": other_method(),
+        "aud": syncer(),
+        "lxm": UPLOAD_PACK,
         "exp": exp,
     })
 }
@@ -89,8 +89,9 @@ fn claims_of(token: &ServiceJwt) -> serde_json::Value {
 
 #[tokio::test]
 async fn owner_mint_should_be_signed_by_knot_key_for_repo() {
-    let world = World::new();
+    let world = world_declaring(&[UPLOAD_PACK]);
     let (repo, _bare, _work) = empty_repo(&world, &RepoName::new("kelp").unwrap());
+    world.list_default_indexers(&repo);
 
     let (status, response) = mint_as(&world, &repo, &owner(), 1_030);
     assert_eq!(status, StatusCode::OK, "{response}");
@@ -104,8 +105,8 @@ async fn owner_mint_should_be_signed_by_knot_key_for_repo() {
 
     let claims = claims_of(&token);
     assert_eq!(claims["iss"], repo.as_str());
-    assert_eq!(claims["aud"], spindle().as_str());
-    assert_eq!(claims["lxm"], other_method().as_str());
+    assert_eq!(claims["aud"], syncer().as_str());
+    assert_eq!(claims["lxm"], UPLOAD_PACK);
     assert_eq!(claims["iat"], 1_000);
     assert_eq!(claims["exp"], 1_030);
     assert_eq!(claims["act"]["sub"], owner().as_str());
@@ -135,10 +136,11 @@ async fn stranger_mint_ought_to_return_403_mentioning_roster() {
 
 #[tokio::test]
 async fn freshly_revoked_collaborator_must_not_be_able_to_mint() {
-    let world = World::new();
+    let world = world_declaring(&[UPLOAD_PACK]);
     let (repo, _bare, _work) = empty_repo(&world, &RepoName::new("kelp").unwrap());
     let collaborator = collaborator();
     world.add_collaborator(&repo, &collaborator, &owner(), UnixSeconds::new(1_000));
+    world.list_default_indexers(&repo);
 
     let (admitted, _) = mint_as(&world, &repo, &collaborator, 1_030);
     assert_eq!(admitted, StatusCode::OK);
@@ -157,8 +159,9 @@ async fn freshly_revoked_collaborator_must_not_be_able_to_mint() {
 
 #[tokio::test]
 async fn an_exp_already_past_is_refused() {
-    let world = World::new();
+    let world = world_declaring(&[UPLOAD_PACK]);
     let (repo, _bare, _work) = empty_repo(&world, &RepoName::new("kelp").unwrap());
+    world.list_default_indexers(&repo);
 
     let (status, response) = mint_as(&world, &repo, &owner(), 999);
     assert_eq!(status, StatusCode::BAD_REQUEST, "{response}");
@@ -205,8 +208,8 @@ async fn mint_for_unhosted_repo_should_return_404() {
 
     let body = serde_json::json!({
         "repo": foreign_repo(),
-        "aud": spindle(),
-        "lxm": other_method(),
+        "aud": syncer(),
+        "lxm": UPLOAD_PACK,
         "exp": 1_030,
     });
     let (status, response) = futures::executor::block_on(post_as(
@@ -241,6 +244,7 @@ const SPINDLE_PUSH_METHODS: [&str; 13] = [
     "org.tangled.webhook.retryWebhookDelivery",
     "org.tangled.webhook.updateWebhook",
 ];
+const UPLOAD_PACK: &str = "org.tangled.git.uploadPack";
 const GET_PIPELINE: &str = "org.tangled.ci.getPipeline";
 const DESCRIBE_REPO: &str = "com.atproto.repo.describeRepo";
 const CI_READER: &str = "did:web:ci-reader.test";
@@ -447,6 +451,51 @@ async fn a_pusher_can_only_renew_ci_write_tokens_at_the_current_spindle() {
         .await;
         assert_eq!(answer.0, StatusCode::NOT_FOUND);
     }
+}
+
+#[tokio::test]
+async fn a_pusher_can_only_mint_tokens_for_audiences_the_repo_names() {
+    let world = world_declaring(&[DESCRIBE_REPO]);
+    let repo = read_repo(&world, "hidden", Visibility::Private);
+    let pusher = collaborator();
+    world.add_collaborator(&repo, &pusher, &owner(), UnixSeconds::new(1_000));
+    let syncer = syncer();
+    let unrelated = DidService::new_owned("did:web:other.test").unwrap();
+
+    let (status, _) = mint_for(&world, &repo, &pusher, &syncer, UPLOAD_PACK);
+    assert_eq!(
+        status,
+        StatusCode::FORBIDDEN,
+        "the knot's default is not a repo allow entry"
+    );
+
+    world.list_default_indexers(&repo);
+    for (aud, lxm, expected) in [
+        (&syncer, UPLOAD_PACK, StatusCode::OK),
+        (&spindle(), GET_PIPELINE, StatusCode::OK),
+        (&unrelated, UPLOAD_PACK, StatusCode::FORBIDDEN),
+        (&spindle(), UPLOAD_PACK, StatusCode::FORBIDDEN),
+        (&syncer, GET_PIPELINE, StatusCode::FORBIDDEN),
+        (&syncer, SPINDLE_PUSH_METHODS[0], StatusCode::FORBIDDEN),
+    ] {
+        let (status, response) = mint_for(&world, &repo, &pusher, aud, lxm);
+        assert_eq!(status, expected, "{aud} on {lxm}: {}", response["message"]);
+    }
+}
+
+#[tokio::test]
+async fn a_pusher_cannot_mint_while_the_indexer_list_is_unavailable() {
+    let world = world_declaring(&[DESCRIBE_REPO]);
+    let repo = world.fixture_repo("open", Visibility::Public);
+    world.list_default_indexers(&repo);
+    let syncer = syncer();
+    let path = world.layout.repo_path(&repo).unwrap();
+    std::fs::remove_file(path.join("HEAD")).unwrap();
+    world.state.index.refresh_indexers(&repo).unwrap_err();
+
+    let (status, response) = mint_for(&world, &repo, &owner(), &syncer, UPLOAD_PACK);
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{response}");
+    assert_eq!(response["error"], "ProjectionWarming", "{response}");
 }
 
 #[tokio::test]
