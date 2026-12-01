@@ -28,6 +28,21 @@ pub trait AtprotoService: Send + Sync {
         token: &Token,
         route: Option<&str>,
     ) -> impl Future<Output = Result<Verified<'_>, AuthError>> + Send;
+
+    /// resolves the issuer's key for every token unless the service keeps its keys
+    fn verify_signature(
+        &self,
+        token: &Token,
+        iss: &Did,
+    ) -> impl Future<Output = Result<(), AuthError>> + Send {
+        async move {
+            let key = resolve_signing_key(self.resolver(), iss).await?;
+            token
+                .verify(&key)
+                .map(drop)
+                .map_err(|_| AuthError::InvalidSignature)
+        }
+    }
 }
 
 /// Proof that claims passed a [`ClaimsPolicy`]. the replay check waits for [`Verified::record`]
@@ -258,16 +273,18 @@ fn signing_key_of(
     Ok(signing_key)
 }
 
-/// [`jacquard_axum::service_auth::ExtractServiceAuth`] with the claims policy delegated
-/// to the state, plus the raw token.
+/// [`jacquard_axum::service_auth::ExtractServiceAuth`] with the claims policy and the
+/// issuer's key delegated to the state, plus the raw token.
 pub struct ExtractAnyServiceAuth(pub Token);
 
 impl<S: AtprotoService> FromRequestParts<S> for ExtractAnyServiceAuth {
     type Rejection = AuthError;
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
-        let ExtractServiceAuthDocument(token, _) =
-            ExtractServiceAuthDocument::from_request_parts(parts, state).await?;
+        let (token, iss, route) = bearer(parts)?;
+        let verified = state.verify_claims(&token, route).await?;
+        state.verify_signature(&token, &iss).await?;
+        verified.record().await?;
         Ok(Self(token))
     }
 }
@@ -278,18 +295,7 @@ impl<S: AtprotoService> FromRequestParts<S> for ExtractServiceAuthDocument {
     type Rejection = AuthError;
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
-        let token = service_jwt::bearer_of(&parts.headers)
-            .ok_or(AuthError::MissingHeader)?
-            .map_err(|malformed| match malformed {
-                Malformed::Scheme => AuthError::InvalidHeader,
-                malformed => malformed.into(),
-            })?;
-        let iss = Did::new_owned(&token.unverified().iss).map_err(|_| Malformed::Claim("iss"))?;
-        let route = parts.extensions.get::<MatchedPath>().map(|path| {
-            path.as_str()
-                .strip_prefix("/xrpc/")
-                .unwrap_or(path.as_str())
-        });
+        let (token, iss, route) = bearer(parts)?;
         let verified = state.verify_claims(&token, route).await?;
 
         let document = resolve_issuer_document(state.resolver(), &iss).await?;
@@ -301,6 +307,23 @@ impl<S: AtprotoService> FromRequestParts<S> for ExtractServiceAuthDocument {
 
         Ok(Self(token, document))
     }
+}
+
+/// the token, its issuer and the matched xrpc method
+fn bearer(parts: &Parts) -> Result<(Token, Did, Option<&str>), AuthError> {
+    let token = service_jwt::bearer_of(&parts.headers)
+        .ok_or(AuthError::MissingHeader)?
+        .map_err(|malformed| match malformed {
+            Malformed::Scheme => AuthError::InvalidHeader,
+            malformed => malformed.into(),
+        })?;
+    let iss = Did::new_owned(&token.unverified().iss).map_err(|_| Malformed::Claim("iss"))?;
+    let route = parts.extensions.get::<MatchedPath>().map(|path| {
+        path.as_str()
+            .strip_prefix("/xrpc/")
+            .unwrap_or(path.as_str())
+    });
+    Ok((token, iss, route))
 }
 
 #[cfg(test)]

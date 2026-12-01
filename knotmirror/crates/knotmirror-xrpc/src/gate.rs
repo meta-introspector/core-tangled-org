@@ -385,11 +385,7 @@ async fn accepts(
     let Ok(issuer) = Did::new_owned(&claims.iss) else {
         return false;
     };
-    state
-        .issuer_keys
-        .verifies(state.resolver(), state.clock.as_ref(), token, &issuer)
-        .await
-        && admission.record().await.is_ok()
+    state.verify_signature(token, &issuer).await.is_ok() && admission.record().await.is_ok()
 }
 
 fn bound_to(token: &Token, now: i64, needs_ref: bool, repo: &Did, rev: Option<&str>) -> bool {
