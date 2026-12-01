@@ -39,6 +39,8 @@ const DELIVERY_TIMEOUT: Duration = Duration::from_secs(10);
 const WRITE_RETRIES: [Duration; 2] = [Duration::from_millis(250), Duration::from_millis(500)];
 const LANE_DEPTH: usize = 256;
 const MAX_SPACES_PER_NOTICE: usize = 1_000;
+// same size as bobbin's notice payload limit
+const MAX_INLINE_NOTICE_BYTES: usize = 64 * 1024;
 
 fn method(name: &'static str) -> Nsid {
     Nsid::new_static(name).expect("literal NSID parses")
@@ -70,20 +72,22 @@ impl WriteNotice {
         }
     }
 
-    fn body(&self) -> Result<Value, String> {
+    fn body(&self, inline: bool) -> Result<Value, String> {
         let ops = self
             .ops
             .iter()
-            .map(|(op, record)| op_json(op, record.as_deref()))
+            .map(|(op, record)| op_json(op, record.as_deref(), inline))
             .collect::<Result<Vec<_>, _>>()?;
         let mut body = json!({
             "space": self.repo,
             "rev": self.rev,
             "ops": ops,
-            "blocks": {
-                "$bytes": base64::engine::general_purpose::STANDARD_NO_PAD.encode(&self.blocks)
-            },
         });
+        if inline {
+            body["blocks"] = json!({
+                "$bytes": base64::engine::general_purpose::STANDARD_NO_PAD.encode(&self.blocks)
+            });
+        }
         if let Some(prev) = &self.prev_rev {
             body["prevRev"] = json!(prev);
         }
@@ -91,7 +95,7 @@ impl WriteNotice {
     }
 }
 
-fn op_json(op: &Op, record: Option<&[u8]>) -> Result<Value, String> {
+fn op_json(op: &Op, record: Option<&[u8]>, inline: bool) -> Result<Value, String> {
     let (collection, rkey) = op
         .key()
         .as_str()
@@ -105,8 +109,11 @@ fn op_json(op: &Op, record: Option<&[u8]>) -> Result<Value, String> {
     let mut body = json!({ "action": action, "collection": collection, "rkey": rkey });
     if let Some(cid) = op.cid() {
         body["cid"] = json!(cid.to_string());
-        let record = record.ok_or_else(|| format!("{} has no record block", op.key()))?;
-        body["value"] = crate::atproto::record_value(record).map_err(|error| error.to_string())?;
+        if inline {
+            let record = record.ok_or_else(|| format!("{} has no record block", op.key()))?;
+            body["value"] =
+                crate::atproto::record_value(record).map_err(|error| error.to_string())?;
+        }
     }
     if let Some(prev) = op.prev() {
         body["prev"] = json!(prev.to_string());
@@ -187,17 +194,30 @@ impl Payload {
 
     fn body(&self) -> Result<Bytes, String> {
         let value = match self {
-            Self::Write(write) => write.body()?,
+            Self::Write(write) => {
+                if base64::encoded_len(write.blocks.len(), false)
+                    .is_some_and(|len| len < MAX_INLINE_NOTICE_BYTES)
+                    && let Ok(inline) = write.body(true).and_then(|value| encode(&value))
+                    && inline.len() <= MAX_INLINE_NOTICE_BYTES
+                {
+                    return Ok(inline);
+                }
+                write.body(false)?
+            }
             Self::SpaceDeleted(repo, _) => json!({ "space": repo }),
             Self::LeaseLapsed(repos) => {
                 json!({ "spaces": repos.iter().map(|(repo, _)| repo).collect::<Vec<_>>() })
             }
             Self::LeaseGranted(repos) => json!({ "spaces": repos }),
         };
-        serde_json::to_vec(&value)
-            .map(Bytes::from)
-            .map_err(|error| error.to_string())
+        encode(&value)
     }
+}
+
+fn encode(value: &Value) -> Result<Bytes, String> {
+    serde_json::to_vec(value)
+        .map(Bytes::from)
+        .map_err(|error| error.to_string())
 }
 
 pub struct NotifyQueue {

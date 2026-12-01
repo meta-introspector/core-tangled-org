@@ -37,7 +37,7 @@ func TestMirrorNoticesAreQueued(t *testing.T) {
 		kind   SpaceNoticeKind
 		spaces []syntax.DID
 	}{
-		{tangled.SpaceNotifyWriteNSID, `{"space":"` + spaceA + `","rev":"3jzfcijpj2z2a","ops":[],"blocks":{"$bytes":""}}`, SpaceChanged, []syntax.DID{spaceA}},
+		{tangled.SpaceNotifyWriteNSID, `{"space":"` + spaceA + `","rev":"3jzfcijpj2z2a","ops":[]}`, SpaceChanged, []syntax.DID{spaceA}},
 		{tangled.KnotNotifyLeaseGrantedNSID, `{"spaces":["` + spaceA + `","` + spaceB + `"]}`, SpaceChanged, []syntax.DID{spaceA, spaceB}},
 		{tangled.KnotNotifyLeaseLapsedNSID, `{"spaces":["` + spaceB + `","not a did"]}`, SpaceLapsed, []syntax.DID{spaceB}},
 		{tangled.SpaceNotifySpaceDeletedNSID, `{"space":"` + spaceA + `"}`, SpaceDeleted, []syntax.DID{spaceA}},

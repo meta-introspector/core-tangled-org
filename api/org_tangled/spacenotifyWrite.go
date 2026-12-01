@@ -16,7 +16,7 @@ const (
 
 // SpaceNotifyWrite_Input is the input argument to a org.tangled.space.notifyWrite call.
 type SpaceNotifyWrite_Input struct {
-	// blocks: CAR bytes holding the commit and added blocks, matching the `blocks` field of `com.atproto.sync.subscribeRepos#commit`.
+	// blocks: CAR bytes holding the commit and added blocks. If the notice has no blocks, recover the commit via `org.tangled.space.listRepoOps`.
 	Blocks util.LexBytes          `json:"blocks,omitempty" cborgen:"blocks,omitempty"`
 	Ops    []*SpaceNotifyWrite_Op `json:"ops" cborgen:"ops"`
 	// prevRev: Previous revision, omitted on the repo's first commit.
@@ -36,7 +36,7 @@ type SpaceNotifyWrite_Op struct {
 	Collection string  `json:"collection" cborgen:"collection"`
 	Prev       *string `json:"prev,omitempty" cborgen:"prev,omitempty"`
 	Rkey       string  `json:"rkey" cborgen:"rkey"`
-	// value: Record value, present for creates and updates.
+	// value: Optional record value for creates and updates. If the notice doesn't have enough data to apply the op, recover it via `org.tangled.space.listRepoOps`.
 	Value *util.LexiconTypeDecoder `json:"value,omitempty" cborgen:"value,omitempty"`
 }
 

@@ -396,6 +396,22 @@ async fn a_notice_without_the_cached_origin_falls_back_to_the_gap_path() {
     }
 }
 
+#[tokio::test]
+async fn a_write_notice_without_blocks_is_pulled() {
+    let fixture = fixture(live_space(), json!({"ops": []})).await;
+    seed(&fixture.server).await;
+    fixture.worker.round().await;
+    let repo = did(REPO);
+    let before = hits(&fixture.server, LIST_OPS).await;
+    let body = json!({
+        "space": REPO, "prevRev": TIP, "rev": REV, "ops": [op("create", TICKET, REV)],
+    });
+    let notice = SpaceNotice::write(vec![repo.clone()], &body, Some(&fixture.server.uri()));
+    assert!(matches!(notice, SpaceNotice::Changed(_)));
+    fixture.worker.handle(notice).await;
+    assert_eq!(hits(&fixture.server, LIST_OPS).await, before + 1);
+}
+
 async fn mount_car(server: &MockServer, since: Option<&str>, car: Vec<u8>, priority: u8) {
     let mut mock = Mock::given(method("GET")).and(path(GET_REPO));
     mock = match since {

@@ -75,6 +75,8 @@ const KNOT_DID_MAX_BYTES: usize = 64 * 1024;
 const RESOLVE_CONCURRENCY: usize = 16;
 // matches spaces.maxLength in notifyLeaseGranted/Lapsed and the knot's chunk size
 const MAX_NOTICE_SPACES: usize = 1_000;
+// room for a bare notice of 200 ops with no blocks
+const MAX_NOTICE_BYTES: usize = 256 * 1024;
 // describe (3s), resolving (1.5s) and the forward (5s) fit in the knot's 10s timeout, and a 503 makes it resend
 const RESOLVE_BUDGET: Duration = Duration::from_millis(1_500);
 
@@ -373,7 +375,8 @@ pub(crate) fn routes(router: Router<AppState>) -> Router<AppState> {
                 move |State(state): State<AppState>,
                       auth: ExtractServiceAuthDocument,
                       body: Bytes| { notice(state, method, kind, auth, body) },
-            ),
+            )
+            .layer(DefaultBodyLimit::max(MAX_NOTICE_BYTES)),
         )
     })
 }
@@ -1600,6 +1603,58 @@ pub(crate) mod tests {
             .status();
         assert_eq!(status, StatusCode::OK);
         assert_eq!(*world.bobbin_heard.1.lock().unwrap(), [world.knot_url]);
+    }
+
+    #[tokio::test]
+    async fn a_large_bare_write_notice_is_taken_and_an_oversized_one_refused() {
+        let Some(world) = notify_world(false).await else {
+            return;
+        };
+        let method = "org.tangled.space.notifyWrite";
+        let post = |body: &Value| {
+            reqwest::Client::new()
+                .post(format!("{}/xrpc/{method}", world.url))
+                .bearer_auth(world.knot.token(&world.mirror.did, method))
+                .json(body)
+                .send()
+        };
+        let cid = format!("bafyrei{}", "a".repeat(52));
+        let ops: Vec<_> = (0..200)
+            .map(|n| {
+                json!({
+                    "action": "update",
+                    "collection": "org.tangled.track.ticket",
+                    "rkey": format!("did:plc:{n:03}{}", "a".repeat(219)),
+                    "cid": cid,
+                    "prev": cid,
+                })
+            })
+            .collect();
+        let bare = json!({
+            "space": world.hosted,
+            "rev": "3kelpkelpkelp",
+            "prevRev": "3kelpkelpkelo",
+            "ops": ops,
+        });
+        assert_eq!(post(&bare).await.unwrap().status(), StatusCode::OK);
+        let heard = world.bobbin_heard.take();
+        assert_eq!(heard.len(), 1);
+        assert_eq!(heard[0].2, bare);
+        let hosted = Did::new_owned(world.hosted.as_str()).unwrap();
+        assert_eq!(world.queued(), vec![PrivateNotice::Changed(vec![hosted])]);
+
+        let inlined = json!({
+            "space": world.hosted,
+            "rev": "3kelpkelpkelq",
+            "ops": [],
+            "blocks": { "$bytes": "A".repeat(512 * 1024) },
+        });
+        assert_eq!(
+            post(&inlined).await.unwrap().status(),
+            StatusCode::PAYLOAD_TOO_LARGE
+        );
+        assert!(world.bobbin_heard.take().is_empty());
+        assert!(world.queued().is_empty());
     }
 
     #[tokio::test]

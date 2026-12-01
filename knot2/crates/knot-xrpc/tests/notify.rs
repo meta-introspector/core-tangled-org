@@ -237,6 +237,34 @@ async fn a_private_write_goes_to_a_covered_indexer() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_write_too_big_to_inline_goes_out_without_blocks_or_values() {
+    let bobbin = bobbin();
+    let world = world_with(&[&bobbin]).await;
+    let hidden = private_repo(&world, "hidden");
+    cover(&world, &hidden);
+
+    let rkeys: Vec<String> = (0..200)
+        .map(|n| format!("did:plc:{n:03}{}", "reef".repeat(24)))
+        .collect();
+    let rkeys: Vec<&str> = rkeys.iter().map(String::as_str).collect();
+    write(&world, &hidden, &rkeys, 1_000);
+    settled(&world, 1).await;
+
+    let sent = world.sent();
+    assert_eq!(sent.len(), 1);
+    let body = &sent[0].body;
+    assert!(serde_json::to_vec(body).unwrap().len() <= 64 * 1024);
+    assert_eq!(body["space"], hidden.as_str());
+    assert!(body.get("blocks").is_none());
+    let ops = body["ops"].as_array().unwrap();
+    assert_eq!(ops.len(), 200);
+    assert!(
+        ops.iter()
+            .all(|op| op["cid"].is_string() && op.get("value").is_none())
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_write_with_no_covering_lease_is_not_sent_and_not_kept_for_later() {
     let bobbin = bobbin();
     let world = world_with(&[&bobbin]).await;

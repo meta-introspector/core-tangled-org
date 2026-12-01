@@ -12,8 +12,7 @@
           "required": [
             "space",
             "rev",
-            "ops",
-            "blocks"
+            "ops"
           ],
           "properties": {
             "space": {
@@ -40,7 +39,7 @@
             },
             "blocks": {
               "type": "bytes",
-              "description": "CAR bytes holding the commit and added blocks, matching the `blocks` field of `com.atproto.sync.subscribeRepos#commit`."
+              "description": "CAR bytes holding the commit and added blocks. If the notice has no blocks, recover the commit via `org.tangled.space.listRepoOps`."
             }
           }
         }
@@ -87,7 +86,7 @@
         },
         "value": {
           "type": "unknown",
-          "description": "Record value, present for creates and updates."
+          "description": "Optional record value for creates and updates. If the notice doesn't have enough data to apply the op, recover it via `org.tangled.space.listRepoOps`."
         }
       }
     }
