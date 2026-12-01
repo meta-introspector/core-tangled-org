@@ -136,6 +136,21 @@ describe("refreshLeases", () => {
 		expect(after.knots).toEqual({ "knot.test": now });
 	});
 
+	it("follows a repo to the knot it moved to when its old knot is gone", async () => {
+		knotAnswers((url) => {
+			if (url.host === "old.test") throw new TypeError("fetch failed");
+			return leased(now + 3 * DAY);
+		});
+		const { agent } = agentWith();
+		const before = held({ "did:plc:secret": { knot: knotOf("old.test") } });
+		const after = await refreshLeases(agent, remember(before, secret), now);
+		expect(after.repos["did:plc:secret"]).toEqual({
+			knot: "knot.test",
+			at: now,
+			expiresAt: now + 3 * DAY
+		});
+	});
+
 	it("does nothing for a session signed in before it could refresh", async () => {
 		const fetch = knotAnswers(() => leased(now + 3 * DAY));
 		const { agent } = agentWith("atproto repo:org.tangled.feed.star");

@@ -49,8 +49,9 @@ export const remember = (
 	held: Held,
 	repo: { repoDid?: string; knot: string; private: boolean }
 ): Held => {
-	if (!repo.private || !repo.repoDid || !repo.knot || held.repos[repo.repoDid]) return held;
+	if (!repo.private || !repo.repoDid || !repo.knot) return held;
 	const knot = hostOf(repo.knot);
+	if (held.repos[repo.repoDid]?.knot === knot) return held;
 	return { ...knowKnots(held, [knot]), repos: { ...held.repos, [repo.repoDid]: { knot } } };
 };
 

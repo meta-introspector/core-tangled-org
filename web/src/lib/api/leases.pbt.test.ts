@@ -245,7 +245,7 @@ class Model {
 	}
 
 	open(repo: Repo, knot: Knot): void {
-		if (this.stored?.repos.has(repo)) return;
+		if (this.stored?.repos.get(repo)?.knot === knot) return;
 		const knots = new Map(this.stored?.knots);
 		if (!knots.has(knot)) knots.set(knot, 0);
 		this.stored = { knots, repos: new Map(this.stored?.repos).set(repo, { knot, due: 0 }) };
