@@ -23,6 +23,8 @@ const LAPSED: &str = "org.tangled.knot.notifyLeaseLapsed";
 const GRANTED: &str = "org.tangled.knot.notifyLeaseGranted";
 const REFRESH: &str = "org.tangled.space.refreshLease";
 const DESCRIBE: &str = "com.atproto.repo.describeRepo";
+const GET_RECORD: &str = "com.atproto.repo.getRecord";
+const GET_BLOCKS: &str = "com.atproto.sync.getBlocks";
 
 fn bobbin() -> Did {
     Did::new_owned("did:web:bobbin.example").unwrap()
@@ -33,9 +35,13 @@ fn deliberi() -> Did {
 }
 
 fn unregistered_world_with(indexers: &[&Did]) -> World {
+    unregistered_world_with_lxm(indexers, &[DESCRIBE])
+}
+
+fn unregistered_world_with_lxm(indexers: &[&Did], lxm: &[&str]) -> World {
     let declared = indexers
         .iter()
-        .map(|did| declared(did.as_str(), &[DESCRIBE]))
+        .map(|did| declared(did.as_str(), lxm))
         .collect();
     let world = World::declaring_administered(Indexers::new(declared).unwrap());
     for did in indexers {
@@ -46,7 +52,11 @@ fn unregistered_world_with(indexers: &[&Did]) -> World {
 }
 
 async fn world_with(indexers: &[&Did]) -> World {
-    let world = unregistered_world_with(indexers);
+    world_with_lxm(indexers, &[DESCRIBE]).await
+}
+
+async fn world_with_lxm(indexers: &[&Did], lxm: &[&str]) -> World {
+    let world = unregistered_world_with_lxm(indexers, lxm);
     for did in indexers {
         let host = did.as_str().strip_prefix("did:web:").unwrap();
         world.register_notify(did, host).await;
@@ -190,7 +200,7 @@ fn revoke(world: &World, repo: &RepoDid) {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_private_write_goes_to_a_covered_indexer() {
     let bobbin = bobbin();
-    let world = world_with(&[&bobbin]).await;
+    let world = world_with_lxm(&[&bobbin], &[GET_RECORD, GET_BLOCKS]).await;
     let hidden = private_repo(&world, "hidden");
     cover(&world, &hidden);
 
@@ -239,7 +249,7 @@ async fn a_private_write_goes_to_a_covered_indexer() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_write_too_big_to_inline_goes_out_without_blocks_or_values() {
     let bobbin = bobbin();
-    let world = world_with(&[&bobbin]).await;
+    let world = world_with_lxm(&[&bobbin], &[GET_RECORD, GET_BLOCKS]).await;
     let hidden = private_repo(&world, "hidden");
     cover(&world, &hidden);
 
@@ -525,6 +535,46 @@ async fn a_write_goes_only_to_the_listed_indexers_holding_a_lease() {
         fence(&world).await.is_empty(),
         "a repo that lists nobody tells nobody"
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_write_notice_includes_only_the_data_the_indexer_can_read() {
+    for (lxm, values, blocks) in [
+        (DESCRIBE, false, false),
+        (GET_RECORD, true, false),
+        (GET_BLOCKS, false, true),
+    ] {
+        let bobbin = bobbin();
+        let world = world_with_lxm(&[&bobbin], &[lxm]).await;
+        let hidden = private_repo(&world, "hidden");
+        cover(&world, &hidden);
+
+        write(&world, &hidden, &["reef"], 1_000);
+        settled(&world, 1).await;
+
+        let sent = world.sent();
+        assert_eq!(sent.len(), 1, "{lxm}");
+        let body = &sent[0].body;
+        assert_eq!(sent[0].url.as_str(), endpoint(WRITE, "bobbin.example"));
+        assert_eq!(body["space"], hidden.as_str());
+        assert_eq!(body["ops"][0]["rkey"], "reef");
+        assert_eq!(body["ops"][0].get("value").is_some(), values, "{lxm}");
+        assert_eq!(body.get("blocks").is_some(), blocks, "{lxm}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_indexer_with_only_a_write_method_hears_nothing() {
+    let bobbin = bobbin();
+    let world = world_with_lxm(&[&bobbin], &[REFRESH]).await;
+    let hidden = private_repo(&world, "hidden");
+    cover(&world, &hidden);
+    knot_xrpc::notify::sweep(&world.state, &mut SweepMemory::default()).await;
+
+    let before = world.state.notify.settled();
+    write(&world, &hidden, &["reef"], 1_000);
+    settled(&world, before + 1).await;
+    assert!(world.sent().is_empty());
 }
 
 #[tokio::test(flavor = "multi_thread")]

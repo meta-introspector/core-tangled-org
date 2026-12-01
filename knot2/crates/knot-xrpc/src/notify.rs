@@ -9,7 +9,9 @@ use jacquard_common::types::tid::Tid;
 use knot_index::Resolved;
 use knot_record::chain::{CommitChunk, Op};
 use knot_runtime::{Clock, HttpTransport, NetworkError};
-use knot_types::{AccountDid, Nsid, RefName, RepoDid, ServiceDid, UnixSeconds, Visibility};
+use knot_types::{
+    AccountDid, Nsid, RefName, RepoDid, ServiceDid, UnixSeconds, Visibility, WriteNoticeScope,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot, watch};
@@ -72,18 +74,18 @@ impl WriteNotice {
         }
     }
 
-    fn body(&self, inline: bool) -> Result<Value, String> {
+    fn body(&self, scope: WriteNoticeScope) -> Result<Value, String> {
         let ops = self
             .ops
             .iter()
-            .map(|(op, record)| op_json(op, record.as_deref(), inline))
+            .map(|(op, record)| op_json(op, record.as_deref(), scope.values()))
             .collect::<Result<Vec<_>, _>>()?;
         let mut body = json!({
             "space": self.repo,
             "rev": self.rev,
             "ops": ops,
         });
-        if inline {
+        if scope.blocks() {
             body["blocks"] = json!({
                 "$bytes": base64::engine::general_purpose::STANDARD_NO_PAD.encode(&self.blocks)
             });
@@ -95,7 +97,7 @@ impl WriteNotice {
     }
 }
 
-fn op_json(op: &Op, record: Option<&[u8]>, inline: bool) -> Result<Value, String> {
+fn op_json(op: &Op, record: Option<&[u8]>, include_value: bool) -> Result<Value, String> {
     let (collection, rkey) = op
         .key()
         .as_str()
@@ -109,7 +111,7 @@ fn op_json(op: &Op, record: Option<&[u8]>, inline: bool) -> Result<Value, String
     let mut body = json!({ "action": action, "collection": collection, "rkey": rkey });
     if let Some(cid) = op.cid() {
         body["cid"] = json!(cid.to_string());
-        if inline {
+        if include_value {
             let record = record.ok_or_else(|| format!("{} has no record block", op.key()))?;
             body["value"] =
                 crate::atproto::record_value(record).map_err(|error| error.to_string())?;
@@ -192,25 +194,25 @@ impl Payload {
         })
     }
 
-    fn body(&self) -> Result<Bytes, String> {
-        let value = match self {
+    fn delivery(self) -> Result<Delivery, String> {
+        let method = self.method();
+        let payload = match self {
             Self::Write(write) => {
-                if base64::encoded_len(write.blocks.len(), false)
-                    .is_some_and(|len| len < MAX_INLINE_NOTICE_BYTES)
-                    && let Ok(inline) = write.body(true).and_then(|value| encode(&value))
-                    && inline.len() <= MAX_INLINE_NOTICE_BYTES
-                {
-                    return Ok(inline);
-                }
-                write.body(false)?
+                let bodies = WriteBodies::new(&write)?;
+                DeliveryBody::Write(write.repo, bodies)
             }
-            Self::SpaceDeleted(repo, _) => json!({ "space": repo }),
+            Self::SpaceDeleted(repo, expiry) => {
+                DeliveryBody::Delete(encode(&json!({ "space": repo }))?, expiry)
+            }
             Self::LeaseLapsed(repos) => {
-                json!({ "spaces": repos.iter().map(|(repo, _)| repo).collect::<Vec<_>>() })
+                let spaces: Vec<_> = repos.iter().map(|(repo, _)| repo).collect();
+                DeliveryBody::Lapse(encode(&json!({ "spaces": spaces }))?, repos)
             }
-            Self::LeaseGranted(repos) => json!({ "spaces": repos }),
+            Self::LeaseGranted(repos) => {
+                DeliveryBody::Grant(encode(&json!({ "spaces": repos }))?, repos)
+            }
         };
-        encode(&value)
+        Ok(Delivery { method, payload })
     }
 }
 
@@ -347,17 +349,64 @@ fn listed_on(state: &XrpcState<impl HttpTransport, impl Clock>, repo: &RepoDid) 
         .collect()
 }
 
-struct Delivery {
-    method: Nsid,
-    body: Bytes,
-    guard: SendGuard,
+struct WriteBodies([Bytes; 4]);
+
+impl WriteBodies {
+    fn new(write: &WriteNotice) -> Result<Self, String> {
+        use WriteNoticeScope::{Bare, Blocks, Full, Values};
+
+        let bare = encode(&write.body(Bare)?)?;
+        let mut bodies = std::array::from_fn(|_| bare.clone());
+        let blocks_fit = base64::encoded_len(write.blocks.len(), false)
+            .is_some_and(|len| len < MAX_INLINE_NOTICE_BYTES);
+        for scope in [Values, Blocks, Full] {
+            if (!scope.blocks() || blocks_fit)
+                && let Ok(inline) = write.body(scope).and_then(|body| encode(&body))
+                && inline.len() <= MAX_INLINE_NOTICE_BYTES
+            {
+                bodies[scope as usize] = inline;
+            }
+        }
+        Ok(Self(bodies))
+    }
+
+    fn for_scope(&self, scope: WriteNoticeScope) -> Bytes {
+        self.0[scope as usize].clone()
+    }
 }
 
-enum SendGuard {
-    Write(RepoDid),
-    Delete(UnixSeconds),
-    Grant(Vec<RepoDid>),
-    Lapse(Vec<(RepoDid, UnixSeconds)>),
+struct Delivery {
+    method: Nsid,
+    payload: DeliveryBody,
+}
+
+enum DeliveryBody {
+    Write(RepoDid, WriteBodies),
+    Delete(Bytes, UnixSeconds),
+    Grant(Bytes, Vec<RepoDid>),
+    Lapse(Bytes, Vec<(RepoDid, UnixSeconds)>),
+}
+
+fn read_scope(
+    state: &XrpcState<impl HttpTransport, impl Clock>,
+    repo: &RepoDid,
+    did: &AccountDid,
+) -> Option<WriteNoticeScope> {
+    let Resolved::Ready(Some(entry)) = state.index.indexer_on(repo, did) else {
+        return None;
+    };
+    let default = state.indexers.get(did);
+    let methods = || {
+        entry
+            .lxm()
+            .iter()
+            .chain(default.into_iter().flat_map(|entry| entry.lxm()))
+    };
+    methods()
+        .any(|method| crate::indexer_may_call(method.as_str()))
+        .then(|| {
+            WriteNoticeScope::from_methods(|name| methods().any(|method| method.as_str() == name))
+        })
 }
 
 impl Delivery {
@@ -367,20 +416,28 @@ impl Delivery {
         indexer: &ServiceDid,
     ) -> Option<(Bytes, Delivered)> {
         let now = state.now();
+        let did = AccountDid::from(indexer);
         let private = |repo: &RepoDid| {
             state.index.visibility_of(repo) == Resolved::Ready(Some(Visibility::Private))
         };
         let live = |repo: &RepoDid| state.index.lease_expiry(repo, indexer, now).is_some();
-        match &self.guard {
-            SendGuard::Write(repo) if private(repo) && live(repo) => {
-                Some((self.body.clone(), Delivered::Yes))
+        match &self.payload {
+            DeliveryBody::Write(repo, bodies) if private(repo) && live(repo) => {
+                let scope = read_scope(state, repo, &did)?;
+                Some((bodies.for_scope(scope), Delivered::Yes))
             }
-            SendGuard::Delete(expiry) if *expiry > now => Some((self.body.clone(), Delivered::Yes)),
-            SendGuard::Grant(repos) => self.filtered_spaces(
+            DeliveryBody::Delete(body, expiry) if *expiry > now => {
+                Some((body.clone(), Delivered::Yes))
+            }
+            DeliveryBody::Grant(body, repos) => Self::filtered_spaces(
+                body,
                 repos.len(),
-                repos.iter().filter(|repo| private(repo) && live(repo)),
+                repos.iter().filter(|repo| {
+                    private(repo) && live(repo) && read_scope(state, repo, &did).is_some()
+                }),
             ),
-            SendGuard::Lapse(repos) => self.filtered_spaces(
+            DeliveryBody::Lapse(body, repos) => Self::filtered_spaces(
+                body,
                 repos.len(),
                 repos.iter().filter_map(|(repo, expiry)| {
                     (*expiry > now && private(repo) && !live(repo)).then_some(repo)
@@ -391,7 +448,7 @@ impl Delivery {
     }
 
     fn filtered_spaces<'a>(
-        &self,
+        body: &Bytes,
         original_len: usize,
         eligible: impl Iterator<Item = &'a RepoDid>,
     ) -> Option<(Bytes, Delivered)> {
@@ -399,7 +456,7 @@ impl Delivery {
         if eligible.is_empty() {
             None
         } else if eligible.len() == original_len {
-            Some((self.body.clone(), Delivered::Yes))
+            Some((body.clone(), Delivered::Yes))
         } else {
             let body = serde_json::to_vec(&json!({ "spaces": &eligible })).ok()?;
             Some((
@@ -469,7 +526,7 @@ async fn deliver<H: HttpTransport, C: Clock>(
 ) -> Delivered {
     let registry = &state.notify.registrations;
     let indexer = &recipient.indexer;
-    let retries: &[Duration] = if matches!(&delivery.guard, SendGuard::Write(_)) {
+    let retries: &[Duration] = if matches!(&delivery.payload, DeliveryBody::Write(..)) {
         &WRITE_RETRIES
     } else {
         &[]
@@ -639,25 +696,14 @@ async fn dispatch<H: HttpTransport, C: Clock>(
         return;
     }
     let method = payload.method();
-    let body = match payload.body() {
-        Ok(body) => body,
+    let delivery = match payload.delivery() {
+        Ok(delivery) => Arc::new(delivery),
         Err(error) => {
             tracing::error!(%error, %method, "a notice wouldn't encode, so no indexer gets it");
             state.notify.settle();
             return;
         }
     };
-    let guard = match payload {
-        Payload::Write(write) => SendGuard::Write(write.repo),
-        Payload::SpaceDeleted(_, expiry) => SendGuard::Delete(expiry),
-        Payload::LeaseGranted(repos) => SendGuard::Grant(repos),
-        Payload::LeaseLapsed(repos) => SendGuard::Lapse(repos),
-    };
-    let delivery = Arc::new(Delivery {
-        method,
-        body,
-        guard,
-    });
     for (recipient, outcome) in recipients {
         lanes.send(state, recipient, &delivery, outcome);
     }
