@@ -196,5 +196,5 @@ flow("a stranger sees no close, edit or delete on someone else's issue")
 	.sees(not(testid("requestClose")))
 	.click(moreActions)
 	.sees(testid("navigatorClipboardWriteText"))
-	.sees(not(testid("setEditing")))
-	.sees(not(testid("openDeleteConfirm")));
+	.sees(not(testid("edit")))
+	.sees(not(testid("delete")));
