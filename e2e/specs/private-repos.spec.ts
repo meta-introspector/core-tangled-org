@@ -1,3 +1,4 @@
+import type { Did, Handle } from "@atcute/lexicons/syntax";
 import { expect, test, type Response } from "@playwright/test";
 import { readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -1167,10 +1168,18 @@ const laterIssue = record("org.tangled.track.ticket");
 const opens =
 	(slot: Slot, by: (ctx: Ctx) => Account, title: string, naming?: (ctx: Ctx) => Account) =>
 	async (ctx: Ctx) => {
+		// a mention needs the did too or deliberi drops it
 		const body = naming && {
 			body: {
 				$type: "org.tangled.markup.markdown" as const,
-				text: `over to you @${naming(ctx).handle}`
+				text: `over to you @${naming(ctx).handle}`,
+				mentions: [
+					{
+						$type: "org.tangled.markup.markdown#mentionUser" as const,
+						handle: naming(ctx).handle as Handle,
+						did: naming(ctx).did as Did
+					}
+				]
 			}
 		};
 		ctx.set(slot, await tickets.open(by(ctx), ctx.repo.did, title, body));
