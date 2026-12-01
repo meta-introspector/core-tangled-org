@@ -143,7 +143,8 @@ const head = async (surface: Surface, isPrivate: boolean, noindex: boolean, mark
 				migrationPending: false,
 				onboardingNudge: false,
 				diffStyle: undefined,
-				diffFold: undefined
+				diffFold: undefined,
+				timelineFollowing: undefined
 			},
 			children: createRawSnippet(() => ({ render: () => "<div></div>" }))
 		},

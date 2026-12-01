@@ -6,13 +6,14 @@
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import TimelineView from "#lib/components/timeline/TimelineView.svelte";
 	import { loadFollowingFeed } from "#lib/components/timeline/load.ts";
+	import { followingOnlyAt } from "#lib/components/timeline/timelineFollowing.svelte.ts";
 	import type { PageData } from "./$types";
 
 	let { data }: { data: PageData } = $props();
 
 	const auth = getAuth();
 	const signedIn = $derived(Boolean(auth.currentUser));
-	const followingOnly = $derived(page.url.searchParams.get("following") === "true");
+	const followingOnly = $derived(followingOnlyAt(page.url));
 	let followingFeed = $derived(
 		browser && followingOnly && signedIn
 			? loadFollowingFeed(auth, data.publicConfig.bobbinUrl)

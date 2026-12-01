@@ -42,6 +42,7 @@ declare global {
 			};
 			diffStyle?: DiffStyle;
 			diffFold?: DiffFold;
+			timelineFollowing?: boolean;
 		}
 
 		interface Locals {

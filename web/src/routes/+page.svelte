@@ -4,6 +4,7 @@
 	import { page } from "$app/state";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import { loadFollowingFeed } from "#lib/components/timeline/load.ts";
+	import { followingOnlyAt } from "#lib/components/timeline/timelineFollowing.svelte.ts";
 	// static, so guests get its chunk and css preloaded with the page rather than fetched
 	// after the load (it's the lcp); the signed-in timeline is the one +page.ts imports
 	import LiveLanding, { landingMeta } from "#lib/components/landing/LiveLanding.svelte";
@@ -14,7 +15,7 @@
 
 	const auth = getAuth();
 	const signedIn = $derived(Boolean(auth.currentUser));
-	const followingOnly = $derived(page.url.searchParams.get("following") === "true");
+	const followingOnly = $derived(followingOnlyAt(page.url));
 	let followingFeed = $derived(
 		browser && followingOnly && signedIn
 			? loadFollowingFeed(auth, data.publicConfig.bobbinUrl)

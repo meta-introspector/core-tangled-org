@@ -24,6 +24,10 @@
 	import type { BlogPost } from "#lib/components/timeline/types.ts";
 	import type * as OrgTangledFeedGetTimeline from "#lib/api/lexicons/types/org/tangled/feed/getTimeline.ts";
 	import { loadRecents } from "#lib/components/timeline/recents.svelte.ts";
+	import {
+		followingOnlyAt,
+		rememberFollowing
+	} from "#lib/components/timeline/timelineFollowing.svelte.ts";
 
 	let {
 		feed,
@@ -55,15 +59,16 @@
 
 	const pendingFollowing = $derived(
 		navigating.to && navigating.to.url.pathname === page.url.pathname
-			? navigating.to.url.searchParams.get("following") === "true"
+			? followingOnlyAt(navigating.to.url)
 			: undefined
 	);
 	const switching = $derived(
 		pendingFollowing !== undefined && pendingFollowing !== followingOnly
 	);
 
-	const toggleHref = (following: boolean) =>
-		resolve((following ? `${basePath}?following=true` : basePath) as "/");
+	$effect(() => rememberFollowing(page.url));
+
+	const toggleHref = (following: boolean) => resolve(`${basePath}?following=${following}` as "/");
 
 	const refreshIfActive = (following: boolean) => (event: MouseEvent) => {
 		if (following !== followingOnly || !onRefresh) return;
@@ -107,15 +112,15 @@
 					href={(value) => toggleHref(value === "following")}
 					label="Timeline"
 				>
-					<Segment value="global" onclick={refreshIfActive(false)} icon={Globe}>
-						Global
-					</Segment>
 					<Segment
 						value="following"
 						onclick={refreshIfActive(true)}
 						icon={UserRoundGroup}
 					>
 						Following
+					</Segment>
+					<Segment value="global" onclick={refreshIfActive(false)} icon={Globe}>
+						Global
 					</Segment>
 				</SegmentedControl>
 			{/if}
