@@ -141,6 +141,28 @@ mod ops_endpoint_tests {
     }
 
     #[test]
+    fn a_required_https_policy_refuses_a_plain_http_knot_host() {
+        let policy = KnotPolicy {
+            allow_private: true,
+            require_https: true,
+        };
+        assert_eq!(
+            policy.safe_knot_host("http://knot.example").unwrap_err(),
+            "is not https"
+        );
+        assert!(policy.safe_knot_host("https://knot.example").is_ok());
+        // the dev rig runs its knots over plain http
+        assert!(
+            KnotPolicy {
+                allow_private: true,
+                require_https: false,
+            }
+            .safe_knot_host("http://knot.example")
+            .is_ok()
+        );
+    }
+
+    #[test]
     fn ops_endpoint_joins_paths_onto_good_base() {
         assert_eq!(
             OpsEndpoint::parse("https://ops.example")
