@@ -18,10 +18,11 @@ SPDX-License-Identifier: LicenseRef-Tangled-Brand
 	const THREAD =
 		"M138 142 C 178 142, 186 84, 226 88 C 268 92, 262 158, 228 154 C 196 150, 222 104, 280 118 C 314 126, 318 140, 334 140";
 	const STRANDS = ["M136 116 C 190 58, 280 46, 334 112", "M136 168 C 190 226, 280 238, 334 168"];
+	const INTO_DOLLY = " L 406 140";
 	const CHIPS = [
-		{ path: STRANDS[0], repo: "core", delay: 0 },
-		{ path: THREAD, repo: "dotfiles", delay: 2.6 },
-		{ path: STRANDS[1], repo: "blog", delay: 5.2 }
+		{ path: STRANDS[0] + INTO_DOLLY, repo: "core", delay: 0 },
+		{ path: THREAD + INTO_DOLLY, repo: "dotfiles", delay: 2.6 },
+		{ path: STRANDS[1] + INTO_DOLLY, repo: "blog", delay: 5.2 }
 	];
 	const SPARKLES = [
 		{ x: 448, y: 72, s: 0.8, delay: 0 },
@@ -249,20 +250,20 @@ SPDX-License-Identifier: LicenseRef-Tangled-Brand
 		0% {
 			offset-distance: 0%;
 			opacity: 0;
-			scale: 0.8;
+			transform: scale(0.8);
 		}
 		12% {
 			opacity: 1;
-			scale: 1;
+			transform: scale(1);
 		}
 		80% {
 			opacity: 1;
-			scale: 1;
+			transform: scale(1);
 		}
 		100% {
 			offset-distance: 100%;
 			opacity: 0;
-			scale: 0.6;
+			transform: scale(0.6);
 		}
 	}
 	@keyframes mv-twinkle {
