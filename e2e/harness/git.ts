@@ -203,6 +203,15 @@ export const cloneOverHttps = (url: string) =>
 		return (await overHttps(dir, "rev-parse", "HEAD")).stdout.trim();
 	});
 
+export const cloneOverHttpsAs = (url: string, bearer: string, file?: string) =>
+	inScratch(async (dir) => {
+		const header = ["-c", `http.extraHeader=Authorization: Bearer ${bearer}`];
+		await overHttps(dir, ...header, "clone", "-q", url, ".");
+		const sha = (await overHttps(dir, "rev-parse", "HEAD")).stdout.trim();
+		const content = file ? (await overHttps(dir, "show", `HEAD:${file}`)).stdout : undefined;
+		return { sha, content };
+	});
+
 export const headOf = async (who: Account, repoDid: string) => {
 	const { ssh, remote } = await gitTo(who, repoDid);
 	const { stdout } = await git(tmpdir(), ssh, "ls-remote", "--symref", remote, "HEAD");
