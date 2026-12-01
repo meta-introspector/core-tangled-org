@@ -103,7 +103,7 @@ enum SyncError {
     Read(String),
     #[error("decode has failed: {0}")]
     Decode(String),
-    #[error("space has more records than our record limit")]
+    #[error("no room for the space's records")]
     SpaceTooLarge,
     #[error("host isn't a knot as far as we can see, retrying later")]
     KnotRefused,
@@ -714,26 +714,29 @@ impl SyncWorker {
             self.index.notice(std::slice::from_ref(repo), Some(&rev));
         }
         mutations.sort_by_key(|mutation| !mutation.membership());
-        for (i, mutation) in mutations.into_iter().enumerate() {
-            if i.is_multiple_of(1000) {
-                self.check_capacity(repo)?;
-            }
-            self.apply_mutation(repo, mutation);
+        for mutation in mutations {
+            self.apply_mutation(repo, mutation)?;
         }
         self.finish_batch(repo, rev)
     }
 
-    fn apply_mutation(&self, repo: &Did<DefaultStr>, mutation: Mutation) {
-        match mutation.body {
-            Some(body) => self.index.put_record(repo, body),
-            None => self
-                .index
-                .delete_record(repo, &mutation.collection, &mutation.rkey),
+    fn put_record(&self, repo: &Did<DefaultStr>, body: RecordBody) -> Result<(), SyncError> {
+        self.index
+            .put_record(repo, body)
+            .map_err(|_| self.over_capacity(repo))
+    }
+
+    fn apply_mutation(&self, repo: &Did<DefaultStr>, mutation: Mutation) -> Result<(), SyncError> {
+        if let Some(body) = mutation.body {
+            self.put_record(repo, body)?;
+        } else {
+            self.index
+                .delete_record(repo, &mutation.collection, &mutation.rkey);
         }
+        Ok(())
     }
 
     fn finish_batch(&self, repo: &Did<DefaultStr>, rev: Tid) -> Result<(), SyncError> {
-        self.check_capacity(repo)?;
         if self.claims.repo(repo).is_some() {
             self.retire(repo);
         } else {
@@ -1383,7 +1386,7 @@ impl SyncWorker {
         space: &SpaceView,
     ) -> Result<(), SyncError> {
         if self.backing_off(repo) {
-            debug!(repo = %repo, "space has more records than our record limit, backing off");
+            debug!(repo = %repo, "still backing off after hitting a record limit");
             return Ok(());
         }
         if space.expires_at.is_some_and(|expiry| expiry <= self.now()) {
@@ -1441,7 +1444,7 @@ impl SyncWorker {
         warn!(
             repo = %repo,
             backoff_secs = OVERFLOW_BACKOFF.as_secs(),
-            "space has more records than our record limit, nuking from our side and backing off"
+            "no room for the space's records, dropping it and backing off"
         );
         self.index.drop_space(repo);
         self.overflows.lock().insert(
@@ -1451,13 +1454,6 @@ impl SyncWorker {
             ),
         );
         SyncError::SpaceTooLarge
-    }
-
-    fn check_capacity(&self, repo: &Did<DefaultStr>) -> Result<(), SyncError> {
-        if self.index.past_record_limits(repo) {
-            return Err(self.over_capacity(repo));
-        }
-        Ok(())
     }
 
     async fn bootstrap_space(&self, knot: &Knot, repo: &Did<DefaultStr>) -> Result<(), SyncError> {
@@ -1613,11 +1609,10 @@ impl SyncWorker {
                     continue;
                 }
                 if let Some(body) = record_body(&entry.uri, &entry.cid, &entry.value) {
-                    self.index.put_record(repo, body);
+                    self.put_record(repo, body)?;
                     seen(nsid.into_static(), rkey);
                 }
             }
-            self.check_capacity(repo)?;
             cursor = page.cursor;
             if cursor.is_none() {
                 return Ok(());
@@ -1717,14 +1712,9 @@ impl SyncWorker {
         let mut changes = futures::stream::iter(ops)
             .map(|op| self.fetch_record(knot, repo, op.change))
             .buffered(RECORD_FETCH_CONCURRENCY);
-        let mut applied = 0usize;
         while let Some(mutation) = changes.try_next().await? {
             if let Some(mutation) = mutation {
-                self.apply_mutation(repo, mutation);
-                applied += 1;
-                if applied.is_multiple_of(1000) {
-                    self.check_capacity(repo)?;
-                }
+                self.apply_mutation(repo, mutation)?;
             }
         }
         self.finish_batch(repo, rev)

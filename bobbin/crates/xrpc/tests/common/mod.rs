@@ -216,12 +216,14 @@ pub fn seed_activity(private: &PrivateIndex, repo: &str, editor: &str) {
 
 #[allow(dead_code)]
 pub fn put_private(index: &PrivateIndex, repo: &str, collection: &str, rkey: &str, value: Value) {
-    index.put_record(
-        &did(repo),
-        bobbin_types::record::RecordBody {
-            uri: AtUri::<DefaultStr>::from_parts_owned(repo, collection, rkey).unwrap(),
-            cid: Cid::<DefaultStr>::new_owned(CID.as_bytes()).unwrap(),
-            value: bytes::Bytes::from(value.to_string()),
-        },
-    );
+    index
+        .put_record(
+            &did(repo),
+            bobbin_types::record::RecordBody {
+                uri: AtUri::<DefaultStr>::from_parts_owned(repo, collection, rkey).unwrap(),
+                cid: Cid::<DefaultStr>::new_owned(CID.as_bytes()).unwrap(),
+                value: bytes::Bytes::from(value.to_string()),
+            },
+        )
+        .unwrap();
 }

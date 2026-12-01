@@ -1,5 +1,6 @@
 use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use bobbin_edge_index::{ParsedCid, RecordOutcome, Settlement, Settlements, Watch};
@@ -42,14 +43,83 @@ type Derived = Arc<OnceLock<Arc<dyn Any + Send + Sync>>>;
 
 pub type Claims = Vec<(Did<DefaultStr>, (Did<DefaultStr>, String))>;
 
+type RecordTier = HashMap<Rkey<DefaultStr>, Arc<RecordBody>>;
+
+#[derive(Debug)]
+struct PrivateRecords {
+    by_collection: BTreeMap<Nsid<DefaultStr>, RecordTier>,
+    count: usize,
+    slots: Arc<AtomicUsize>,
+}
+
+#[derive(Debug)]
+pub struct RecordLimit;
+
+impl PrivateRecords {
+    fn new(slots: Arc<AtomicUsize>) -> Self {
+        Self {
+            by_collection: BTreeMap::new(),
+            count: 0,
+            slots,
+        }
+    }
+
+    fn insert(
+        &mut self,
+        collection: Nsid<DefaultStr>,
+        rkey: Rkey<DefaultStr>,
+        body: Arc<RecordBody>,
+    ) -> Result<(), RecordLimit> {
+        if let Some(current) = self
+            .by_collection
+            .get_mut(&collection)
+            .and_then(|tier| tier.get_mut(&rkey))
+        {
+            *current = body;
+            return Ok(());
+        }
+        if self.count >= MAX_RECORDS_PER_SPACE {
+            return Err(RecordLimit);
+        }
+        self.slots
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |left| {
+                left.checked_sub(1)
+            })
+            .map_err(|_| RecordLimit)?;
+        self.count += 1;
+        self.by_collection
+            .entry(collection)
+            .or_default()
+            .insert(rkey, body);
+        Ok(())
+    }
+
+    fn remove(&mut self, collection: &Nsid<DefaultStr>, rkey: &Rkey<DefaultStr>) {
+        if let Some(tier) = self.by_collection.get_mut(collection)
+            && tier.remove(rkey).is_some()
+        {
+            self.count -= 1;
+            self.slots.fetch_add(1, Ordering::Relaxed);
+            if tier.is_empty() {
+                self.by_collection.remove(collection);
+            }
+        }
+    }
+}
+
+impl Drop for PrivateRecords {
+    fn drop(&mut self) {
+        self.slots.fetch_add(self.count, Ordering::Relaxed);
+    }
+}
+
 #[derive(Debug)]
 struct PrivateSpace {
     repo: Did<DefaultStr>,
     origin: Url,
     expires_at: Option<DateTime<Utc>>,
     watermark: Option<Tid>,
-    count: usize,
-    records: BTreeMap<Nsid<DefaultStr>, HashMap<Rkey<DefaultStr>, Arc<RecordBody>>>,
+    records: PrivateRecords,
     collaborators: BTreeSet<Did<DefaultStr>>,
     owner: Option<Did<DefaultStr>>,
     slug: Option<String>,
@@ -67,14 +137,18 @@ struct PrivateSpace {
 }
 
 impl PrivateSpace {
-    fn new(repo: Did<DefaultStr>, origin: Url, expires_at: Option<DateTime<Utc>>) -> Self {
+    fn new(
+        repo: Did<DefaultStr>,
+        origin: Url,
+        expires_at: Option<DateTime<Utc>>,
+        slots: Arc<AtomicUsize>,
+    ) -> Self {
         Self {
             repo,
             origin,
             expires_at,
             watermark: None,
-            count: 0,
-            records: BTreeMap::new(),
+            records: PrivateRecords::new(slots),
             collaborators: BTreeSet::new(),
             owner: None,
             slug: None,
@@ -240,18 +314,22 @@ impl<'a> Member<'a> {
         collection: &Nsid<DefaultStr>,
         rkey: &Rkey<DefaultStr>,
     ) -> Option<&'a Arc<RecordBody>> {
-        self.0.records.get(collection)?.get(rkey)
+        self.0.records.by_collection.get(collection)?.get(rkey)
     }
 
     fn collection(
         &self,
         collection: &Nsid<DefaultStr>,
     ) -> Option<&'a HashMap<Rkey<DefaultStr>, Arc<RecordBody>>> {
-        self.0.records.get(collection)
+        self.0.records.by_collection.get(collection)
     }
 
     fn records(&self) -> impl Iterator<Item = &'a Arc<RecordBody>> + use<'a> {
-        self.0.records.values().flat_map(HashMap::values)
+        self.0
+            .records
+            .by_collection
+            .values()
+            .flat_map(HashMap::values)
     }
 
     fn derived(&self) -> &'a Derived {
@@ -267,6 +345,7 @@ pub struct PrivateIndex {
     // leases expire on this clock. reads stop at expiry even before the sweep drops the space
     clock: Arc<dyn Clock>,
     spaces: RwLock<HashMap<Did<DefaultStr>, PrivateSpace>>,
+    record_slots: Arc<AtomicUsize>,
     by_member: RwLock<HashMap<Did<DefaultStr>, BTreeSet<Did<DefaultStr>>>>,
     /// keeps a deleted member from coming back on the next membership write
     deleted: RwLock<HashSet<Did<DefaultStr>>>,
@@ -290,6 +369,7 @@ impl PrivateIndex {
         Self {
             clock,
             spaces: RwLock::default(),
+            record_slots: Arc::new(AtomicUsize::new(MAX_RECORDS_TOTAL)),
             by_member: RwLock::default(),
             deleted: RwLock::default(),
             settlements: Arc::default(),
@@ -607,19 +687,24 @@ impl PrivateIndex {
         expires_at: Option<DateTime<Utc>>,
     ) {
         let mut spaces = self.spaces.write();
-        let space = spaces
-            .entry(repo.clone())
-            .or_insert_with(|| PrivateSpace::new(repo.clone(), origin.clone(), expires_at));
+        let space = spaces.entry(repo.clone()).or_insert_with(|| {
+            PrivateSpace::new(
+                repo.clone(),
+                origin.clone(),
+                expires_at,
+                self.record_slots.clone(),
+            )
+        });
         space.origin = origin;
         space.expires_at = expires_at;
     }
 
-    pub fn put_record(&self, repo: &Did<DefaultStr>, body: RecordBody) {
+    pub fn put_record(&self, repo: &Did<DefaultStr>, body: RecordBody) -> Result<(), RecordLimit> {
         let Some(collection) = body.uri.collection().map(Nsid::into_static) else {
-            return;
+            return Ok(());
         };
         let Some(rkey) = body.uri.rkey().map(|r| r.convert::<DefaultStr>()) else {
-            return;
+            return Ok(());
         };
         let settlement = Settlement {
             source: body.uri.clone(),
@@ -628,17 +713,12 @@ impl PrivateIndex {
         };
         let membership = MEMBERSHIP.contains(&collection.as_str());
         if let Some(space) = self.spaces.write().get_mut(repo) {
+            let body = Arc::new(body);
+            space
+                .records
+                .insert(collection.clone(), rkey.clone(), Arc::clone(&body))?;
             space.derive(&collection, &rkey, &body.value);
             space.derived = Derived::default();
-            if space
-                .records
-                .entry(collection)
-                .or_default()
-                .insert(rkey, Arc::new(body))
-                .is_none()
-            {
-                space.count += 1;
-            }
             if membership {
                 space
                     .collaborators
@@ -647,6 +727,7 @@ impl PrivateIndex {
             }
             space.settle(&self.settlements, settlement);
         }
+        Ok(())
     }
 
     pub fn delete_record(
@@ -659,11 +740,7 @@ impl PrivateIndex {
         if let Some(space) = self.spaces.write().get_mut(repo) {
             space.underive(collection, rkey);
             space.derived = Derived::default();
-            if let Some(tier) = space.records.get_mut(collection)
-                && tier.remove(rkey).is_some()
-            {
-                space.count -= 1;
-            }
+            space.records.remove(collection, rkey);
             if MEMBERSHIP.contains(&collection.as_str()) {
                 self.relist(repo, space);
             }
@@ -812,8 +889,7 @@ impl PrivateIndex {
 
     pub fn reset_space(&self, repo: &Did<DefaultStr>) {
         if let Some(space) = self.spaces.write().get_mut(repo) {
-            space.records.clear();
-            space.count = 0;
+            space.records = PrivateRecords::new(self.record_slots.clone());
             space.collaborators.clear();
             space.owner = None;
             space.slug = None;
@@ -824,14 +900,6 @@ impl PrivateIndex {
             space.derived = Derived::default();
             self.relist(repo, space);
         }
-    }
-
-    pub fn past_record_limits(&self, repo: &Did<DefaultStr>) -> bool {
-        let spaces = self.spaces.read();
-        spaces
-            .get(repo)
-            .is_some_and(|space| space.count > MAX_RECORDS_PER_SPACE)
-            || spaces.values().map(|space| space.count).sum::<usize>() > MAX_RECORDS_TOTAL
     }
 
     pub fn spaces_on(&self, host_url: &Url) -> Vec<Did<DefaultStr>> {
@@ -1018,18 +1086,59 @@ mod tests {
             &did(REPO),
             None,
         );
-        for at in 0..=MAX_RECORDS_PER_SPACE {
-            index.put_record(
-                &did(REPO),
-                body(
-                    "org.tangled.track.ticket",
-                    &format!("3zzzzzzzzzz{at:02}"),
-                    serde_json::json!({"title": "many"}),
-                ),
-            );
+        let ticket = |at| {
+            body(
+                "org.tangled.track.ticket",
+                &format!("3zzzzzzzzzz{at:05}"),
+                serde_json::json!({"title": "many"}),
+            )
+        };
+        for at in 0..MAX_RECORDS_PER_SPACE {
+            index.put_record(&did(REPO), ticket(at)).unwrap();
         }
-        assert!(index.past_record_limits(&did(REPO)));
-        assert!(!index.past_record_limits(&did("did:plc:absent")));
+        assert!(
+            index
+                .put_record(&did(REPO), ticket(MAX_RECORDS_PER_SPACE))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn a_small_space_can_replace_its_record_when_the_shared_budget_is_full() {
+        let index = PrivateIndex::new();
+        index.record_slots.store(2, Ordering::Relaxed);
+        let knot = Url::parse("https://knot.oyster.cafe").unwrap();
+        let big = "did:plc:big";
+        let newcomer = "did:plc:new";
+        let ticket = |repo, title| {
+            body_in(
+                repo,
+                "org.tangled.track.ticket",
+                "3zzzzzzzzzz00",
+                serde_json::json!({"title": title}),
+            )
+        };
+        for repo in [REPO, big, newcomer] {
+            index.note_space(knot.clone(), &did(repo), None);
+        }
+        index.put_record(&did(REPO), ticket(REPO, "one")).unwrap();
+        index.put_record(&did(big), ticket(big, "two")).unwrap();
+        assert!(
+            index
+                .put_record(&did(newcomer), ticket(newcomer, "new"))
+                .is_err()
+        );
+        index
+            .put_record(&did(REPO), ticket(REPO, "changed"))
+            .unwrap();
+
+        index.drop_space(&did(big));
+        index
+            .put_record(&did(newcomer), ticket(newcomer, "new"))
+            .unwrap();
+        assert_eq!(index.record_slots.load(Ordering::Relaxed), 0);
+        index.reset_space(&did(newcomer));
+        assert_eq!(index.record_slots.load(Ordering::Relaxed), 1);
     }
 
     async fn derive(index: &PrivateIndex, viewer: &str, builds: &AtomicUsize) -> Option<usize> {
@@ -1051,16 +1160,18 @@ mod tests {
             None,
         );
         let manifest = serde_json::json!({"declaration": {"owner": OWNER, "name": "Cove"}});
-        index.put_record(
-            &did(REPO),
-            body("org.tangled.repo.manifest", "self", manifest),
-        );
+        index
+            .put_record(
+                &did(REPO),
+                body("org.tangled.repo.manifest", "self", manifest),
+            )
+            .unwrap();
         let collaborator = body(
             "org.tangled.graph.collaborator",
             "did:plc:squid",
             serde_json::json!({}),
         );
-        index.put_record(&did(REPO), collaborator);
+        index.put_record(&did(REPO), collaborator).unwrap();
         let permits = |viewer: &str| {
             let viewer = did(viewer);
             let index = &index;
@@ -1079,20 +1190,24 @@ mod tests {
         assert!(permits("did:plc:squid").await);
         assert!(!permits("did:plc:stranger").await);
         let renamed = serde_json::json!({"declaration": {"owner": OWNER, "name": "Reef"}});
-        index.put_record(
-            &did(REPO),
-            body("org.tangled.repo.manifest", "self", renamed),
-        );
+        index
+            .put_record(
+                &did(REPO),
+                body("org.tangled.repo.manifest", "self", renamed),
+            )
+            .unwrap();
         assert!(!permits(OWNER).await);
         index.reset_space(&did(REPO));
-        index.put_record(
-            &did(REPO),
-            body(
-                "org.tangled.repo.manifest",
-                "self",
-                serde_json::json!({"declaration": {"owner": OWNER, "name": "Cove"}}),
-            ),
-        );
+        index
+            .put_record(
+                &did(REPO),
+                body(
+                    "org.tangled.repo.manifest",
+                    "self",
+                    serde_json::json!({"declaration": {"owner": OWNER, "name": "Cove"}}),
+                ),
+            )
+            .unwrap();
         assert!(!permits(OWNER).await);
     }
 
@@ -1102,7 +1217,9 @@ mod tests {
         add_space(&index, REPO, OWNER, "Cove", &[]);
         let stray = serde_json::json!({"declaration": {"owner": SQUID, "name": "Reef"}});
         let manifest = "org.tangled.repo.manifest";
-        index.put_record(&did(REPO), body(manifest, "other", stray));
+        index
+            .put_record(&did(REPO), body(manifest, "other", stray))
+            .unwrap();
         let other = Rkey::new_owned("other").unwrap();
         index.delete_record(&did(REPO), &nsid_static(manifest), &other);
         let owner = did(OWNER);
@@ -1126,10 +1243,12 @@ mod tests {
             None,
         );
         let manifest = serde_json::json!({"declaration": {"owner": owner, "name": name}});
-        index.put_record(
-            &did(repo),
-            body_in(repo, "org.tangled.repo.manifest", "self", manifest),
-        );
+        index
+            .put_record(
+                &did(repo),
+                body_in(repo, "org.tangled.repo.manifest", "self", manifest),
+            )
+            .unwrap();
         for collaborator in collaborators {
             let record = body_in(
                 repo,
@@ -1137,7 +1256,7 @@ mod tests {
                 collaborator,
                 serde_json::json!({}),
             );
-            index.put_record(&did(repo), record);
+            index.put_record(&did(repo), record).unwrap();
         }
         index.claim(&did(repo), did(owner), name.to_ascii_lowercase());
     }
@@ -1162,7 +1281,7 @@ mod tests {
             "self",
             manifest,
         );
-        index.put_record(&did("did:plc:moss"), renamed);
+        index.put_record(&did("did:plc:moss"), renamed).unwrap();
         let (owner, squid, stranger) = (did(OWNER), did(SQUID), did("did:plc:stranger"));
 
         assert_eq!(seen(|| index.owned_by(&owner, &owner)).await, [REPO]);
@@ -1181,7 +1300,7 @@ mod tests {
 
         let renamed = serde_json::json!({"declaration": {"owner": OWNER, "name": "Bay"}});
         let manifest = body("org.tangled.repo.manifest", "self", renamed);
-        index.put_record(&did(REPO), manifest);
+        index.put_record(&did(REPO), manifest).unwrap();
         assert_eq!(seen(|| index.owned_by(&owner, &owner)).await, NOBODY);
         index.claim(&did(REPO), owner.clone(), "bay".into());
         assert_eq!(seen(|| index.owned_by(&owner, &owner)).await, [REPO]);
@@ -1247,9 +1366,9 @@ mod tests {
             body("org.tangled.repo.manifest", "self", declaration)
         };
 
-        index.put_record(&did(REPO), manifest("Reef"));
+        index.put_record(&did(REPO), manifest("Reef")).unwrap();
         assert_eq!(seen(|| index.owned_by(&owner, &owner)).await, NOBODY);
-        index.put_record(&did(REPO), manifest("Cove"));
+        index.put_record(&did(REPO), manifest("Cove")).unwrap();
         assert_eq!(seen(|| index.owned_by(&owner, &owner)).await, NOBODY);
         assert_eq!(index.unclaimed(), [did(REPO)]);
 
@@ -1263,7 +1382,7 @@ mod tests {
             &manifest_nsid,
             &Rkey::new_owned("self").unwrap(),
         );
-        index.put_record(&did(REPO), manifest("Cove"));
+        index.put_record(&did(REPO), manifest("Cove")).unwrap();
         assert_eq!(seen(|| index.owned_by(&owner, &owner)).await, NOBODY);
     }
 
@@ -1294,20 +1413,24 @@ mod tests {
             None,
         );
         let manifest = serde_json::json!({"declaration": {"owner": OWNER, "name": "cove"}});
-        index.put_record(
-            &did(REPO),
-            body("org.tangled.repo.manifest", "self", manifest),
-        );
+        index
+            .put_record(
+                &did(REPO),
+                body("org.tangled.repo.manifest", "self", manifest),
+            )
+            .unwrap();
         index.claim(&did(REPO), did(OWNER), "cove".into());
         assert_eq!(derive(&index, OWNER, &builds).await, Some(1));
         assert_eq!(derive(&index, OWNER, &builds).await, Some(1));
         assert_eq!(derive(&index, "did:plc:stranger", &builds).await, None);
         assert_eq!(builds.load(Ordering::Relaxed), 1);
         let ticket = serde_json::json!({"title": "kelp"});
-        index.put_record(
-            &did(REPO),
-            body("org.tangled.track.ticket", "3kelp", ticket),
-        );
+        index
+            .put_record(
+                &did(REPO),
+                body("org.tangled.track.ticket", "3kelp", ticket),
+            )
+            .unwrap();
         assert_eq!(derive(&index, OWNER, &builds).await, Some(2));
         assert_eq!(builds.load(Ordering::Relaxed), 2);
         index.drop_space(&did(REPO));
@@ -1323,10 +1446,12 @@ mod tests {
             None,
         );
         let manifest = serde_json::json!({"declaration": {"owner": OWNER, "name": "cove"}});
-        index.put_record(
-            &did(REPO),
-            body("org.tangled.repo.manifest", "self", manifest),
-        );
+        index
+            .put_record(
+                &did(REPO),
+                body("org.tangled.repo.manifest", "self", manifest),
+            )
+            .unwrap();
         index.claim(&did(REPO), did(OWNER), "cove".into());
         let ticket = body("org.tangled.track.ticket", "3kelp", serde_json::json!({}));
         let uri = ticket.uri.clone();
@@ -1340,7 +1465,7 @@ mod tests {
         let Some(Watch::Waiting(_waiting, landed)) = watch(OWNER).await.0 else {
             panic!("the record hasn't landed yet");
         };
-        index.put_record(&did(REPO), ticket);
+        index.put_record(&did(REPO), ticket).unwrap();
         assert_eq!(landed.await.unwrap().outcome, RecordOutcome::Indexed);
         let Some(Watch::Settled(held)) = watch(OWNER).await.0 else {
             panic!("the space holds the record");
