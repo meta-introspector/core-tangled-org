@@ -1,5 +1,8 @@
+use std::sync::OnceLock;
+
 use gix::ObjectId;
 use gix::revision::plumbing::Spec;
+use knot_git::CommitOid;
 use knot_types::Oid;
 
 use super::Source;
@@ -18,7 +21,38 @@ pub(crate) type CheckedRange = (Option<CheckedCommit>, CheckedCommit);
 
 struct PrivateTips {
     repo: knot_git::Repo,
-    tips: Vec<Oid>,
+    tips: OnceLock<Vec<Oid>>,
+}
+
+impl PrivateTips {
+    // a public ref the request named proves its own tip, so most reads never list the refs
+    fn visible(&self, commit: CommitOid, named: Option<&str>) -> Result<bool, XrpcError> {
+        let named_tip = named
+            .and_then(|spec| self.repo.public_ref_target(spec))
+            .and_then(|target| self.repo.peel_to_commit(target).ok());
+        if named_tip == Some(commit) {
+            return Ok(true);
+        }
+        self.repo
+            .reads()
+            .reachable_from_public(self.tips()?, commit)
+            .map_err(internal)
+    }
+
+    fn tips(&self) -> Result<&[Oid], XrpcError> {
+        if let Some(tips) = self.tips.get() {
+            return Ok(tips);
+        }
+        // read the tips from disk, an advert from before a fetch is stale
+        let tips = self
+            .repo
+            .public_refs()
+            .map_err(internal)?
+            .into_iter()
+            .map(|reference| reference.target)
+            .collect();
+        Ok(self.tips.get_or_init(|| tips))
+    }
 }
 
 pub(crate) struct Revisions<'repo> {
@@ -34,14 +68,10 @@ impl<'repo> Revisions<'repo> {
                 let repo =
                     knot_git::Repo::open(source.layout_for(&source.repo)?.repo_path(&source.repo))
                         .map_err(super::not_found)?;
-                // read the tips from disk, an advert from before a fetch is stale
-                let tips = repo
-                    .public_refs()
-                    .map_err(internal)?
-                    .into_iter()
-                    .map(|reference| reference.target)
-                    .collect();
-                Some(PrivateTips { repo, tips })
+                Some(PrivateTips {
+                    repo,
+                    tips: OnceLock::new(),
+                })
             }
         };
         Ok(Self { git, private })
@@ -52,22 +82,26 @@ impl<'repo> Revisions<'repo> {
         Self { git, private: None }
     }
 
+    #[cfg(test)]
+    pub(crate) fn listed_tips(&self) -> usize {
+        self.private
+            .as_ref()
+            .and_then(|private| private.tips.get())
+            .map_or(0, Vec::len)
+    }
+
+    /// `named` is the spec the request resolved `id` from, if it named one
     fn check(
         &self,
         id: ObjectId,
+        named: Option<&str>,
         missing: impl FnOnce() -> XrpcError,
     ) -> Result<CheckedCommit, XrpcError> {
         if let Some(private) = &self.private {
             let Ok(commit) = private.repo.peel_to_commit(Oid::from(id)) else {
                 return Err(missing());
             };
-            if commit.object_id() != id
-                || !private
-                    .repo
-                    .reads()
-                    .reachable_from_public(&private.tips, commit)
-                    .map_err(internal)?
-            {
+            if commit.object_id() != id || !private.visible(commit, named)? {
                 return Err(missing());
             }
         }
@@ -112,7 +146,7 @@ impl<'repo> Revisions<'repo> {
     }
 
     pub(crate) fn named_tip(&self, id: ObjectId, rev: &str) -> Result<CheckedCommit, XrpcError> {
-        self.check(id, || {
+        self.check(id, Some(rev), || {
             self.ref_missing(rev, "the mirror holds no such reference".to_owned())
         })
     }
@@ -130,7 +164,7 @@ impl<'repo> Revisions<'repo> {
     }
 
     pub(crate) fn interdiff(&self, id: ObjectId) -> Result<CheckedCommit, XrpcError> {
-        self.check(id, || XrpcError::RevisionNotFound {
+        self.check(id, None, || XrpcError::RevisionNotFound {
             rev: id.to_string(),
         })
     }
@@ -140,7 +174,7 @@ impl<'repo> Revisions<'repo> {
             rev: sha.to_owned(),
         };
         self.git.find_commit(id).map_err(|_| missing())?;
-        self.check(id, missing)
+        self.check(id, None, missing)
     }
 
     pub(crate) fn range(&self, input: &str) -> Result<CheckedRange, XrpcError> {
