@@ -19,6 +19,7 @@ const manifest: RepoRecord = {
 	declaration: { owner, name: "Vault" },
 	createdAt: "2026-01-01T00:00:00Z" as RepoRecord["createdAt"],
 	visibility: "private",
+	contributionPolicy: "collaborators",
 	description: "private since the first commit"
 };
 const declaration = {
@@ -278,7 +279,7 @@ const finished = (w: ReturnType<typeof world>) => {
 	expect(w.violations).toEqual([]);
 	expect(w.stranger()).toEqual({
 		status: 200,
-		body: { ...manifest, visibility: "public" },
+		body: { ...manifest, visibility: "public", contributionPolicy: "anyone" },
 		blob,
 		issue
 	});

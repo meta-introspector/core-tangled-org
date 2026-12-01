@@ -120,6 +120,7 @@ const mergeCommitRoute = "**/xrpc/sh.tangled.git.mergeCommit";
 const contents = "only the owner reads this\n";
 const tag = "v1.0";
 const issueTitle = "an issue only the owner can see";
+const strangersIssue = "a stranger's issue once the repo is public";
 const pullBranch = "only-hers";
 const pullFile = "e2e/only-hers.txt";
 const pullChange = "a change only she can see\n";
@@ -1011,7 +1012,12 @@ for (const recovery of ["repo name", "owner profile"] as const) {
 		.step("the stranger reads the old issue", reloadsUntil(link(issueTitle)))
 		.open(ownersRepos)
 		.step("the stranger sees the repo on the owner's profile", reloadsUntil(repoLink))
-		.sees(not(lock));
+		.sees(not(lock))
+		.open(page.newIssue)
+		.fill(testid("title"), strangersIssue)
+		.click(testid("submit"))
+		.at(page.issues)
+		.sees(link(strangersIssue));
 }
 
 const orgPds = "https://tranquil.tngl.boltless.dev";

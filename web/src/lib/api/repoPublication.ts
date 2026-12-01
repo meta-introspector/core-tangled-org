@@ -138,7 +138,11 @@ export const publishRepo = async (
 					"The repository's owner or name changed. Check its settings and try again."
 				);
 			}
-			return { ...editedManifest(current, {}), visibility: "public" };
+			return {
+				...editedManifest(current, {}),
+				visibility: "public",
+				contributionPolicy: "anyone"
+			};
 		});
 	} catch (cause) {
 		const detail = cause instanceof Error ? cause.message : String(cause);
