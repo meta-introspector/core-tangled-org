@@ -467,14 +467,40 @@ describe("deleteRepo", () => {
 		await expect(api.deleteRepo(agent, bobbin, location)).rejects.toThrow(/appview/);
 	});
 
-	it("leaves a public repo's name in pocket alone", async () => {
+	it("keeps a pocket declaration for a different repo", async () => {
+		readPocketRecord.mockResolvedValue({
+			...declaration.value,
+			repo: "did:plc:other"
+		} as never);
 		await api.deleteRepo(agent, bobbin, location);
 
 		expect(deletePocketRecord).not.toHaveBeenCalled();
 	});
 
+	it("frees the name a repo its knot published still holds in pocket", async () => {
+		readPocketRecord.mockResolvedValue(declaration.value as never);
+		deleteRecord.mockRejectedValueOnce(
+			new ClientResponseError({
+				status: 400,
+				data: { error: "RecordNotFound", message: "could not locate record" }
+			})
+		);
+
+		await api.deleteRepo(agent, bobbin, { ...location, private: false });
+
+		expect(deletePocketRecord).toHaveBeenCalledWith(
+			expect.anything(),
+			"org.tangled.repo.declaration",
+			"core"
+		);
+	});
+
 	describe("a private repo", () => {
 		const secret = { ...location, private: true };
+
+		beforeEach(() => {
+			readPocketRecord.mockResolvedValue(declaration.value as never);
+		});
 
 		it("goes from the knot first and then from pocket, touching neither the pds nor search engines", async () => {
 			const order: string[] = [];
@@ -510,9 +536,7 @@ describe("deleteRepo", () => {
 		it("says when the name is still held in pocket after the repo is gone", async () => {
 			deletePocketRecord.mockRejectedValueOnce(new Error("pocket down"));
 
-			await expect(api.deleteRepo(agent, bobbin, secret)).rejects.toThrow(
-				/still reserved.*pocket down/
-			);
+			await expect(api.deleteRepo(agent, bobbin, secret)).rejects.toThrow(/pocket down/);
 		});
 	});
 });

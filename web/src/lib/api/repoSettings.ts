@@ -6,6 +6,7 @@ import { DECLARATION_COLLECTION, declarationsIn, nameTaken } from "#lib/api/decl
 import { serviceClient, spindleHostFor } from "#lib/api/_request.ts";
 import { createAuthenticatedBobbinClient, createBobbinClient } from "#lib/api/client.ts";
 import { getBrowserAuth } from "#lib/auth.svelte.ts";
+import { MissingGrant } from "#lib/auth/agent.ts";
 import { createGrant, eraseGrant, knotProcedure, updateCob, type CobRef } from "#lib/api/cob.ts";
 import { pingIndexNow } from "#lib/api/indexnow.ts";
 import { mainSchema as deleteRepoSchema } from "#lib/api/lexicons/types/org/tangled/repo/deleteRepo.ts";
@@ -163,16 +164,17 @@ export interface RepoLocation {
 	repoDid?: string;
 }
 
-// knot returns 409 on deleteRepo while pds has the declaration. private repos drop pocket after
+// the knot returns 409 while the pds declaration exists, so that goes first
 export const deleteRepo = async (
 	agent: OAuthUserAgent,
 	bobbinUrl: string,
 	repo: RepoLocation
 ): Promise<void> => {
 	if (!repo.repoDid) throw new Error("This repository has no DID on its knot yet.");
+	const rkey = recordKeyOf(repo.rkey);
 	if (!repo.private) {
 		try {
-			await deleteRecord(agent, DECLARATION_COLLECTION, recordKeyOf(repo.rkey));
+			await deleteRecord(agent, DECLARATION_COLLECTION, rkey);
 		} catch (cause) {
 			if (!isRecordGone(cause)) throw cause;
 		}
@@ -188,18 +190,21 @@ export const deleteRepo = async (
 		const lead = repo.private ? "" : "The declaration is gone, but ";
 		throw new Error(`${lead}${repo.knot} did not delete ${repo.name}: ${detail}`, { cause });
 	}
-	if (repo.private) {
-		await declarationsIn(agent, bobbinUrl, true)
-			.remove(recordKeyOf(repo.rkey))
-			.catch((cause: unknown) => {
-				const detail = cause instanceof Error ? cause.message : String(cause);
-				throw new Error(
-					`${repo.name} is deleted, but its name is still reserved: ${detail}`,
-					{ cause }
-				);
-			});
-		return;
+	const pocket = declarationsIn(agent, bobbinUrl, true);
+	try {
+		if ((await pocket.read(rkey))?.value.repo === repo.repoDid) await pocket.remove(rkey);
+	} catch (cause) {
+		if (repo.private || !(cause instanceof MissingGrant)) {
+			const detail = cause instanceof Error ? cause.message : String(cause);
+			throw new Error(
+				`${repo.name} is deleted, but its name may still be reserved: ${detail}`,
+				{
+					cause
+				}
+			);
+		}
 	}
+	if (repo.private) return;
 	// bobbin keeps the manifest of a repo the knot dropped, but it lists repos by their declaration
 	const declaration = `at://${repo.ownerDid}/${DECLARATION_COLLECTION}/${repo.rkey}`;
 	const confirmed = await awaitDeletedRecord(
