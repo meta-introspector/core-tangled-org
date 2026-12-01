@@ -167,8 +167,8 @@ impl AppState {
     }
 }
 
-/// how much work runs at once per core before the mirror answers 429. more slots let bigger
-/// bursts through, but run more git at once and hold more memory before anything is refused
+/// work per core before the mirror answers 429. more lets bigger bursts through, but runs
+/// more git at once and holds more memory
 #[derive(Clone, Copy, Debug)]
 pub struct Slots {
     pub requests_per_core: f64,

@@ -11,6 +11,7 @@
 	import FileTree from "#lib/components/repo/FileTree.svelte";
 	import LanguageList from "#lib/components/repo/LanguageList.svelte";
 	import RepoSection from "#lib/components/repo/RepoSection.svelte";
+	import RepoIndexSection from "#lib/components/repo/RepoIndexSection.svelte";
 	import Readme from "#lib/components/repo/Readme.svelte";
 	import { repoMarkupContext } from "#lib/markup/pageContext.ts";
 	import RepoIndexPanelSkeleton from "#lib/components/repo/RepoIndexPanelSkeleton.svelte";
@@ -48,6 +49,7 @@
 	}: Props = $props();
 
 	const base = $derived(`/${repo.ownerHandle}/${repo.name}`);
+	const hasItems = (items: readonly unknown[]) => items.length > 0;
 </script>
 
 <Pending>
@@ -119,80 +121,97 @@
 			<div
 				class="grid grid-cols-1 border-t border-border-default md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]"
 			>
-				<RepoSection
+				<RepoIndexSection
 					class="pb-2 md:border-r md:border-border-default"
 					title="Files"
 					icon={FolderTree}
+					section={content.files}
 					headerClass="max-md:hidden"
 					bodyClass="-mx-1.5"
 					clamp
 				>
-					<FileTree
-						ownerHandle={repo.ownerHandle}
-						repoName={repo.name}
-						ref={content.ref}
-						entries={content.files}
-						clamp
-					/>
-				</RepoSection>
+					{#snippet children({ entries })}
+						<FileTree
+							ownerHandle={repo.ownerHandle}
+							repoName={repo.name}
+							ref={content.ref}
+							{entries}
+							clamp
+						/>
+					{/snippet}
+				</RepoIndexSection>
 
-				<div class="hidden flex-col divide-y divide-border-default md:flex">
-					{#if content.commits.length > 0}
-						<RepoSection
-							title="Commits"
-							icon={Logs}
-							href={`${base}/commits/${encodeURIComponent(content.ref)}`}
-							bodyClass="-mx-1.5"
-							count={content.totalCommits}
-						>
+				<div class="flex flex-col divide-y divide-border-default">
+					<RepoIndexSection
+						title="Commits"
+						icon={Logs}
+						href={`${base}/commits/${encodeURIComponent(content.ref)}`}
+						bodyClass="-mx-1.5"
+						count={content.totalCommits}
+						section={content.commits}
+						showLoaded={hasItems}
+						desktopOnly
+					>
+						{#snippet children(commits)}
 							<CommitList
 								ownerHandle={repo.ownerHandle}
 								repoName={repo.name}
-								commits={content.commits}
+								{commits}
 								tagsByCommit={content.tagsByCommit}
 								{pipelineStatuses}
 							/>
-						</RepoSection>
-					{/if}
+						{/snippet}
+					</RepoIndexSection>
 
-					{#if content.branches.length > 0}
-						<RepoSection
-							title="Branches"
-							icon={GitBranch}
-							href={`${base}/branches`}
-							bodyClass="-mx-1.5"
-							count={content.totalBranches}
-						>
+					<RepoIndexSection
+						title="Branches"
+						icon={GitBranch}
+						href={`${base}/branches`}
+						bodyClass="-mx-1.5"
+						count={content.totalBranches}
+						section={content.branches}
+						showLoaded={hasItems}
+						desktopOnly
+					>
+						{#snippet children(branches)}
 							<BranchList
 								ownerHandle={repo.ownerHandle}
 								repoName={repo.name}
-								branches={content.branches}
+								{branches}
 								currentRef={content.ref}
 							/>
-						</RepoSection>
-					{/if}
+						{/snippet}
+					</RepoIndexSection>
 
-					{#if content.tags.length > 0}
-						<RepoSection
-							title="Tags"
-							icon={Tags}
-							href={`${base}/tags`}
-							bodyClass="-mx-1.5"
-							count={content.totalTags}
-						>
+					<RepoIndexSection
+						title="Tags"
+						icon={Tags}
+						href={`${base}/tags`}
+						bodyClass="-mx-1.5"
+						count={content.totalTags}
+						section={content.tags}
+						showLoaded={hasItems}
+						desktopOnly
+					>
+						{#snippet children(tags)}
 							<TagList
 								ownerHandle={repo.ownerHandle}
 								repoName={repo.name}
-								tags={content.tags}
+								{tags}
 								{repo}
 							/>
-						</RepoSection>
-					{/if}
+						{/snippet}
+					</RepoIndexSection>
 
 					<Pending>
 						{@const languages = await data.languages}
 						{#if languages.length > 0}
-							<RepoSection title="Languages" icon={Code} href={`${base}/languages`}>
+							<RepoSection
+								class="max-md:hidden"
+								title="Languages"
+								icon={Code}
+								href={`${base}/languages`}
+							>
 								<LanguageList {languages} />
 							</RepoSection>
 						{/if}
@@ -209,10 +228,9 @@
 	{/snippet}
 
 	{@const content = await data.content}
-	{#if content?.readme}
+	{#if content?.files.status === "loaded" && content.files.value.readme}
 		<Readme
-			filename={content.readme.filename}
-			contents={content.readme.contents}
+			{...content.files.value.readme}
 			markup={repoMarkupContext(`${repo.ownerHandle}/${repo.name}`, content.ref)}
 		/>
 	{/if}

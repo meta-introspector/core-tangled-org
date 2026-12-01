@@ -29,11 +29,13 @@ import {
 	BRANCH_LIMIT,
 	classifyRepoAvailability,
 	COMMIT_LIMIT,
+	isEmptyOverview,
 	REF_LIMIT,
+	sectionData,
 	TAG_LIMIT,
 	toLanguageSlices,
-	withAuthorHandles,
-	type RepoAvailability
+	type RepoAvailability,
+	withAuthorHandles
 } from "#lib/api/repoIndex.ts";
 import type { RepoInfo } from "#lib/components/repo/types.ts";
 import { blobHref } from "#lib/components/repo/urls.ts";
@@ -52,14 +54,9 @@ const currentFirst = <T extends { name: string }>(branches: T[], ref: string): T
 	return current ? [current, ...branches.filter((branch) => branch !== current)] : branches;
 };
 
-const refNames = (branches: { name: string }[], tags: { name: string }[]) => ({
-	branches: branches.map((branch) => branch.name),
-	tags: tags.map((tag) => tag.name)
-});
-
 // the knot sends a readme with empty fields when a directory has none
-const readmeOf = (tree: { readme?: { filename: string; contents: string } } | null) => {
-	const readme = tree?.readme;
+const readmeOf = (tree: { readme?: { filename: string; contents: string } }) => {
+	const readme = tree.readme;
 	return readme?.filename ? readme : null;
 };
 
@@ -79,9 +76,8 @@ export const loadRepoIndex = (
 	const { fetch } = getRequestEvent();
 	const repoP = Promise.resolve(parent.repo);
 
-	// each list falls back on its own, so half a page still renders
 	// null content is a repo without git, nothing on this page applies to it
-	const loaded = repoP.then(async (repo) => {
+	const content = repoP.then(async (repo) => {
 		if (requireRef) requireGit(repo);
 		if (!hasGit(repo)) return null;
 		const targetRef = ref ?? repo.git.defaultBranch;
@@ -108,42 +104,49 @@ export const loadRepoIndex = (
 			}
 		}
 
-		const branches = results.branches.value ? branchSummaries(results.branches.value) : [];
-		const tags = (results.tags.value?.tags ?? []).map(toTagSummary);
-		const commits = await withAuthorHandles(
-			(results.log.value?.commits ?? []).map(toMirrorCommitSummary),
-			parent.publicConfig.bobbinUrl,
-			fetch
-		);
-		const files = sortTreeEntries((results.tree.value?.files ?? []).map(toTreeEntrySummary));
-
-		const contentAttempts = [results.tree, results.log, results.branches];
-		const mirror = classifyRepoAvailability(contentAttempts);
-		const availability: RepoAvailability =
-			mirror === "ok" && files.length === 0 && branches.length === 0 ? "empty" : mirror;
-
-		const readme = readmeOf(results.tree.value);
+		const { tree, log } = results;
+		const availability: RepoAvailability = isEmptyOverview({
+			ref,
+			isEmpty: repo.git.isEmpty,
+			tree,
+			branches: results.branches
+		})
+			? "empty"
+			: classifyRepoAvailability([tree, log, results.branches]);
+		const files = tree.value && {
+			entries: sortTreeEntries(tree.value.files.map(toTreeEntrySummary)),
+			readme: readmeOf(tree.value)
+		};
+		const commits =
+			log.value &&
+			(await withAuthorHandles(
+				log.value.commits.map(toMirrorCommitSummary),
+				parent.publicConfig.bobbinUrl,
+				fetch
+			));
+		const branches = results.branches.value && branchSummaries(results.branches.value);
+		const tags = results.tags.value?.tags.map(toTagSummary) ?? null;
 
 		return {
-			content: {
-				ref: targetRef,
-				availability,
-				files,
-				readme,
-				commits,
-				tagsByCommit: tagsByCommitHash(commits, tags),
-				totalCommits: results.branch.value?.totalCommits ?? commits.length,
-				branches: currentFirst(branches, targetRef).slice(0, BRANCH_LIMIT),
-				totalBranches: results.branches.value?.total ?? branches.length,
-				tags: tags.slice(0, TAG_LIMIT),
-				totalTags: results.tags.value?.total ?? tags.length,
-				// the switcher needs every ref, not just the visible slice
-				refs: refNames(branches, tags)
+			ref: targetRef,
+			availability,
+			files: sectionData(files),
+			commits: sectionData(commits),
+			tagsByCommit: commits && tags ? tagsByCommitHash(commits, tags) : {},
+			totalCommits: results.branch.value?.totalCommits,
+			branches: sectionData(
+				branches && currentFirst(branches, targetRef).slice(0, BRANCH_LIMIT)
+			),
+			totalBranches: results.branches.value?.total ?? branches?.length,
+			tags: sectionData(tags && tags.slice(0, TAG_LIMIT)),
+			totalTags: results.tags.value?.total ?? tags?.length,
+			// the switcher needs every ref, not just the visible slice
+			refs: {
+				branches: branches?.map((branch) => branch.name),
+				tags: tags?.map((tag) => tag.name)
 			}
 		};
 	});
-
-	const content = loaded.then((resolved) => resolved?.content ?? null);
 
 	const languages = repoP.then(async (repo) => {
 		if (!hasGit(repo)) return [];
