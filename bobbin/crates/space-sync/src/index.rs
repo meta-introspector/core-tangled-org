@@ -1,5 +1,5 @@
 use std::any::Any;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
 
 use bobbin_edge_index::{ParsedCid, RecordOutcome, Settlement, Settlements, Watch};
@@ -268,6 +268,8 @@ pub struct PrivateIndex {
     clock: Arc<dyn Clock>,
     spaces: RwLock<HashMap<Did<DefaultStr>, PrivateSpace>>,
     by_member: RwLock<HashMap<Did<DefaultStr>, BTreeSet<Did<DefaultStr>>>>,
+    /// keeps a deleted member from coming back on the next membership write
+    deleted: RwLock<HashSet<Did<DefaultStr>>>,
     /// separate from the shared `Settlements` because non-members watch it
     settlements: Arc<Settlements>,
     settled: Notify,
@@ -289,6 +291,7 @@ impl PrivateIndex {
             clock,
             spaces: RwLock::default(),
             by_member: RwLock::default(),
+            deleted: RwLock::default(),
             settlements: Arc::default(),
             settled: Notify::new(),
         }
@@ -637,6 +640,9 @@ impl PrivateIndex {
                 space.count += 1;
             }
             if membership {
+                space
+                    .collaborators
+                    .retain(|member| !self.deleted.read().contains(member));
                 self.relist(repo, space);
             }
             space.settle(&self.settlements, settlement);
@@ -781,6 +787,27 @@ impl PrivateIndex {
             }
         }
         expired
+    }
+
+    /// in spaces they don't own only the membership goes, not the records
+    pub fn account_deleted(&self, did: &Did<DefaultStr>) {
+        let mut spaces = self.spaces.write();
+        let mut listed = false;
+        spaces.retain(|repo, space| {
+            if space.owner.as_ref() == Some(did) {
+                self.unlist(repo, space);
+                return false;
+            }
+            if space.collaborators.remove(did) {
+                listed = true;
+                self.relist(repo, space);
+            }
+            true
+        });
+        if listed {
+            self.deleted.write().insert(did.clone());
+        }
+        self.settled.notify_waiters();
     }
 
     pub fn reset_space(&self, repo: &Did<DefaultStr>) {
@@ -1163,6 +1190,51 @@ mod tests {
         index.drop_space(&did(TIDE));
         assert_eq!(seen(|| index.owned_by(&owner, &owner)).await, NOBODY);
         assert!(index.by_member.read().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_deleted_account_loses_the_spaces_it_owns_and_its_place_on_every_roster() {
+        let index = PrivateIndex::new();
+        add_space(&index, REPO, OWNER, "Cove", &[SQUID]);
+        add_space(&index, TIDE, SQUID, "Reef", &[OWNER]);
+        add_space(&index, "did:plc:kelp", SQUID, "Kelp", &[]);
+        let (owner, squid) = (did(OWNER), did(SQUID));
+        let permits = |repo: &str, viewer: &Did<DefaultStr>| {
+            let (repo, viewer, index) = (did(repo), viewer.clone(), &index);
+            async move {
+                track_served(async move { index.permits(&repo, Some(&viewer)) })
+                    .await
+                    .0
+            }
+        };
+        assert!(permits(REPO, &squid).await && permits(TIDE, &owner).await);
+
+        index.account_deleted(&owner);
+        assert!(!index.contains(&did(REPO)));
+        assert!(!permits(REPO, &squid).await);
+        assert!(!permits(TIDE, &owner).await);
+        assert!(permits(TIDE, &squid).await);
+        assert_eq!(seen(|| index.shared_with(&squid, &owner)).await, NOBODY);
+        assert_eq!(
+            seen(|| index.owned_by(&squid, &squid)).await,
+            ["did:plc:kelp", TIDE]
+        );
+        let collaborators = track_served(async {
+            index.records(
+                &did(TIDE),
+                Some(&squid),
+                &nsid_static("org.tangled.graph.collaborator"),
+            )
+        })
+        .await
+        .0;
+        assert_eq!(collaborators.map(|records| records.len()), Some(1));
+
+        index.reset_space(&did(TIDE));
+        add_space(&index, TIDE, SQUID, "Reef", &[OWNER]);
+        assert!(!permits(TIDE, &owner).await);
+        assert_eq!(seen(|| index.shared_with(&squid, &owner)).await, NOBODY);
+        assert!(!index.by_member.read().contains_key(&owner));
     }
 
     #[tokio::test]
