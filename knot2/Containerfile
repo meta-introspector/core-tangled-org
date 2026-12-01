@@ -10,6 +10,7 @@ COPY bobbin/crates ./bobbin/crates
 COPY shuttle ./shuttle
 COPY knotmirror/crates ./knotmirror/crates
 COPY lexicons ./lexicons
+COPY netguard ./netguard
 COPY knot2/crates ./knot2/crates
 COPY knot2/third_party ./knot2/third_party
 RUN --mount=type=cache,target=/src/target cargo build --release --package knot-server --package knot-migrate \
