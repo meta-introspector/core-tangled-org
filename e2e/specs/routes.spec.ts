@@ -336,6 +336,9 @@ const resolves = async (handle: string) =>
 	).status === 200;
 
 flow("a new organization gets its own account, and deleting it takes the account away")
+	.fixme(
+		"the delete organization button stays hidden until tranquil can delete delegated accounts"
+	)
 	.actor("org")
 	.step("pick the org's name", async (ctx) => {
 		orgs.set(ctx, `org${stamp()}`.slice(0, 20));
