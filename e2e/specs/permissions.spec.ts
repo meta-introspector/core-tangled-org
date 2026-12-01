@@ -1,4 +1,4 @@
-import { knotReply, ticketRecord, tickets } from "../harness/api";
+import { accounts, knotReply, ticketRecord, tickets } from "../harness/api";
 import { seeded } from "../harness/config";
 import {
 	bobbin,
@@ -92,6 +92,10 @@ flow("a members only repo takes a knot member's issue and refuses a stranger's")
 	.policy("members")
 
 	.actor(seeded.bob)
+	.step("alice makes bob a knot member", async (ctx) => {
+		await accounts.makeMember(seeded.bob);
+		ctx.owe("bob's knot membership", { kind: "member", account: seeded.bob });
+	})
 	.open(page.newIssue)
 	.fill(testid("title"), title)
 	.click(testid("submit"))
