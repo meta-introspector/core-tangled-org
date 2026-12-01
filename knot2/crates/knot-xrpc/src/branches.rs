@@ -67,7 +67,7 @@ pub(crate) async fn set_default_branch<H: HttpTransport, C: Clock>(
             .await?,
     );
     let grant = require_hosted(&state, input.repo, &viewer)?;
-    crate::authorize_settings(&state, &actor, grant.repo()).await?;
+    crate::authorize_settings(&state, &actor, &grant).await?;
     let worker = Arc::clone(&state);
     let output = run_blocking(move || {
         let repo_did = grant.repo();

@@ -713,8 +713,9 @@ fn ready<T>(resolved: Resolved<T>, projection: &'static str) -> Result<T, XrpcEr
 pub(crate) async fn permission<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     actor: &AccountDid,
-    repo: &RepoDid,
+    grant: &ReadGrant,
 ) -> Result<ContributionPermission, XrpcError> {
+    let repo = grant.repo();
     let policy = ready(state.index.contribution_policy(repo), "registry")?
         .ok_or_else(|| XrpcError::not_found("No such repository on this knot"))?;
     project_collaborators(state, repo).await?;
@@ -1447,8 +1448,8 @@ pub(crate) async fn session<H: HttpTransport, C: Clock>(
         .await?;
     require_native(state, &repo)?;
     let (actor, viewer) = crate::actor_and_viewer(authed);
-    let grant = crate::reads::require_hosted(state, repo.clone(), &viewer)?;
-    let permission = permission(state, &actor, &repo).await?;
+    let grant = crate::reads::require_hosted(state, repo, &viewer)?;
+    let permission = permission(state, &actor, &grant).await?;
     Ok(Session {
         actor,
         grant,
@@ -1597,8 +1598,8 @@ async fn creator_session<H: HttpTransport, C: Clock>(
     repo: RepoDid,
     now: UnixSeconds,
 ) -> Result<Session, XrpcError> {
-    let grant = crate::reads::require_hosted(state, repo.clone(), viewer)?;
-    let permission = permission(state, &actor, &repo).await?;
+    let grant = crate::reads::require_hosted(state, repo, viewer)?;
+    let permission = permission(state, &actor, &grant).await?;
     Ok(Session {
         actor,
         grant,
@@ -1634,8 +1635,8 @@ pub(crate) async fn replace_manifest<H: HttpTransport, C: Clock>(
     record: RecordBody,
     now: UnixSeconds,
 ) -> Result<(), XrpcError> {
-    let permission = permission(state, &actor, &repo).await?;
     let grant = crate::reads::require_hosted(state, repo.clone(), &Viewer::anonymous())?;
+    let permission = permission(state, &actor, &grant).await?;
     let signer = state.secrets.signer(&state.knot_did)?;
     let state = Arc::clone(state);
     run_blocking(move || {

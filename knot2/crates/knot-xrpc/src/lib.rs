@@ -1483,9 +1483,9 @@ pub(crate) async fn authorize_push<H: HttpTransport, C: Clock>(
 pub(crate) async fn authorize_settings<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     actor: &AccountDid,
-    repo: &RepoDid,
+    grant: &ReadGrant,
 ) -> Result<(), XrpcError> {
-    social::settings_authority(social::permission(state, actor, repo).await?)
+    social::settings_authority(social::permission(state, actor, grant).await?)
 }
 
 pub(crate) async fn authorize_create<H: HttpTransport, C: Clock>(
