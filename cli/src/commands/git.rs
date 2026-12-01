@@ -9,6 +9,7 @@ use crate::git_credential::{Knot, Reply, Request};
 use crate::session;
 
 const TOKEN_LIFETIME: Duration = Duration::from_secs(240);
+pub const HELPER: &str = concat!("!", env!("CARGO_BIN_NAME"), " git credential");
 
 #[derive(Debug, thiserror::Error)]
 pub enum CredentialError {
@@ -163,31 +164,12 @@ fn helper_key(knot: &Knot) -> String {
     format!("credential.{}.helper", knot.url())
 }
 
-pub fn helper_command() -> io::Result<String> {
-    let running = std::env::current_exe()?;
-    let on_path = running
-        .file_name()
-        .and_then(|name| which::which_all(name).ok())
-        .into_iter()
-        .flatten()
-        .find(|candidate| same_file::is_same_file(candidate, &running).unwrap_or(false));
-    let program = on_path.unwrap_or(running);
-    Ok(format!(
-        "!{} git credential",
-        shell_words::quote(&program.to_string_lossy())
-    ))
-}
-
-pub fn is_ours(helper: &str) -> bool {
-    helper.starts_with('!') && helper.ends_with(" git credential")
-}
-
 pub async fn setup(context: Context) -> anyhow::Result<()> {
     let context = context.with_repo().await?;
     let target = context.repo()?;
     let knot = Knot::new(target.repo.knot()?);
     let config = RepoConfig::find()?;
-    config.set_helper(&knot, &helper_command()?)?;
+    config.set_helper(&knot, HELPER)?;
     writeln!(
         context.ui.stdout(),
         "git now asks tangled for push credentials to {knot} in this repository"

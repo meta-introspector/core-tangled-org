@@ -494,9 +494,17 @@ impl Checkout {
     }
 
     fn git(&self, state: &std::path::Path, args: &[&str]) -> Out {
+        let bin = std::path::Path::new(env!("CARGO_BIN_EXE_tangled"))
+            .parent()
+            .unwrap();
+        let path = std::env::join_paths(std::iter::once(bin.to_path_buf()).chain(
+            std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()),
+        ))
+        .unwrap();
         Command::new("git")
             .args(args)
             .current_dir(self.dir.path())
+            .env("PATH", path)
             .env("GIT_CONFIG_GLOBAL", self.global.path())
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_TERMINAL_PROMPT", "0")
@@ -593,7 +601,7 @@ fn git_pushes_over_https_with_the_credential_helper() {
     let helpers = checkout.helpers();
     assert_eq!(helpers.len(), 2, "{helpers:?}");
     assert_eq!(helpers[0], "");
-    assert!(helpers[1].ends_with(" git credential"), "{helpers:?}");
+    assert_eq!(helpers[1], "!tangled git credential");
     checkout.setup_git(alice, &repo.0);
     assert_eq!(checkout.helpers(), helpers);
     let global = std::fs::read_to_string(checkout.global.path()).unwrap();

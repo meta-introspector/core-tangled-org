@@ -2,7 +2,7 @@ use std::io::Write as _;
 
 use anyhow::Context as _;
 
-use super::git::{RepoConfig, is_ours};
+use super::git::{HELPER, RepoConfig};
 use crate::cli::{AuthCommand, Global, LoginArgs};
 use crate::context::Context;
 use crate::git_credential::Knot;
@@ -104,7 +104,7 @@ async fn git_status(context: &Context) -> Option<String> {
     let knot = Knot::new(context.repo().ok()?.repo.knot().ok()?);
     let helper = RepoConfig::find().ok()?.helper(&knot).ok()?;
     Some(match helper {
-        Some(helper) if is_ours(&helper) => format!("pushes to {knot} over HTTPS use tangled"),
+        Some(helper) if helper == HELPER => format!("pushes to {knot} over HTTPS use tangled"),
         _ => format!("run `tangled auth setup-git` to push to {knot} over HTTPS"),
     })
 }

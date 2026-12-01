@@ -257,8 +257,6 @@ russh-config = "0.58"
 rpassword = "7"
 secrecy = "0.10"
 shell-words = "1"
-same-file = "1"
-which = { version = "8", default-features = false, features = ["real-sys"] }
 etcetera = "0.11"
 jiff = "0.2"
 anstream = "1"
