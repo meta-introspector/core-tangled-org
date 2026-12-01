@@ -717,12 +717,16 @@ const unclaimedPages = [
 const CLAIM_BACKOFF_MS = 60_000;
 const CLAIM_TICK_MS = 60_000;
 
+// an ask can come as soon as its backoff runs out, so only one whose backoff ends after the
+// declaration is sure to see it, as late as a tick after that
 const untilBobbinAsksAgain = (sinceMs: number) => {
-	let ask = 0;
-	for (let backoff = CLAIM_BACKOFF_MS; ask <= sinceMs; backoff *= 2) {
-		ask += backoff + CLAIM_TICK_MS;
+	let earliest = 0;
+	let latest = 0;
+	for (let backoff = CLAIM_BACKOFF_MS; earliest <= sinceMs; backoff *= 2) {
+		earliest += backoff;
+		latest += backoff + CLAIM_TICK_MS;
 	}
-	return ask - sinceMs;
+	return latest - sinceMs;
 };
 
 const repoMadeAt = new WeakMap<Ctx, number>();
