@@ -8,7 +8,7 @@ export interface Snapshot {
   etag: string;
 }
 
-// svfe refuses anything bigger, so refuse to store it
+// svfe refuses anything bigger
 export const MAX_BYTES = 64 * 1024;
 
 const FEATURE = /^[a-z0-9][a-z0-9-]{0,63}$/;
@@ -18,10 +18,10 @@ const encoder = new TextEncoder();
 
 export const isFeature = (value: string): boolean => FEATURE.test(value);
 
-// same rule as svfe's isMember
+// svfe checks members the same way
 export const isMember = (value: unknown): boolean => typeof value === "string" && (value === "*" || isDid(value));
 
-// RangeError is one of the few error types that keeps its class over rpc
+// only a few errors keep their class over rpc, index.ts relies on RangeError
 export const parse = (value: unknown): Previews => {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     throw new RangeError("expected an object of features");
@@ -37,7 +37,7 @@ export const parse = (value: unknown): Previews => {
   return previews;
 };
 
-// sorted and deduplicated so the same state always has the same bytes, and so the same etag
+// the etag hashes these bytes, same state has to give same bytes
 const serialize = (previews: Previews): string => {
   const body = JSON.stringify(
     Object.fromEntries(
@@ -58,7 +58,7 @@ const digest = async (body: string): Promise<string> => {
 export class PreviewStore extends DurableObject {
   #cached?: Snapshot;
 
-  // no prototype, so a feature called "constructor" is just a missing key
+  // no prototype, so a feature named "constructor" is an ordinary key
   #parse(body: string): Previews {
     return Object.assign(Object.create(null), JSON.parse(body));
   }
@@ -67,7 +67,7 @@ export class PreviewStore extends DurableObject {
     return this.ctx.storage.kv.get<string>("previews") ?? EMPTY;
   }
 
-  // the kv api is synchronous, so a read-modify-write can't interleave with another request
+  // kv is sync, no other request can run between the read and this write
   #save(previews: Previews): string {
     const body = serialize(previews);
     this.ctx.storage.kv.put("previews", body);
@@ -93,7 +93,6 @@ export class PreviewStore extends DurableObject {
     return this.#members(this.#save(previews), feature);
   }
 
-  // the last member out takes the feature with it
   async remove(feature: string, member: string): Promise<string[]> {
     const previews = this.#parse(this.#body());
     previews[feature] = (previews[feature] ?? []).filter((existing) => existing !== member);

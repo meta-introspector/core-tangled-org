@@ -58,7 +58,6 @@ export const createPreviewStore = (
 		snapshot = parse(reply.text);
 		etag = reply.etag;
 	};
-	// a failed or garbled read keeps the last good list
 	const poll = (read: Read): Promise<void> | undefined => {
 		if (inFlight) return;
 		inFlight = true;
@@ -85,7 +84,7 @@ export const createPreviewStore = (
 			const own = byDid.get(did);
 			return own && everyone.length ? [...own, ...everyone] : (own ?? everyone);
 		},
-		// no interval gate like refresh has, because a timer firing a ms early would lose its tick
+		// no time gate here, a timer firing a ms early would skip its own tick
 		poll,
 		refresh(read: Read | undefined, now = Date.now()): Promise<void> | undefined {
 			if (!read || now < nextRefresh) return;

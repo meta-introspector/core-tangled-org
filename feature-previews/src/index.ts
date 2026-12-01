@@ -1,4 +1,3 @@
-// the feature previews map, kept in one durable object. only svfe reads it, with the read token
 import { isHandle } from "@atcute/lexicons/syntax";
 import { isFeature, isMember, MAX_BYTES, parse, type PreviewStore } from "./store";
 
@@ -25,7 +24,7 @@ const matches = (request: Request, token: string | undefined): boolean => {
   return given.byteLength === want.byteLength && crypto.subtle.timingSafeEqual(given, want);
 };
 
-// both tokens are always compared so the time doesn't say which one was close
+// both get compared, so timing doesn't say which token was close
 const authorize = (request: Request, env: Env): Role | undefined => {
   const admin = matches(request, env.FEATURE_PREVIEWS_ADMIN_TOKEN);
   const read = matches(request, env.FEATURE_PREVIEWS_TOKEN);
@@ -42,7 +41,7 @@ const resolve = async (handle: string, env: Env): Promise<string | Response> => 
   url.searchParams.set("handle", handle);
   let res: Response;
   try {
-    // workerd has no redirect: "error", and a redirect is a failure here anyway
+    // workerd has no redirect: "error", so manual, and a 3xx fails the did check
     res = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(5_000) });
   } catch {
     return fail(502, "could not reach the handle resolver");
