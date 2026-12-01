@@ -323,7 +323,12 @@ async fn list_spaces(State(knot): State<Arc<KnotState>>, headers: HeaderMap) -> 
     }
     if knot.listing_outage.respond_down() {
         let _ = knot.list_gate.subscribe().wait_for(|open| *open).await;
-        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            [(axum::http::header::RETRY_AFTER, "60")],
+            axum::Json(json!({ "error": "ProjectionWarming" })),
+        )
+            .into_response();
     }
     let mut spaces: Vec<_> = knot
         .repos

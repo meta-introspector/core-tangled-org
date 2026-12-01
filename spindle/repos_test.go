@@ -41,6 +41,7 @@ type fakeKnot struct {
 	records  map[string]any
 	requests int
 	failing  bool
+	warming  bool
 
 	// a proxy in front answers a bare 404, which isn't the repo being gone
 	bare404 bool
@@ -149,6 +150,12 @@ func (k *fakeKnot) serve(w http.ResponseWriter, r *http.Request) {
 	k.requests++
 	if k.failing {
 		http.Error(w, "boom", http.StatusInternalServerError)
+		return
+	}
+	if k.warming {
+		w.Header().Set("Retry-After", "60")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		json.NewEncoder(w).Encode(map[string]string{"error": "ProjectionWarming"})
 		return
 	}
 	if k.bare404 {
@@ -710,6 +717,28 @@ func TestEnsureRepoKeepsTheRepoWhenTheKnotIsDown(t *testing.T) {
 	if rows := env.rows(t); len(rows) != 1 || env.secrets(t) != 1 {
 		t.Fatalf("a knot outage dropped the repo, rows = %+v", rows)
 	}
+}
+
+func TestEnsureRepoKeepsTheRepoWhileItsKnotWarms(t *testing.T) {
+	env := newEnsureEnv(t)
+	env.privateManifest(env.spindleDid())
+	env.declarePrivateFixture(t)
+	env.addSecret(t)
+	env.knot.mu.Lock()
+	env.knot.warming = true
+	env.knot.mu.Unlock()
+
+	if _, err := env.s.ensureRepo(t.Context(), env.k, testRepoDid); err == nil || errors.Is(err, knotclient.ErrNotFound) {
+		t.Fatalf("ensureRepo returned %v, want a retryable error", err)
+	}
+	if rows := env.rows(t); len(rows) != 1 || env.secrets(t) != 1 {
+		t.Fatalf("a warming knot dropped the repo, rows = %+v", rows)
+	}
+
+	env.knot.mu.Lock()
+	env.knot.warming = false
+	env.knot.mu.Unlock()
+	env.ensure(t)
 }
 
 func TestEnsureRepoRenameKeepsOneRow(t *testing.T) {
