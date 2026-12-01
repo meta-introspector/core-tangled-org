@@ -14,6 +14,7 @@
 		"@atcute/atproto": "^4.0.4",
 		"@atcute/cbor": "^2.3.8",
 		"@atcute/cid": "^2.5.0",
+		"@atcute/crypto": "^2.4.4",
 		"@atcute/firehose": "^1.2.0",
 		"@atcute/lexicons": "^2.1.1",
 		"@atcute/oauth-crypto": "^1.0.1",
