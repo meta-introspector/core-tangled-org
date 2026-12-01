@@ -519,8 +519,9 @@ impl Model {
         self.world.knot.release_listings();
         self.world.worker.settled().await;
         sync_step(&mut self.world).await;
-        // a failed or endless listing can't show that a repo was revoked
-        if !self.outage && !self.endless {
+        // a failed or endless listing can't show that a repo was revoked, and neither can one
+        // whose knot plc can't vouch for
+        if !self.outage && !self.endless && !self.plc_down {
             for truth in &mut self.truth {
                 truth.told_revoked |= truth.lease.is_none() && truth.until.is_some();
             }
@@ -847,6 +848,36 @@ fn a_revoke_ends_a_stream_bobbin_started() {
             repo: 0,
             told: true,
         },
+    ];
+    run_model(false, ops).unwrap();
+}
+
+/// a restart while plc is down can't list the knot, so a revoke nobody sent waits for plc
+#[test]
+fn a_restart_without_plc_keeps_a_revoke_it_could_not_hear() {
+    use Op::*;
+    let ops = vec![
+        Together {
+            ops: vec![
+                Grant {
+                    repo: 1,
+                    secs: 300,
+                    told: true,
+                },
+                Grant {
+                    repo: 0,
+                    secs: 300,
+                    told: true,
+                },
+            ],
+            tick: false,
+        },
+        Plc(true),
+        Revoke {
+            repo: 0,
+            told: false,
+        },
+        Restart,
     ];
     run_model(false, ops).unwrap();
 }
