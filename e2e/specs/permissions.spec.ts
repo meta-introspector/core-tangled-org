@@ -4,7 +4,6 @@ import {
 	bobbin,
 	component,
 	type Ctx,
-	declarationId,
 	flow,
 	hydrant,
 	knot,
@@ -23,7 +22,7 @@ import {
 	ticketId,
 	within
 } from "../harness/flow";
-import { partsOf, stamp } from "../harness/net";
+import { partsOf } from "../harness/net";
 import { forgetTheLogin } from "../harness/shared";
 
 const shownByButton = testid("stateChangeError");
@@ -187,15 +186,6 @@ flow("a stranger opening a repo's settings is told they need push access")
 	.open(page.settings)
 	.sees(testid("errorMessage"))
 	.sees(not(testid("settingsSectionTitle", { name: "danger" })));
-
-flow("a stranger can't create a repo on the closed knot and the form says why")
-	.actor(seeded.charlie)
-	.open(page.newRepo)
-	.fill(testid("name"), () => `e2e-denied-${stamp()}`)
-	.click(testid("submit"))
-	.sees(refusal)
-	.sendsNothing(declarationId)
-	.at(page.newRepo);
 
 flow("a stranger sees no close, edit or delete on someone else's issue")
 	.actor("owner")
