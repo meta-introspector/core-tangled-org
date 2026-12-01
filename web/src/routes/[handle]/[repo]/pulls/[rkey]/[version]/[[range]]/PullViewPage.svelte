@@ -1363,6 +1363,7 @@
 					reactions={pull.reactions}
 					reactionsAlwaysShow
 					reactionsSummary="always"
+					reactionsClass="ml-px"
 					actionTrail={labelTrail}
 					menuItems={pullMenuItems}
 					bind:editing={ticketEditing}

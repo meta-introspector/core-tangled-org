@@ -235,6 +235,7 @@
 									onclick={() => (treeOpen = false)}
 									variant="ghost"
 									size="small"
+									class="ml-1.25"
 								/>
 							</div>
 							<div
@@ -327,6 +328,7 @@
 								onclick={() => (treeOpen = true)}
 								variant="ghost"
 								size="small"
+								class="ml-1.25"
 							/>
 						{/if}
 						{#if diff}

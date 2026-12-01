@@ -71,7 +71,7 @@
 	/>
 {/snippet}
 
-<div style={palette}>
+<div class="-ml-px" style={palette}>
 	{#if selection.mode === "range"}
 		{@const commitRange = selection.range}
 		{@const oncommit = selection.oncommit}

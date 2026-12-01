@@ -46,6 +46,7 @@
 		privateRepo: boolean;
 		reactionsAlwaysShow?: boolean;
 		reactionsSummary?: "phone" | "always";
+		reactionsClass?: string;
 		targetBranchHref?: ResolvedPathname;
 		source?: PullSource;
 		branches?: string[];
@@ -79,6 +80,7 @@
 		privateRepo,
 		reactionsAlwaysShow = false,
 		reactionsSummary = "phone",
+		reactionsClass,
 		targetBranchHref,
 		source,
 		branches,
@@ -219,7 +221,7 @@
 						{target}
 						alwaysShow={reactionsAlwaysShow}
 						summarize={reactionsSummary}
-						class="shrink-0"
+						class={reactionsClass ? `shrink-0 ${reactionsClass}` : "shrink-0"}
 					/>
 				{/if}
 				{#if actionTrail}
