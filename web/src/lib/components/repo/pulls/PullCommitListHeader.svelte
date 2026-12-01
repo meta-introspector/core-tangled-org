@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
-	import Pipeline from "$icon/pipeline";
+	import Commits from "$icon/commits";
 	import Undo from "$icon/undo";
 	import type { CommitSummary } from "#lib/components/repo/types.ts";
 	import Tag from "#lib/components/ui/Tag.svelte";
@@ -33,7 +33,7 @@
 <div class="flex justify-between">
 	<div class="flex items-center gap-2xs">
 		<div class="flex items-center gap-xs px-sm py-2xs">
-			<Pipeline class="size-3.5" />
+			<Commits class="size-3.5" />
 			<span>Commits</span>
 			<Tag color="inset">{commits.length}</Tag>
 		</div>
