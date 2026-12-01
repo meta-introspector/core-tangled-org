@@ -1542,7 +1542,7 @@ pub(crate) mod tests {
         assert!(super::check_lxm(&[service(GET_RECORD)]).is_ok());
         assert!(super::check_lxm(&[service("org.tangled.temp.git.getTree")]).is_ok());
         assert!(super::check_lxm(&[service("org.tangled.git.uploadPack")]).is_err());
-        assert!(super::check_lxm(&[service("sh.tangled.git.temp.listLanguages")]).is_err());
+        assert!(super::check_lxm(&[service("sh.tangled.git.temp.listIndexedLanguages")]).is_err());
     }
 
     #[tokio::test]

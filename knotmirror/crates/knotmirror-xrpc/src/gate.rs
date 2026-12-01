@@ -45,6 +45,7 @@ pub(crate) const GATED: &[&str] = &[
     "org.tangled.temp.git.listTags",
     "org.tangled.temp.repo.listRecordOrigins",
     "sh.tangled.git.mergeCommit",
+    "sh.tangled.git.temp.listLanguages",
     "sh.tangled.git.temp2.getBlame",
     "sh.tangled.git.temp2.getDiff",
     "sh.tangled.git.temp2.getInterdiff",
@@ -822,6 +823,10 @@ mod tests {
                     &[("repo", PRIVATE), ("collection", &social)],
                 ),
                 route(
+                    "sh.tangled.git.temp.listLanguages",
+                    &[("repo", PRIVATE), ("ref", "main")],
+                ),
+                route(
                     "sh.tangled.repo.listCobVersions",
                     &[("uri", &format!("at://{PRIVATE}/{social}/abc"))],
                 ),
@@ -1022,15 +1027,16 @@ mod tests {
     #[tokio::test]
     async fn a_service_with_the_method_is_served_a_private_repo_no_store() {
         let w = world(true).await;
-        let cob = [
+        let need_a_db = [
             "org.tangled.temp.repo.listRecordOrigins",
+            "sh.tangled.git.temp.listLanguages",
             "sh.tangled.repo.listCobVersions",
         ];
         for route in w.routes() {
             let nsid = route.nsid;
             let token = w.token(&w.bobbin, nsid, PRIVATE);
             let answer = w.ask(nsid, &route.on(&[PRIVATE]), Some(&token)).await;
-            if !cob.contains(&nsid) {
+            if !need_a_db.contains(&nsid) {
                 assert_eq!(answer.status, StatusCode::OK, "{nsid}: {answer:?}");
             }
             assert!(answer.no_store(), "{nsid}: {:?}", answer.headers);

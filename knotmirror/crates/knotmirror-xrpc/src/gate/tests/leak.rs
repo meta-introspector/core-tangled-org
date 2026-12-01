@@ -313,10 +313,6 @@ async fn a_private_repo_answers_like_a_missing_one_on_every_route() {
             "org.tangled.temp.repo.listPrivateRepos",
             "names no repo, the proxy tests check only a listed service may list",
         )
-        .nothing_private(
-            "sh.tangled.git.temp.listLanguages",
-            "language stats stay public only",
-        )
         .user("sh.tangled.git.temp2.getCommitStats#actor")
         .owner_refused(
             "sh.tangled.repo.listCobVersions",
