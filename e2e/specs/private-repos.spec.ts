@@ -4,7 +4,15 @@ import { readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { collaborators, indexers, knotReadAs, pdsCall, repos, tickets } from "../harness/api";
+import {
+	accounts,
+	collaborators,
+	indexers,
+	knotReadAs,
+	pdsCall,
+	repos,
+	tickets
+} from "../harness/api";
 import {
 	pocketAttested,
 	skipsPdsAttestationsFor,
@@ -70,6 +78,7 @@ import {
 	ownsPrivateRepo,
 	privateTreeHas,
 	spindleReadTokens,
+	viewerToken,
 	watchExternalRequests
 } from "../harness/private";
 import {
@@ -1408,6 +1417,67 @@ flow("deliberi forgets a private repo that was deleted and every notification ab
 			return [left.length === 0, `it still lists ${JSON.stringify(left)}`];
 		})
 	);
+
+const carol = (ctx: Ctx) => recall(ctx, "carol");
+
+// a record written after the deletion only shows deliberi got past it
+const deliberiReadsPast = (who: (ctx: Ctx) => Account) => async (ctx: Ctx) => {
+	const made = await pdsCall(who(ctx), "com.atproto.repo.createRecord", {
+		collection: "org.tangled.feed.subscription",
+		record: {
+			$type: "org.tangled.feed.subscription",
+			subject: { $type: "org.tangled.feed.subscription#repo", did: ctx.repo.did },
+			createdAt: new Date().toISOString()
+		}
+	});
+	await deliberiHolds(made.uri, true);
+};
+
+flow("a deleted owner's private repo hides from its collaborators and tells them nothing more")
+	.step("leave room for four readers", async () => {
+		test.setTimeout(test.info().timeout + 90_000);
+	})
+	.actor("carol")
+	.step("remember carol", remember("carol"))
+	.use(aClaimedRepoWithBob)
+	.step("the owner makes carol a collaborator through the knot", async (ctx) => {
+		await collaborators.add(ctx.actor, ctx.repo.did, carol(ctx));
+	})
+	.step("bobbin shows carol the repo", bobbinLetsIn(carol, true))
+	.step(
+		"carol opens an issue that mentions bob",
+		opens(bobsIssue, carol, "an issue that names bob", bob)
+	)
+	.step("deliberi told bob he was mentioned", toldOf(bob, bobsIssue, "user_mentioned"))
+	.step("the owner's account is deleted", async (ctx) => {
+		await accounts.remove(theOwner(ctx));
+	})
+	.step("bobbin hides the repo from bob", bobbinLetsIn(bob, false))
+	.step("bobbin hides the repo from carol", bobbinLetsIn(carol, false))
+	.step("deliberi reads past the deletion", deliberiReadsPast(carol))
+	.step("note bob's notifications", notesBook("bob", bob))
+	.step(
+		"carol opens another issue that mentions bob",
+		opens(laterIssue, carol, "an issue after the owner left", bob)
+	)
+	.step("deliberi has the issue", holds(laterIssue))
+	.step("bob's notifications are what they were", bookStays("bob", bob));
+
+const bobsViewer = new WeakMap<Ctx, string>();
+
+flow("a deleted collaborator's viewer token stops opening the private repo its owner keeps")
+	.use(aClaimedRepoWithBob)
+	.step("bob holds a viewer token", async (ctx) => {
+		bobsViewer.set(ctx, await viewerToken(bob(ctx)));
+	})
+	.step("bob's account is deleted", async (ctx) => {
+		await accounts.remove(bob(ctx));
+	})
+	.step(
+		"bobbin hides the repo from bob's token",
+		bobbinLetsIn(bob, false, 60_000, (ctx) => bobsViewer.get(ctx)!)
+	)
+	.step("bobbin still shows the owner the repo", bobbinLetsIn(theOwner, true));
 
 const release = { name: "release.txt", contents: "only the repo's members get this\n" };
 const tagPage = where("the tag's page", (ctx) => `${ctx.repo.path}/tags/${tag}`);

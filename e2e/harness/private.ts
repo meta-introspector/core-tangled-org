@@ -11,7 +11,7 @@ import { patchId, pullId, testid, ticketId, type Ctx } from "./vocabulary";
 const CREATE_TOKEN = "org.tangled.temp.viewer.createToken";
 const bobbinDid = `did:web:${new URL(config.bobbinUrl).host}`;
 
-const viewerToken = async (who: Account) => {
+export const viewerToken = async (who: Account) => {
 	const minted = await request(xrpc(config.bobbinUrl, CREATE_TOKEN), {
 		method: "POST",
 		token: await tokenFor(who, bobbinDid, CREATE_TOKEN)
@@ -163,9 +163,9 @@ export const blobUrl = (repo: string, blobCid: string, link?: string) =>
 export const declaresRepo = async (ctx: Ctx) => repos.declare(ctx.actor, ctx.repo);
 
 export const bobbinLetsIn =
-	(who: (ctx: Ctx) => Account, allowed: boolean, within = 60_000) =>
+	(who: (ctx: Ctx) => Account, allowed: boolean, within = 60_000, held?: (ctx: Ctx) => string) =>
 	async (ctx: Ctx) => {
-		const token = await viewerToken(who(ctx));
+		const token = held?.(ctx) ?? (await viewerToken(who(ctx)));
 		const ask = (name: string) =>
 			request(
 				xrpc(config.bobbinUrl, "org.tangled.temp.repo.getRepoByName", {
