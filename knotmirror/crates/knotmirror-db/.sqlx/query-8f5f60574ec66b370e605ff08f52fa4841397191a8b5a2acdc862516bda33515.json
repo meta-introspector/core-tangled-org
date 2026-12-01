@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update private_repos\n             set state = 'active', error_msg = null, retry_count = 0, retry_after_us = null,\n                 default_branch = $3, head_commit = $4, updated_at = now()\n             where did = $1 and version = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8f5f60574ec66b370e605ff08f52fa4841397191a8b5a2acdc862516bda33515"
+}

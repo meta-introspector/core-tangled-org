@@ -43,6 +43,7 @@ base64 = { workspace = true }
 bs58 = { workspace = true }
 jacquard-axum = { workspace = true }
 k256 = { workspace = true }
+knotmirror-index = { workspace = true }
 knotmirror-xrpc = { workspace = true }
 service-jwt = { workspace = true }
 # the insecure feature is for tests talking to a knot over plain http. don't put it in normal deps

@@ -199,6 +199,23 @@ impl Source {
         }
     }
 
+    /// a private repo's languages are kept apart from the public index, and only read here
+    pub(crate) async fn indexed_languages(
+        &self,
+        db: &knotmirror_db::Db,
+        repo: &Did,
+        commit: &str,
+    ) -> Result<Option<Vec<(String, i64)>>, XrpcError> {
+        let stored = match self {
+            Self::Public(_) => db.indexed_languages(repo, commit).await,
+            Self::Private(source) => {
+                source.layout_for(repo)?;
+                db.private_indexed_languages(repo, commit).await
+            }
+        };
+        stored.map_err(|error| XrpcError::Internal(error.to_string()))
+    }
+
     pub(crate) fn open_repos(&self, repos: &[&Did]) -> Result<Repo, XrpcError> {
         match (self, repos) {
             (_, [repo]) => self.open(repo).map(Repo::Plain),

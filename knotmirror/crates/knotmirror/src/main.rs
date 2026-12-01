@@ -341,6 +341,7 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
                     signer: signer.clone(),
                     notify: upstream.clone(),
                     notices: inbox,
+                    index_notify: index_notify.clone(),
                 },
                 sync_config.clone(),
             );
@@ -377,6 +378,7 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
         clock: clock.clone(),
         cancel: cancel.clone(),
         layout: layout.clone(),
+        private: private.clone(),
         notify: index_notify,
     };
     let activity_runtime = knotmirror_index::activity::ActivityRuntime {

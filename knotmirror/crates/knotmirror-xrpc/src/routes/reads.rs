@@ -1207,11 +1207,9 @@ pub(crate) async fn list_languages(
 
     let did = args.repo;
     let commit_hex = commit.to_string();
-    let stored = state
-        .db
-        .indexed_languages(&did, &commit_hex)
-        .await
-        .map_err(internal)?;
+    let stored = language_source
+        .indexed_languages(&state.db, &did, &commit_hex)
+        .await?;
     let sizes = match stored {
         Some(sizes) => sizes,
         None if args.indexed_only.unwrap_or(false) => {
