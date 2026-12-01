@@ -7,7 +7,7 @@ import type { Run } from "./run";
 import { knot, lookBefore, pds, settle } from "./services";
 import type { Held } from "./tabs";
 import { versionsOf } from "./versions";
-import { attestationId, record, type Ctx, type Slot } from "./vocabulary";
+import { attestationId, manifestId, record, type Ctx, type Slot } from "./vocabulary";
 
 // an attestation is a record in its author's own repo, and the run erases a slot's records as
 // the first account to write it, so each account gets a slot of its own
@@ -20,6 +20,12 @@ const attestationBy = ({ name }: Account) => {
 
 const privateRepos = new Set<string>();
 export const skipsPdsAttestationsFor = (repoDid: string) => void privateRepos.add(repoDid);
+
+// once the knot takes a public manifest the page attests the repo's writes on the pds again
+export const notesPublication = (held: Held) => {
+	if (held.body?.collection === manifestId.nsid && held.body.record?.visibility === "public")
+		privateRepos.delete(held.body.repo);
+};
 
 export const isAttested = (held: Held) =>
 	held.host === knot.host && held.method !== "delete" && !privateRepos.has(held.body?.repo);

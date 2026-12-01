@@ -7,6 +7,7 @@ import {
 	type Route
 } from "@playwright/test";
 
+import { notesPublication } from "./attestations";
 import { authFile, isSeeded, type Account } from "./config";
 import { parseBody, sleep, type Reply } from "./net";
 import { watchBrowser } from "./record";
@@ -232,6 +233,7 @@ export class Tabs {
 				`${held.method} ${slot.nsid} answered ${reply.status} ${JSON.stringify(reply.body)}, expected ${expected}`
 			);
 		}
+		if (reply.status === 200) notesPublication(held);
 		return reply.body;
 	}
 
