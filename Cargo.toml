@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["bobbin/crates/*", "crates/*", "shuttle", "knot2/crates/*", "knotmirror/crates/*"]
-default-members = ["bobbin/crates/*", "crates/*", "knot2/crates/*", "knotmirror/crates/*"]
+members = ["bobbin/crates/*", "crates/*", "shuttle", "knot2/crates/*", "knotmirror/crates/*", "netguard"]
+default-members = ["bobbin/crates/*", "crates/*", "knot2/crates/*", "knotmirror/crates/*", "netguard"]
 exclude = ["sites"]
 
 [workspace.package]
@@ -33,7 +33,7 @@ print_stderr = "warn"
 knot-capability = { path = "crates/knot-capability" }
 leak-testkit = { path = "crates/leak-testkit" }
 lexicons = { path = "crates/lexicons" }
-netguard = { path = "crates/netguard" }
+netguard = { path = "netguard" }
 service-jwt = { path = "crates/service-jwt" }
 tangled-axum = { path = "crates/tangled-axum" }
 trusted-proxies = { path = "crates/trusted-proxies" }

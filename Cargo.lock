@@ -6750,6 +6750,7 @@ dependencies = [
 name = "netguard"
 version = "0.0.1"
 dependencies = [
+ "ipnet",
  "reqwest 0.13.5",
  "tokio",
  "url",

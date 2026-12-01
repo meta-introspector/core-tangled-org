@@ -343,10 +343,13 @@ mod tests {
                         IpAddr::V4(v4),
                         IpAddr::V6(compatible),
                         IpAddr::V6(v4.to_ipv6_mapped()),
-                        IpAddr::V6(Ipv6Addr::from_bits(six_to_four)),
-                        IpAddr::V6(Ipv6Addr::from_bits(nat64)),
                     ] {
                         prop_assert_eq!(is_blocked_ip(ip), expected, "address {}", ip);
+                    }
+                    // 6to4 and nat64 stay blocked even when the v4 they embed is public
+                    for ip in [six_to_four, nat64] {
+                        let ip = IpAddr::V6(Ipv6Addr::from_bits(ip));
+                        prop_assert!(is_blocked_ip(ip), "address {}", ip);
                     }
                 }
             }

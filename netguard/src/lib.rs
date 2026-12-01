@@ -1,59 +1,28 @@
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::net::{IpAddr, SocketAddr};
+use std::sync::LazyLock;
 
+use ipnet::IpNet;
 use url::{Host, Url};
 
+static BLOCKED: LazyLock<Vec<IpNet>> = LazyLock::new(|| {
+    include_str!("../blocked.txt")
+        .lines()
+        .map(|line| {
+            line.split_once('#')
+                .map_or(line, |(prefix, _)| prefix)
+                .trim()
+        })
+        .filter(|line| !line.is_empty())
+        .map(|line| line.parse().expect("blocked routes are valid CIDRs"))
+        .collect()
+});
+
 pub fn is_blocked_ip(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v4) => is_blocked_v4(v4),
-        IpAddr::V6(v6) => match embedded_ipv4(v6) {
-            Some(embedded) => is_blocked_v4(embedded),
-            None => {
-                v6.is_loopback()
-                    || v6.is_unspecified()
-                    || v6.is_multicast()
-                    || (v6.segments()[0] & 0xfe00) == 0xfc00
-                    || (v6.segments()[0] & 0xffc0) == 0xfe80
-            }
-        },
-    }
-}
-
-fn is_blocked_v4(v4: Ipv4Addr) -> bool {
-    v4.is_loopback()
-        || v4.is_private()
-        || v4.is_link_local()
-        || v4.is_unspecified()
-        || v4.is_broadcast()
-        || v4.is_documentation()
-        || v4.is_multicast()
-        || v4.octets()[0] == 0
-        || v4.octets()[0] >= 240
-        || matches!(v4.octets(), [100, second, ..] if (64..=127).contains(&second))
-        || matches!(v4.octets(), [198, second, ..] if (18..=19).contains(&second))
-}
-
-fn embedded_ipv4(v6: Ipv6Addr) -> Option<Ipv4Addr> {
-    if let Some(mapped) = v6.to_ipv4() {
-        return Some(mapped);
-    }
-    let segments = v6.segments();
-    if segments[0] == 0x2002 {
-        return Some(Ipv4Addr::new(
-            (segments[1] >> 8) as u8,
-            segments[1] as u8,
-            (segments[2] >> 8) as u8,
-            segments[2] as u8,
-        ));
-    }
-    if segments[0] == 0x0064 && segments[1] == 0xff9b && segments[2..6] == [0, 0, 0, 0] {
-        return Some(Ipv4Addr::new(
-            (segments[6] >> 8) as u8,
-            segments[6] as u8,
-            (segments[7] >> 8) as u8,
-            segments[7] as u8,
-        ));
-    }
-    None
+    let ip = match ip {
+        IpAddr::V6(v6) => v6.to_ipv4().map_or(ip, IpAddr::V4),
+        IpAddr::V4(_) => ip,
+    };
+    BLOCKED.iter().any(|net| net.contains(&ip))
 }
 
 pub struct GuardedResolver;
@@ -105,6 +74,8 @@ mod tests {
             "fe80::1",
             "2002:7f00:1::",
             "64:ff9b::7f00:1",
+            "2002:808:808::",
+            "64:ff9b::808:808",
         ];
         for raw in blocked {
             assert!(
@@ -117,8 +88,6 @@ mod tests {
             "8.8.8.8",
             "93.184.216.34",
             "2606:4700:4700::1111",
-            "2002:808:808::",
-            "64:ff9b::808:808",
         ];
         for raw in allowed {
             assert!(
@@ -126,6 +95,30 @@ mod tests {
                 "{raw} should be allowed"
             );
         }
+    }
+
+    #[test]
+    fn blocked_addresses_include_every_special_purpose_range_spindle_refuses() {
+        let blocked = [
+            ("192.0.0.192", "192.0.0.0/24 ietf protocol assignments"),
+            (
+                "192.88.99.1",
+                "192.88.99.0/24 deprecated 6to4 relay anycast",
+            ),
+            ("100::1", "100::/64 discard-only prefix"),
+            ("2001::1", "2001::/23 ietf protocol assignments"),
+            ("2001:db8::1", "2001:db8::/32 documentation"),
+            (
+                "64:ff9b:1::a9fe:a9fe",
+                "64:ff9b:1::/48 local-use translation",
+            ),
+        ];
+        let open: Vec<_> = blocked
+            .iter()
+            .filter(|(raw, _)| !is_blocked_ip(raw.parse().unwrap()))
+            .map(|(raw, range)| format!("{raw} ({range})"))
+            .collect();
+        assert!(open.is_empty(), "these are dialable: {open:?}");
     }
 
     #[tokio::test]

@@ -24320,8 +24320,12 @@ rec {
         crateName = "netguard";
         version = "0.0.1";
         edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../crates/netguard; };
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../netguard; };
         dependencies = [
+          {
+            name = "ipnet";
+            packageId = "ipnet";
+          }
           {
             name = "reqwest";
             packageId = "reqwest 0.13.5";
