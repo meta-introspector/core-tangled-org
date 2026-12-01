@@ -444,7 +444,7 @@ fn the_owner_creates_and_deletes_a_repository() {
     let stranger = charlie.run_in(&did, &["repo", "delete", "--yes"]);
     assert_ne!(stranger.code, Some(0));
     assert!(
-        stranger.stderr.contains("only the owner"),
+        stranger.stderr.contains("403 Forbidden"),
         "{}",
         stranger.stderr
     );

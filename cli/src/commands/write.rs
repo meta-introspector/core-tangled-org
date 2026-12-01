@@ -597,15 +597,13 @@ pub async fn delete_repo(
     args: RepoDeleteArgs,
 ) -> anyhow::Result<()> {
     let opened = session::open(&context, global).await?;
-    let context = context.with_repo().await?;
-    let target = context.repo()?;
-    let slug = target.slug();
+    let (did, repo) = context.repo_did().await?;
     if !args.yes {
-        confirm(&slug)?;
+        confirm(&repo)?;
     }
     let client = writing(&opened, global, &args.write)?;
     let result = client
-        .repo(&target.did)
+        .repo(&did)
         .delete()
         .policy(policy_of(&args.write, 1))
         .send()
@@ -613,8 +611,7 @@ pub async fn delete_repo(
     if let Err(tangled::Error::NotDeleted { .. }) = &result {
         writeln!(
             context.ui.hint(),
-            "run `tangled repo delete -R {}` again to finish",
-            target.did
+            "run `tangled repo delete -R {did}` to try again later."
         )?;
     }
     result?;
@@ -622,27 +619,27 @@ pub async fn delete_repo(
         writeln!(
             context.ui.stdout(),
             "{}",
-            json!({ "did": target.did.as_str(), "slug": slug, "deleted": true })
+            json!({ "did": did.as_str(), "repo": repo, "deleted": true })
         )?;
     } else {
-        writeln!(context.ui.stdout(), "deleted {slug}")?;
+        writeln!(context.ui.stdout(), "deleted {repo}")?;
     }
     Ok(())
 }
 
-fn confirm(slug: &str) -> anyhow::Result<()> {
+fn confirm(repo: &str) -> anyhow::Result<()> {
     use std::io::{BufRead as _, IsTerminal as _};
     let stdin = std::io::stdin();
     if !stdin.is_terminal() {
-        bail!("pass --yes to delete {slug}");
+        bail!("pass --yes to delete {repo}");
     }
     let mut stderr = std::io::stderr().lock();
-    write!(stderr, "type {slug} to delete it: ")?;
+    write!(stderr, "type {repo} to delete it: ")?;
     stderr.flush()?;
     let mut answer = String::new();
     stdin.lock().read_line(&mut answer)?;
-    if answer.trim() != slug {
-        bail!("the name does not match, so {slug} was not deleted");
+    if answer.trim() != repo {
+        bail!("the name does not match, so {repo} was not deleted");
     }
     Ok(())
 }

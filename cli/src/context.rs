@@ -119,13 +119,27 @@ impl Context {
 
     pub async fn with_repo(mut self) -> anyhow::Result<Self> {
         if self.repo.is_none() {
-            let path = match &self.repo_arg {
-                Some(arg) => path_from_arg(arg)?,
-                None => self.path_from_remotes()?,
-            };
+            let path = self.repo_path()?;
             self.repo = Some(Arc::new(self.load(path).await?));
         }
         Ok(self)
+    }
+
+    pub async fn repo_did(&self) -> anyhow::Result<(tangled::RepoDid, String)> {
+        match self.repo_path()? {
+            tangled_remote::RepoPath::Did(did) => Ok((did.parse()?, did)),
+            tangled_remote::RepoPath::Named { owner, name } => {
+                let did = self.client.resolve_repo(&owner, &name).await?;
+                Ok((did, format!("{owner}/{name}")))
+            }
+        }
+    }
+
+    fn repo_path(&self) -> anyhow::Result<tangled_remote::RepoPath> {
+        match &self.repo_arg {
+            Some(arg) => path_from_arg(arg),
+            None => self.path_from_remotes(),
+        }
     }
 
     pub async fn at(mut self, id: &str) -> anyhow::Result<Self> {

@@ -940,7 +940,7 @@ pub enum RepoCommand {
     Create(RepoCreateArgs),
     #[command(
         about = "Delete the repository",
-        long_about = "Delete the repository.\n\nOnly the owner can delete it. tangled deletes the declaration from your pds, then the repository from its knot. If the knot fails, run the delete again to finish it."
+        long_about = "Delete the repository.\n\nOnly the owner can delete it. tangled deletes the declaration from your PDS, then the repository from its knot. If the knot fails, run `tangled repo delete -R DID` to try again later."
     )]
     Delete(RepoDeleteArgs),
 }
