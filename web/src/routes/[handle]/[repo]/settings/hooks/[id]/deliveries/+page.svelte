@@ -2,7 +2,11 @@
 	import { createAction, createLoad } from "#lib/action.svelte.ts";
 	import { serviceUrlFor } from "#lib/api/_request.ts";
 	import { spindleTargetOf } from "#lib/api/spindlewrite.ts";
-	import { listWebhookDeliveries, retryWebhookDelivery, type Delivery } from "#lib/api/webhooks.ts";
+	import {
+		listWebhookDeliveries,
+		retryWebhookDelivery,
+		type Delivery
+	} from "#lib/api/webhooks.ts";
 	import { agentActingAs } from "#lib/api/actAs.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import Button from "#lib/components/ui/Button.svelte";
@@ -75,7 +79,8 @@
 		<SettingsEmpty message="No deliveries yet" />
 	{:else}
 		<div class="flex justify-end">
-			<Button loading={deliveries.loading} onclick={deliveries.run}>Refresh deliveries</Button>
+			<Button loading={deliveries.loading} onclick={deliveries.run}>Refresh deliveries</Button
+			>
 		</div>
 		<SettingsList padding="small">
 			{#each deliveries.data ?? [] as delivery (delivery.id)}
@@ -103,14 +108,20 @@
 
 					<div class="mt-4 flex flex-col gap-4">
 						<div class="flex flex-col gap-1">
-							<span class="typography-paragraph-small text-foreground-muted">Payload URL</span>
-							<code class="typography-monospace-regular break-all text-foreground-default">
+							<span class="typography-paragraph-small text-foreground-muted"
+								>Payload URL</span
+							>
+							<code
+								class="typography-monospace-regular break-all text-foreground-default"
+							>
 								{delivery.url}
 							</code>
 						</div>
 						{#if delivery.requestBody}
 							<div class="flex flex-col gap-1">
-								<span class="typography-paragraph-small text-foreground-muted">Request body</span>
+								<span class="typography-paragraph-small text-foreground-muted"
+									>Request body</span
+								>
 								<pre
 									class="max-h-80 overflow-auto rounded-md bg-background-inset p-3 typography-monospace-regular whitespace-pre-wrap text-foreground-default">{body(
 										delivery.requestBody
@@ -119,7 +130,9 @@
 						{/if}
 						{#if delivery.responseBody}
 							<div class="flex flex-col gap-1">
-								<span class="typography-paragraph-small text-foreground-muted">Response body</span>
+								<span class="typography-paragraph-small text-foreground-muted"
+									>Response body</span
+								>
 								<pre
 									class="max-h-80 overflow-auto rounded-md bg-background-inset p-3 typography-monospace-regular whitespace-pre-wrap text-foreground-default">{body(
 										delivery.responseBody

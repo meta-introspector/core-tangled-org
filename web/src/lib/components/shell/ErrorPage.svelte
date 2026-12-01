@@ -99,7 +99,9 @@
 				<p data-testid="errorMessage" class="text-foreground-muted">{copy.message}</p>
 				<div class="mt-xl flex flex-col items-center justify-center gap-sm sm:flex-row">
 					{#if updating}
-						<Button variant="primary" onclick={() => location.reload()}>Try again</Button>
+						<Button variant="primary" onclick={() => location.reload()}
+							>Try again</Button
+						>
 					{:else}
 						<Button href={resolve("/")} variant="default">Back to home</Button>
 					{/if}

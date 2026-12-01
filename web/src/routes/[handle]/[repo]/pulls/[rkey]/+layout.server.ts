@@ -58,7 +58,10 @@ export const load: LayoutServerLoad = async (event) => {
 	const ticket = enriched.output;
 	const targetBranch = ticket.targetBranch;
 	if (!targetBranch) {
-		redirect(307, `/${event.params.handle}/${event.params.repo}/issues/${rkey}${event.url.search}`);
+		redirect(
+			307,
+			`/${event.params.handle}/${event.params.repo}/issues/${rkey}${event.url.search}`
+		);
 	}
 	const reactions = reactionGroupsOf(enriched.data, uri);
 	const assignees = (ticket.assignees ?? []).map((did) => ({
@@ -112,7 +115,8 @@ export const load: LayoutServerLoad = async (event) => {
 					targetBranch,
 					source,
 					sourceFork:
-						fork && `${profileIdentifier(fork.owner.handle, fork.owner.did)}/${fork.slug}`,
+						fork &&
+						`${profileIdentifier(fork.owner.handle, fork.owner.did)}/${fork.slug}`,
 					// merging takes the patch uri, so each version keeps its own
 					versions: (patches?.items ?? []).map(({ uri, value }) => ({
 						uri,

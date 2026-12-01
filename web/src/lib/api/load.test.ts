@@ -43,10 +43,12 @@ describe("httpStatusFor", () => {
 
 describe("errorMessage", () => {
 	it("explains a private repository update", () => {
-		expect(errorMessage(cre(503, "SpaceUpdating", "this repository is updating, try again"))).toBe(
-			"Access to this repository is changing. Try again in a moment."
+		expect(
+			errorMessage(cre(503, "SpaceUpdating", "this repository is updating, try again"))
+		).toBe("Access to this repository is changing. Try again in a moment.");
+		expect(errorMessage(cre(404, "SpaceUpdating", "record not found"))).toBe(
+			"record not found"
 		);
-		expect(errorMessage(cre(404, "SpaceUpdating", "record not found"))).toBe("record not found");
 	});
 
 	it("explains spindle authority outages without relabeling other errors", () => {
@@ -61,7 +63,9 @@ describe("errorMessage", () => {
 		expect(errorMessage(cre(404, "RepoNotFound", "repository not found"))).toBe(
 			"repository not found"
 		);
-		expect(errorMessage(cre(503, "Unavailable", "spindle is offline"))).toBe("spindle is offline");
+		expect(errorMessage(cre(503, "Unavailable", "spindle is offline"))).toBe(
+			"spindle is offline"
+		);
 	});
 });
 

@@ -79,7 +79,9 @@
 		};
 	});
 
-	const selected = $derived(editor.kind === "editing" ? selectedWebhookEvents(editor.events) : []);
+	const selected = $derived(
+		editor.kind === "editing" ? selectedWebhookEvents(editor.events) : []
+	);
 	const valid = $derived(
 		editor.kind === "editing" && isWebhookUrl(editor.url) && selected.length > 0
 	);

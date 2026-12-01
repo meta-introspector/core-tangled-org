@@ -48,7 +48,9 @@ export const inputError = (row: CustomInput, rows: readonly CustomInput[]): stri
 };
 
 export const triggerInputs = (rows: readonly CustomInput[]): { key: string; value: string }[] =>
-	rows.flatMap((row) => (row.key.trim() === "" ? [] : [{ key: row.key.trim(), value: row.value }]));
+	rows.flatMap((row) =>
+		row.key.trim() === "" ? [] : [{ key: row.key.trim(), value: row.value }]
+	);
 
 export const shortSha = (sha: string) => sha.slice(0, 7);
 

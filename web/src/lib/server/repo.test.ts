@@ -55,7 +55,12 @@ describe("resolveRepoViewFromParams", () => {
 		);
 		const cause = await resolveRepoViewFromParams(request).catch((error: unknown) => error);
 		if (!isHttpError(cause, 503)) throw new Error("Expected a 503", { cause });
-		const response = errorPage(errorTemplate, new Request(request.url), cause.status, cause.body);
+		const response = errorPage(
+			errorTemplate,
+			new Request(request.url),
+			cause.status,
+			cause.body
+		);
 		const html = await response.text();
 		expect(response.status).toBe(503);
 		expect(html).toContain("<h1>This repository is updating</h1>");
