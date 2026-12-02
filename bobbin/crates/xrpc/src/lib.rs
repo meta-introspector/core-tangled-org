@@ -86,7 +86,6 @@ use jacquard_common::xrpc::XrpcResp;
 use jacquard_common::{DefaultStr, IntoStatic};
 use jacquard_identity::JacquardResolver;
 use serde::{Deserialize, Deserializer, Serialize};
-use service_jwt::Bound;
 use std::convert::Infallible;
 use std::time::Duration;
 use thiserror::Error;
@@ -4446,10 +4445,7 @@ fn mirror_token(
         ));
     };
     let now = state.clock.now_unix_micros().raw() / 1_000_000;
-    let mut bound = vec![("repos", serde_json::json!([repo.as_str()]))];
-    bound.extend(rev.map(|rev| ("ref", serde_json::json!(rev))));
-    let bound = Bound::new(bound).map_err(|e| XrpcError::Internal(e.to_string()))?;
-    Ok(signer.bound_token(&notices.mirror, nsid, now, &bound))
+    Ok(signer.repo_token(&notices.mirror, nsid, now, repo, rev))
 }
 
 async fn forward_to_mirror(

@@ -76,6 +76,11 @@ impl ReposByLanguage {
     }
 }
 
+pub fn rank_languages<N: Ord>(sizes: &mut Vec<(N, i64)>) {
+    sizes.retain(|(_, size)| *size > 0);
+    sizes.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+}
+
 #[derive(Default)]
 pub struct LanguageIndex {
     interner: RwLock<Interner>,
@@ -94,8 +99,8 @@ impl LanguageIndex {
         commit: ObjectId,
         sizes: impl IntoIterator<Item = (&'a str, i64)>,
     ) -> Arc<RepoLanguages> {
-        let mut sizes: Vec<(&str, i64)> = sizes.into_iter().filter(|(_, size)| *size > 0).collect();
-        sizes.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
+        let mut sizes: Vec<_> = sizes.into_iter().collect();
+        rank_languages(&mut sizes);
         let sizes = {
             let mut interner = self.interner.write();
             sizes

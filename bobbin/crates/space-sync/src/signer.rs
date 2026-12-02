@@ -62,6 +62,21 @@ impl ServiceSigner {
         self.bound_token(audience, lxm, now_secs, &Bound::default())
     }
 
+    pub fn repo_token(
+        &self,
+        audience: &Did,
+        lxm: &Nsid<DefaultStr>,
+        now_secs: u64,
+        repo: &Did,
+        rev: Option<&str>,
+    ) -> String {
+        let claims = [("repos", json!([repo.as_str()]))]
+            .into_iter()
+            .chain(rev.map(|rev| ("ref", json!(rev))));
+        let bound = Bound::new(claims).expect("repos and ref are not reserved claims");
+        self.bound_token(audience, lxm, now_secs, &bound)
+    }
+
     pub fn bound_token(
         &self,
         audience: &Did,

@@ -11,6 +11,7 @@ use bobbin_knot_proxy::KnotProxyError;
 use bobbin_knot_proxy::MirrorProxy;
 use bobbin_knot_proxy::ProxyResponse;
 use bobbin_knot_proxy::Scheme;
+use bobbin_languages::{MirrorSource, run_live};
 use bobbin_resolver::{HydrantClient, HydrantError, KnotIdentity as RepoKnotIdentity, MiniDoc};
 use bobbin_runtime::HttpRequest;
 use bobbin_runtime::HttpTransport;
@@ -732,6 +733,7 @@ impl SyncWorker {
             .redirect(reqwest::redirect::Policy::none())
             .timeout(REGISTER_TIMEOUT)
             .build()?;
+        self.index.enable_languages();
         self.mirror = Some(Mirror {
             proxy,
             did,
@@ -765,13 +767,32 @@ impl SyncWorker {
         let span = tracing::info_span!("space_sync", tangled.visibility = "private");
         tokio::spawn(
             async move {
-                match inbox {
-                    Some(inbox) => self.follow(inbox, cancel).await,
-                    None => self.poll(cancel).await,
-                }
+                let language_cancel = cancel.child_token();
+                let sync = async {
+                    match inbox {
+                        Some(inbox) => self.follow(inbox, cancel).await,
+                        None => self.poll(cancel).await,
+                    }
+                    language_cancel.cancel();
+                };
+                tokio::join!(sync, self.sync_languages(&language_cancel));
             }
             .instrument(span),
         )
+    }
+
+    async fn sync_languages(&self, cancel: &CancellationToken) {
+        let (Some(mirror), Some(heads)) = (&self.mirror, self.index.language_heads()) else {
+            return;
+        };
+        let (signer, clock, audience) =
+            (self.signer.clone(), self.clock.clone(), mirror.did.clone());
+        let source = MirrorSource::new(mirror.proxy.clone()).with_bearer(move |nsid, repo| {
+            let now = clock.now_unix_micros().raw() / 1_000_000;
+            let token = signer.repo_token(&audience, nsid, now, repo, None);
+            header_value(format!("Bearer {token}")).map_err(|err| err.to_string())
+        });
+        run_live(&source, &self.index.language_rows(), heads, cancel).await;
     }
 
     async fn poll(&self, cancel: CancellationToken) {

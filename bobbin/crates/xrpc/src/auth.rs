@@ -4,11 +4,13 @@ use axum::extract::{FromRequestParts, MatchedPath};
 use axum::http::HeaderMap;
 use axum::http::request::Parts;
 use bobbin_edge_index::{ParsedCid, Watch};
+use bobbin_languages::LanguageIndex;
 use bobbin_resolver::{HydrantError, IdentityResolveError, IdentityResolver, MiniDoc};
 use bobbin_runtime::visibility::Visibility;
-use bobbin_space_sync::{Admission, PrivateFork, PrivateHit, PrivateReader};
+use bobbin_space_sync::{Admission, LanguageSizes, PrivateFork, PrivateHit, PrivateReader};
 use jacquard_axum::service_auth::{ReplayKey, ServiceAuth as _};
 use jacquard_common::DefaultStr;
+use jacquard_common::deps::smol_str::SmolStr;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::ident::AtIdentifier;
 use jacquard_common::types::nsid::Nsid;
@@ -74,12 +76,41 @@ enum Home {
     Private {
         home: Url,
         doc: Option<Arc<MiniDoc>>,
+        languages: Option<LanguageSizes>,
     },
 }
 
 impl Admitted {
     pub(crate) fn private(&self) -> bool {
         matches!(self.0, Home::Private { .. })
+    }
+
+    pub(crate) fn primary_language(&self, public: &LanguageIndex) -> Option<SmolStr> {
+        match &self.0 {
+            Home::Public(repo) => public.primary(repo).map(|language| language.name),
+            Home::Private { languages, .. } => {
+                languages.as_ref()?.first().map(|(name, _)| name.clone())
+            }
+        }
+    }
+
+    pub(crate) fn map_languages<T>(
+        &self,
+        public: &LanguageIndex,
+        mut map: impl FnMut(SmolStr, i64) -> T,
+    ) -> Option<Vec<T>> {
+        Some(match &self.0 {
+            Home::Public(repo) => public
+                .languages(repo)?
+                .into_iter()
+                .map(|(language, size)| map(language.name, size))
+                .collect(),
+            Home::Private { languages, .. } => languages
+                .as_ref()?
+                .iter()
+                .map(|(name, size)| map(name.clone(), *size))
+                .collect(),
+        })
     }
 
     /// a private repo's knot is the home space sync verified, hydrant never hears of it
@@ -134,9 +165,17 @@ impl Private {
     ) -> Option<Admitted> {
         match self.0.admission(repo, viewer.map(Verified::did)) {
             Admission::Public => Some(Admitted(Home::Public(repo.clone()))),
-            Admission::Member { home, doc } => {
+            Admission::Member {
+                home,
+                doc,
+                languages,
+            } => {
                 mark_private_if(true);
-                Some(Admitted(Home::Private { home, doc }))
+                Some(Admitted(Home::Private {
+                    home,
+                    doc,
+                    languages,
+                }))
             }
             Admission::Refused => {
                 mark_private_if(true);

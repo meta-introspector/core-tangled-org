@@ -5,17 +5,25 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use bobbin_edge_index::{ParsedCid, RecordOutcome, Settlement, Settlements, Watch};
+use bobbin_languages::{LiveIndex, RepoHeads, default_branch_head, rank_languages};
 use bobbin_resolver::MiniDoc;
 use bobbin_runtime::{Clock, SystemClock};
-use bobbin_types::{ids::nsid_static, record::RecordBody};
+use bobbin_types::{
+    ids::nsid_static,
+    org_tangled::git::refs::{Refs, RefsRecord},
+    record::RecordBody,
+};
 use chrono::{DateTime, Utc};
+use gix_hash::ObjectId;
 use jacquard_common::DefaultStr;
 use jacquard_common::IntoStatic;
+use jacquard_common::deps::smol_str::SmolStr;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::nsid::Nsid;
 use jacquard_common::types::recordkey::Rkey;
 use jacquard_common::types::string::AtUri;
 use jacquard_common::types::tid::Tid;
+use jacquard_common::xrpc::XrpcResp as _;
 use parking_lot::RwLock;
 use tokio::sync::Notify;
 use tokio::time::Instant;
@@ -30,6 +38,8 @@ pub(crate) const MEMBERSHIP: [&str; 2] = [
     "org.tangled.graph.collaborator",
 ];
 
+pub type LanguageSizes = Arc<[(SmolStr, i64)]>;
+
 /// what a viewer may know of a repo, read under one lock so membership and home agree
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Admission {
@@ -38,6 +48,7 @@ pub enum Admission {
     Member {
         home: Url,
         doc: Option<Arc<MiniDoc>>,
+        languages: Option<LanguageSizes>,
     },
     Refused,
 }
@@ -133,6 +144,8 @@ struct PrivateSpace {
     repo: Did<DefaultStr>,
     origin: Url,
     doc: Option<Arc<MiniDoc>>,
+    head: Option<ObjectId>,
+    languages: Option<LanguageSizes>,
     expires_at: Option<DateTime<Utc>>,
     watermark: Option<Tid>,
     records: PrivateRecords,
@@ -165,6 +178,8 @@ impl PrivateSpace {
             repo,
             origin,
             doc: None,
+            head: None,
+            languages: None,
             expires_at,
             watermark: None,
             records: PrivateRecords::new(slots),
@@ -328,6 +343,10 @@ impl PrivateSpace {
     }
 }
 
+fn is_refs(collection: &Nsid<DefaultStr>, rkey: &Rkey<DefaultStr>) -> bool {
+    collection == &nsid_static(RefsRecord::NSID) && rkey.as_ref() == "self"
+}
+
 fn is_manifest(collection: &Nsid<DefaultStr>, rkey: &Rkey<DefaultStr>) -> bool {
     collection == &nsid_static("org.tangled.repo.manifest") && rkey.as_ref() == "self"
 }
@@ -368,6 +387,7 @@ pub struct PrivateIndex {
     clock: Arc<dyn Clock>,
     spaces: RwLock<HashMap<Did<DefaultStr>, PrivateSpace>>,
     record_slots: Arc<AtomicUsize>,
+    heads: OnceLock<RepoHeads>,
     by_member: RwLock<HashMap<Did<DefaultStr>, BTreeSet<Did<DefaultStr>>>>,
     /// keeps a deleted member from coming back on the next membership write
     deleted: RwLock<HashSet<Did<DefaultStr>>>,
@@ -393,6 +413,7 @@ impl PrivateIndex {
             clock,
             spaces: RwLock::default(),
             record_slots: Arc::new(AtomicUsize::new(MAX_RECORDS_TOTAL)),
+            heads: OnceLock::new(),
             by_member: RwLock::default(),
             deleted: RwLock::default(),
             settlements: Arc::default(),
@@ -404,6 +425,28 @@ impl PrivateIndex {
     fn now(&self) -> DateTime<Utc> {
         DateTime::from_timestamp_micros(self.clock.now_unix_micros().raw() as i64)
             .expect("unix micros should fit into a datetime")
+    }
+
+    pub(crate) fn enable_languages(&self) {
+        self.heads.get_or_init(RepoHeads::new);
+    }
+
+    pub(crate) fn language_heads(&self) -> Option<&RepoHeads> {
+        self.heads.get()
+    }
+
+    pub(crate) fn language_rows(&self) -> impl LiveIndex + '_ {
+        LanguageRows(self)
+    }
+
+    fn set_head(&self, space: &mut PrivateSpace, head: Option<ObjectId>) {
+        if let Some(heads) = self.heads.get()
+            && space.head != head
+        {
+            space.head = head;
+            space.languages = None;
+            heads.observe(space.repo.clone(), head);
+        }
     }
 
     pub fn reader(self: &Arc<Self>) -> PrivateReader {
@@ -747,12 +790,29 @@ impl PrivateIndex {
     }
 
     pub fn put_record(&self, repo: &Did<DefaultStr>, body: RecordBody) -> Result<(), RecordLimit> {
-        if let Some(space) = self.spaces.write().get_mut(repo)
-            && self.store_record(space, body)?
-        {
-            self.refresh_members(repo, space);
+        let head = self.refs_head(&body);
+        if let Some(space) = self.spaces.write().get_mut(repo) {
+            if self.store_record(space, body)? {
+                self.refresh_members(repo, space);
+            }
+            if let Some(head) = head {
+                self.set_head(space, head);
+            }
         }
         Ok(())
+    }
+
+    fn refs_head(&self, body: &RecordBody) -> Option<Option<ObjectId>> {
+        self.heads.get()?;
+        is_refs(
+            &body.uri.collection()?.into_static(),
+            &body.uri.rkey()?.convert::<DefaultStr>(),
+        )
+        .then(|| {
+            serde_json::from_slice::<Refs<DefaultStr>>(&body.value)
+                .ok()
+                .and_then(|refs| default_branch_head(refs.default_branch.as_str(), &refs.refs))
+        })
     }
 
     fn store_record(
@@ -800,6 +860,9 @@ impl PrivateIndex {
             space.underive(collection, rkey);
             space.derived = Derived::default();
             space.records.remove(collection, rkey);
+            if is_refs(collection, rkey) {
+                self.set_head(space, None);
+            }
             if MEMBERSHIP.contains(&collection.as_str()) {
                 self.relist(repo, space);
             }
@@ -910,6 +973,7 @@ impl PrivateIndex {
 
     pub fn drop_space(&self, repo: &Did<DefaultStr>) {
         if let Some(mut space) = self.spaces.write().remove(repo) {
+            self.set_head(&mut space, None);
             self.unlist(repo, &mut space);
         }
         self.settled.notify_waiters();
@@ -942,6 +1006,7 @@ impl PrivateIndex {
             .collect();
         for repo in &expired {
             if let Some(mut space) = spaces.remove(repo) {
+                self.set_head(&mut space, None);
                 self.unlist(repo, &mut space);
             }
         }
@@ -954,6 +1019,7 @@ impl PrivateIndex {
         let mut listed = false;
         spaces.retain(|repo, space| {
             if space.owner.as_ref() == Some(did) {
+                self.set_head(space, None);
                 self.unlist(repo, space);
                 return false;
             }
@@ -972,6 +1038,7 @@ impl PrivateIndex {
     pub(crate) fn begin_bootstrap(&self, repo: &Did<DefaultStr>) {
         if let Some(space) = self.spaces.write().get_mut(repo) {
             space.watermark = None;
+            self.set_head(space, None);
         }
     }
 
@@ -1026,6 +1093,29 @@ impl PrivateIndex {
     }
 }
 
+struct LanguageRows<'a>(&'a PrivateIndex);
+
+impl LiveIndex for LanguageRows<'_> {
+    fn refresh(&self, repo: &Did, head: Option<ObjectId>) -> bool {
+        head.is_some()
+            && self
+                .0
+                .spaces
+                .read()
+                .get(repo)
+                .is_some_and(|space| space.head == head && space.languages.is_none())
+    }
+
+    fn apply(&self, repo: &Did, head: ObjectId, mut sizes: Vec<(SmolStr, i64)>) {
+        rank_languages(&mut sizes);
+        if let Some(space) = self.0.spaces.write().get_mut(repo)
+            && space.head == Some(head)
+        {
+            space.languages = Some(sizes.into());
+        }
+    }
+}
+
 /// what a request may ask of the index. every question says who is asking
 #[derive(Clone, Default)]
 pub struct PrivateReader(Arc<PrivateIndex>);
@@ -1050,6 +1140,7 @@ impl PrivateReader {
             Some(space) if space.member(viewer, now).is_some() => Admission::Member {
                 home: space.origin.clone(),
                 doc: space.doc.clone(),
+                languages: space.languages.clone(),
             },
             Some(_) => Admission::Refused,
         }
@@ -1198,6 +1289,42 @@ mod tests {
             .unwrap(),
             value: Bytes::from(value.to_string()),
         }
+    }
+
+    #[test]
+    fn a_language_result_only_lands_for_the_current_head() {
+        let index = PrivateIndex::default();
+        let repo = did(REPO);
+        let origin = Url::parse("https://knot.example").unwrap();
+        index.enable_languages();
+        index.note_space(origin.clone(), &repo, None);
+        let head = ObjectId::Sha1([1; 20]);
+        let moved = ObjectId::Sha1([2; 20]);
+        let set = |head| index.set_head(index.spaces.write().get_mut(&repo).unwrap(), Some(head));
+        let apply = |head| {
+            index
+                .language_rows()
+                .apply(&repo, head, vec![("Rust".into(), 1)])
+        };
+        let primary = || {
+            index.spaces.read()[&repo]
+                .languages
+                .as_ref()
+                .map(|row| row[0].0.clone())
+        };
+        set(head);
+        apply(head);
+        assert_eq!(primary().as_deref(), Some("Rust"));
+        set(moved);
+        apply(head);
+        assert_eq!(primary(), None);
+        apply(moved);
+        assert_eq!(primary().as_deref(), Some("Rust"));
+        index.drop_space(&repo);
+        index.note_space(origin, &repo, None);
+        apply(moved);
+        assert_eq!(primary(), None);
+        assert_eq!(index.language_heads().unwrap().take()[&repo], None);
     }
 
     #[test]

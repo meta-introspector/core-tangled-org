@@ -78,7 +78,15 @@ fn mirror_answer(request: &wiremock::Request) -> ResponseTemplate {
     };
     match repos {
         Some(repos) if pushed && repos == json!([PRIVATE]) => {
-            ResponseTemplate::new(200).set_body_raw(git_answer(), "application/json")
+            if method == "sh.tangled.git.temp.listLanguages" {
+                ResponseTemplate::new(200).set_body_json(json!({
+                    "languages": [{"name": PRIVATE_LANGUAGE, "size": 12}],
+                    "total": 12,
+                    "ref": "HEAD",
+                }))
+            } else {
+                ResponseTemplate::new(200).set_body_raw(git_answer(), "application/json")
+            }
         }
         Some(repos) if pushed && repos == json!([OWN]) => {
             ResponseTemplate::new(200).set_body_raw(r#"{"tags":[]}"#, "application/json")
@@ -794,6 +802,7 @@ async fn a_private_repo_answers_like_a_missing_one_on_every_route() {
         "knot.oyster.cafe",
         HELPER,
         HERMIT,
+        PRIVATE_LANGUAGE,
     ]
     .iter()
     .chain(GIT)
@@ -944,6 +953,15 @@ async fn a_private_repo_answers_like_a_missing_one_on_every_route() {
                 let mut asked = request.clone();
                 asked.query.retain(|(key, _)| key != "identifier" && key != "name");
                 with_param(&asked, "identifier", did)
+            },
+        )
+        .variant(
+            "org.tangled.search.query",
+            "with a private language filter",
+            |request| {
+                let mut asked = request.clone();
+                asked.query.retain(|(key, _)| key != "q");
+                with_param(&asked, "q", &format!("language:{PRIVATE_LANGUAGE}"))
             },
         )
         .variant(

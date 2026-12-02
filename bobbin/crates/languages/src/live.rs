@@ -5,6 +5,7 @@ use backon::{BackoffBuilder as _, ExponentialBackoff, ExponentialBuilder};
 use futures::StreamExt as _;
 use futures::stream;
 use gix_hash::ObjectId;
+use jacquard_common::deps::smol_str::SmolStr;
 use jacquard_common::types::did::Did;
 use tokio::time::{Instant, sleep_until};
 use tokio_util::sync::CancellationToken;
@@ -53,16 +54,54 @@ impl Job {
     }
 }
 
+pub trait LiveIndex: Sync {
+    fn refresh(&self, repo: &Did, head: Option<ObjectId>) -> bool;
+    fn apply(&self, repo: &Did, head: ObjectId, sizes: Vec<(SmolStr, i64)>);
+}
+
+impl LiveIndex for LanguageIndex {
+    fn refresh(&self, repo: &Did, head: Option<ObjectId>) -> bool {
+        match head {
+            None => {
+                if self.remove(repo) {
+                    debug!(%repo, "default branch is gone, dropped its languages");
+                }
+                false
+            }
+            Some(head) => self.commit(repo) != Some(head),
+        }
+    }
+
+    fn apply(&self, repo: &Did, head: ObjectId, sizes: Vec<(SmolStr, i64)>) {
+        let entry = self.apply(
+            repo,
+            head,
+            sizes.iter().map(|(name, size)| (name.as_str(), *size)),
+        );
+        let primary = entry.primary().map(|id| self.language(id).name);
+        debug!(
+            %repo,
+            commit = %head,
+            primary = primary.as_deref().unwrap_or("none"),
+            languages = entry.sizes.len(),
+            "updated repo languages",
+        );
+    }
+}
+
 pub async fn run_live(
     source: &dyn LanguageSource,
-    index: &LanguageIndex,
+    index: &dyn LiveIndex,
     heads: &RepoHeads,
     cancel: &CancellationToken,
 ) {
     let mut jobs: HashMap<Did, Job> = HashMap::new();
     loop {
         schedule(index, heads, &mut jobs, Instant::now());
-        refresh_due(source, index, &mut jobs, Instant::now()).await;
+        tokio::select! {
+            () = cancel.cancelled() => return,
+            () = refresh_due(source, index, &mut jobs, Instant::now()) => {}
+        }
 
         let next_due = jobs.values().map(|job| job.due).min();
         tokio::select! {
@@ -73,29 +112,22 @@ pub async fn run_live(
     }
 }
 
-fn schedule(index: &LanguageIndex, heads: &RepoHeads, jobs: &mut HashMap<Did, Job>, now: Instant) {
+fn schedule(index: &dyn LiveIndex, heads: &RepoHeads, jobs: &mut HashMap<Did, Job>, now: Instant) {
     for (repo, head) in heads.drain() {
-        match head {
-            None => {
-                jobs.remove(&repo);
-                if index.remove(&repo) {
-                    debug!(%repo, "default branch is gone, dropped its languages");
-                }
-            }
-            Some(head) if index.commit(&repo) == Some(head) => {
-                jobs.remove(&repo);
-            }
-            Some(head) => {
-                debug!(%repo, %head, "default branch moved, refreshing languages");
-                jobs.insert(repo, Job::new(head, now));
-            }
+        if index.refresh(&repo, head)
+            && let Some(head) = head
+        {
+            debug!(%repo, %head, "default branch moved, refreshing languages");
+            jobs.insert(repo, Job::new(head, now));
+        } else {
+            jobs.remove(&repo);
         }
     }
 }
 
 async fn refresh_due(
     source: &dyn LanguageSource,
-    index: &LanguageIndex,
+    index: &dyn LiveIndex,
     jobs: &mut HashMap<Did, Job>,
     now: Instant,
 ) {
@@ -117,19 +149,7 @@ async fn refresh_due(
     for (repo, mut job, fetched) in results {
         let reason = match fetched {
             Fetched::Languages(sizes) => {
-                let entry = index.apply(
-                    &repo,
-                    job.head,
-                    sizes.iter().map(|(name, size)| (name.as_str(), *size)),
-                );
-                let primary = entry.primary().map(|id| index.language(id).name);
-                debug!(
-                    %repo,
-                    commit = %job.head,
-                    primary = primary.as_deref().unwrap_or("none"),
-                    languages = entry.sizes.len(),
-                    "updated repo languages",
-                );
+                index.apply(&repo, job.head, sizes);
                 continue;
             }
             Fetched::NotReady(error) => {

@@ -150,12 +150,8 @@ pub(crate) async fn build_repo_view_basic_from_record(
         star: state.edges.viewer_source(&star_key, v),
         ..Default::default()
     });
-    let primary_language = state
-        .languages
-        .primary(&repo_did)
-        .map(|language| language.name);
-    let verified = state.edges.viewer();
-    let private = state.private.permits(&repo_did, verified.as_ref());
+    let admitted = crate::repo::admit(state, &repo_did)?;
+    let primary_language = admitted.primary_language(&state.languages);
     Ok(repo::RepoViewBasic::new()
         .did(repo_did)
         .owner(owner)
@@ -167,7 +163,7 @@ pub(crate) async fn build_repo_view_basic_from_record(
         .open_issue_count(open_issue_count)
         .open_pull_count(open_pull_count)
         .maybe_primary_language(primary_language)
-        .maybe_private(private.then_some(true))
+        .maybe_private(admitted.private().then_some(true))
         .viewer(viewer)
         .build())
 }

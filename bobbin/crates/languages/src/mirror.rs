@@ -3,7 +3,7 @@ use std::sync::Arc;
 use bobbin_knot_proxy::{MirrorProxy, ProxyResponse};
 use futures::StreamExt as _;
 use gix_hash::ObjectId;
-use http::HeaderMap;
+use http::{HeaderMap, HeaderValue, header::AUTHORIZATION};
 use jacquard_common::deps::smol_str::SmolStr;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::nsid::Nsid;
@@ -47,13 +47,27 @@ struct ErrorBody {
     error: SmolStr,
 }
 
+type Bearer = dyn Fn(&Nsid, &Did) -> Result<HeaderValue, String> + Send + Sync;
+
 pub struct MirrorSource {
     mirror: Arc<MirrorProxy>,
+    bearer: Option<Box<Bearer>>,
 }
 
 impl MirrorSource {
     pub fn new(mirror: Arc<MirrorProxy>) -> Self {
-        Self { mirror }
+        Self {
+            mirror,
+            bearer: None,
+        }
+    }
+
+    pub fn with_bearer(
+        mut self,
+        bearer: impl Fn(&Nsid, &Did) -> Result<HeaderValue, String> + Send + Sync + 'static,
+    ) -> Self {
+        self.bearer = Some(Box::new(bearer));
+        self
     }
 
     async fn fetch_page(&self, cursor: Option<&str>, limit: usize) -> Result<Page, String> {
@@ -87,11 +101,16 @@ impl MirrorSource {
             ("ref", commit.as_str()),
             ("indexedOnly", "true"),
         ];
-        let response = match self
-            .mirror
-            .forward_raw(&nsid, &query, HeaderMap::new())
-            .await
-        {
+        let mut headers = HeaderMap::new();
+        if let Some(bearer) = &self.bearer {
+            match bearer(&nsid, repo) {
+                Ok(value) => {
+                    headers.insert(AUTHORIZATION, value);
+                }
+                Err(error) => return Fetched::Failed(error),
+            }
+        }
+        let response = match self.mirror.forward_raw(&nsid, &query, headers).await {
             Ok(response) => response,
             Err(error) => return Fetched::Failed(error.to_string()),
         };

@@ -68,9 +68,17 @@ async fn repo_view(
         Err(XrpcError::NotFound) => None,
         Err(e) => return Err(e),
     };
+    let admitted = admit(state, repo_did)?;
     let owner = manifest.declaration.owner.clone();
     Ok((
-        repo_name_output(state, repo_did, &body, &manifest, knot.ok().flatten(), refs)?,
+        repo_name_output(
+            state,
+            &admitted,
+            &body,
+            &manifest,
+            knot.ok().flatten(),
+            refs,
+        )?,
         owner,
     ))
 }
@@ -85,7 +93,7 @@ pub(super) fn admit(state: &AppState, did: &Did<DefaultStr>) -> Result<Admitted,
 
 pub(super) fn repo_name_output(
     state: &AppState,
-    repo_did: &Did,
+    admitted: &Admitted,
     body: &RecordBody,
     manifest: &Manifest,
     knot: Option<String>,
@@ -99,7 +107,11 @@ pub(super) fn repo_name_output(
         git: refs.map(|refs| GitInfo {
             default_branch: refs.default_branch,
             is_empty: refs.refs.is_empty(),
-            languages: repo_languages(state, repo_did),
+            languages: admitted.map_languages(&state.languages, |name, size| Language {
+                name,
+                size,
+                extra_data: Default::default(),
+            }),
             extra_data: Default::default(),
         }),
         extra_data: Default::default(),
@@ -207,20 +219,6 @@ fn actor_response(
             .insert(CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
     }
     response
-}
-
-fn repo_languages(state: &AppState, repo_did: &Did) -> Option<Vec<Language>> {
-    let languages = state.languages.languages(repo_did)?;
-    Some(
-        languages
-            .into_iter()
-            .map(|(language, size)| Language {
-                name: language.name,
-                size,
-                extra_data: Default::default(),
-            })
-            .collect(),
-    )
 }
 
 pub(crate) async fn get_ticket_view(

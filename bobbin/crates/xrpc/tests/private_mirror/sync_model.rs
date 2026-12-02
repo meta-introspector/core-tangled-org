@@ -19,6 +19,7 @@ const MANIFEST: &str = "org.tangled.repo.manifest";
 const COLLABORATOR: &str = "org.tangled.graph.collaborator";
 const TICKET: &str = "org.tangled.track.ticket";
 const REFS: &str = "org.tangled.git.refs";
+const LIST_LANGUAGES: &str = "sh.tangled.git.temp.listLanguages";
 // plc still knows the deleted repo. same length as PRIVATE so the two answers can be compared
 const GONE: &str = "did:plc:gone";
 const KNOT_DID: &str = "did:plc:knot";
@@ -171,6 +172,7 @@ struct Knot {
     collaborators: BTreeSet<Who>,
     declared: BTreeSet<Who>,
     tickets: u64,
+    refs: String,
     log: Vec<Op>,
     rev: u64,
     expires: u64,
@@ -302,7 +304,7 @@ impl Knot {
                 .collect(),
             REFS => vec![(
                 "self".to_owned(),
-                json!({"$type": REFS, "defaultBranch": "main", "refs": {"$bytes": ""}}),
+                json!({"$type": REFS, "defaultBranch": "main", "refs": {"$bytes": self.refs}}),
             )],
             _ => Vec::new(),
         }
@@ -531,6 +533,7 @@ impl Clock for ModelClock {
 
 struct Bobbin {
     world: World,
+    languages: Arc<bobbin_languages::LanguageIndex>,
     index: Arc<PrivateIndex>,
     worker: SyncWorker,
     notices: Notices,
@@ -571,6 +574,7 @@ impl Model {
             collaborators: BTreeSet::from([Who::Helper]),
             declared: BTreeSet::from([Who::Owner]),
             tickets: 1,
+            refs: String::new(),
             log: Vec::new(),
             rev: 0,
             expires: now + LEASE,
@@ -635,9 +639,15 @@ impl Model {
         let index = Arc::new(PrivateIndex::with_clock(Arc::clone(clock) as Arc<dyn Clock>));
         let reader = index.reader();
         // no update wait. a pull never lands while a route waits here, and waiting only slows cases
-        let world =
-            world_with(move |state| state.with_private(reader).with_update_wait(Duration::ZERO))
-                .await;
+        let languages = Arc::new(bobbin_languages::LanguageIndex::new());
+        let public_languages = Arc::clone(&languages);
+        let world = world_with(move |state| {
+            state
+                .with_private(reader)
+                .with_languages(public_languages)
+                .with_update_wait(Duration::ZERO)
+        })
+        .await;
         if published {
             common::claim_in(&world.claims, PRIVATE, OWNER, "shell-cove");
         }
@@ -712,6 +722,7 @@ impl Model {
         let notices = worker.notices();
         Bobbin {
             world,
+            languages,
             index,
             worker,
             notices,
@@ -1348,6 +1359,7 @@ async fn private_repo_views_wait_for_the_snapshot_and_retry_before_the_tick() {
         worker,
         index,
         notices,
+        ..
     } = bobbin;
     let repo = bobbin_testkit::did(PRIVATE);
     let owner = bobbin_testkit::did(OWNER);
@@ -1459,5 +1471,111 @@ async fn private_repo_views_wait_for_the_snapshot_and_retry_before_the_tick() {
         .unwrap();
     completed_views().await;
     stop.cancel();
+    task.await.unwrap();
+}
+
+#[tokio::test]
+async fn private_languages_reach_members_without_entering_the_public_index() {
+    let Model {
+        knot,
+        knot_server,
+        bobbin,
+        pocket: _pocket,
+        ..
+    } = Model::unbootstrapped().await;
+    knot.lock().unwrap().refs =
+        base64::engine::general_purpose::STANDARD.encode(format!("{COMMIT} refs/heads/main\n"));
+    let tries = Arc::new(AtomicU64::new(0));
+    let attempts = Arc::clone(&tries);
+    Mock::given(wiremock::matchers::path(format!("/xrpc/{LIST_LANGUAGES}")))
+        .and(wiremock::matchers::query_param("repo", PRIVATE))
+        .and(wiremock::matchers::query_param("ref", COMMIT))
+        .and(wiremock::matchers::query_param("indexedOnly", "true"))
+        .respond_with(move |request: &wiremock::Request| {
+            let claims = claims(&mirror_token(request).unwrap());
+            assert_eq!(claims["iss"], BOBBIN);
+            assert_eq!(claims["aud"], MIRROR);
+            assert_eq!(claims["lxm"], LIST_LANGUAGES);
+            assert_eq!(claims["repos"], json!([PRIVATE]));
+            if attempts.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                ResponseTemplate::new(400).set_body_json(json!({"error": "NotIndexed"}))
+            } else {
+                ResponseTemplate::new(200).set_body_json(json!({"languages": [
+                    {"name": "Nix", "size": 2},
+                    {"name": PRIVATE_LANGUAGE, "size": 12},
+                    {"name": "Empty", "size": 0}
+                ]}))
+            }
+        })
+        .with_priority(1)
+        .mount(&knot_server)
+        .await;
+
+    let Bobbin {
+        world,
+        worker,
+        languages,
+        ..
+    } = bobbin;
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let task = worker.spawn(cancel.clone());
+    let query = format!("owner={OWNER}&name=shell-cove");
+    let detail = "org.tangled.temp.repo.getRepoView";
+    let sizes = json!([{"name": PRIVATE_LANGUAGE, "size": 12}, {"name": "Nix", "size": 2}]);
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let answer = snapshot(
+                world.get(detail, &query, Some(&world.helper)).await,
+                PRIVATE,
+            )
+            .await;
+            let body: Value = serde_json::from_str(&answer.2).unwrap();
+            if body.pointer("/repo/git/languages") == Some(&sizes) {
+                assert_eq!(answer.0, StatusCode::OK);
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("the member should see the private repo's ranked languages");
+
+    let token = world.minted(&world.helper).await;
+    let answer = world
+        .enriching(
+            LIST_REPOS,
+            &format!("subject={OWNER}"),
+            &[(VIEWER_HEADER, &token)],
+        )
+        .await;
+    assert_eq!(answer.status(), StatusCode::OK);
+    let bytes = to_bytes(answer.into_body(), 1 << 20).await.unwrap();
+    let body: Value = serde_json::from_slice(&bytes).unwrap();
+    let card = &body["data"][PRIVATE]["org.tangled.repo.manifest:."]["org.tangled.repo.defs#repoViewBasic"];
+    assert_eq!(card["primaryLanguage"], json!(PRIVATE_LANGUAGE), "{body}");
+    assert_eq!(tries.load(std::sync::atomic::Ordering::SeqCst), 2);
+    assert!(languages.get(&Did::new_owned(PRIVATE).unwrap()).is_none());
+    assert!(languages.repos_with_primary([PRIVATE_LANGUAGE]).is_empty());
+
+    for viewer in [None, Some(&world.stranger)] {
+        for (route, hidden, absent) in [
+            (
+                detail,
+                query.clone(),
+                format!("owner={OWNER}&name=not-a-repo"),
+            ),
+            (
+                "org.tangled.search.query",
+                format!("repo={PRIVATE}&q=language:{PRIVATE_LANGUAGE}"),
+                format!("repo={GONE}&q=language:{PRIVATE_LANGUAGE}"),
+            ),
+        ] {
+            let hidden = snapshot(world.get(route, &hidden, viewer).await, PRIVATE).await;
+            let absent = snapshot(world.get(route, &absent, viewer).await, GONE).await;
+            assert_eq!(hidden, absent, "{route}");
+            assert!(!hidden.2.contains(PRIVATE_LANGUAGE), "{route}");
+        }
+    }
+    cancel.cancel();
     task.await.unwrap();
 }

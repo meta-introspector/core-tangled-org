@@ -47,6 +47,7 @@ const HIDDEN: &str = "did:plc:cellar";
 const UNDECLARED: &str = "did:plc:unseen";
 const HELPER: &str = "did:plc:helper";
 const PUBLIC_TOO: &str = "did:plc:driftwood";
+const PRIVATE_LANGUAGE: &str = "Reefscript";
 const LIST_REPOS: &str = "org.tangled.repo.listRepos";
 const LIST_COLLABORATORS_BY: &str = "org.tangled.repo.listCollaboratorsBy";
 const BRANCHES: &str = "org.tangled.temp.git.listBranches";

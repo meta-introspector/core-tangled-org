@@ -205,7 +205,7 @@ async fn load_repo_view(state: &AppState, q: RepoViewQuery) -> Result<RepoViewOu
     let complete = knot.is_ok() && doc_ok && source_ok;
     let repo = repo_name_output(
         state,
-        &access.did,
+        &access.admitted,
         &body,
         &manifest,
         knot.ok().flatten(),
