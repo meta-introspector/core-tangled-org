@@ -24,7 +24,7 @@ use jacquard_common::types::recordkey::Rkey;
 use jacquard_common::types::string::AtUri;
 use jacquard_common::types::tid::Tid;
 use jacquard_common::xrpc::XrpcResp as _;
-use parking_lot::RwLock;
+use parking_lot::{Mutex, RwLock};
 use tokio::sync::Notify;
 use tokio::time::Instant;
 use url::Url;
@@ -33,6 +33,7 @@ use crate::served::{self, admit};
 
 pub(crate) const MAX_RECORDS_PER_SPACE: usize = 10_000;
 const MAX_RECORDS_TOTAL: usize = 100_000;
+const BOOTSTRAP_NOTICE_WINDOW: Duration = Duration::from_secs(10);
 pub(crate) const MEMBERSHIP: [&str; 2] = [
     "org.tangled.repo.manifest",
     "org.tangled.graph.collaborator",
@@ -394,7 +395,34 @@ pub struct PrivateIndex {
     /// separate from the shared `Settlements` because non-members watch it
     settlements: Arc<Settlements>,
     settled: Notify,
+    bootstrap_deadlines: Mutex<BTreeMap<Instant, usize>>,
     deaf: AtomicBool,
+}
+
+pub(crate) struct BootstrapPending {
+    index: Arc<PrivateIndex>,
+    deadline: Instant,
+}
+
+impl Drop for BootstrapPending {
+    fn drop(&mut self) {
+        let wake = {
+            let mut deadlines = self.index.bootstrap_deadlines.lock();
+            let latest = deadlines.last_key_value().map(|(&deadline, _)| deadline);
+            let count = deadlines
+                .get_mut(&self.deadline)
+                .expect("pending bootstrap has a deadline");
+            *count -= 1;
+            if *count != 0 {
+                return;
+            }
+            deadlines.remove(&self.deadline);
+            latest == Some(self.deadline)
+        };
+        if wake {
+            self.index.settled.notify_waiters();
+        }
+    }
 }
 
 impl Default for PrivateIndex {
@@ -418,6 +446,7 @@ impl PrivateIndex {
             deleted: RwLock::default(),
             settlements: Arc::default(),
             settled: Notify::new(),
+            bootstrap_deadlines: Mutex::default(),
             deaf: AtomicBool::new(false),
         }
     }
@@ -447,6 +476,20 @@ impl PrivateIndex {
             space.languages = None;
             heads.observe(space.repo.clone(), head);
         }
+    }
+
+    pub(crate) fn bootstrap_pending(self: &Arc<Self>) -> Arc<BootstrapPending> {
+        let deadline = self.clock.now_instant() + BOOTSTRAP_NOTICE_WINDOW;
+        *self.bootstrap_deadlines.lock().entry(deadline).or_default() += 1;
+        Arc::new(BootstrapPending {
+            index: Arc::clone(self),
+            deadline,
+        })
+    }
+
+    fn bootstrap_deadline(&self) -> Option<Instant> {
+        let (&deadline, _) = self.bootstrap_deadlines.lock().last_key_value()?;
+        (deadline > self.clock.now_instant()).then_some(deadline)
     }
 
     pub fn reader(self: &Arc<Self>) -> PrivateReader {
@@ -1216,6 +1259,25 @@ impl PrivateReader {
         cid: Option<ParsedCid>,
     ) -> Option<Watch> {
         self.0.watch(repo, viewer, uri, cid)
+    }
+
+    pub fn has_pending_bootstraps(&self) -> bool {
+        self.0.bootstrap_deadline().is_some()
+    }
+
+    pub async fn wait_for_bootstraps(&self) {
+        loop {
+            let settled = self.0.settled.notified();
+            tokio::pin!(settled);
+            settled.as_mut().enable();
+            let Some(deadline) = self.0.bootstrap_deadline() else {
+                return;
+            };
+            tokio::select! {
+                _ = settled => {}
+                _ = self.0.clock.sleep_until(deadline) => {}
+            }
+        }
     }
 
     /// waits out a pending roster change, then says whether the viewer may read

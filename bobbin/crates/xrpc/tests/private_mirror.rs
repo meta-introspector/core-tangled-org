@@ -18,7 +18,6 @@ use jacquard_common::types::did::Did;
 use jacquard_common::types::nsid::Nsid;
 use jacquard_common::types::string::AtUri;
 use serde_json::{Value, json};
-use tokio::sync::mpsc;
 use tower::ServiceExt;
 use url::Url;
 use wiremock::matchers::method;
@@ -317,7 +316,7 @@ fn state(
         RuntimeHasher::default(),
         bobbin_knot_proxy::FillConfig::default(),
     );
-    let (notices, _inbox) = mpsc::channel(1);
+    let (notices, _inbox) = Notices::channel(1, Arc::clone(&private));
     let bobbin = Arc::new(signer(BOBBIN, 5, None));
     let registration =
         NotifyRegistration::new(Url::parse("https://bobbin.example").unwrap(), &bobbin);
@@ -339,7 +338,7 @@ fn state(
     .with_mirror_notices(
         Did::new_owned(MIRROR).unwrap(),
         Arc::new(registration),
-        Notices::new(notices, private),
+        notices,
     )
     .with_cors(Cors::Any)
     .with_viewer_origins(ViewerOrigins::parse_env(&format!("{WEB},{DEV}")).unwrap())

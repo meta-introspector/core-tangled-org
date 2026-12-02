@@ -48,7 +48,7 @@ use tracing::{Instrument as _, debug, info, warn};
 use url::Url;
 
 use crate::car::{Car, CarError, MAX_CAR_BYTES, Records};
-use crate::index::{Claims, MAX_RECORDS_PER_SPACE, MEMBERSHIP, PrivateIndex};
+use crate::index::{BootstrapPending, Claims, MAX_RECORDS_PER_SPACE, MEMBERSHIP, PrivateIndex};
 use crate::signer::ServiceSigner;
 
 const REGISTER_NOTIFY: &str = "org.tangled.space.registerNotify";
@@ -399,6 +399,14 @@ impl Mutation {
 }
 
 impl SpaceNotice {
+    fn bootstrap_candidates(&self) -> &[Did<DefaultStr>] {
+        match self {
+            Self::LeaseGranted(repos) | Self::Changed(repos) | Self::Members(repos, _) => repos,
+            Self::Write(write) => std::slice::from_ref(&write.repo),
+            Self::Gone(_) => &[],
+        }
+    }
+
     /// a commit whose ops can't be read counts as a membership change
     pub fn write(repos: Vec<Did<DefaultStr>>, body: &Value, origin: Option<&str>) -> Self {
         let membership = !body["ops"].as_array().is_some_and(|ops| {
@@ -504,18 +512,35 @@ pub enum RelayError {
 /// a space stops being readable when its notice goes in, not when the worker gets to it
 #[derive(Clone)]
 pub struct Notices {
-    inbox: mpsc::Sender<SpaceNotice>,
+    inbox: mpsc::Sender<QueuedNotice>,
     index: Arc<PrivateIndex>,
     topic: Option<Sealed>,
 }
 
+struct QueuedNotice {
+    notice: SpaceNotice,
+    pending: Option<Arc<BootstrapPending>>,
+}
+
+pub struct NoticeInbox(mpsc::Receiver<QueuedNotice>);
+
+impl NoticeInbox {
+    pub fn try_recv(&mut self) -> Option<SpaceNotice> {
+        self.0.try_recv().ok().map(|queued| queued.notice)
+    }
+}
+
 impl Notices {
-    pub fn new(inbox: mpsc::Sender<SpaceNotice>, index: Arc<PrivateIndex>) -> Self {
-        Self {
-            inbox,
-            index,
-            topic: None,
-        }
+    pub fn channel(capacity: usize, index: Arc<PrivateIndex>) -> (Self, NoticeInbox) {
+        let (inbox, receiver) = mpsc::channel(capacity);
+        (
+            Self {
+                inbox,
+                index,
+                topic: None,
+            },
+            NoticeInbox(receiver),
+        )
     }
 
     pub fn with_topic(mut self, topic: Sealed) -> Self {
@@ -537,7 +562,7 @@ impl Notices {
     fn relock(&self) {
         let repos = self.index.hear_again();
         // a full inbox drops these, and the next tick marks the unsettled spaces for a pull
-        let _ = self.inbox.try_send(SpaceNotice::Changed(repos));
+        let _ = self.send(SpaceNotice::Changed(repos));
     }
 
     pub fn public_claimed(&self, repo: &Did<DefaultStr>) {
@@ -556,9 +581,16 @@ impl Notices {
             SpaceNotice::Gone(repos) => self.index.gone(repos),
             SpaceNotice::LeaseGranted(_) | SpaceNotice::Changed(_) | SpaceNotice::Write(_) => {}
         }
-        self.inbox
-            .try_send(notice)
-            .map_err(|error| error.into_inner())
+        let Ok(permit) = self.inbox.try_reserve() else {
+            return Err(notice);
+        };
+        let pending = notice
+            .bootstrap_candidates()
+            .iter()
+            .any(|repo| self.index.watermark(repo).is_none())
+            .then(|| self.index.bootstrap_pending());
+        permit.send(QueuedNotice { notice, pending });
+        Ok(())
     }
 }
 
@@ -584,6 +616,12 @@ impl Listener for Notices {
 }
 
 type Manifest = (Did<DefaultStr>, String);
+
+#[derive(Default)]
+struct Dirty {
+    retry: Option<Retry>,
+    pending: Option<Arc<BootstrapPending>>,
+}
 
 #[derive(Clone, Copy)]
 struct Retry {
@@ -678,9 +716,9 @@ pub struct SyncWorker {
     undeclared: Mutex<HashMap<Did<DefaultStr>, Undeclared>>,
     proven: Mutex<HashMap<Did<DefaultStr>, Instant>>,
     prelude_proofs: Mutex<HashMap<Did<DefaultStr>, Manifest>>,
-    notices: mpsc::Sender<SpaceNotice>,
-    inbox: Option<mpsc::Receiver<SpaceNotice>>,
-    dirty: Mutex<HashMap<Did<DefaultStr>, Option<Retry>>>,
+    notices: Notices,
+    inbox: Option<NoticeInbox>,
+    dirty: Mutex<HashMap<Did<DefaultStr>, Dirty>>,
     /// the last time the mirror listed its held repos, which catches a grant with a lost notice
     recalled: Mutex<Option<Instant>>,
 }
@@ -699,7 +737,7 @@ impl SyncWorker {
         scheme: Scheme,
     ) -> anyhow::Result<Self> {
         let homes = HomeDirectory::new(plc_url, proxy.allows_private_hosts())?;
-        let (notices, inbox) = mpsc::channel(NOTICE_QUEUE);
+        let (notices, inbox) = Notices::channel(NOTICE_QUEUE, Arc::clone(&index));
         Ok(Self {
             hydrant,
             homes,
@@ -768,7 +806,7 @@ impl SyncWorker {
     }
 
     pub fn notices(&self) -> Notices {
-        Notices::new(self.notices.clone(), Arc::clone(&self.index))
+        self.notices.clone()
     }
 
     pub fn spawn(mut self, cancel: CancellationToken) -> JoinHandle<()> {
@@ -824,7 +862,7 @@ impl SyncWorker {
         }
     }
 
-    async fn follow(&self, mut inbox: mpsc::Receiver<SpaceNotice>, cancel: CancellationToken) {
+    async fn follow(&self, NoticeInbox(mut inbox): NoticeInbox, cancel: CancellationToken) {
         info!(did = %self.signer.did(), "syncing private spaces from the mirror's notices");
         self.register_with_mirror().await;
         self.recall().await;
@@ -834,10 +872,10 @@ impl SyncWorker {
             tokio::select! {
                 _ = cancel.cancelled() => break,
                 notice = inbox.recv() => match notice {
-                    Some(notice) => {
-                        self.note(notice);
-                        while let Ok(notice) = inbox.try_recv() {
-                            self.note(notice);
+                    Some(QueuedNotice { notice, pending }) => {
+                        self.note(notice, pending);
+                        while let Ok(QueuedNotice { notice, pending }) = inbox.try_recv() {
+                            self.note(notice, pending);
                         }
                         self.catch_up().await;
                     }
@@ -857,20 +895,21 @@ impl SyncWorker {
     }
 
     pub async fn handle(&self, notice: SpaceNotice) {
-        self.note(notice);
+        self.note(notice, None);
         self.catch_up().await;
     }
 
-    fn note(&self, notice: SpaceNotice) {
+    fn note(&self, notice: SpaceNotice, pending: Option<Arc<BootstrapPending>>) {
+        let pending = pending.as_ref();
         match notice {
-            SpaceNotice::LeaseGranted(repos) => self.mark_granted(repos),
+            SpaceNotice::LeaseGranted(repos) => self.mark_granted(repos, pending),
             SpaceNotice::Changed(repos) | SpaceNotice::Members(repos, _) => {
-                self.mark_noticed(repos)
+                self.mark_noticed(repos, pending)
             }
             SpaceNotice::Write(write) => {
                 let repo = write.repo.clone();
                 if !self.try_write(*write) {
-                    self.mark_noticed(std::iter::once(repo));
+                    self.mark_noticed(std::iter::once(repo), pending);
                 }
             }
             SpaceNotice::Gone(repos) => repos.iter().for_each(|repo| {
@@ -991,20 +1030,26 @@ impl SyncWorker {
     fn mark_dirty(&self, repos: Vec<Did<DefaultStr>>) {
         let mut dirty = self.dirty.lock();
         repos.into_iter().for_each(|repo| {
-            dirty.entry(repo).or_insert(None);
+            dirty.entry(repo).or_default();
         });
     }
 
-    fn mark_granted(&self, repos: Vec<Did<DefaultStr>>) {
+    fn mark_granted(&self, repos: Vec<Did<DefaultStr>>, pending: Option<&Arc<BootstrapPending>>) {
         let mut dirty = self.dirty.lock();
         let mut scheduled = None;
         for repo in repos {
             let bootstrapped = self.index.watermark(&repo).is_some();
-            let retry = dirty.entry(repo).or_default();
-            if retry.is_some_and(|retry| !matches!(retry.cause, RetryCause::Home)) {
+            let entry = dirty.entry(repo).or_default();
+            if !bootstrapped && entry.pending.is_none() {
+                entry.pending = pending.cloned();
+            }
+            if entry
+                .retry
+                .is_some_and(|retry| !matches!(retry.cause, RetryCause::Home))
+            {
                 continue;
             }
-            *retry = (!bootstrapped).then(|| {
+            entry.retry = (!bootstrapped).then(|| {
                 *scheduled.get_or_insert_with(|| Retry {
                     at: self.clock.now_instant()
                         + Duration::from_millis(self.entropy.next_u64() % 2_001),
@@ -1015,12 +1060,23 @@ impl SyncWorker {
         }
     }
 
-    fn mark_noticed(&self, repos: impl IntoIterator<Item = Did<DefaultStr>>) {
+    fn mark_noticed(
+        &self,
+        repos: impl IntoIterator<Item = Did<DefaultStr>>,
+        pending: Option<&Arc<BootstrapPending>>,
+    ) {
         let mut dirty = self.dirty.lock();
         for repo in repos {
-            let retry = dirty.entry(repo).or_default();
-            if retry.is_some_and(|retry| matches!(retry.cause, RetryCause::Home)) {
-                *retry = None;
+            let pending = pending.filter(|_| self.index.watermark(&repo).is_none());
+            let entry = dirty.entry(repo).or_default();
+            if entry.pending.is_none() {
+                entry.pending = pending.cloned();
+            }
+            if entry
+                .retry
+                .is_some_and(|retry| matches!(retry.cause, RetryCause::Home))
+            {
+                entry.retry = None;
             }
         }
     }
@@ -1067,7 +1123,7 @@ impl SyncWorker {
         match self.held_by_mirror().await {
             Ok(repos) => {
                 *self.recalled.lock() = Some(self.clock.now_instant());
-                self.note(SpaceNotice::Changed(repos));
+                self.note(SpaceNotice::Changed(repos), None);
                 self.catch_up().await;
             }
             Err(error) => {
@@ -1143,8 +1199,7 @@ impl SyncWorker {
         self.dirty
             .lock()
             .values()
-            .flatten()
-            .map(|retry| retry.at)
+            .filter_map(|entry| entry.retry.map(|retry| retry.at))
             .min()
             .map_or(tick, |retry| retry.min(tick))
     }
@@ -1154,7 +1209,7 @@ impl SyncWorker {
             .dirty
             .lock()
             .iter()
-            .filter(|(_, retry)| retry.is_some_and(|retry| retry.at <= now))
+            .filter(|(_, entry)| entry.retry.is_some_and(|retry| retry.at <= now))
             .map(|(repo, _)| repo.clone())
             .collect();
         let taken = self.sync_dirty(due).await;
@@ -1174,7 +1229,7 @@ impl SyncWorker {
             .dirty
             .lock()
             .iter()
-            .filter(|(_, retry)| retry.is_none_or(|retry| retry.at <= now))
+            .filter(|(_, entry)| entry.retry.is_none_or(|retry| retry.at <= now))
             .map(|(repo, _)| repo.clone())
             .collect();
         self.sync_dirty(dirty).await;
@@ -1185,7 +1240,7 @@ impl SyncWorker {
         let unknown: Vec<_> = futures::stream::iter(repos)
             .map(|repo| async move {
                 if self.backing_off(&repo) {
-                    self.dirty.lock().insert(repo, None);
+                    self.dirty.lock().insert(repo, Dirty::default());
                     return None;
                 }
                 let Some(origin) = self.index.origin(&repo) else {
@@ -1238,10 +1293,12 @@ impl SyncWorker {
         for (repo, home) in homes {
             match home {
                 Ok(Some(RepoHome { host, doc })) => {
-                    if let Some(retry) = self.dirty.lock().get_mut(&repo)
-                        && retry.is_some_and(|retry| matches!(retry.cause, RetryCause::Home))
+                    if let Some(entry) = self.dirty.lock().get_mut(&repo)
+                        && entry
+                            .retry
+                            .is_some_and(|retry| matches!(retry.cause, RetryCause::Home))
                     {
-                        *retry = None;
+                        entry.retry = None;
                     }
                     by_knot.entry(host).or_default().insert(repo, doc);
                 }
@@ -1292,15 +1349,15 @@ impl SyncWorker {
     fn sync_failed(&self, repo: &Did<DefaultStr>, error: &SyncError) {
         if self.index.contains(repo) && self.index.watermark(repo).is_none() {
             self.schedule_retry(repo, RetryCause::Bootstrap(error.retry_after()));
-        } else if let Some(retry) = self.dirty.lock().get_mut(repo) {
-            *retry = None;
+        } else if let Some(entry) = self.dirty.lock().get_mut(repo) {
+            *entry = Dirty::default();
         }
         info!(%repo, %error, "space sync incomplete");
     }
 
     fn schedule_retry(&self, repo: &Did<DefaultStr>, cause: RetryCause) {
         let mut dirty = self.dirty.lock();
-        let retry = dirty.entry(repo.clone()).or_default();
+        let retry = &mut dirty.entry(repo.clone()).or_default().retry;
         let backoff = retry.map_or(RETRY_FIRST, |last| {
             (last.backoff * 2).clamp(RETRY_FIRST, RETRY_MAX)
         });
@@ -1345,7 +1402,7 @@ impl SyncWorker {
                         .filter(|(_, expiry)| *expiry <= now)
                         .for_each(|(repo, _)| {
                             self.retire(repo);
-                            self.dirty.lock().entry(repo.clone()).or_insert(None);
+                            self.dirty.lock().entry(repo.clone()).or_default();
                         });
                     continue;
                 }
@@ -1607,8 +1664,10 @@ impl SyncWorker {
                 _ => continue,
             };
             present.insert(space.did.clone());
-            let deferred = self.dirty.lock().get(&space.did).is_some_and(|retry| {
-                retry.is_some_and(|retry| retry.at > self.clock.now_instant())
+            let deferred = self.dirty.lock().get(&space.did).is_some_and(|entry| {
+                entry
+                    .retry
+                    .is_some_and(|retry| retry.at > self.clock.now_instant())
             });
             if !deferred {
                 match self.sync_space(&knot, space, doc).await {

@@ -184,6 +184,14 @@ impl Private {
         }
     }
 
+    pub(crate) fn has_pending_bootstraps(&self) -> bool {
+        self.0.has_pending_bootstraps()
+    }
+
+    pub(crate) async fn wait_for_bootstraps(&self) {
+        self.0.wait_for_bootstraps().await;
+    }
+
     pub(crate) fn contains(&self, repo: &Did<DefaultStr>) -> bool {
         self.0.contains(repo)
     }

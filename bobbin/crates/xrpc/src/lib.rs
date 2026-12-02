@@ -804,7 +804,7 @@ pub fn router_and_served(state: AppState) -> (Router, Vec<String>) {
         .router
         .layer(middleware::from_fn_with_state(
             state.clone(),
-            wait_for_roster,
+            wait_for_private,
         ))
         .layer(middleware::from_fn(no_store_served))
         .layer(middleware::from_fn_with_state(
@@ -4026,6 +4026,7 @@ async fn get_coverage(State(state): State<AppState>) -> Json<CoverageEnvelope> {
 const AWAIT_RECORD_TIMEOUT: Duration = Duration::from_secs(5);
 /// how long a member waits for a pull to catch up with a roster change
 const SPACE_UPDATE_WAIT: Duration = Duration::from_secs(2);
+const SPACE_BOOTSTRAP_WAIT: Duration = Duration::from_secs(3);
 
 #[derive(Debug, Deserialize)]
 struct AwaitRecordQuery {
@@ -4363,9 +4364,10 @@ async fn no_store_served(request: Request, next: Next) -> Response {
     if served { no_store(response) } else { response }
 }
 
-// a member locked out only by a roster change is asked again once a pull catches up
-// strangers never wait. a roster change only holds back members who could read before
-async fn wait_for_roster(State(state): State<AppState>, request: Request, next: Next) -> Response {
+// a member locked out by a roster change is asked again once the pull catches up, strangers
+// never wait for that. a miss waits out this instance's pending bootstraps whoever asks, so the
+// wait can't tell a hidden repo from a missing one
+async fn wait_for_private(State(state): State<AppState>, request: Request, next: Next) -> Response {
     if request.method() != Method::GET {
         return next.run(request).await;
     }
@@ -4375,12 +4377,20 @@ async fn wait_for_roster(State(state): State<AppState>, request: Request, next: 
     let request = Request::from_parts(parts, body);
     let (response, updating) = track_updating(next.clone().run(request)).await;
     if updating.is_empty() {
-        return response;
+        if response.status() != StatusCode::NOT_FOUND || !state.private.has_pending_bootstraps() {
+            return response;
+        }
+        let Ok(_awaiting) = state.awaiting.try_enter() else {
+            return response;
+        };
+        let _ =
+            tokio::time::timeout(SPACE_BOOTSTRAP_WAIT, state.private.wait_for_bootstraps()).await;
+    } else {
+        let settled = updating
+            .iter()
+            .map(|(repo, viewer)| state.private.updated(repo, viewer));
+        let _ = tokio::time::timeout(state.update_wait, futures::future::join_all(settled)).await;
     }
-    let settled = updating
-        .iter()
-        .map(|(repo, viewer)| state.private.updated(repo, viewer));
-    let _ = tokio::time::timeout(state.update_wait, futures::future::join_all(settled)).await;
     let (response, updating) = track_updating(next.run(again)).await;
     match updating.is_empty() {
         true => response,

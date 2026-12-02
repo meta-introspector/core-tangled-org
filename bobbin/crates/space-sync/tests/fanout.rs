@@ -11,7 +11,6 @@ use jacquard_common::types::string::{AtUri, Cid};
 use jacquard_common::types::tid::Tid;
 use replicas::{HEALTH, MemoryTopic, Sealed};
 use serde_json::json;
-use tokio::sync::mpsc;
 use tokio::time::sleep;
 use tokio_util::sync::CancellationToken;
 use url::Url;
@@ -65,8 +64,7 @@ async fn a_pull_loop_down_past_the_health_window_locks_every_space_until_it_pull
     track_served(async {
         let topic = MemoryTopic::default();
         let index = Arc::new(index());
-        let (inbox, mut heard) = mpsc::channel(8);
-        let notices = Notices::new(inbox, Arc::clone(&index));
+        let (notices, mut heard) = Notices::channel(8, Arc::clone(&index));
         let sealed = Sealed::new(
             Arc::new(topic.clone()),
             b"secret",
@@ -79,7 +77,7 @@ async fn a_pull_loop_down_past_the_health_window_locks_every_space_until_it_pull
 
         sleep(Duration::from_secs(2)).await;
         assert_eq!(
-            heard.try_recv().ok(),
+            heard.try_recv(),
             Some(SpaceNotice::Changed(vec![did(REEF)]))
         );
         assert!(
@@ -102,7 +100,7 @@ async fn a_pull_loop_down_past_the_health_window_locks_every_space_until_it_pull
         topic.refuse_pull(false);
         sleep(Duration::from_secs(20)).await;
         assert_eq!(
-            heard.try_recv().ok(),
+            heard.try_recv(),
             Some(SpaceNotice::Changed(vec![did(REEF)]))
         );
         assert!(!reads(&index), "what was missed is only known after a pull");

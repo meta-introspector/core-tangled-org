@@ -10,6 +10,7 @@ use chrono::{DateTime, SecondsFormat};
 use jacquard_common::types::tid::Tid;
 use proptest::prelude::*;
 use proptest::test_runner::{Config, TestCaseError, TestRunner};
+use tokio::sync::mpsc;
 
 use super::*;
 
@@ -136,7 +137,7 @@ struct Landed {
 }
 
 impl Landed {
-    fn on(knot: &mut Knot, at: u64, heard: Heard, notice: Notice, notices: &Notices) -> Self {
+    fn on(knot: &mut Knot, at: u64, heard: Heard, notice: Notice, index: &PrivateIndex) -> Self {
         let version = Version {
             at,
             live: knot.live(),
@@ -146,11 +147,16 @@ impl Landed {
         if let Some(notice) = &heard {
             match notice {
                 SpaceNotice::LeaseGranted(_) | SpaceNotice::Changed(_) => {}
-                SpaceNotice::Members(..) => knot.told_changed(),
-                SpaceNotice::Gone(_) => knot.told_gone(),
+                SpaceNotice::Members(repos, rev) => {
+                    knot.told_changed();
+                    index.notice(repos, rev.as_ref());
+                }
+                SpaceNotice::Gone(repos) => {
+                    knot.told_gone();
+                    index.gone(repos);
+                }
                 SpaceNotice::Write(_) => unreachable!("model injects wake notices"),
             }
-            let _ = notices.send(notice.clone());
         }
         Self { version, heard }
     }
@@ -629,7 +635,21 @@ impl Model {
         }
     }
 
-    async fn rate_limit_once(&self, path: &'static str) -> mpsc::UnboundedReceiver<Instant> {
+    async fn empty_startup_recall(&self) {
+        Mock::given(wiremock::matchers::path(
+            "/xrpc/org.tangled.temp.repo.listPrivateRepos",
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"spaces": []})))
+        .with_priority(1)
+        .mount(&self.knot_server)
+        .await;
+    }
+
+    async fn rate_limit_once(
+        &self,
+        path: &'static str,
+        retry_after: &'static str,
+    ) -> mpsc::UnboundedReceiver<Instant> {
         let (knot, clock) = (Arc::clone(&self.knot), Arc::clone(&self.clock));
         let (attempt, attempts) = mpsc::unbounded_channel();
         let first = AtomicBool::new(true);
@@ -637,7 +657,7 @@ impl Model {
             .respond_with(move |request: &wiremock::Request| {
                 attempt.send(Instant::now()).unwrap();
                 if first.swap(false, std::sync::atomic::Ordering::Relaxed) {
-                    ResponseTemplate::new(429).insert_header("retry-after", "3")
+                    ResponseTemplate::new(429).insert_header("retry-after", retry_after)
                 } else {
                     knot.lock().unwrap().answer(request, clock.secs())
                 }
@@ -760,7 +780,7 @@ impl Model {
                 self.clock.secs(),
                 heard,
                 notice,
-                &self.bobbin.notices,
+                &self.bobbin.index,
             )
         };
         self.record(landed);
@@ -794,9 +814,9 @@ impl Model {
         if let Some(notice) = &first {
             self.handled(notice);
         }
-        let (knot, notices, clock) = (
+        let (knot, index, clock) = (
             Arc::clone(&self.knot),
-            self.bobbin.notices.clone(),
+            Arc::clone(&self.bobbin.index),
             Arc::clone(&self.clock),
         );
         let worker = &self.bobbin.worker;
@@ -811,7 +831,7 @@ impl Model {
                 tokio::time::sleep(Duration::from_millis(1)).await;
                 let mut knot = knot.lock().unwrap();
                 let (heard, notice) = knot.edit(step)?;
-                Some(Landed::on(&mut knot, clock.secs(), heard, notice, &notices))
+                Some(Landed::on(&mut knot, clock.secs(), heard, notice, &index))
             },
         );
         if let Some(landed) = landed {
@@ -1345,15 +1365,9 @@ async fn wait_for_owner(
 #[tokio::test]
 async fn private_repo_view_retries_a_rate_limited_space_listing() {
     let model = Model::unbootstrapped().await;
-    Mock::given(wiremock::matchers::path(
-        "/xrpc/org.tangled.temp.repo.listPrivateRepos",
-    ))
-    .respond_with(ResponseTemplate::new(200).set_body_json(json!({"spaces": []})))
-    .with_priority(1)
-    .mount(&model.knot_server)
-    .await;
+    model.empty_startup_recall().await;
     let mut attempts = model
-        .rate_limit_once("/xrpc/org.tangled.space.listSpaces")
+        .rate_limit_once("/xrpc/org.tangled.space.listSpaces", "3")
         .await;
 
     let Bobbin {
@@ -1365,6 +1379,13 @@ async fn private_repo_view_retries_a_rate_limited_space_listing() {
     } = model.bobbin;
     let repo = bobbin_testkit::did(PRIVATE);
     let owner = bobbin_testkit::did(OWNER);
+    let route = "org.tangled.temp.repo.getRepoView";
+    let query = format!("owner={OWNER}&name=shell-cove");
+    assert_eq!(
+        world.get(route, &query, Some(&world.owner)).await.status(),
+        StatusCode::NOT_FOUND
+    );
+
     let stop = tokio_util::sync::CancellationToken::new();
     let _stop_on_panic = stop.clone().drop_guard();
     let task = worker.spawn(stop.clone());
@@ -1376,13 +1397,6 @@ async fn private_repo_view_retries_a_rate_limited_space_listing() {
         .await
         .unwrap()
         .unwrap();
-    let route = "org.tangled.temp.repo.getRepoView";
-    let query = format!("owner={OWNER}&name=shell-cove");
-    assert_eq!(
-        world.get(route, &query, Some(&world.owner)).await.status(),
-        StatusCode::NOT_FOUND
-    );
-
     wait_for_owner(&index, &repo, &owner)
         .await
         .expect("the listing should retry before the periodic tick");
@@ -1396,10 +1410,152 @@ async fn private_repo_view_retries_a_rate_limited_space_listing() {
 }
 
 #[tokio::test]
+async fn repo_name_misses_wait_for_the_instance_bootstrapping_after_a_429() {
+    let ready = Model::start().await;
+    let lagging = Model::unbootstrapped().await;
+    lagging.empty_startup_recall().await;
+    let mut attempts = lagging
+        .rate_limit_once("/xrpc/org.tangled.space.listSpaces", "1")
+        .await;
+    let Bobbin {
+        world,
+        worker,
+        notices,
+        ..
+    } = lagging.bobbin;
+    let routes = [
+        "org.tangled.temp.repo.getRepoByName",
+        "org.tangled.temp.repo.getRepoView",
+    ];
+    let query = format!("owner={OWNER}&name=shell-cove");
+    let absent = format!("owner={OWNER}&name=not-a-repo");
+    for route in routes {
+        let a = &ready.bobbin.world;
+        assert_eq!(
+            a.get(route, &query, Some(&a.owner)).await.status(),
+            StatusCode::OK
+        );
+        let miss = tokio::time::timeout(
+            Duration::from_millis(500),
+            world.get(route, &absent, Some(&world.stranger)),
+        )
+        .await
+        .expect("a miss with nothing pending answers immediately");
+        assert_eq!(miss.status(), StatusCode::NOT_FOUND);
+    }
+
+    let stop = tokio_util::sync::CancellationToken::new();
+    let _stop_on_panic = stop.clone().drop_guard();
+    let worker = worker.with_entropy(Arc::new(bobbin_runtime::SeededEntropy::new(1)));
+    let task = worker.spawn(stop.clone());
+    let repo = bobbin_testkit::did(PRIVATE);
+    notices.send(SpaceNotice::LeaseGranted(vec![repo])).unwrap();
+    tokio::time::timeout(Duration::from_secs(5), attempts.recv())
+        .await
+        .unwrap()
+        .unwrap();
+
+    let replies = futures::future::join_all(routes.into_iter().map(|route| {
+        let (world, query, absent) = (&world, &query, &absent);
+        async move {
+            let (member, hidden, missing) = tokio::join!(
+                world.get(route, query, Some(&world.owner)),
+                async {
+                    let response = world.get(route, query, Some(&world.stranger)).await;
+                    (Instant::now(), snapshot(response, PRIVATE).await)
+                },
+                async {
+                    let response = world.get(route, absent, Some(&world.stranger)).await;
+                    (Instant::now(), snapshot(response, UNKNOWN).await)
+                },
+            );
+            (route, member.status(), hidden, missing)
+        }
+    }));
+    let replies = tokio::time::timeout(Duration::from_secs(4), replies)
+        .await
+        .unwrap();
+    for (route, member, _, _) in &replies {
+        assert_eq!(*member, StatusCode::OK, "{route} on the lagging instance");
+    }
+    let retry = attempts.try_recv().unwrap();
+    for (route, _, (hidden_at, hidden), (missing_at, missing)) in replies {
+        assert!(hidden_at >= retry && missing_at >= retry, "{route}");
+        assert_eq!(hidden.0, StatusCode::NOT_FOUND, "{route}");
+        assert_eq!(hidden, missing, "{route}");
+    }
+    stop.cancel();
+    task.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_knot_that_keeps_refusing_stops_delaying_misses_after_the_notice_window() {
+    let model = Model::unbootstrapped().await;
+    model.empty_startup_recall().await;
+    let (attempt, mut attempts) = mpsc::unbounded_channel();
+    Mock::given(wiremock::matchers::path(
+        "/xrpc/org.tangled.space.listSpaces",
+    ))
+    .respond_with(move |_: &wiremock::Request| {
+        attempt.send(Instant::now()).unwrap();
+        ResponseTemplate::new(429).insert_header("retry-after", "1")
+    })
+    .with_priority(1)
+    .mount(&model.knot_server)
+    .await;
+    let Bobbin {
+        world,
+        worker,
+        notices,
+        ..
+    } = model.bobbin;
+    let clock = &model.clock;
+    let stop = tokio_util::sync::CancellationToken::new();
+    let _stop_on_panic = stop.clone().drop_guard();
+    let worker = worker.with_entropy(Arc::new(bobbin_runtime::SeededEntropy::new(1)));
+    let task = worker.spawn(stop.clone());
+    let expiry = clock.now_instant() + Duration::from_secs(10);
+    let repo = bobbin_testkit::did(PRIVATE);
+    notices.send(SpaceNotice::LeaseGranted(vec![repo])).unwrap();
+    tokio::time::timeout(Duration::from_secs(5), attempts.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    let near_expiry = expiry - Duration::from_secs(1);
+    clock.offset_micros.fetch_add(
+        near_expiry
+            .saturating_duration_since(clock.now_instant())
+            .as_micros() as u64,
+        std::sync::atomic::Ordering::SeqCst,
+    );
+
+    let route = "org.tangled.temp.repo.getRepoView";
+    let absent = format!("owner={OWNER}&name=not-a-repo");
+    let miss = || world.get(route, &absent, Some(&world.stranger));
+    let refused = tokio::time::timeout(Duration::from_secs(2), miss())
+        .await
+        .expect("an outstanding miss should wake when the notice window ends");
+    assert!(clock.now_instant() >= expiry);
+    assert_eq!(refused.status(), StatusCode::NOT_FOUND);
+    let refused = tokio::time::timeout(Duration::from_millis(500), miss())
+        .await
+        .expect("a later miss should not wait on an expired notice");
+    assert_eq!(refused.status(), StatusCode::NOT_FOUND);
+    let expired_at = Instant::now();
+    tokio::time::timeout(Duration::from_secs(6), async {
+        while attempts.recv().await.unwrap() < expired_at {}
+    })
+    .await
+    .expect("the worker should keep retrying after the notice window ends");
+    stop.cancel();
+    task.await.unwrap();
+}
+
+#[tokio::test]
 async fn private_repo_views_wait_for_the_snapshot_and_retry_before_the_tick() {
     let model = Model::unbootstrapped().await;
     let mut attempts = model
-        .rate_limit_once("/xrpc/com.atproto.sync.getRepo")
+        .rate_limit_once("/xrpc/com.atproto.sync.getRepo", "3")
         .await;
     let Model {
         knot,

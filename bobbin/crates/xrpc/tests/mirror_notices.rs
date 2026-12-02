@@ -9,7 +9,8 @@ use bobbin_runtime::{OsEntropy, RuntimeHasher, SystemClock};
 use bobbin_search::{DEFAULT_WRITER_HEAP_BYTES, SearchIndex, SearchReader};
 use bobbin_slingshot_client::SlingshotClient;
 use bobbin_space_sync::{
-    Notices, NotifyRegistration, PrivateIndex, ServiceSigner, SpaceNotice, track_served,
+    NoticeInbox, Notices, NotifyRegistration, PrivateIndex, ServiceSigner, SpaceNotice,
+    track_served,
 };
 use bobbin_xrpc::{AppState, router};
 use http::{Request, Response, StatusCode};
@@ -18,7 +19,6 @@ use jacquard_common::types::nsid::Nsid;
 use jacquard_common::types::tid::Tid;
 use replicas::MemoryTopic;
 use serde_json::{Value, json};
-use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use tower::ServiceExt;
 use url::Url;
@@ -43,7 +43,7 @@ const WATERMARK: &str = "3kzzzzzzzzzz2";
 
 struct World {
     app: axum::Router,
-    inbox: mpsc::Receiver<SpaceNotice>,
+    inbox: NoticeInbox,
     index: Arc<PrivateIndex>,
     mirror: ServiceSigner,
     stranger: ServiceSigner,
@@ -63,9 +63,8 @@ async fn world_on(topic: Option<&MemoryTopic>) -> World {
         Url::parse("https://bobbin.example").unwrap(),
         &signer(BOBBIN, 5, None),
     ));
-    let (notices, inbox) = mpsc::channel(8);
     let index = Arc::new(private_index(REEF, OWNER, PEER));
-    let notices = Notices::new(notices, index.clone());
+    let (notices, inbox) = Notices::channel(8, index.clone());
     let notices = match topic {
         Some(topic) => {
             let topic = signer(BOBBIN, 5, None).seal(
@@ -141,7 +140,7 @@ impl World {
     }
 
     fn heard(&mut self) -> Option<SpaceNotice> {
-        self.inbox.try_recv().ok()
+        self.inbox.try_recv()
     }
 
     async fn reads(&self, viewer: &str) -> bool {
