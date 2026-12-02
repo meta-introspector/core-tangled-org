@@ -66,6 +66,7 @@ const KNOWN_KEYS: &[&str] = &[
     "private_sync.private_key",
     "private_sync.service_endpoint",
     "private_sync.notify_endpoint",
+    "private_sync.notice_topic",
     "private_sync.poll_secs",
     "private_sync.scheme",
     "private_sync.allow_private_hosts",
@@ -120,6 +121,7 @@ const KNOWN_ENVS: &[&str] = &[
     "BOBBIN_PRIVATE_SYNC_PRIVATE_KEY",
     "BOBBIN_PRIVATE_SYNC_SERVICE_ENDPOINT",
     "BOBBIN_PRIVATE_SYNC_NOTIFY_ENDPOINT",
+    "BOBBIN_PRIVATE_SYNC_NOTICE_TOPIC",
     "BOBBIN_PRIVATE_SYNC_POLL_SECS",
     "BOBBIN_PRIVATE_SYNC_SCHEME",
     "BOBBIN_PRIVATE_SYNC_ALLOW_PRIVATE_HOSTS",
@@ -456,6 +458,10 @@ pub struct PrivateSyncConfig {
     #[config(env = "BOBBIN_PRIVATE_SYNC_NOTIFY_ENDPOINT")]
     pub notify_endpoint: Option<Url>,
 
+    /// Google Pub/Sub topic (`projects/<project>/topics/<topic>`) that shares mirror notices between instances. Leave unset when bobbin runs as a single instance.
+    #[config(env = "BOBBIN_PRIVATE_SYNC_NOTICE_TOPIC")]
+    pub notice_topic: Option<String>,
+
     /// Number of seconds that we wait between poll requests. Unused when `mirror.did` is set.
     #[config(env = "BOBBIN_PRIVATE_SYNC_POLL_SECS", default = 60)]
     pub poll_secs: u64,
@@ -767,6 +773,7 @@ mod tests {
             private_key: None,
             service_endpoint: None,
             notify_endpoint: None,
+            notice_topic: None,
             poll_secs,
             scheme,
             allow_private_hosts: false,

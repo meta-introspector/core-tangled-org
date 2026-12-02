@@ -1,6 +1,6 @@
 use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use bobbin_edge_index::{ParsedCid, RecordOutcome, Settlement, Settlements, Watch};
@@ -132,6 +132,8 @@ struct PrivateSpace {
     awaiting: Option<Tid>,
     /// gone spaces are not waited on. they stay locked until the worker drops them
     gone: bool,
+    /// notices may be lost, so not even a pull settles it
+    deaf: bool,
     synced_at: Option<DateTime<Utc>>,
     held: Vec<Settlement>,
 }
@@ -160,6 +162,7 @@ impl PrivateSpace {
             synced: 0,
             awaiting: None,
             gone: false,
+            deaf: false,
             synced_at: None,
             held: Vec::new(),
         }
@@ -193,8 +196,12 @@ impl PrivateSpace {
         permitted && live && self.claimed()
     }
 
-    // a roster change might be a removal. nobody reads until a pull gets past it
     fn settled(&self) -> bool {
+        !self.deaf && self.pulled()
+    }
+
+    // a roster change might be a removal. nobody reads until a pull gets past it
+    fn pulled(&self) -> bool {
         self.noticed == self.synced && self.awaiting.as_ref().is_none_or(|rev| self.read_past(rev))
     }
 
@@ -352,6 +359,7 @@ pub struct PrivateIndex {
     /// separate from the shared `Settlements` because non-members watch it
     settlements: Arc<Settlements>,
     settled: Notify,
+    deaf: AtomicBool,
 }
 
 impl Default for PrivateIndex {
@@ -374,6 +382,7 @@ impl PrivateIndex {
             deleted: RwLock::default(),
             settlements: Arc::default(),
             settled: Notify::new(),
+            deaf: AtomicBool::new(false),
         }
     }
 
@@ -687,8 +696,9 @@ impl PrivateIndex {
         expires_at: Option<DateTime<Utc>>,
     ) {
         let mut spaces = self.spaces.write();
-        let space = spaces.entry(repo.clone()).or_insert_with(|| {
-            PrivateSpace::new(
+        let space = spaces.entry(repo.clone()).or_insert_with(|| PrivateSpace {
+            deaf: self.deaf.load(Ordering::Relaxed),
+            ..PrivateSpace::new(
                 repo.clone(),
                 origin.clone(),
                 expires_at,
@@ -817,11 +827,33 @@ impl PrivateIndex {
             .collect()
     }
 
+    /// no space settles until `hear_again`, because notices may be lost meanwhile
+    pub fn deafen(&self) {
+        let mut spaces = self.spaces.write();
+        self.deaf.store(true, Ordering::Relaxed);
+        spaces.values_mut().for_each(|space| space.deaf = true);
+    }
+
+    /// missed notices are only found by a pull that starts after this
+    pub fn hear_again(&self) -> Vec<Did<DefaultStr>> {
+        let mut spaces = self.spaces.write();
+        self.deaf.store(false, Ordering::Relaxed);
+        spaces
+            .iter_mut()
+            .map(|(repo, space)| {
+                space.deaf = false;
+                space.noticed += 1;
+                repo.clone()
+            })
+            .collect()
+    }
+
+    /// spaces that still need a pull. a deaf space alone doesn't count
     pub fn unsettled(&self) -> Vec<Did<DefaultStr>> {
         self.spaces
             .read()
             .iter()
-            .filter(|(_, space)| !space.settled())
+            .filter(|(_, space)| !space.pulled())
             .map(|(repo, _)| repo.clone())
             .collect()
     }

@@ -37,6 +37,7 @@ use jacquard_common::deps::fluent_uri::Uri;
 use jacquard_common::types::did::Did;
 use jacquard_identity::JacquardResolver;
 use jacquard_identity::resolver::{DidStep, PlcSource, ResolverOptions};
+use replicas::{PubSub, Topic};
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
@@ -323,6 +324,7 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
     let cancel = CancellationToken::new();
     let mut mirror_notices = None;
     let mut private_worker = None;
+    let mut notice_follow = None;
     let signer = match private_sync_identity(&cfg)? {
         Some(PrivateSyncIdentity { signer, notify }) => {
             if !cfg.service_auth.did.as_str().starts_with("did:web:") {
@@ -369,7 +371,21 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
                     let worker = worker
                         .with_mirror(Arc::clone(mirror), did.clone(), registration.clone())
                         .context("mirror notify http client")?;
-                    mirror_notices = Some((did.clone(), registration, worker.notices()));
+                    let notices = match cfg.private_sync.notice_topic.as_deref() {
+                        Some(topic) => {
+                            let topic: Arc<dyn Topic> = Arc::new(
+                                PubSub::new(topic, entropy.clone())
+                                    .map_err(anyhow::Error::msg)
+                                    .context("private_sync.notice_topic")?,
+                            );
+                            let notices = worker.notices().with_topic(Arc::clone(&topic));
+                            let listener = Arc::new(notices.clone());
+                            notice_follow = Some(replicas::follow(topic, listener, cancel.clone()));
+                            notices
+                        }
+                        None => worker.notices(),
+                    };
+                    mirror_notices = Some((did.clone(), registration, notices));
                     worker
                 }
                 _ => worker,
@@ -384,6 +400,11 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
             None
         }
     };
+    if cfg.private_sync.notice_topic.is_some() && notice_follow.is_none() {
+        anyhow::bail!(
+            "private_sync.notice_topic needs private_sync.private_key, mirror.url and mirror.did"
+        );
+    }
     let codesearch = cfg
         .codesearch
         .zoekt_url
@@ -691,7 +712,7 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
     let signal_cancel = cancel.clone();
     let mut server_handle = tokio::spawn(serve_all(binds, app, private_worker, signal_cancel));
 
-    tokio::select! {
+    let result = tokio::select! {
         res = &mut server_handle => {
             cancel.cancel();
             let cursor = ingest_coverage.snapshot().last_cursor().raw();
@@ -714,7 +735,11 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
                 Err(join) => Err(anyhow!("ingest task panicked: {join}")),
             }
         }
+    };
+    if let Some(mut follow) = notice_follow {
+        drain_with_grace("notice subscription", grace, &mut follow, clock.as_ref()).await;
     }
+    result
 }
 
 async fn drain_with_grace<T>(

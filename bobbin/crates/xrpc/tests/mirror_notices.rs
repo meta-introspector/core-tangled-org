@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::body::{Body, to_bytes};
 use bobbin_edge_index::{CoverageWatch, EdgeStore};
@@ -15,14 +16,16 @@ use http::{Request, Response, StatusCode};
 use jacquard_common::types::did::Did;
 use jacquard_common::types::nsid::Nsid;
 use jacquard_common::types::tid::Tid;
+use replicas::{MemoryTopic, Topic};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
 use tower::ServiceExt;
 use url::Url;
 use wiremock::MockServer;
 
 mod common;
-use common::{now, plc_directory, private_index, signer};
+use common::{now, plc_directory, private_index, seed_edge, signer};
 
 const BOBBIN: &str = "did:web:bobbin.example";
 const MIRROR: &str = "did:plc:mirrorxxxxxxxxxxxxxxxxxx";
@@ -35,6 +38,8 @@ const CHALLENGE: &str = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA";
 const REEF: &str = "did:plc:reef";
 const OWNER: &str = "did:plc:nel";
 const PEER: &str = "did:plc:squid";
+const SUNNY: &str = "did:plc:sunny";
+const WATERMARK: &str = "3kzzzzzzzzzz2";
 
 struct World {
     app: axum::Router,
@@ -47,6 +52,10 @@ struct World {
 }
 
 async fn world() -> World {
+    world_on(None).await
+}
+
+async fn world_on(topic: Option<&MemoryTopic>) -> World {
     let (mirror, stranger) = (signer(MIRROR, 3, None), signer(STRANGER, 4, None));
     let (plc, directory) = plc_directory(&[&mirror, &stranger]).await;
     let base = Url::parse("http://127.0.0.1:1").unwrap();
@@ -56,10 +65,25 @@ async fn world() -> World {
     ));
     let (notices, inbox) = mpsc::channel(8);
     let index = Arc::new(private_index(REEF, OWNER, PEER));
+    let notices = Notices::new(notices, index.clone());
+    let notices = match topic {
+        Some(topic) => {
+            let topic: Arc<dyn Topic> = Arc::new(topic.clone());
+            let notices = notices.with_topic(Arc::clone(&topic));
+            let listener = Arc::new(notices.clone());
+            replicas::follow(topic, listener, CancellationToken::new());
+            notices
+        }
+        None => notices,
+    };
+    let edges = Arc::new(EdgeStore::new(RuntimeHasher::default()));
+    for subject in [SUNNY, REEF] {
+        seed_edge(&edges, "org.tangled.feed.star", subject, OWNER);
+    }
     let state = AppState::new(
         Arc::new(LruRecordStore::new(CacheCapacity::from_bytes(64 * 1024))),
         SlingshotClient::with_default_http(base).unwrap(),
-        Arc::new(EdgeStore::new(RuntimeHasher::default())),
+        edges,
         Arc::new(CoverageWatch::new()),
         Arc::new(SearchIndex::new(DEFAULT_WRITER_HEAP_BYTES, Arc::new(SystemClock::new())).unwrap())
             as Arc<dyn SearchReader>,
@@ -70,7 +94,7 @@ async fn world() -> World {
     .with_mirror_notices(
         Did::new_owned(MIRROR).unwrap(),
         registration.clone(),
-        Notices::new(notices, index.clone()),
+        notices,
     );
     World {
         app: router(state),
@@ -114,6 +138,97 @@ impl World {
 
     fn heard(&mut self) -> Option<SpaceNotice> {
         self.inbox.try_recv().ok()
+    }
+
+    async fn reads(&self, viewer: &str) -> bool {
+        let reef = Did::new_owned(REEF).unwrap();
+        let viewer = Did::new_owned(viewer).unwrap();
+        track_served(async { self.index.permits(&reef, Some(&viewer)) })
+            .await
+            .0
+    }
+
+    /// stands in for the worker's pull landing and settling the space
+    async fn pulled(&self) {
+        let reef = Did::new_owned(REEF).unwrap();
+        for _ in 0..250 {
+            self.index.caught_up(&reef, self.index.noticed(&reef));
+            if self.reads(OWNER).await {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("the instance never heard the topic");
+    }
+
+    async fn locks(&self, viewer: &str) -> bool {
+        for _ in 0..250 {
+            if !self.reads(viewer).await {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        false
+    }
+
+    async fn get(&self, uri: &str) -> (StatusCode, bytes::Bytes) {
+        let request = Request::builder().uri(uri).body(Body::empty()).unwrap();
+        let response = self.app.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        (
+            status,
+            to_bytes(response.into_body(), 1 << 20).await.unwrap(),
+        )
+    }
+}
+
+fn collaborator_write(rev: &str) -> Value {
+    json!({
+        "space": REEF,
+        "rev": rev,
+        "ops": [{"action": "create", "collection": "org.tangled.graph.collaborator", "rkey": PEER}],
+        "blocks": "",
+    })
+}
+
+#[tokio::test]
+async fn a_roster_change_sent_to_one_instance_locks_every_instance() {
+    let topic = MemoryTopic::default();
+    let instances = [world_on(Some(&topic)).await, world_on(Some(&topic)).await];
+    for instance in &instances {
+        instance
+            .index
+            .set_watermark(&Did::new_owned(REEF).unwrap(), Tid::new(WATERMARK).unwrap());
+        instance.pulled().await;
+        assert!(instance.reads(PEER).await);
+    }
+    let [sent, other] = &instances;
+    let response = sent
+        .post_json(
+            WRITE,
+            &sent.mirror,
+            WRITE,
+            collaborator_write("3mzzzzzzzzzz2"),
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(sent.locks(PEER).await, "the instance the mirror reached");
+    assert!(other.locks(PEER).await, "the other instance");
+}
+
+#[tokio::test]
+async fn an_instance_without_a_subscription_keeps_private_reads_locked_but_answers_public_ones() {
+    let topic = MemoryTopic::default();
+    topic.refuse_subscribe(true);
+    let (deaf, single) = (world_on(Some(&topic)).await, world().await);
+    let reef = Did::new_owned(REEF).unwrap();
+    deaf.index.caught_up(&reef, deaf.index.noticed(&reef));
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert!(!deaf.reads(OWNER).await);
+    assert!(single.reads(OWNER).await);
+    for subject in [SUNNY, REEF] {
+        let uri = format!("/xrpc/org.tangled.feed.countStars?subject={subject}");
+        assert_eq!(deaf.get(&uri).await, single.get(&uri).await, "{subject}");
     }
 }
 
