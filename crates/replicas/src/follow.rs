@@ -13,19 +13,21 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(10);
 const DELETE_TIMEOUT: Duration = Duration::from_secs(5);
 const RETRY_FIRST: Duration = Duration::from_secs(1);
 const RETRY_MAX: Duration = Duration::from_secs(8);
-/// a replica that hasn't pulled for this long may be missing messages
+// messages starting with this are followers' own, and never reach a listener
+const CANARY: &[u8] = b"replicas canary\0";
+const CANARY_EVERY: Duration = Duration::from_secs(10);
+/// how long since our own canary came back before the listener goes deaf
 pub const HEALTH: Duration = Duration::from_secs(30);
 
 pub trait Listener: Send + Sync + 'static {
     /// false leaves the message unacked, so it comes back
     fn heard(&self, data: &[u8]) -> bool;
-    /// messages may be getting missed from now on
     fn deaf(&self);
-    /// pulls work again, but what was published while deaf may be lost
+    /// messages sent while deaf may be lost
     fn hearing(&self);
 }
 
-/// the listener is deaf when this returns, until a subscription's first pull works.
+/// the listener starts deaf and hears once its own canary comes back.
 /// cancelling deletes the subscription
 pub fn follow(
     topic: Arc<dyn Topic>,
@@ -76,25 +78,42 @@ impl Follower {
         }
     }
 
-    /// true when the subscription is gone, false when cancelled
+    /// true means the topic dropped the subscription, false means cancelled
     async fn listen(&mut self, subscription: &dyn Subscription) -> bool {
-        let mut pulled_at = Instant::now();
+        let canary = [CANARY, subscription.name().as_bytes()].concat();
+        let mut canary_at = Instant::now();
+        let mut heard_at: Option<Instant> = None;
         loop {
+            if Instant::now() >= canary_at {
+                canary_at = Instant::now() + CANARY_EVERY;
+                match self.call(self.topic.publish(canary.clone())).await {
+                    None => return false,
+                    Some(Err(error)) => warn!(%error, "couldn't publish a canary"),
+                    Some(Ok(())) => {}
+                }
+            }
+            if heard_at.is_none_or(|at| at.elapsed() >= HEALTH) {
+                self.deafen();
+            }
             let Some(pulled) = self.call(subscription.pull()).await else {
                 return false;
             };
             match pulled {
                 Ok(messages) => {
-                    pulled_at = Instant::now();
                     self.retry = RETRY_FIRST;
-                    if self.deaf {
-                        self.deaf = false;
-                        info!("hearing the topic");
-                        self.listener.hearing();
+                    if messages.iter().any(|message| message.data == canary) {
+                        heard_at = Some(Instant::now());
+                        if self.deaf {
+                            self.deaf = false;
+                            info!("hearing the topic");
+                            self.listener.hearing();
+                        }
                     }
                     let acks: Vec<_> = messages
                         .into_iter()
-                        .filter(|message| self.listener.heard(&message.data))
+                        .filter(|message| {
+                            message.data.starts_with(CANARY) || self.listener.heard(&message.data)
+                        })
                         .map(|message| message.ack_id)
                         .collect();
                     if acks.is_empty() {
@@ -117,9 +136,6 @@ impl Follower {
                 }
                 Err(error) => {
                     warn!(%error, "couldn't pull");
-                    if pulled_at.elapsed() >= HEALTH {
-                        self.deafen();
-                    }
                     if self.back_off().await.is_none() {
                         return false;
                     }
@@ -136,7 +152,7 @@ impl Follower {
         }
     }
 
-    /// None once cancelled
+    /// None means cancelled
     async fn call<T>(&self, call: TopicFuture<'_, T>) -> Option<Result<T, TopicError>> {
         tokio::select! {
             _ = self.cancel.cancelled() => None,
@@ -209,7 +225,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn deaf_until_a_pull_works_then_hears_every_message() {
+    async fn deaf_until_its_canary_comes_back_then_hears_every_message() {
         let topic = MemoryTopic::default();
         let (recorder, _cancel, _handle) = start(&topic);
         assert_eq!(recorder.take(), [Heard::Deaf]);
@@ -246,6 +262,21 @@ mod tests {
         topic.refuse_pull(false);
         sleep(RETRY_MAX * 2).await;
         assert_eq!(recorder.take(), [Heard::Hearing]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn pulls_that_answer_while_nothing_is_delivered_are_deaf() {
+        let topic = MemoryTopic::default();
+        topic.swallow(true);
+        let (recorder, _cancel, _handle) = start(&topic);
+        sleep(HEALTH * 2).await;
+        assert_eq!(recorder.take(), [Heard::Deaf]);
+        topic.swallow(false);
+        sleep(Duration::from_secs(20)).await;
+        assert_eq!(recorder.take(), [Heard::Hearing]);
+        topic.swallow(true);
+        sleep(HEALTH * 2).await;
+        assert_eq!(recorder.take(), [Heard::Deaf]);
     }
 
     #[tokio::test(start_paused = true)]
