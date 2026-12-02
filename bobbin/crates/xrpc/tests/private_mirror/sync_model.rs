@@ -20,7 +20,7 @@ const COLLABORATOR: &str = "org.tangled.graph.collaborator";
 const TICKET: &str = "org.tangled.track.ticket";
 // plc still knows the deleted repo. same length as PRIVATE so the two answers can be compared
 const GONE: &str = "did:plc:gone";
-const KNOT_DID: &str = "did:web:knot.example";
+const KNOT_DID: &str = "did:plc:knot";
 const POCKET_DID: &str = "did:web:pocket.example";
 // a lease short enough that a case can run past it
 const LEASE: u64 = 86_400;
@@ -80,8 +80,8 @@ enum Step {
     Publish(Heard),
     KnotDown(bool),
     SlingshotDown(bool),
-    /// without hydrant, bobbin can't tell which knot holds the repo, and a tick can't catch up
-    HydrantDown(bool),
+    /// without plc, bobbin can't tell which knot holds the repo, and a tick can't catch up
+    PlcDown(bool),
     PocketDown(bool),
     /// the knot changes while bobbin pulls, and bobbin may or may not hear the change
     Racing(Box<Step>),
@@ -164,7 +164,7 @@ struct Pull {
     raced: bool,
 }
 
-/// one state behind the mock knot, pocket and hydrant. the checks treat it as ground truth
+/// one state behind the mock knot, pocket and plc directory. the checks treat it as ground truth
 struct Knot {
     owner: Who,
     collaborators: BTreeSet<Who>,
@@ -177,7 +177,7 @@ struct Knot {
     deleted: bool,
     published: bool,
     down: bool,
-    hydrant_down: bool,
+    plc_down: bool,
     pocket_down: bool,
     vouched: Option<Who>,
     origin: String,
@@ -315,22 +315,30 @@ impl Knot {
                 .map(|(_, value)| value.into_owned())
         };
         let refuse = || ResponseTemplate::new(404).set_body_json(json!({"error": "SpaceNotFound"}));
+        let path = request.url.path();
+        if let Some(did @ (PRIVATE | KNOT_DID)) = path.strip_prefix('/') {
+            return if self.plc_down {
+                ResponseTemplate::new(503)
+            } else {
+                ResponseTemplate::new(200).set_body_json(json!({
+                    "id": did,
+                    "service": [{
+                        "id": "#tangled_knot",
+                        "type": "TangledKnot",
+                        "serviceEndpoint": self.origin,
+                    }],
+                }))
+            };
+        }
         if self.down {
             return ResponseTemplate::new(503).set_body_json(json!({"error": "UpstreamFailed"}));
         }
         let listed = self.listed(now);
         let ok = |body: Value| ResponseTemplate::new(200).set_body_json(body);
-        let hydrant = !request.headers.contains_key("authorization");
-        match request.url.path().trim_start_matches("/xrpc/") {
-            "com.atproto.repo.describeRepo" if hydrant && self.hydrant_down => {
-                ResponseTemplate::new(503).set_body_json(json!({"error": "UpstreamFailed"}))
-            }
+        match path.trim_start_matches("/xrpc/") {
             "com.atproto.repo.describeRepo" => ok(json!({
                 "did": PRIVATE,
                 "collections": [MANIFEST, COLLABORATOR, TICKET],
-                "didDoc": {"service": [{
-                    "id": "#tangled_knot", "type": "TangledKnot", "serviceEndpoint": self.origin,
-                }]},
             })),
             "com.atproto.sync.getRepoStatus" => ok(json!({"did": param("did"), "active": true})),
             "org.tangled.knot.describeKnot" => ok(json!({"did": KNOT_DID})),
@@ -549,7 +557,7 @@ impl Model {
             deleted: false,
             published: false,
             down: false,
-            hydrant_down: false,
+            plc_down: false,
             pocket_down: false,
             vouched: None,
             origin: knot_server.uri(),
@@ -660,6 +668,7 @@ impl Model {
             NotifyRegistration::new(Url::parse("https://bobbin.example").unwrap(), &bobbin);
         let worker = SyncWorker::new(
             HydrantClient::new(url.clone(), http()).unwrap(),
+            &url,
             Arc::new(proxy),
             bobbin,
             Arc::clone(&index),
@@ -668,6 +677,7 @@ impl Model {
             Duration::from_secs(60),
             Scheme::Http,
         )
+        .unwrap()
         .with_pocket(
             http(),
             Url::parse(&pocket.uri()).unwrap(),
@@ -772,10 +782,10 @@ impl Model {
                 }
             }
             Step::Tick => {
-                // the hourly pull only catches bobbin up when the knot and hydrant both answer
+                // the hourly pull only catches bobbin up when the knot and plc directory both answer
                 let down = {
                     let knot = self.knot.lock().unwrap();
-                    knot.down || knot.hydrant_down
+                    knot.down || knot.plc_down
                 };
                 self.bobbin.worker.tick().await;
                 if !down {
@@ -849,8 +859,8 @@ impl Model {
                 knot.down = down;
                 None
             }
-            Step::HydrantDown(down) => {
-                knot.hydrant_down = down;
+            Step::PlcDown(down) => {
+                knot.plc_down = down;
                 None
             }
             Step::PocketDown(down) => {
@@ -1124,7 +1134,7 @@ impl Model {
         for step in [
             Step::KnotDown(false),
             Step::SlingshotDown(false),
-            Step::HydrantDown(false),
+            Step::PlcDown(false),
             Step::PocketDown(false),
             Step::Advance(RESYNC),
         ] {
@@ -1199,7 +1209,7 @@ fn step() -> impl Strategy<Value = Step> {
         1 => heard().prop_map(Step::Publish),
         3 => any::<bool>().prop_map(Step::KnotDown),
         2 => any::<bool>().prop_map(Step::SlingshotDown),
-        2 => any::<bool>().prop_map(Step::HydrantDown),
+        2 => any::<bool>().prop_map(Step::PlcDown),
         2 => any::<bool>().prop_map(Step::PocketDown),
         4 => prop_oneof![
             (who(), heard()).prop_map(|(who, heard)| Step::Add(who, heard)),

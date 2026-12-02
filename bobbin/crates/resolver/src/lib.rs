@@ -1,6 +1,7 @@
 mod decode;
 mod hydrant;
 mod identity;
+mod knot;
 mod normalize;
 
 pub use decode::{
@@ -10,6 +11,7 @@ pub use hydrant::{HydrantClient, HydrantError, StreamChunk, StreamManifest};
 pub use identity::{
     IdentityResolveError, IdentityResolver, IdentityResolverStatsSnapshot, MiniDoc,
 };
+pub use knot::KnotIdentity;
 pub use normalize::NormalizeRepoRefs;
 
 use std::sync::Arc;

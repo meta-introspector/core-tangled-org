@@ -13,6 +13,8 @@ use sha2::{Digest, Sha256};
 use thiserror::Error;
 use url::Url;
 
+use crate::KnotIdentity;
+
 const MAX_BODY_BYTES: u64 = 64 * 1024;
 const MAX_LIST_HOSTS_BYTES: u64 = 4 * 1024 * 1024;
 
@@ -67,30 +69,6 @@ struct DescribedService {
     id: String,
     #[serde(rename = "serviceEndpoint")]
     endpoint: serde_json::Value,
-}
-
-#[derive(Clone)]
-pub(crate) struct KnotIdentity {
-    pub host: Option<String>,
-    pub is_repo: bool,
-}
-
-fn knot_identity(did: &Did<DefaultStr>, services: &[DescribedService]) -> KnotIdentity {
-    let find = |id: &str| {
-        services
-            .iter()
-            .find(|service| service.id == id || service.id.strip_prefix(did.as_str()) == Some(id))
-    };
-    let knot = find("#tangled_knot");
-    // TODO(post-1.0): remove legacy `#atproto_pds` fallback
-    let host = knot.or_else(|| find("#atproto_pds")).and_then(|service| {
-        let url = Url::parse(service.endpoint.as_str()?).ok()?;
-        Some(url[url::Position::BeforeHost..url::Position::AfterPort].to_owned())
-    });
-    KnotIdentity {
-        host,
-        is_repo: knot.is_some(),
-    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -251,11 +229,6 @@ impl HydrantClient {
         Ok(hosts)
     }
 
-    /// the host in a did's `#tangled_knot` service, `None` when its doc names no knot
-    pub async fn repo_knot(&self, did: &Did<DefaultStr>) -> Result<Option<String>, HydrantError> {
-        Ok(self.knot_identity(did).await?.host)
-    }
-
     pub(crate) async fn knot_identity(
         &self,
         did: &Did<DefaultStr>,
@@ -265,7 +238,12 @@ impl HydrantClient {
         url.query_pairs_mut().append_pair("repo", did.as_str());
         let bytes = self.get(url, MAX_BODY_BYTES).await?;
         let described = serde_json::from_slice::<DescribedRepo>(&bytes)?;
-        Ok(knot_identity(did, &described.did_doc.service))
+        let services = described
+            .did_doc
+            .service
+            .iter()
+            .map(|service| (service.id.as_str(), service.endpoint.as_str()));
+        Ok(KnotIdentity::from_services(did, services))
     }
 
     async fn get(&self, url: Url, limit: u64) -> Result<BytesMut, HydrantError> {
@@ -311,8 +289,7 @@ mod tests {
     use super::*;
     use bobbin_runtime::ReqwestHttp;
     use bobbin_slingshot_client::default_http_client;
-    use bobbin_testkit::did;
-    use wiremock::matchers::{method, path, query_param};
+    use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     async fn client(server: &MockServer) -> HydrantClient {
@@ -397,57 +374,5 @@ mod tests {
             matches!(err, HydrantError::Upstream(StatusCode::NOT_FOUND)),
             "got {err:?}"
         );
-    }
-
-    fn described(services: serde_json::Value) -> ResponseTemplate {
-        ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "did": "did:plc:kelp",
-            "handle": "handle.invalid",
-            "handleIsCorrect": false,
-            "collections": [],
-            "didDoc": { "id": "did:plc:kelp", "service": services },
-        }))
-    }
-
-    #[tokio::test]
-    async fn repo_knot_takes_the_host_of_the_tangled_knot_service() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/xrpc/com.atproto.repo.describeRepo"))
-            .and(query_param("repo", "did:plc:kelp"))
-            .respond_with(described(serde_json::json!([
-                {
-                    "id": "#atproto_pds",
-                    "type": "AtprotoPersonalDataServer",
-                    "serviceEndpoint": "https://knot.example.com",
-                },
-                {
-                    "id": "did:plc:kelp#tangled_knot",
-                    "type": "TangledKnot",
-                    "serviceEndpoint": "https://knot.example.com:8443/repo/abc",
-                },
-            ])))
-            .mount(&server)
-            .await;
-
-        let knot = client(&server).await.repo_knot(&did("did:plc:kelp")).await;
-        assert_eq!(knot.unwrap().as_deref(), Some("knot.example.com:8443"));
-    }
-
-    #[tokio::test]
-    async fn repo_knot_falls_back_to_the_legacy_pds_service() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/xrpc/com.atproto.repo.describeRepo"))
-            .respond_with(described(serde_json::json!([{
-                "id": "#atproto_pds",
-                "type": "AtprotoPersonalDataServer",
-                "serviceEndpoint": "https://pds.example.com",
-            }])))
-            .mount(&server)
-            .await;
-
-        let knot = client(&server).await.repo_knot(&did("did:plc:kelp")).await;
-        assert_eq!(knot.unwrap().as_deref(), Some("pds.example.com"));
     }
 }

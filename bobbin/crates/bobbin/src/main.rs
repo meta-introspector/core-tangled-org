@@ -345,6 +345,7 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
             )?);
             let worker = SyncWorker::new(
                 hydrant.clone(),
+                &cfg.private_sync.plc_url,
                 proxy,
                 Arc::clone(&signer),
                 Arc::clone(&private),
@@ -352,7 +353,7 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
                 clock.clone(),
                 Duration::from_secs(cfg.private_sync.poll_secs),
                 cfg.private_sync.scheme,
-            );
+            )?;
             let worker = match cfg.pocket.url.as_ref() {
                 Some(url) => worker.with_pocket(
                     ReqwestHttp::shared(default_http_client()?),
@@ -916,6 +917,7 @@ service_endpoint = "{service_endpoint}"
         let hydrant = HydrantClient::new(url.clone(), http).unwrap();
         let worker = SyncWorker::new(
             hydrant,
+            &cfg.private_sync.plc_url,
             Arc::new(knot),
             signer,
             Arc::new(PrivateIndex::new()),
@@ -924,6 +926,7 @@ service_endpoint = "{service_endpoint}"
             Duration::from_secs(cfg.private_sync.poll_secs),
             cfg.private_sync.scheme,
         )
+        .unwrap()
         .with_mirror(Arc::new(proxy), did.clone(), registration)
         .unwrap();
         worker.tick().await;
