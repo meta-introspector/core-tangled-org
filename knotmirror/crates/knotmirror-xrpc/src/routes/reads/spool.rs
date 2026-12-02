@@ -6,7 +6,7 @@ use knot_git::{ArchiveLimit, BoundedSpool};
 use tokio::sync::Semaphore;
 
 use super::internal;
-use crate::blocking::{BlockingOp, BlockingPool, blocking};
+use crate::blocking::{BlockingJob, BlockingPool, blocking};
 use crate::error::XrpcError;
 
 const STREAM_CHUNK: usize = 64 * 1024;
@@ -18,12 +18,12 @@ pub(super) struct SpooledResponse<'a> {
 
 pub(super) async fn spooled<T: Send + 'static>(
     pool: &BlockingPool,
-    op: BlockingOp,
+    job: BlockingJob,
     slots: Arc<Semaphore>,
     limit: u64,
     f: impl FnOnce(SpooledResponse<'_>) -> Result<T, XrpcError> + Send + 'static,
 ) -> Result<T, XrpcError> {
-    blocking(pool, op, move || {
+    blocking(pool, job, move || {
         f(SpooledResponse {
             slots: &slots,
             limit,
@@ -64,6 +64,7 @@ impl SpooledResponse<'_> {
 #[cfg(test)]
 mod stream_tests {
     use super::*;
+    use crate::blocking::{BlockingKey, BlockingOp};
     use std::io::Write as _;
 
     #[tokio::test]
@@ -71,12 +72,18 @@ mod stream_tests {
         let pool = BlockingPool::new(2);
         let slots = Arc::new(Semaphore::new(1));
         let make_body = || {
-            spooled(&pool, BlockingOp::GetArchive, slots.clone(), 3, |spool| {
-                spool.write(
-                    |limit| XrpcError::ArchiveTooLarge { limit },
-                    |out| out.write_all(b"abc").map_err(internal),
-                )
-            })
+            spooled(
+                &pool,
+                BlockingOp::GetArchive.on(BlockingKey::Unkeyed),
+                slots.clone(),
+                3,
+                |spool| {
+                    spool.write(
+                        |limit| XrpcError::ArchiveTooLarge { limit },
+                        |out| out.write_all(b"abc").map_err(internal),
+                    )
+                },
+            )
         };
         let body = make_body().await.unwrap();
         assert!(matches!(make_body().await, Err(XrpcError::Busy("spool"))));

@@ -30,12 +30,12 @@ use crate::history::merge_base_before;
 use crate::routes::git::GixSignature;
 use crate::{
     AppState,
-    blocking::{BlockingOp, blocking},
+    blocking::{BlockingKey, BlockingOp, blocking},
     canonical_path::CanonicalPath,
     error::XrpcError,
     gate::{CheckedCommit, Reader, Source, Watch},
     last_commit, sniff,
-    walk_cache::{WalkCache, WalkKey, WalkKind, WalkResult},
+    walk_cache::{WalkKey, WalkKind, WalkResult},
 };
 use knot_git::limits::allocation_limited;
 
@@ -212,7 +212,7 @@ fn hydrate_all(repo: &gix::Repository, walk: last_commit::Walk, deadline: Instan
 async fn last_commits(
     state: &AppState,
     repo: gix::Repository,
-    walks: Arc<WalkCache>,
+    source: &Source,
     did: Did,
     head: ObjectId,
     path: &CanonicalPath,
@@ -225,10 +225,11 @@ async fn last_commits(
     } else {
         (WalkKind::Entry, BlockingOp::EntryLastCommit)
     };
+    let job = op.on(source.blocking_key(&did));
     let key = WalkKey::new(&repo, did, head, path, kind);
     let path = path.clone();
     let compute = async move {
-        blocking(&pool, op, move || {
+        blocking(&pool, job, move || {
             let found = match names {
                 Some(names) => last_commit::walk_tree(
                     &repo,
@@ -244,7 +245,9 @@ async fn last_commits(
         .await
     };
     if let Some(key) = key {
-        walks
+        state
+            .walks
+            .of(source)
             .get_or_walk(key, deadline, VisibilityScope::carry_future(compute))
             .await
     } else {
@@ -268,7 +271,11 @@ pub(crate) async fn get_merge_base(
         .source(&state, &args.repos.iter().collect::<Vec<_>>())
         .await;
     let deadline = Instant::now() + MERGE_BASE_BUDGET;
-    let task = blocking(&state.blocking, BlockingOp::GetMergeBase, move || {
+    let job = BlockingOp::GetMergeBase.on(args
+        .repos
+        .first()
+        .map_or(BlockingKey::Unkeyed, |repo| source.blocking_key(repo)));
+    let task = blocking(&state.blocking, job, move || {
         let repos: Vec<_> = args.repos.iter().collect();
         let repo = source.open_repos(&repos)?;
         let revisions = source.revisions(&repo)?;
@@ -370,10 +377,11 @@ pub(crate) async fn get_entry(
 
     let source = reader.source(&state, &[&args.repo]).await;
     let did = args.repo;
-    let (walks, walk_did) = (state.walks.of(&source), did.clone());
+    let (walk_source, walk_did) = (source.clone(), did.clone());
     let limit = state.max_blob_bytes;
     let path = entry_path.clone();
-    let (repo, head, mut output) = blocking(&state.blocking, BlockingOp::GetEntry, move || {
+    let job = BlockingOp::GetEntry.on(source.blocking_key(&did));
+    let (repo, head, mut output) = blocking(&state.blocking, job, move || {
         let repo = source.open(&did)?;
         let (head, tree) = revision_tree(&source, &repo, &refspec)?;
         let path = path.as_str();
@@ -414,7 +422,16 @@ pub(crate) async fn get_entry(
 
     let pinned = pinned && !knot_git::has_replacements(&repo);
     let complete = if args.include_last_commit.unwrap_or(true) {
-        let found = last_commits(&state, repo, walks, walk_did, head, &entry_path, None).await?;
+        let found = last_commits(
+            &state,
+            repo,
+            &walk_source,
+            walk_did,
+            head,
+            &entry_path,
+            None,
+        )
+        .await?;
         output.last_commit = found.get(entry_path.as_str());
         found.complete() && output.last_commit.is_some()
     } else {
@@ -447,8 +464,9 @@ pub(crate) async fn get_tree(
     let path = tree_path.clone();
     let source = reader.source(&state, &[&args.repo]).await;
     let did = args.repo;
-    let (walks, walk_did) = (state.walks.of(&source), did.clone());
-    let (repo, head, tree) = blocking(&state.blocking, BlockingOp::GetTree, move || {
+    let (walk_source, walk_did) = (source.clone(), did.clone());
+    let job = BlockingOp::GetTree.on(source.blocking_key(&did));
+    let (repo, head, tree) = blocking(&state.blocking, job, move || {
         let repo = source.open(&did)?;
         let (head, tree) = {
             let (head, root) = revision_tree(&source, &repo, &refspec)?;
@@ -507,7 +525,7 @@ pub(crate) async fn get_tree(
         let found = last_commits(
             &state,
             repo,
-            walks,
+            &walk_source,
             walk_did,
             head,
             &tree_path,
@@ -587,7 +605,8 @@ pub(crate) async fn get_blob(
     let lookup = path.clone();
     let source = reader.source(&state, &[&args.repo]).await;
     let did = args.repo;
-    let contents = blocking(&state.blocking, BlockingOp::GetBlob, move || {
+    let job = BlockingOp::GetBlob.on(source.blocking_key(&did));
+    let contents = blocking(&state.blocking, job, move || {
         let blobs = CappedBlobs::open(&source, &did, limit)?;
         let repo = &blobs.repo;
         let commit = source.revisions(repo)?.rev(&refspec)?;
@@ -706,7 +725,8 @@ pub(crate) async fn list_branches(
 
     let source = reader.source(&state, &[&args.repo]).await;
     let did = args.repo;
-    blocking(&state.blocking, BlockingOp::ListBranches, move || {
+    let job = BlockingOp::ListBranches.on(source.blocking_key(&did));
+    blocking(&state.blocking, job, move || {
         let repo = source.open(&did)?;
         let platform = repo.references().map_err(internal)?;
         let mut rows = Vec::new();
@@ -851,7 +871,8 @@ pub(crate) async fn list_tags(
     let (offset, limit) = page(args.limit, args.cursor.as_deref())?;
 
     let source = reader.source(&state, &[&args.repo]).await;
-    blocking(&state.blocking, BlockingOp::ListTags, move || {
+    let job = BlockingOp::ListTags.on(source.blocking_key(&args.repo));
+    blocking(&state.blocking, job, move || {
         let repo = source.open(&args.repo)?;
         list_tags_inner(&repo, offset, limit).map(XrpcResponse)
     })
@@ -897,7 +918,8 @@ pub(crate) async fn get_ref(
 
     let source = reader.source(&state, &[&args.repo]).await;
     let did = args.repo;
-    blocking(&state.blocking, BlockingOp::GetRef, move || {
+    let job = BlockingOp::GetRef.on(source.blocking_key(&did));
+    blocking(&state.blocking, job, move || {
         let repo = source.open(&did)?;
         let not_found = |detail: &str| XrpcError::RefNotFound {
             rev: name.clone(),
@@ -1054,7 +1076,7 @@ pub(crate) async fn get_archive(
     let watch = source.watch();
     spool::spooled(
         &state.blocking,
-        BlockingOp::GetArchive,
+        BlockingOp::GetArchive.on(source.blocking_key(&did)),
         state.spools,
         limit,
         move |spool| {
@@ -1143,7 +1165,7 @@ pub(crate) async fn format_patch(
     let deadline = Instant::now() + crate::format_patch::PATCH_RANGE_BUDGET;
     let task = spool::spooled(
         &state.blocking,
-        BlockingOp::FormatPatch,
+        BlockingOp::FormatPatch.on(source.blocking_key(&did)),
         state.spools,
         limit,
         move |spool| {
@@ -1211,14 +1233,11 @@ pub(crate) async fn list_languages(
     let source = reader.source(&state, &[&args.repo]).await;
     let language_source = source.clone();
     let did = args.repo.clone();
-    let commit = blocking(
-        &state.blocking,
-        BlockingOp::ListLanguagesResolve,
-        move || {
-            let repo = source.open(&did)?;
-            source.revisions(&repo)?.rev(&spec).map(CheckedCommit::id)
-        },
-    )
+    let job = BlockingOp::ListLanguagesResolve.on(source.blocking_key(&did));
+    let commit = blocking(&state.blocking, job, move || {
+        let repo = source.open(&did)?;
+        source.revisions(&repo)?.rev(&spec).map(CheckedCommit::id)
+    })
     .await??;
 
     let did = args.repo;
@@ -1232,7 +1251,8 @@ pub(crate) async fn list_languages(
             return Err(XrpcError::NotIndexed { commit: commit_hex });
         }
         None => {
-            blocking(&state.blocking, BlockingOp::ListLanguagesScan, move || {
+            let job = BlockingOp::ListLanguagesScan.on(language_source.blocking_key(&did));
+            blocking(&state.blocking, job, move || {
                 let repo = language_source.open_knot(&did)?;
                 let sizes = knot_langs::analyze(
                     repo.reads(),
@@ -1482,9 +1502,10 @@ mod format_patch_tests {
         let (release, wait) = tokio::sync::oneshot::channel::<()>();
         let held = mirror
             .blocking
-            .spawn(super::BlockingOp::GetMergeBase, move || {
-                wait.blocking_recv()
-            })
+            .spawn(
+                super::BlockingOp::GetMergeBase.on(super::BlockingKey::Unkeyed),
+                move || wait.blocking_recv(),
+            )
             .await
             .unwrap();
         for (method, path) in [
@@ -1535,9 +1556,10 @@ mod format_patch_tests {
         let (release, wait) = tokio::sync::oneshot::channel::<()>();
         let held = mirror
             .blocking
-            .spawn(super::BlockingOp::GetMergeBase, move || {
-                wait.blocking_recv()
-            })
+            .spawn(
+                super::BlockingOp::GetMergeBase.on(super::BlockingKey::Unkeyed),
+                move || wait.blocking_recv(),
+            )
             .await
             .unwrap();
         let nested = format!("/dir//./{odd}");
@@ -1644,9 +1666,10 @@ mod format_patch_tests {
         let (release, wait) = tokio::sync::oneshot::channel::<()>();
         let held = mirror
             .blocking
-            .spawn(super::BlockingOp::GetMergeBase, move || {
-                wait.blocking_recv()
-            })
+            .spawn(
+                super::BlockingOp::GetMergeBase.on(super::BlockingKey::Unkeyed),
+                move || wait.blocking_recv(),
+            )
             .await
             .unwrap();
         for (method, path) in methods {

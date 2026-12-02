@@ -22,6 +22,7 @@ use service_jwt::{
 use tangled_axum::atproto::{AtprotoService as _, ClaimsPolicy, Method};
 
 use crate::AppState;
+use crate::blocking::BlockingKey;
 use crate::error::XrpcError;
 
 mod revisions;
@@ -132,6 +133,13 @@ impl Watch {
 }
 
 impl Source {
+    pub(crate) fn blocking_key(&self, repo: &Did) -> BlockingKey {
+        match self {
+            Self::Public(_) => BlockingKey::Public(repo.clone()),
+            Self::Private(_) => BlockingKey::Private(repo.clone()),
+        }
+    }
+
     pub(crate) fn revisions<'repo>(
         &self,
         git: &'repo gix::Repository,
