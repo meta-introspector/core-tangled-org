@@ -11,4 +11,10 @@ exclude = [
   '^https://bsky\.app/',
   # We don't have anything on the bare host endpoint right now
   '^https://api\.tangled\.org/?$',
+  # the blog itself: a new post's canonical url 404s until it deploys, the
+  # offline check covers these
+  '^https://tangled\.org/blog/',
+  # discord redirect-loops automated clients
+  '^https://chat\.tangled\.sh/',
+  '^https://discord\.gg/',
 ]
