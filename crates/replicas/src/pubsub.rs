@@ -16,6 +16,8 @@ const API: &str = "https://pubsub.googleapis.com/";
 const METADATA: &str = "http://metadata.google.internal/";
 const TOKEN_PATH: &str = "computeMetadata/v1/instance/service-accounts/default/token";
 const TIMEOUT: Duration = Duration::from_secs(10);
+// pub/sub holds a pull open for as long as it likes, and our canary normally ends it well before
+const PULL_TIMEOUT: Duration = Duration::from_secs(30);
 const TOKEN_MARGIN: Duration = Duration::from_secs(60);
 const ACK_DEADLINE_SECS: u64 = 30;
 // the shortest retention pub/sub allows
@@ -139,6 +141,16 @@ impl Client {
         name: &str,
         body: Option<Value>,
     ) -> Result<Value, TopicError> {
+        self.call_within(TIMEOUT, method, name, body).await
+    }
+
+    async fn call_within(
+        &self,
+        timeout: Duration,
+        method: Method,
+        name: &str,
+        body: Option<Value>,
+    ) -> Result<Value, TopicError> {
         let url = self
             .api
             .join(&format!("v1/{name}"))
@@ -146,6 +158,7 @@ impl Client {
         let mut request = self
             .http
             .request(method, url)
+            .timeout(timeout)
             .bearer_auth(self.token().await?);
         if let Some(body) = body {
             request = request.json(&body);
@@ -212,10 +225,12 @@ impl Subscription for PubSubSubscription {
 
     fn pull(&self) -> TopicFuture<'_, Vec<Message>> {
         Box::pin(async move {
-            // the follower paces the pulls itself, so the server needn't hold them open
-            let body = json!({"maxMessages": MAX_MESSAGES, "returnImmediately": true});
+            let body = json!({"maxMessages": MAX_MESSAGES});
             let name = format!("{}:pull", self.name);
-            let pulled = self.client.call(Method::POST, &name, Some(body)).await?;
+            let pulled = self
+                .client
+                .call_within(PULL_TIMEOUT, Method::POST, &name, Some(body))
+                .await?;
             let pulled = Pulled::deserialize(pulled).map_err(unavailable)?;
             pulled
                 .received_messages
