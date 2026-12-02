@@ -36,7 +36,7 @@ use crate::history::{merge_base_before, range_walk};
 use crate::routes::reads::record_repos;
 use crate::{
     AppState,
-    blocking::{BlockingKind, blocking},
+    blocking::{BlockingOp, blocking},
     diff::{self, DiffLimits},
     error::XrpcError,
     last_commit,
@@ -448,7 +448,7 @@ pub(crate) async fn get_blame(
     }
     let source = reader.source(&state, &[&args.repo]).await;
     let deadline = Instant::now() + BLAME_TIMEOUT;
-    let task = blocking(&state.blocking, BlockingKind::LongGit, move || {
+    let task = blocking(&state.blocking, BlockingOp::GetBlame, move || {
         let repo = source.open_capped(&args.repo, MAX_BLAME_OBJECT_BYTES)?;
         let revisions = source.revisions(&repo)?;
         get_blame_inner(
@@ -513,7 +513,7 @@ pub(crate) async fn get_diff(
         .source(&state, &[&args.head_repo, &args.base_repo])
         .await;
     let limits = DiffLimits::starting_now();
-    let task = blocking(&state.blocking, BlockingKind::LongGit, move || {
+    let task = blocking(&state.blocking, BlockingOp::GetDiff, move || {
         let scratch = source.open_repos(&[&args.head_repo, &args.base_repo])?;
         let revisions = source.revisions(&scratch)?;
         let base = revisions.diff_base(args.base_commit.as_ref())?;
@@ -571,7 +571,7 @@ pub(crate) async fn get_interdiff(
         .source(&state, &[&args.head_repo, &args.base_repo])
         .await;
     let limits = DiffLimits::starting_now();
-    let task = blocking(&state.blocking, BlockingKind::LongGit, move || {
+    let task = blocking(&state.blocking, BlockingOp::GetInterdiff, move || {
         let scratch = source.open_scratch(&[&args.head_repo, &args.base_repo])?;
         let revisions = source.revisions(&scratch)?;
         let check = |id| revisions.interdiff(id);
@@ -775,7 +775,7 @@ pub(crate) async fn list_commits(
         .source(&state, &args.repos.iter().collect::<Vec<_>>())
         .await;
     let stats = state.stats.clone();
-    blocking(&state.blocking, BlockingKind::LongGit, move || {
+    blocking(&state.blocking, BlockingOp::ListCommits, move || {
         let deadline = Instant::now() + LIST_COMMITS_BUDGET;
         let repos: Vec<_> = args.repos.iter().collect();
         let repo = source.open_repos(&repos)?;
@@ -842,7 +842,7 @@ pub(crate) async fn list_commits_by_ref(
     tracing::Span::current().record("repo", args.repo.as_str());
     let source = reader.source(&state, &[&args.repo]).await;
     let stats = state.stats.clone();
-    blocking(&state.blocking, BlockingKind::LongGit, move || {
+    blocking(&state.blocking, BlockingOp::ListCommitsByRef, move || {
         let deadline = Instant::now() + LIST_COMMITS_BUDGET;
         let repo = source.open(&args.repo)?;
         list_commits_by_ref_inner(
@@ -875,7 +875,7 @@ pub(crate) async fn merge_check(
     let source = reader
         .source(&state, &[&params.target_repo, &params.source_repo])
         .await;
-    blocking(&state.blocking, BlockingKind::LongGit, move || {
+    blocking(&state.blocking, BlockingOp::MergeCheck, move || {
         let scratch = source.open_scratch(&[&params.target_repo, &params.source_repo])?;
         let revisions = source.revisions(&scratch)?;
         let target = revisions.sha(params.target_commit.as_ref())?.id();
@@ -910,7 +910,7 @@ pub(crate) async fn merge_commit(
     let repos = (input.target.repo.clone(), input.source.repo.clone());
     let (target, tip) = (input.target.commit, input.source.commit);
     let (scratch, source_commit_id, target_commit_id) =
-        blocking(&state.blocking, BlockingKind::Git, move || {
+        blocking(&state.blocking, BlockingOp::MergeCommitPrepare, move || {
             let scratch = source.open_scratch(&[&repos.0, &repos.1])?;
             let revisions = source.revisions(&scratch)?;
             let source = revisions.sha(tip.as_str())?.id();
@@ -957,7 +957,7 @@ pub(crate) async fn merge_commit(
     // loose connection between handshake & git-receive-pack calls.
     // TODO(boltless): implement `gix_transport::async_io_send` or something like that.
     let runtime = tokio::runtime::Handle::current();
-    let (merged, statuses) = blocking(&state.blocking, BlockingKind::Transport, move || {
+    let (merged, statuses) = blocking(&state.blocking, BlockingOp::MergeCommitPush, move || {
         // 3. merge
         let merged = match merge_style {
             MergeStyle::Rebase => scratch.rebase(
@@ -1041,29 +1041,33 @@ pub(crate) async fn delete_branch(
 
     let source = reader.source(&state, &[&input.repo]).await;
     let (did, branch) = (input.repo.clone(), input.branch.clone());
-    let (expected_old, refname) = blocking(&state.blocking, BlockingKind::Git, move || {
-        let repo = source.open(&did)?;
-        let reference = repo
-            .try_find_reference(refname.as_ref().as_partial_name())
-            .map_err(|e| XrpcError::Internal(e.to_string()))?
-            .ok_or_else(|| XrpcError::RefNotFound {
-                rev: branch.to_string(),
-                detail: "the mirror holds no such branch".to_owned(),
-            })?;
-        // Not peeled: `expected_old` is the value the knot holds for the ref itself, and peeling an
-        // annotated tag would name something the knot never wrote there.
-        let expected_old = reference
-            .target()
-            .try_id()
-            .ok_or_else(|| {
-                XrpcError::InvalidRequest(format!(
-                    "{:?} is a symbolic ref, not a branch",
-                    branch.as_str()
-                ))
-            })?
-            .to_owned();
-        Ok::<_, XrpcError>((expected_old, refname))
-    })
+    let (expected_old, refname) = blocking(
+        &state.blocking,
+        BlockingOp::DeleteBranchPrepare,
+        move || {
+            let repo = source.open(&did)?;
+            let reference = repo
+                .try_find_reference(refname.as_ref().as_partial_name())
+                .map_err(|e| XrpcError::Internal(e.to_string()))?
+                .ok_or_else(|| XrpcError::RefNotFound {
+                    rev: branch.to_string(),
+                    detail: "the mirror holds no such branch".to_owned(),
+                })?;
+            // Not peeled: `expected_old` is the value the knot holds for the ref itself, and peeling an
+            // annotated tag would name something the knot never wrote there.
+            let expected_old = reference
+                .target()
+                .try_id()
+                .ok_or_else(|| {
+                    XrpcError::InvalidRequest(format!(
+                        "{:?} is a symbolic ref, not a branch",
+                        branch.as_str()
+                    ))
+                })?
+                .to_owned();
+            Ok::<_, XrpcError>((expected_old, refname))
+        },
+    )
     .await??;
 
     let remote = push_remote(&state, &input.repo, &auth).await?;
@@ -1072,7 +1076,7 @@ pub(crate) async fn delete_branch(
     // NOTE: see note from `merge_commit()`.
     // TODO(boltless): implement `gix_transport::async_io_send` or something like that.
     let runtime = tokio::runtime::Handle::current();
-    let statuses = blocking(&state.blocking, BlockingKind::Transport, move || {
+    let statuses = blocking(&state.blocking, BlockingOp::DeleteBranchPush, move || {
         let mut transport = crate::git_transport::HttpTransport::new(http, remote.clone(), token);
         let mut session = runtime
             .block_on(gix_receive_pack::Session::handshake(
@@ -1132,22 +1136,23 @@ pub(crate) async fn sync_fork(
         input.source.clone(),
         input.branch.clone(),
     );
-    let (tip, scratch, refname) = blocking(&state.blocking, BlockingKind::Git, move || {
-        let upstream = source.open(&source_did)?;
-        let tip = upstream
-            .try_find_reference(refname.as_ref().as_partial_name())
-            .map_err(|e| XrpcError::Internal(e.to_string()))?
-            .ok_or_else(|| XrpcError::RefNotFound {
-                rev: branch.to_string(),
-                detail: "the mirror holds no such branch on the upstream".to_owned(),
-            })?
-            .peel_to_commit()
-            .map_err(|e| XrpcError::Internal(e.to_string()))?
-            .id;
-        let scratch = source.open_scratch(&[&did, &source_did])?;
-        Ok::<_, XrpcError>((tip, scratch, refname))
-    })
-    .await??;
+    let (tip, scratch, refname) =
+        blocking(&state.blocking, BlockingOp::SyncForkPrepare, move || {
+            let upstream = source.open(&source_did)?;
+            let tip = upstream
+                .try_find_reference(refname.as_ref().as_partial_name())
+                .map_err(|e| XrpcError::Internal(e.to_string()))?
+                .ok_or_else(|| XrpcError::RefNotFound {
+                    rev: branch.to_string(),
+                    detail: "the mirror holds no such branch on the upstream".to_owned(),
+                })?
+                .peel_to_commit()
+                .map_err(|e| XrpcError::Internal(e.to_string()))?
+                .id;
+            let scratch = source.open_scratch(&[&did, &source_did])?;
+            Ok::<_, XrpcError>((tip, scratch, refname))
+        })
+        .await??;
 
     let remote = push_remote(&state, &input.repo, &auth).await?;
     let token = auth.raw().to_owned();
@@ -1155,7 +1160,7 @@ pub(crate) async fn sync_fork(
     // NOTE: see note from `merge_commit()`.
     // TODO(boltless): implement `gix_transport::async_io_send` or something like that.
     let runtime = tokio::runtime::Handle::current();
-    let statuses = blocking(&state.blocking, BlockingKind::Transport, move || {
+    let statuses = blocking(&state.blocking, BlockingOp::SyncForkPush, move || {
         let mut transport = crate::git_transport::HttpTransport::new(http, remote.clone(), token);
         let mut session = runtime
             .block_on(gix_receive_pack::Session::handshake(

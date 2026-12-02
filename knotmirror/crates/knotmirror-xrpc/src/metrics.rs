@@ -46,6 +46,11 @@ pub fn init_metrics() -> PrometheusHandle {
         )
         .expect("blocking wait buckets should not be empty")
         .set_buckets_for_metric(
+            Matcher::Full("gitmirror_blocking_hold_seconds".to_owned()),
+            XRPC_DURATION_BUCKETS,
+        )
+        .expect("blocking hold buckets should not be empty")
+        .set_buckets_for_metric(
             Matcher::Full("gitmirror_sync_task_duration_seconds".to_owned()),
             SYNC_TASK_DURATION_BUCKETS,
         )
@@ -93,6 +98,10 @@ fn describe_metrics() {
     metrics::describe_histogram!(
         "gitmirror_blocking_queue_wait_seconds",
         "Time from joining the blocking queue to starting work"
+    );
+    metrics::describe_histogram!(
+        "gitmirror_blocking_hold_seconds",
+        "Time from acquiring a blocking pool slot to releasing it"
     );
     metrics::describe_gauge!(
         "gitmirror_sync_repos",

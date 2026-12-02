@@ -6,7 +6,7 @@ use knot_git::{ArchiveLimit, BoundedSpool};
 use tokio::sync::Semaphore;
 
 use super::internal;
-use crate::blocking::{BlockingKind, BlockingPool, blocking};
+use crate::blocking::{BlockingOp, BlockingPool, blocking};
 use crate::error::XrpcError;
 
 const STREAM_CHUNK: usize = 64 * 1024;
@@ -18,11 +18,12 @@ pub(super) struct SpooledResponse<'a> {
 
 pub(super) async fn spooled<T: Send + 'static>(
     pool: &BlockingPool,
+    op: BlockingOp,
     slots: Arc<Semaphore>,
     limit: u64,
     f: impl FnOnce(SpooledResponse<'_>) -> Result<T, XrpcError> + Send + 'static,
 ) -> Result<T, XrpcError> {
-    blocking(pool, BlockingKind::LongGit, move || {
+    blocking(pool, op, move || {
         f(SpooledResponse {
             slots: &slots,
             limit,
@@ -70,7 +71,7 @@ mod stream_tests {
         let pool = BlockingPool::new(2);
         let slots = Arc::new(Semaphore::new(1));
         let make_body = || {
-            spooled(&pool, slots.clone(), 3, |spool| {
+            spooled(&pool, BlockingOp::GetArchive, slots.clone(), 3, |spool| {
                 spool.write(
                     |limit| XrpcError::ArchiveTooLarge { limit },
                     |out| out.write_all(b"abc").map_err(internal),

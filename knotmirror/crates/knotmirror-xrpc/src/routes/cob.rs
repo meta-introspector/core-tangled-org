@@ -14,7 +14,7 @@ use std::collections::btree_map::Entry;
 
 use crate::{
     AppState,
-    blocking::{BlockingKind, blocking},
+    blocking::{BlockingOp, blocking},
     error::XrpcError,
     gate::Reader,
 };
@@ -68,7 +68,7 @@ pub(crate) async fn list_cob_versions(
         .transpose()?
         .unwrap_or(0);
     let source = reader.source(&state, &[&did]).await;
-    blocking(&state.blocking, BlockingKind::Git, move || {
+    blocking(&state.blocking, BlockingOp::ListCobVersions, move || {
         let repo = source.open_knot(&did)?;
         let object = object_at(&repo, &type_name, &rkey)?
             .ok_or_else(|| XrpcError::NotFound(format!("no record at {}", uri.as_str())))?;
@@ -133,7 +133,7 @@ pub(crate) async fn list_record_origins(
         })
         .transpose()?;
     let source = reader.source(&state, &[&did]).await;
-    blocking(&state.blocking, BlockingKind::Git, move || {
+    blocking(&state.blocking, BlockingOp::ListRecordOrigins, move || {
         let repo = source.open_knot(&did)?;
         let (page, more) = origins_page(&repo, &type_name, limit as usize, after.as_deref())?;
         let cursor = more
