@@ -183,10 +183,21 @@ export const persistActive = (did: string, handle: string): void => {
 	writeActive(did, handle, 31536000);
 };
 
-export const clearActive = (): void => {
+// cookies only, so the page renders signed in while the exchange runs and no other tab
+// hears of the account before its session is stored
+export const seedActive = (did: string, handle: string): void => {
 	if (!browser) return;
-	localStorage.removeItem(CURRENT_DID_KEY);
-	localStorage.removeItem(CURRENT_HANDLE_KEY);
+	writeActive(did, handle, 31536000);
+};
+
+// every tab follows the stored account, so it only goes while it still names did. the
+// cookies only steer server renders, and the next tab to adopt a session writes them back
+export const clearActive = (did: string | null): void => {
+	if (!browser) return;
+	if (localStorage.getItem(CURRENT_DID_KEY) === did) {
+		localStorage.removeItem(CURRENT_DID_KEY);
+		localStorage.removeItem(CURRENT_HANDLE_KEY);
+	}
 	writeActive("", "", 0);
 };
 

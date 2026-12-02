@@ -2,7 +2,7 @@
 	import Meta from "#lib/components/seo/Meta.svelte";
 	import { resolve } from "$app/paths";
 	import { getAuth } from "#lib/auth.svelte.ts";
-	import { persistActive } from "#lib/auth/accounts.ts";
+	import { seedActive } from "#lib/auth/accounts.ts";
 	import {
 		clearPendingLogin,
 		readPendingLogin,
@@ -31,7 +31,7 @@
 			return;
 		}
 		if (pending && params.get("state") && params.get("code")) {
-			persistActive(pending.did, pending.handle);
+			seedActive(pending.did, pending.handle);
 			stashPendingCallback({ hash: location.hash, login: pending });
 			clearPendingLogin();
 			location.replace(appPath(pending.returnTo));

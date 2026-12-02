@@ -7,6 +7,7 @@ import {
 	TokenRefreshError,
 	createAuthorizationUrl,
 	deleteStoredSession,
+	deleteStoredSessionAt,
 	finalizeAuthorization,
 	getSession
 } from "@atcute/oauth-browser-client";
@@ -40,7 +41,8 @@ vi.mock("@atcute/oauth-browser-client", async (importOriginal) => {
 		finalizeAuthorization: vi.fn(),
 		getSession: vi.fn(),
 		listStoredSessions: vi.fn(() => []),
-		deleteStoredSession: vi.fn()
+		deleteStoredSession: vi.fn(),
+		deleteStoredSessionAt: vi.fn(async () => true)
 	};
 });
 
@@ -54,6 +56,7 @@ const MockedUserAgent = OAuthUserAgent as unknown as { instances: MockAgent[] };
 
 const mockedGetSession = vi.mocked(getSession);
 const mockedDeleteStoredSession = vi.mocked(deleteStoredSession);
+const mockedDeleteStoredSessionAt = vi.mocked(deleteStoredSessionAt);
 const mockedFinalize = vi.mocked(finalizeAuthorization);
 const mockedConsumePending = vi.mocked(consumePendingCallback);
 const mockedCreateAuthorizationUrl = vi.mocked(createAuthorizationUrl);
@@ -94,12 +97,24 @@ describe("agentFor", () => {
 		expect(MockedUserAgent.instances[0].getSession).toHaveBeenCalledTimes(1);
 	});
 
-	it("prunes a revoked session and throws a friendly error", async () => {
-		mockedGetSession.mockRejectedValue(new TokenRefreshError(alice, "session was revoked"));
+	it("prunes only the revoked copy and throws a friendly error", async () => {
+		mockedGetSession.mockRejectedValue(
+			new TokenRefreshError(alice, "session was revoked", { revision: 3 })
+		);
 		const auth = createAuth("http://127.0.0.1:1", null);
 
 		await expect(auth.agentFor(alice)).rejects.toThrow(/session expired/);
-		expect(mockedDeleteStoredSession).toHaveBeenCalledWith(alice);
+		expect(mockedDeleteStoredSessionAt).toHaveBeenCalledWith(alice, 3);
+		expect(mockedDeleteStoredSession).not.toHaveBeenCalled();
+	});
+
+	it("deletes nothing for a session that is already gone", async () => {
+		mockedGetSession.mockRejectedValue(new TokenRefreshError(alice, "session deleted"));
+		const auth = createAuth("http://127.0.0.1:1", null);
+
+		await expect(auth.agentFor(alice)).rejects.toThrow(/session expired/);
+		expect(mockedDeleteStoredSessionAt).not.toHaveBeenCalled();
+		expect(mockedDeleteStoredSession).not.toHaveBeenCalled();
 	});
 
 	it("treats an invalid_token response from the token endpoint as dead", async () => {
@@ -112,7 +127,6 @@ describe("agentFor", () => {
 		const auth = createAuth("http://127.0.0.1:1", null);
 
 		await expect(auth.agentFor(alice)).rejects.toThrow(/session expired/);
-		expect(mockedDeleteStoredSession).toHaveBeenCalledWith(alice);
 	});
 
 	it("keeps the session on transient failures", async () => {
@@ -130,10 +144,10 @@ describe("agentFor", () => {
 		await auth.agentFor(alice);
 
 		MockedUserAgent.instances[0].getSession.mockRejectedValue(
-			new TokenRefreshError(alice, "session was revoked")
+			new TokenRefreshError(alice, "session was revoked", { revision: 3 })
 		);
 		await expect(auth.agentFor(alice)).rejects.toThrow(/session expired/);
-		expect(mockedDeleteStoredSession).toHaveBeenCalledWith(alice);
+		expect(mockedDeleteStoredSessionAt).toHaveBeenCalledWith(alice, 3);
 	});
 });
 

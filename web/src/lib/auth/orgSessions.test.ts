@@ -22,7 +22,6 @@ const deps: OrgSessionDependencies = {
 	loadOrgControllers: vi.fn(() => controllers),
 	getSession: vi.fn(async (sub: Did) => ({ info: { sub } }) as unknown as Session),
 	createAgent: vi.fn(() => ({ signOut })),
-	deleteStoredSession: vi.fn(),
 	forgetOrgDid: vi.fn()
 };
 
@@ -50,16 +49,16 @@ describe("revokeOrgSessionsFor", () => {
 		expect(deps.forgetOrgDid).not.toHaveBeenCalledWith(initech);
 	});
 
-	it("drops the local copy when there is nothing left to revoke", async () => {
+	it("forgets an org whose session is already gone", async () => {
 		vi.mocked(deps.getSession).mockRejectedValueOnce(
-			new TokenRefreshError(acme, "session deleted by another tab")
+			new TokenRefreshError(acme, "session deleted")
 		);
 
 		await revokeOrgSessionsFor(alice, deps);
 
-		expect(deps.deleteStoredSession).toHaveBeenCalledWith(acme);
-		expect(deps.deleteStoredSession).not.toHaveBeenCalledWith(globex);
+		expect(signOut).toHaveBeenCalledTimes(1);
 		expect(deps.forgetOrgDid).toHaveBeenCalledWith(acme);
+		expect(deps.forgetOrgDid).toHaveBeenCalledWith(globex);
 	});
 
 	it("still forgets an org whose revocation request failed", async () => {
@@ -67,7 +66,6 @@ describe("revokeOrgSessionsFor", () => {
 
 		await revokeOrgSessionsFor(alice, deps);
 
-		expect(deps.deleteStoredSession).toHaveBeenCalledTimes(1);
 		expect(deps.forgetOrgDid).toHaveBeenCalledTimes(2);
 	});
 });

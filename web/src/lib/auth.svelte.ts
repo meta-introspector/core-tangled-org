@@ -15,7 +15,8 @@ import {
 	deleteStoredSession,
 	finalizeAuthorization,
 	getSession,
-	listStoredSessions
+	listStoredSessions,
+	whileNoStoredSession
 } from "@atcute/oauth-browser-client";
 import { getContext, untrack } from "svelte";
 import { SvelteMap, SvelteURL, SvelteURLSearchParams } from "svelte/reactivity";
@@ -48,7 +49,7 @@ import { ClientAssertionRequestError, fetchClientAssertion } from "#lib/auth/cli
 import { revokeAllOrgSessions, revokeOrgSessionsFor } from "#lib/auth/orgSessions.ts";
 import { consumePendingCallback, writePendingLogin } from "#lib/auth/pending.ts";
 import { safeReturnTo } from "#lib/auth/returnTo.ts";
-import { isDeadSessionError } from "#lib/auth/session.ts";
+import { forgetRefusedSession, isDeadSessionError } from "#lib/auth/session.ts";
 import {
 	endViewer,
 	forgetRefusals,
@@ -106,6 +107,7 @@ export const knotOfRepoDid = async (did: Did): Promise<string> => {
 };
 
 let configured = false;
+let sessionGone: (did: Did) => void = () => {};
 
 export interface AuthProfile {
 	did: Did;
@@ -202,7 +204,8 @@ const configureClient = (scope: () => string) => {
 		identityResolver,
 		fetchClientAssertion: clientAssertion ? fetchClientAssertion : undefined,
 		onPersistError: (sub, cause) =>
-			console.error(`could not store ${sub}'s session, it ends with this tab`, cause)
+			console.error(`could not store ${sub}'s session, it ends with this tab`, cause),
+		onSessionGone: (sub) => sessionGone(sub as Did)
 	});
 
 	configured = true;
@@ -452,17 +455,24 @@ export const createAuth = (
 		// another tab switched accounts, and the cookies follow it
 		window.addEventListener("storage", (event) => {
 			if (event.key !== CURRENT_DID_KEY || event.newValue === currentDid()) return;
+			// this tab names the account itself once its exchange stores the session
+			if (pendingExchange) return;
 			sendViewerCookie(null);
 			location.reload();
 		});
 	}
 
-	const resetLoggedOut = (message?: string, asked = false) => {
+	// forgotten is the did this tab let go of for every tab, null leaves the others be
+	const resetLoggedOut = (message?: string, asked = false, forgotten: Did | null = null) => {
 		if (browser) {
 			sendViewerCookie(null);
 			clearCache();
 		}
-		clearActive();
+		clearActive(forgotten);
+		// an exchange stores its session before any tab names its account, so a current
+		// account with nothing stored behind it is stale
+		const stale = readActiveDid();
+		if (stale) void whileNoStoredSession(stale, () => clearActive(stale));
 		void dropViewer(asked);
 		state = message ? { kind: "failed", message } : { kind: "logged-out" };
 		syncAccounts();
@@ -521,27 +531,48 @@ export const createAuth = (
 		void hydrateProfile(did, nextAgent);
 	};
 
-	const forgetSession = (did: Did) => {
+	const forgetRefused = async (did: Did, cause: unknown) => {
 		otherAgents.delete(did);
-		deleteStoredSession(did);
+		if (!(await forgetRefusedSession(did, cause))) return false;
 		saveAccounts(dropAccount(loadAccounts(), did));
 		// the controller is gone, its org sessions have no one left to act for
 		void revokeOrgSessionsFor(did);
+		return true;
 	};
 
-	const activate = async (did: Did, onViewerStarted?: () => void): Promise<boolean> => {
+	type Activation = "adopted" | "forgotten" | "unavailable";
+
+	const activate = async (did: Did, onViewerStarted?: () => void): Promise<Activation> => {
 		try {
 			const session = await getSession(did);
 			adoptSession(session, onViewerStarted);
-			return true;
+			return "adopted";
 		} catch (cause) {
 			if (isDeadSessionError(cause)) {
-				forgetSession(did);
-				return false;
+				return (await forgetRefused(did, cause)) ? "forgotten" : "unavailable";
 			}
 			state = failureState(errorMessage(cause));
-			return false;
+			return "unavailable";
 		}
+	};
+
+	// another tab let the session go, so this one is signed out too, without telling the others
+	if (browser) {
+		sessionGone = (did) => {
+			if (currentDid() === did && !pendingExchange) resetLoggedOut();
+		};
+	}
+
+	// a session this tab didn't see refused may be another tab's, so only a forgotten one
+	// moves every tab on
+	const leaveActive = async (did: Did, forgotten: boolean, asked = false) => {
+		syncAccounts();
+		if (forgotten) {
+			for (const account of accounts) {
+				if ((await activate(account.did)) === "adopted") return;
+			}
+		}
+		resetLoggedOut(undefined, asked, forgotten ? did : null);
 	};
 
 	// allowStale would let a dead session through, the write then fails with the raw pds error
@@ -568,10 +599,10 @@ export const createAuth = (
 		} catch (cause) {
 			if (!isDeadSessionError(cause)) throw cause;
 			const handle = accounts.find((account) => account.did === did)?.handle ?? did;
+			const forgotten = await forgetRefused(did, cause);
 			if (currentDid() === did) {
-				await removeAccount(did);
+				await leaveActive(did, forgotten);
 			} else {
-				forgetSession(did);
 				syncAccounts();
 			}
 			if (browser && relogin) {
@@ -604,14 +635,18 @@ export const createAuth = (
 			loadOrgDids()
 		);
 
+		const active = readActiveDid();
+		let forgotten: Did | null = null;
 		let lastFailure: string | undefined;
 		for (const candidate of candidates) {
-			if (await activate(candidate, onViewerStarted)) return;
+			const activation = await activate(candidate, onViewerStarted);
+			if (activation === "adopted") return;
+			if (activation === "forgotten" && candidate === active) forgotten = candidate;
 			const nextState = state as AuthState;
 			if (nextState.kind === "failed") lastFailure = nextState.message;
 		}
 
-		resetLoggedOut(lastFailure);
+		resetLoggedOut(lastFailure, false, forgotten);
 	};
 
 	const signIn = async (identifier: string, rawReturnTo = "/") => {
@@ -698,7 +733,9 @@ export const createAuth = (
 			const params = new SvelteURLSearchParams(location.hash.slice(1));
 			history.replaceState(null, "", location.pathname + location.search);
 
-			const { session, state } = await finalizeAuthorization(params);
+			const exchange = finalizeAuthorization(params);
+			pendingExchange = exchange;
+			const { session, state } = await exchange;
 			forgetRefusals();
 			adoptSession(session);
 			reportSignIn();
@@ -708,6 +745,8 @@ export const createAuth = (
 		} catch (cause) {
 			state = failureState(errorMessage(cause));
 			throw cause;
+		} finally {
+			pendingExchange = null;
 		}
 	};
 
@@ -736,7 +775,7 @@ export const createAuth = (
 	const switchAccount = async (did: Did, returnTo = "/") => {
 		if (!browser) return false;
 		configure();
-		if (await activate(did)) {
+		if ((await activate(did)) === "adopted") {
 			await viewerWork;
 			return true;
 		}
@@ -764,12 +803,7 @@ export const createAuth = (
 		saveAccounts(dropAccount(loadAccounts(), did));
 		accounts = reconcileAccounts(listStoredSessions(), loadAccounts(), loadOrgDids());
 
-		if (wasActive) {
-			for (const account of accounts) {
-				if (await activate(account.did)) return;
-			}
-			resetLoggedOut(undefined, true);
-		}
+		if (wasActive) await leaveActive(did, true, true);
 	};
 
 	const signOut = async () => {
@@ -777,7 +811,7 @@ export const createAuth = (
 		if (did) {
 			await removeAccount(did);
 		} else {
-			resetLoggedOut(undefined, true);
+			resetLoggedOut(undefined, true, readActiveDid());
 		}
 		await viewerWork;
 	};
@@ -793,7 +827,7 @@ export const createAuth = (
 			for (const did of listStoredSessions()) deleteStoredSession(did);
 		}
 		saveAccounts([]);
-		resetLoggedOut(undefined, true);
+		resetLoggedOut(undefined, true, readActiveDid());
 		await viewerWork;
 	};
 

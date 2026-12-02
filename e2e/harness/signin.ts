@@ -370,6 +370,27 @@ export const mintSession = async (account: Account): Promise<StorageState> => {
 	};
 };
 
+// revokes the grant at the pds and expires the stored access token, as if the tab had sat
+// past its expiry after the session was revoked somewhere else
+export const revokeStoredSession = async (page: Page, account: Account) => {
+	const key = oauthSessionPrefix + account.did;
+	const stored = JSON.parse((await page.evaluate((key) => localStorage.getItem(key), key))!);
+	const { dpopKey, info, token } = stored.value;
+	const client = await clientMetadata();
+	ok(
+		"the pds revocation",
+		await dpopPost(dpopFetch(dpopKey), info.server.revocation_endpoint, {
+			token: token.refresh,
+			client_id: client.client_id
+		})
+	);
+	stored.value.token.expires_at = 0;
+	await page.evaluate(
+		([key, value]) => localStorage.setItem(key, value),
+		[key, JSON.stringify(stored)]
+	);
+};
+
 export const logIn = async (page: Page, account: Account) => {
 	await page.goto("/login", { waitUntil: "networkidle" });
 	await signInHere(page, account);

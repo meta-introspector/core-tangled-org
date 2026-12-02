@@ -6,7 +6,7 @@ diff --git a/dist/environment.d.ts b/dist/environment.d.ts
  import type { ActorResolver } from '@atcute/identity-resolver';
  import { type OAuthDatabase } from './store/db.ts';
  import type { ClientAssertionFetcher } from './types/client-assertion.ts';
-@@ -14,6 +15,11 @@
+@@ -14,6 +15,13 @@
          client_id: string;
          redirect_uri: string;
      };
@@ -15,24 +15,27 @@ diff --git a/dist/environment.d.ts b/dist/environment.d.ts
 +    /** release any transport recovery data after a durable write or deletion */
 +    onSessionSaved?: (sub: string) => void;
 +    onSessionDeleted?: (sub: string) => void;
++    /** a getSession found nothing stored for `sub`, another document deleted it */
++    onSessionGone?: (sub: string) => void;
      /** resolves actor identifiers into identity metadata */
      identityResolver: ActorResolver;
      /** optional function to fetch DPoP-bound client assertions from your backend. */
 diff --git a/dist/environment.js b/dist/environment.js
 --- a/dist/environment.js
 +++ b/dist/environment.js
-@@ -3,10 +3,13 @@
+@@ -3,10 +3,14 @@
  export let REDIRECT_URI;
  export let fetchClientAssertion;
  export let onPersistError;
 +export let fetchRefresh;
 +export let onSessionSaved;
 +export let onSessionDeleted;
++export let onSessionGone;
  export let database;
  export let identityResolver;
  export const configureOAuth = (options) => {
 -    ({ identityResolver, fetchClientAssertion, onPersistError } = options);
-+    ({ identityResolver, fetchClientAssertion, onPersistError, fetchRefresh, onSessionSaved, onSessionDeleted } = options);
++    ({ identityResolver, fetchClientAssertion, onPersistError, fetchRefresh, onSessionSaved, onSessionDeleted, onSessionGone } = options);
      ({ client_id: CLIENT_ID, redirect_uri: REDIRECT_URI } = options.metadata);
      // otherwise the previous database's listeners and broadcast channel stay attached
      database?.dispose();
@@ -41,11 +44,19 @@ diff --git a/dist/agents/sessions.js b/dist/agents/sessions.js
 +++ b/dist/agents/sessions.js
 @@ -1,4 +1,4 @@
 -import { database, onPersistError } from '../environment.js';
-+import { database, onPersistError, onSessionSaved, onSessionDeleted } from '../environment.js';
++import { database, onPersistError, onSessionSaved, onSessionDeleted, onSessionGone } from '../environment.js';
  import { OAuthResponseError, TokenRefreshError } from '../errors.js';
  import { getLockManager } from '../utils/runtime.js';
  import { OAuthServerAgent } from './server-agent.js';
-@@ -74,6 +74,7 @@
+@@ -38,6 +38,7 @@
+     const run = async () => {
+         const record = database.sessions.getRecord(sub);
+         if (record === undefined) {
++            onSessionGone?.(sub);
+             throw new TokenRefreshError(sub, `session deleted`);
+         }
+         if (staleAccessToken !== undefined && record.value.token.access !== staleAccessToken) {
+@@ -74,6 +75,7 @@
  export const storeSession = (sub, newSession) => {
      try {
          database.sessions.set(sub, newSession);
@@ -53,14 +64,57 @@ diff --git a/dist/agents/sessions.js b/dist/agents/sessions.js
      }
      catch (err) {
          // not fatal, the store keeps the session in memory; only surviving a reload is lost
-@@ -82,6 +83,7 @@
+@@ -82,6 +84,27 @@
  };
  export const deleteStoredSession = (sub) => {
      database.sessions.delete(sub);
 +    onSessionDeleted?.(sub);
++};
++/** runs `run` under the session lock only while nothing is stored for `sub`, resolving whether it ran */
++export const whileNoStoredSession = (sub, run) => {
++    return getLockManager().request(`atcute-oauth:${sub}`, () => {
++        if (database.sessions.getRecord(sub) !== undefined) {
++            return false;
++        }
++        run();
++        return true;
++    });
++};
++/** deletes the stored session only while it is still at `revision`, resolving whether it did */
++export const deleteStoredSessionAt = (sub, revision) => {
++    return getLockManager().request(`atcute-oauth:${sub}`, () => {
++        if (database.sessions.getRecord(sub)?.revision !== revision) {
++            return false;
++        }
++        deleteStoredSession(sub);
++        return true;
++    });
  };
  export const listStoredSessions = () => {
      return database.sessions.keys();
+@@ -119,7 +142,12 @@
+         return { rotated: true, session: { dpopKey, info, token: newToken } };
+     }
+     catch (cause) {
+-        if (cause instanceof OAuthResponseError && cause.status === 400 && cause.error === 'invalid_grant') {
++        if (cause instanceof TokenRefreshError) {
++            throw new TokenRefreshError(sub, cause.message, { cause, revision: record.revision });
++        }
++        if (cause instanceof OAuthResponseError &&
++            cause.status === 400 &&
++            (cause.error === 'invalid_grant' || cause.error === 'invalid_token')) {
+             // the refresh token rotates on every use, so this reads the same whether
+             // another document spent it or the server revoked the session; wait for
+             // their rotation before giving up
+@@ -129,7 +157,7 @@
+                     return { rotated: false, session: reconciled.value };
+                 }
+             }
+-            throw new TokenRefreshError(sub, `session was revoked`, { cause });
++            throw new TokenRefreshError(sub, `session was revoked`, { cause, revision: record.revision });
+         }
+         throw cause;
+     }
 diff --git a/dist/agents/server-agent.js b/dist/agents/server-agent.js
 --- a/dist/agents/server-agent.js
 +++ b/dist/agents/server-agent.js
@@ -129,3 +183,99 @@ diff --git a/dist/dpop.js b/dist/dpop.js
              const retryNonce = retryResponse.headers.get('dpop-nonce');
              if (retryNonce !== null && retryNonce !== nextNonce) {
                  try {
+diff --git a/dist/agents/exchange.js b/dist/agents/exchange.js
+--- a/dist/agents/exchange.js
++++ b/dist/agents/exchange.js
+@@ -4,6 +4,7 @@
+ import { AuthorizationError, LoginError } from '../errors.js';
+ import { resolveFromIdentifier, resolveFromService } from '../resolvers.js';
+ import { OAuthServerAgent } from './server-agent.js';
++import { getLockManager } from '../utils/runtime.js';
+ import { storeSession } from './sessions.js';
+ /**
+  * Create authentication URL for authorization
+@@ -101,6 +102,7 @@
+     // We're finished!
+     const sub = info.sub;
+     const session = { dpopKey, info, token };
+-    storeSession(sub, session);
++    // under the session lock, so a compare-and-delete in another document can't interleave
++    await getLockManager().request(`atcute-oauth:${sub}`, () => storeSession(sub, session));
+     return { session, state };
+ };
+diff --git a/dist/agents/sessions.d.ts b/dist/agents/sessions.d.ts
+--- a/dist/agents/sessions.d.ts
++++ b/dist/agents/sessions.d.ts
+@@ -13,4 +13,6 @@
+ export declare const getSession: (sub: Did, options?: SessionGetOptions) => Promise<Session>;
+ export declare const storeSession: (sub: Did, newSession: Session) => void;
+ export declare const deleteStoredSession: (sub: Did) => void;
++export declare const deleteStoredSessionAt: (sub: Did, revision: number) => Promise<boolean>;
++export declare const whileNoStoredSession: (sub: Did, run: () => void) => Promise<boolean>;
+ export declare const listStoredSessions: () => Did[];
+diff --git a/dist/agents/user-agent.js b/dist/agents/user-agent.js
+--- a/dist/agents/user-agent.js
++++ b/dist/agents/user-agent.js
+@@ -38,7 +38,8 @@
+         }
+     }
+     async handle(pathname, init) {
+-        await this.#getSessionPromise;
++        // a failed refresh shows up below as the rejected response, not as a throw
++        await this.#getSessionPromise?.catch(() => { });
+         const headers = new Headers(init?.headers);
+         let session = this.session;
+         let url = new URL(pathname, session.info.aud);
+diff --git a/dist/errors.d.ts b/dist/errors.d.ts
+--- a/dist/errors.d.ts
++++ b/dist/errors.d.ts
+@@ -20,7 +20,11 @@
+ export declare class TokenRefreshError extends Error {
+     name: string;
+     readonly sub: Did;
+-    constructor(sub: Did, message: string, options?: ErrorOptions);
++    /** the stored revision whose refresh was refused, absent when nothing was stored */
++    readonly revision: number | undefined;
++    constructor(sub: Did, message: string, options?: ErrorOptions & {
++        revision?: number;
++    });
+ }
+ export declare class OAuthResponseError extends Error {
+     name: string;
+diff --git a/dist/errors.js b/dist/errors.js
+--- a/dist/errors.js
++++ b/dist/errors.js
+@@ -23,9 +23,11 @@
+ export class TokenRefreshError extends Error {
+     name = 'TokenRefreshError';
+     sub;
++    revision;
+     constructor(sub, message, options) {
+         super(message, options);
+         this.sub = sub;
++        this.revision = options?.revision;
+     }
+ }
+ export class OAuthResponseError extends Error {
+diff --git a/dist/index.d.ts b/dist/index.d.ts
+--- a/dist/index.d.ts
++++ b/dist/index.d.ts
+@@ -1,7 +1,7 @@
+ export { configureOAuth, type ConfigureOAuthOptions } from './environment.ts';
+ export * from './errors.ts';
+ export * from './agents/exchange.ts';
+-export { getSession, deleteStoredSession, listStoredSessions, type SessionGetOptions, } from './agents/sessions.ts';
++export { getSession, deleteStoredSession, deleteStoredSessionAt, whileNoStoredSession, listStoredSessions, type SessionGetOptions, } from './agents/sessions.ts';
+ export * from './agents/user-agent.ts';
+ export type { ClientAssertionCredentials, ClientAssertionFetcher, FetchClientAssertionParams, } from './types/client-assertion.ts';
+ export type { PersistErrorHandler } from './types/store.ts';
+diff --git a/dist/index.js b/dist/index.js
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -1,5 +1,5 @@
+ export { configureOAuth } from './environment.js';
+ export * from './errors.js';
+ export * from './agents/exchange.js';
+-export { getSession, deleteStoredSession, listStoredSessions, } from './agents/sessions.js';
++export { getSession, deleteStoredSession, deleteStoredSessionAt, whileNoStoredSession, listStoredSessions, } from './agents/sessions.js';
+ export * from './agents/user-agent.js';

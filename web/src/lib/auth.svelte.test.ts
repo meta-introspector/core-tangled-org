@@ -1,7 +1,13 @@
 import { PlcDidDocumentResolver } from "@atcute/identity-resolver";
 import type { Did } from "@atcute/lexicons/syntax";
 import type { ConfigureOAuthOptions, Session } from "@atcute/oauth-browser-client";
-import { finalizeAuthorization, getSession } from "@atcute/oauth-browser-client";
+import {
+	TokenRefreshError,
+	deleteStoredSessionAt,
+	finalizeAuthorization,
+	getSession,
+	whileNoStoredSession
+} from "@atcute/oauth-browser-client";
 import { flushSync } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAuth, knotOfRepoDid, type Auth } from "#lib/auth.svelte.ts";
@@ -26,7 +32,10 @@ vi.mock("@atcute/oauth-browser-client", async (importOriginal) => {
 		finalizeAuthorization: vi.fn(),
 		getSession: vi.fn(),
 		listStoredSessions: vi.fn(() => []),
-		deleteStoredSession: vi.fn()
+		deleteStoredSession: vi.fn(),
+		deleteStoredSessionAt: vi.fn(async () => true),
+		// another tab's session for the account is stored, unless a test says otherwise
+		whileNoStoredSession: vi.fn(async () => false)
 	};
 });
 
@@ -179,5 +188,90 @@ describe("oauth setup", () => {
 	it("stays a public client unless the server signs assertions", async () => {
 		await createAuth("http://bobbin.example", null).refresh();
 		expect(oauth.options?.fetchClientAssertion).toBeUndefined();
+	});
+});
+
+describe("a tab whose stored session is gone", () => {
+	const seed = { did: alice, handle: "alice.example" };
+
+	it("signs out here and leaves a current account another tab has stored since", async () => {
+		localStorage.setItem("tangled.currentDid", alice);
+		mockedGetSession.mockRejectedValue(new TokenRefreshError(alice, "session deleted"));
+		const auth = createAuth("http://bobbin.example", seed);
+
+		await auth.refresh();
+
+		expect(auth.state.kind).toBe("logged-out");
+		expect(localStorage.getItem("tangled.currentDid")).toBe(alice);
+		expect(deleteStoredSessionAt).not.toHaveBeenCalled();
+	});
+
+	it("clears a current account that nothing is stored behind", async () => {
+		localStorage.setItem("tangled.currentDid", alice);
+		mockedGetSession.mockRejectedValue(new TokenRefreshError(alice, "session deleted"));
+		vi.mocked(whileNoStoredSession).mockImplementationOnce(async (_did, run) => {
+			run();
+			return true;
+		});
+		const auth = createAuth("http://bobbin.example", seed);
+
+		await auth.refresh();
+
+		expect(whileNoStoredSession).toHaveBeenCalledWith(alice, expect.any(Function));
+		expect(localStorage.getItem("tangled.currentDid")).toBeNull();
+		expect(deleteStoredSessionAt).not.toHaveBeenCalled();
+	});
+
+	it("signs out here when the library finds the session gone under it", async () => {
+		mockedGetSession.mockResolvedValue(liveSession(alice));
+		const auth = createAuth("http://bobbin.example", seed);
+		await auth.refresh();
+		await settle(auth);
+		localStorage.setItem("tangled.currentDid", alice);
+
+		oauth.options!.onSessionGone!(alice);
+
+		expect(auth.state.kind).toBe("logged-out");
+		expect(localStorage.getItem("tangled.currentDid")).toBe(alice);
+	});
+
+	it("names the signed in account only once its session is stored", async () => {
+		let namedWhileStoring: string | null = "unset";
+		mockedFinalize.mockImplementationOnce(async () => {
+			namedWhileStoring = localStorage.getItem("tangled.currentDid");
+			return { session: liveSession(alice), state: null };
+		});
+		const auth = createAuth("http://bobbin.example", seed);
+
+		await auth.completePendingSignIn("#state=sid&code=c&iss=https://pds.example");
+
+		expect(namedWhileStoring).toBeNull();
+		expect(localStorage.getItem("tangled.currentDid")).toBe(alice);
+	});
+
+	it("clears the current account for every tab once it forgot the refused session", async () => {
+		localStorage.setItem("tangled.currentDid", alice);
+		mockedGetSession.mockRejectedValue(
+			new TokenRefreshError(alice, "session was revoked", { revision: 3 })
+		);
+		const auth = createAuth("http://bobbin.example", seed);
+
+		await auth.refresh();
+
+		expect(deleteStoredSessionAt).toHaveBeenCalledWith(alice, 3);
+		expect(localStorage.getItem("tangled.currentDid")).toBeNull();
+	});
+
+	it("keeps the current account when another tab replaced the refused session", async () => {
+		localStorage.setItem("tangled.currentDid", alice);
+		mockedGetSession.mockRejectedValue(
+			new TokenRefreshError(alice, "session was revoked", { revision: 3 })
+		);
+		vi.mocked(deleteStoredSessionAt).mockResolvedValueOnce(false);
+		const auth = createAuth("http://bobbin.example", seed);
+
+		await auth.refresh();
+
+		expect(localStorage.getItem("tangled.currentDid")).toBe(alice);
 	});
 });
