@@ -2,22 +2,29 @@ import { ClientResponseError, ok } from "@atcute/client";
 import type { ResourceUri } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { awaitDeletedRecord, awaitIndexedRecord } from "#lib/api/awaitRecord.ts";
+import { clear } from "#lib/api/cache.ts";
 import { DECLARATION_COLLECTION, declarationsIn, nameTaken } from "#lib/api/declaration.ts";
 import { serviceClient, spindleHostFor } from "#lib/api/_request.ts";
-import { createAuthenticatedBobbinClient, createBobbinClient } from "#lib/api/client.ts";
+import {
+	createAuthenticatedBobbinClient,
+	createBobbinClient,
+	viewerCredentials
+} from "#lib/api/client.ts";
 import { getBrowserAuth } from "#lib/auth.svelte.ts";
 import { MissingGrant } from "#lib/auth/agent.ts";
 import { createGrant, eraseGrant, knotProcedure, updateCob, type CobRef } from "#lib/api/cob.ts";
 import { pingIndexNow } from "#lib/api/indexnow.ts";
 import { mainSchema as deleteRepoSchema } from "#lib/api/lexicons/types/org/tangled/repo/deleteRepo.ts";
 import type { $output as SetDefaultBranchOutput } from "#lib/api/lexicons/types/org/tangled/git/setDefaultBranch.ts";
-import type { RepoRecord } from "#lib/api/records.ts";
+import { getRepoByRepoDid, type RepoRecord } from "#lib/api/records.ts";
 import { cobTarget, knotFor } from "#lib/api/repo.ts";
 import { atUriOf, didOf, nsidOf, recordKeyOf } from "#lib/api/syntax.ts";
 import { deleteRecord } from "#lib/api/write.ts";
+import { pollUntil } from "#lib/sleep.ts";
 
 const COLLABORATOR_COLLECTION = nsidOf("org.tangled.graph.collaborator");
 const SET_DEFAULT_BRANCH_NSID = nsidOf("org.tangled.git.setDefaultBranch");
+const PRIVATE_DELETE_WAIT_MS = 30_000;
 
 export interface ManifestEdit {
 	description?: string;
@@ -170,7 +177,8 @@ export const deleteRepo = async (
 	bobbinUrl: string,
 	repo: RepoLocation
 ): Promise<void> => {
-	if (!repo.repoDid) throw new Error("This repository has no DID on its knot yet.");
+	const { repoDid } = repo;
+	if (!repoDid) throw new Error("This repository has no DID on its knot yet.");
 	const rkey = recordKeyOf(repo.rkey);
 	if (!repo.private) {
 		try {
@@ -182,7 +190,7 @@ export const deleteRepo = async (
 	try {
 		await ok(
 			serviceClient(agent, repo.knot).xrpc.call(deleteRepoSchema, {
-				input: { repo: didOf(repo.repoDid) }
+				input: { repo: didOf(repoDid) }
 			})
 		);
 	} catch (cause) {
@@ -192,7 +200,7 @@ export const deleteRepo = async (
 	}
 	const pocket = declarationsIn(agent, bobbinUrl, true);
 	try {
-		if ((await pocket.read(rkey))?.value.repo === repo.repoDid) await pocket.remove(rkey);
+		if ((await pocket.read(rkey))?.value.repo === repoDid) await pocket.remove(rkey);
 	} catch (cause) {
 		if (repo.private || !(cause instanceof MissingGrant)) {
 			const detail = cause instanceof Error ? cause.message : String(cause);
@@ -204,13 +212,19 @@ export const deleteRepo = async (
 			);
 		}
 	}
+	const bobbin = createBobbinClient({ serviceUrl: bobbinUrl });
+	if (repo.private && viewerCredentials(bobbinUrl)) {
+		const signal = AbortSignal.timeout(PRIVATE_DELETE_WAIT_MS);
+		await pollUntil(
+			() => getRepoByRepoDid(bobbin, repoDid, { signal }).then(() => false, isRecordGone),
+			PRIVATE_DELETE_WAIT_MS
+		);
+	}
+	clear();
 	if (repo.private) return;
 	// bobbin keeps the manifest of a repo the knot dropped, but it lists repos by their declaration
 	const declaration = `at://${repo.ownerDid}/${DECLARATION_COLLECTION}/${repo.rkey}`;
-	const confirmed = await awaitDeletedRecord(
-		createBobbinClient({ serviceUrl: bobbinUrl }),
-		declaration as ResourceUri
-	);
+	const confirmed = await awaitDeletedRecord(bobbin, declaration as ResourceUri);
 	if (!confirmed) {
 		throw new Error("Deleted, but the appview has not caught up yet.");
 	}

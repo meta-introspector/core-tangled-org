@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ClientResponseError } from "@atcute/client";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import type { BobbinContext } from "#lib/api/client.ts";
+import { clear } from "#lib/api/cache.ts";
+import type { BobbinContext, CreateBobbinOptions } from "#lib/api/client.ts";
 import type { RepoRecord } from "#lib/api/records.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 const manifest: RepoRecord = {
 	$type: "org.tangled.repo.manifest",
@@ -66,21 +68,34 @@ vi.mock("./awaitRecord", () => ({ awaitIndexedRecord, awaitDeletedRecord }));
 const pingIndexNow = vi.fn();
 vi.mock("#lib/api/indexnow.ts", () => ({ pingIndexNow }));
 
-const publicRepoLookup = vi.fn(async (_url: URL): Promise<Response> =>
+vi.mock("$app/env", async (importOriginal) => ({
+	...(await importOriginal<typeof import("$app/env")>()),
+	browser: true
+}));
+
+const bobbinLookup = vi.fn<Fetch>(async () =>
 	Response.json({ error: "NotFound" }, { status: 404 })
 );
 const call = vi.fn(async (_schema: unknown, _options: unknown) => ({ ok: true, data: undefined }));
-vi.mock("./client", async (importOriginal) => ({
-	...(await importOriginal<typeof import("./client")>()),
-	createBobbinClient: ({ serviceUrl }: { serviceUrl: string }) =>
-		({ serviceUrl, xrpc: { call }, fetch: publicRepoLookup }) as unknown as BobbinContext
-}));
+vi.mock("./client", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("./client")>();
+	return {
+		...actual,
+		createBobbinClient: (options: CreateBobbinOptions) =>
+			({
+				...actual.createBobbinClient({ ...options, fetch: options.fetch ?? bobbinLookup }),
+				xrpc: { call }
+			}) as unknown as BobbinContext
+	};
+});
 vi.mock("./_request", async (importOriginal) => ({
 	...(await importOriginal<typeof import("./_request")>()),
 	serviceClient: () => ({ xrpc: { call } }) as unknown as BobbinContext
 }));
 
 const api = await import("./repoSettings");
+const { load: loadProfilePage } = await import("../../routes/[handle]/+page.ts");
+const { sendViewerCookie } = await import("./client");
 
 const agent = { sub: "did:plc:owner" } as unknown as OAuthUserAgent;
 const bobbin = "https://bobbin.test";
@@ -235,7 +250,7 @@ describe("renameRepo", () => {
 	});
 
 	it("refuses a name the account already has without writing anything", async () => {
-		publicRepoLookup.mockResolvedValueOnce(Response.json({ uri: manifestUri }));
+		bobbinLookup.mockResolvedValueOnce(Response.json({ uri: manifestUri }));
 
 		await expect(api.renameRepo(agent, bobbin, repo, "Taken")).rejects.toThrow(
 			/already exists/
@@ -323,13 +338,14 @@ describe("renameRepo of a private repo", () => {
 	});
 
 	it("refuses a public repo's name without asking the pds", async () => {
-		publicRepoLookup.mockResolvedValueOnce(Response.json({ uri: manifestUri }));
+		bobbinLookup.mockResolvedValueOnce(Response.json({ uri: manifestUri }));
 
 		await expect(api.renameRepo(agent, bobbin, secret, "Taken")).rejects.toThrow(
 			/already exists/
 		);
 
-		const [[url]] = publicRepoLookup.mock.calls;
+		const [[input]] = bobbinLookup.mock.calls;
+		const url = new URL(input instanceof Request ? input.url : input);
 		expect(url.searchParams.get("owner")).toBe(agent.sub);
 		expect(url.searchParams.get("name")).toBe("taken");
 		expect(readRecord).not.toHaveBeenCalled();
@@ -523,6 +539,61 @@ describe("deleteRepo", () => {
 			expect(deleteRecord).not.toHaveBeenCalled();
 			expect(awaitDeletedRecord).not.toHaveBeenCalled();
 			expect(pingIndexNow).not.toHaveBeenCalled();
+		});
+
+		it("reloads the profile repos after bobbin hears the deletion", async () => {
+			clear();
+			vi.useFakeTimers();
+			let indexed = true;
+			const deleted = { uri: manifestUri, value: manifest };
+			const remaining = {
+				uri: "at://did:plc:other/org.tangled.repo.manifest/self",
+				value: { ...manifest, declaration: { owner: secret.ownerDid, name: "other" } }
+			};
+			const fetch = vi.fn(async () =>
+				Response.json({
+					output: { items: indexed ? [deleted, remaining] : [remaining] },
+					data: {}
+				})
+			);
+			const loadRepos = async () => {
+				const result = await loadProfilePage({
+					url: new URL("https://tangled.test/alice?tab=repos"),
+					fetch,
+					parent: async () => ({
+						publicConfig: { bobbinUrl: bobbin },
+						identity: { did: secret.ownerDid, handle: secret.ownerHandle },
+						auth: { did: secret.ownerDid }
+					})
+				} as unknown as Parameters<typeof loadProfilePage>[0]);
+				if (!result || result.tab !== "repos") throw new Error("Expected the repos tab");
+				return (await result.repos)?.map((repo: { repoDid?: string }) => repo.repoDid);
+			};
+			bobbinLookup.mockImplementation(async (input, init) => {
+				if (init?.credentials !== "include")
+					return Response.json({ error: "AuthRequired" }, { status: 401 });
+				const url = new URL(input instanceof Request ? input.url : input);
+				if (url.searchParams.get("repoDid") !== secret.repoDid)
+					return Response.json({ error: "InvalidParams" }, { status: 400 });
+				return indexed
+					? Response.json(deleted)
+					: Response.json({ error: "NotFound" }, { status: 404 });
+			});
+			sendViewerCookie(bobbin);
+			try {
+				await expect(loadRepos()).resolves.toEqual([secret.repoDid, "did:plc:other"]);
+				const reposAfterDelete = api.deleteRepo(agent, bobbin, secret).then(loadRepos);
+				await vi.advanceTimersByTimeAsync(0);
+				indexed = false;
+				await vi.advanceTimersByTimeAsync(2_000);
+				await expect(reposAfterDelete).resolves.toEqual(["did:plc:other"]);
+				expect(fetch).toHaveBeenCalledTimes(2);
+			} finally {
+				vi.useRealTimers();
+				bobbinLookup.mockReset();
+				sendViewerCookie(null);
+				clear();
+			}
 		});
 
 		it("keeps the declaration while the knot still has the repo", async () => {
