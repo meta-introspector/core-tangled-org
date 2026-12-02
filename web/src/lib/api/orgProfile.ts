@@ -1,5 +1,5 @@
 import type { Did } from "@atcute/lexicons/syntax";
-import { deleteStoredSession, type OAuthUserAgent } from "@atcute/oauth-browser-client";
+import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { getOrCreateDelegatedSession } from "#lib/api/actAs.ts";
 import { canChangeHandle } from "#lib/api/handle.ts";
 import { PROFILE_COLLECTION } from "#lib/api/profile.ts";
@@ -25,7 +25,7 @@ export const organizationHandleAgent = async (
 ): Promise<OAuthUserAgent> => {
 	const orgAgent = await getOrCreateDelegatedSession(controllerAgent, orgDid);
 	if (canChangeHandle(orgAgent) || !canChangeHandle(controllerAgent)) return orgAgent;
-	await orgAgent.signOut().catch(() => deleteStoredSession(orgDid));
+	await orgAgent.signOut({ onlyThisSession: true }).catch(() => {});
 	return getOrCreateDelegatedSession(controllerAgent, orgDid);
 };
 

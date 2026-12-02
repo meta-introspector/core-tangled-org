@@ -1,5 +1,5 @@
 import type { Did } from "@atcute/lexicons/syntax";
-import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
+import { deleteStoredSession, type OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getOrCreateDelegatedSession } from "#lib/api/actAs.ts";
 import { awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
@@ -11,6 +11,7 @@ import {
 } from "#lib/api/orgProfile.ts";
 import { putProfile, uploadProfileAvatar } from "#lib/api/profile.ts";
 
+vi.mock("@atcute/oauth-browser-client", () => ({ deleteStoredSession: vi.fn() }));
 vi.mock("#lib/api/actAs.ts", () => ({ getOrCreateDelegatedSession: vi.fn() }));
 vi.mock("#lib/api/profile.ts", () => ({
 	PROFILE_COLLECTION: "org.tangled.actor.profile",
@@ -75,7 +76,21 @@ describe("organizationHandleAgent", () => {
 		await expect(
 			organizationHandleAgent(withScope("did:plc:controller", granted), orgDid)
 		).resolves.toBe(fresh);
-		expect(stale.signOut).toHaveBeenCalled();
+		expect(stale.signOut).toHaveBeenCalledWith({ onlyThisSession: true });
+	});
+
+	it("does not delete a replacement if revoking the old scope fails", async () => {
+		const stale = withScope(orgDid, "atproto repo:*");
+		const fresh = withScope(orgDid, "atproto identity:*");
+		vi.mocked(getOrCreateDelegatedSession)
+			.mockResolvedValueOnce(stale)
+			.mockResolvedValueOnce(fresh);
+		vi.mocked(stale.signOut).mockRejectedValueOnce(new TypeError("fetch failed"));
+
+		await expect(
+			organizationHandleAgent(withScope("did:plc:controller", granted), orgDid)
+		).resolves.toBe(fresh);
+		expect(deleteStoredSession).not.toHaveBeenCalled();
 	});
 
 	it("keeps the organization session while the owner's own session can't change handles", async () => {

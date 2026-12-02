@@ -1,5 +1,9 @@
 import type { Did } from "@atcute/lexicons/syntax";
-import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
+import {
+	deleteStoredSession,
+	whileNoStoredSession,
+	type OAuthUserAgent
+} from "@atcute/oauth-browser-client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getOrCreateDelegatedSession } from "#lib/api/actAs.ts";
 import { cached, invalidate } from "#lib/api/cache.ts";
@@ -14,6 +18,10 @@ import { getProfiles } from "#lib/api/records.ts";
 import { removeController } from "#lib/api/tranquil.ts";
 import { forgetOrgDid } from "#lib/auth/accounts.ts";
 
+vi.mock("@atcute/oauth-browser-client", () => ({
+	deleteStoredSession: vi.fn(),
+	whileNoStoredSession: vi.fn()
+}));
 vi.mock("#lib/api/actAs.ts", () => ({ getOrCreateDelegatedSession: vi.fn() }));
 vi.mock("#lib/api/delegation.ts", () => ({ listDelegatedAccounts: vi.fn() }));
 vi.mock("#lib/api/tranquil.ts", () => ({ removeController: vi.fn() }));
@@ -42,6 +50,10 @@ const profileUri = (did: Did) => `at://${did}/org.tangled.actor.profile/self`;
 
 beforeEach(() => {
 	vi.resetAllMocks();
+	vi.mocked(whileNoStoredSession).mockImplementation(async (_did, run) => {
+		run();
+		return true;
+	});
 	vi.mocked(listDelegatedAccounts).mockResolvedValue([
 		{
 			did: tangledDid,
@@ -174,11 +186,36 @@ describe("leaveOrganization", () => {
 
 		expect(getOrCreateDelegatedSession).toHaveBeenCalledWith(controller, tangledDid);
 		expect(removeController).toHaveBeenCalledWith(expect.anything(), controllerDid);
-		expect(signOut).toHaveBeenCalled();
+		expect(signOut).toHaveBeenCalledWith({ onlyThisSession: true });
 		expect(forgetOrgDid).toHaveBeenCalledWith(tangledDid);
 		await listUserOrganizations(controller, ctx, tranquilDid);
 		expect(invalidate).toHaveBeenCalledWith(vi.mocked(cached).mock.calls[0][0]);
 	});
+
+	it.each([false, true])(
+		"keeps the organization marked when another session survives (replaced: %s)",
+		async (replaced) => {
+			let stored = replaced;
+			vi.mocked(deleteStoredSession).mockImplementationOnce(() => {
+				stored = false;
+			});
+			vi.mocked(whileNoStoredSession).mockImplementationOnce(async (_did, run) => {
+				if (stored) return false;
+				run();
+				return true;
+			});
+			const signOut = vi.fn().mockRejectedValue(new TypeError("fetch failed"));
+			vi.mocked(getOrCreateDelegatedSession).mockResolvedValue({
+				signOut
+			} as unknown as OAuthUserAgent);
+			vi.mocked(removeController).mockResolvedValue({ success: true });
+
+			await leaveOrganization(controller, tangledDid, tranquilDid);
+
+			expect(stored).toBe(replaced);
+			expect(forgetOrgDid).toHaveBeenCalledTimes(replaced ? 0 : 1);
+		}
+	);
 
 	it("keeps the organization when the grant cannot be revoked", async () => {
 		vi.mocked(getOrCreateDelegatedSession).mockResolvedValue({

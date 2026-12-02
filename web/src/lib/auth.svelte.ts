@@ -13,6 +13,7 @@ import {
 	configureOAuth,
 	createAuthorizationUrl,
 	deleteStoredSession,
+	deleteStoredSessionAt,
 	finalizeAuthorization,
 	getSession,
 	listStoredSessions,
@@ -716,7 +717,9 @@ export const createAuth = (
 		configure();
 		const { session } = await finalizeAuthorization(new SvelteURLSearchParams(response));
 		if (session.info.sub !== did) {
-			deleteStoredSession(session.info.sub);
+			if (session.revision !== undefined) {
+				await deleteStoredSessionAt(session.info.sub, session.revision);
+			}
 			throw new Error("The PDS signed in a different account than the one just created.");
 		}
 		forgetRefusals();

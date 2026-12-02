@@ -9,7 +9,7 @@ overrides:
   '@storybook/svelte': 10.6.1
 
 patchedDependencies:
-  '@atcute/oauth-browser-client@5.1.0': c67c5e802928ed20bad00b26ec7b9d813dcf807f749709d9927fde5e90cbcef5
+  '@atcute/oauth-browser-client@5.1.0': b030f16041dafc354add410bd6052c83ab3536fd12788a23696efc148ab28821
   '@pierre/diffs@1.6.1': 3e5f4b454dc1b27920ac06ec6b2a03eeac337333cebd93b896f01f7c3bcfcdf6
   '@sveltejs/adapter-bun@1.0.0': 6f0cc268f23e2ba0d39a30f09962dc0059c5f8e1326f8f37b661de5b64c8788e
   boneyard-js@1.9.0: e9bda6b0720bed34eefee605bd041784ac2849ae4d27120d9815663d342f694f
@@ -41,7 +41,7 @@ importers:
         version: 2.0.2(@atcute/lexicons@2.1.1)
       '@atcute/oauth-browser-client':
         specifier: ^5.1.0
-        version: 5.1.0(patch_hash=c67c5e802928ed20bad00b26ec7b9d813dcf807f749709d9927fde5e90cbcef5)(@atcute/identity-resolver@2.0.3(@atcute/identity@2.0.2(@atcute/lexicons@2.1.1)(typescript@6.0.3))(@atcute/lexicons@2.1.1)(typescript@6.0.3))(@atcute/lexicons@2.1.1)(typescript@6.0.3)
+        version: 5.1.0(patch_hash=b030f16041dafc354add410bd6052c83ab3536fd12788a23696efc148ab28821)(@atcute/identity-resolver@2.0.3(@atcute/identity@2.0.2(@atcute/lexicons@2.1.1)(typescript@6.0.3))(@atcute/lexicons@2.1.1)(typescript@6.0.3))(@atcute/lexicons@2.1.1)(typescript@6.0.3)
       '@atcute/repo':
         specifier: ^1.1.1
         version: 1.1.1(@atcute/cbor@2.3.8(@atcute/cid@2.5.0))(@atcute/cid@2.5.0)(@atcute/lexicons@2.1.1)
@@ -4060,7 +4060,7 @@ snapshots:
     dependencies:
       '@atcute/uint8array': 1.2.1
 
-  '@atcute/oauth-browser-client@5.1.0(patch_hash=c67c5e802928ed20bad00b26ec7b9d813dcf807f749709d9927fde5e90cbcef5)(@atcute/identity-resolver@2.0.3(@atcute/identity@2.0.2(@atcute/lexicons@2.1.1)(typescript@6.0.3))(@atcute/lexicons@2.1.1)(typescript@6.0.3))(@atcute/lexicons@2.1.1)(typescript@6.0.3)':
+  '@atcute/oauth-browser-client@5.1.0(patch_hash=b030f16041dafc354add410bd6052c83ab3536fd12788a23696efc148ab28821)(@atcute/identity-resolver@2.0.3(@atcute/identity@2.0.2(@atcute/lexicons@2.1.1)(typescript@6.0.3))(@atcute/lexicons@2.1.1)(typescript@6.0.3))(@atcute/lexicons@2.1.1)(typescript@6.0.3)':
     dependencies:
       '@atcute/client': 5.1.2(@atcute/lexicons@2.1.1)(typescript@6.0.3)
       '@atcute/identity-resolver': 2.0.3(@atcute/identity@2.0.2(@atcute/lexicons@2.1.1)(typescript@6.0.3))(@atcute/lexicons@2.1.1)(typescript@6.0.3)

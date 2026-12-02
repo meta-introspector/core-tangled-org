@@ -11,6 +11,7 @@ import {
 import { flushSync } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAuth, knotOfRepoDid, type Auth } from "#lib/auth.svelte.ts";
+import { hasPinnedRpc } from "#lib/auth/scopes.ts";
 import { MANAGE_ACCOUNT_SCOPE } from "#lib/oauth-client-metadata.ts";
 
 const oauth = vi.hoisted(() => ({ options: undefined as ConfigureOAuthOptions | undefined }));
@@ -89,9 +90,13 @@ it("registers the configured Pocket audience in the loopback client ID", async (
 	await auth.refresh();
 
 	const clientId = new URL(oauth.options!.metadata.client_id);
-	expect(auth.oauthScope.split(" ")).toContain(
-		"rpc:com.bad-example.pocket.putPreferences?aud=did:web:pocket.dev.test%253A4443%23tangled_pocket"
-	);
+	expect(
+		hasPinnedRpc(
+			auth.oauthScope,
+			"com.bad-example.pocket.putPreferences",
+			`${pocketServiceDid}#tangled_pocket`
+		)
+	).toBe(true);
 	expect(clientId.searchParams.get("scope")).toBe(`${auth.oauthScope} ${MANAGE_ACCOUNT_SCOPE}`);
 });
 

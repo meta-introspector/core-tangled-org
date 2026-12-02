@@ -108,8 +108,6 @@ export const loadOrgControllers = (): Record<string, Did> => {
 	}
 };
 
-export const orgControllerFor = (did: Did): Did | undefined => loadOrgControllers()[did];
-
 export const orgDidsControlledBy = (
 	controllers: Readonly<Record<string, Did>>,
 	controllerDid: Did

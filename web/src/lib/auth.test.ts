@@ -66,6 +66,8 @@ const liveSession = (did: Did): Session => ({ info: { sub: did } }) as unknown a
 
 beforeEach(() => {
 	vi.clearAllMocks();
+	mockedDeleteStoredSession.mockReset();
+	mockedDeleteStoredSessionAt.mockReset();
 	MockedUserAgent.instances.length = 0;
 });
 
@@ -241,18 +243,31 @@ describe("completeAuthorization", () => {
 		expect(mockedDeleteStoredSession).not.toHaveBeenCalled();
 	});
 
-	it("refuses and forgets a session for any other account", async () => {
-		const mallory = "did:plc:mallory" as Did;
-		mockedFinalize.mockResolvedValue({ session: liveSession(mallory), state: null });
-		const auth = createAuth("http://127.0.0.1:1", null);
+	it.each([false, true])(
+		"discards only the mismatched exchange (replaced: %s)",
+		async (replaced) => {
+			const mallory = "did:plc:mallory" as Did;
+			const mismatched = { ...liveSession(mallory), revision: 1 };
+			const newer = { ...liveSession(mallory), revision: 2 };
+			let stored: Session | undefined = replaced ? newer : mismatched;
+			mockedDeleteStoredSession.mockImplementationOnce(() => {
+				stored = undefined;
+			});
+			mockedDeleteStoredSessionAt.mockImplementationOnce(async (did, revision) => {
+				if (stored?.info.sub !== did || stored.revision !== revision) return false;
+				stored = undefined;
+				return true;
+			});
+			mockedFinalize.mockResolvedValueOnce({ session: mismatched, state: null });
+			const auth = createAuth("http://127.0.0.1:1", null);
 
-		await expect(auth.completeAuthorization(alice, response)).rejects.toThrow(
-			/different account/
-		);
-		expect(mockedDeleteStoredSession).toHaveBeenCalledWith(mallory);
-		expect(auth.currentDid).toBeNull();
-		expect(auth.agent).toBeNull();
-	});
+			await expect(auth.completeAuthorization(alice, response)).rejects.toBeInstanceOf(Error);
+
+			expect(stored).toBe(replaced ? newer : undefined);
+			expect(auth.currentDid).toBeNull();
+			expect(auth.agent).toBeNull();
+		}
+	);
 });
 
 describe("resumeSignIn", () => {

@@ -1,17 +1,18 @@
 import type { ActorIdentifier, Did } from "@atcute/lexicons/syntax";
 import {
 	OAuthUserAgent,
+	TokenRefreshError,
 	createAuthorizationUrl,
-	deleteStoredSession,
+	deleteStoredSessionAt,
 	finalizeAuthorization,
 	getSession,
 	type Session
 } from "@atcute/oauth-browser-client";
 import { getBrowserAuth } from "#lib/auth.svelte.ts";
 import { delegatedScope } from "#lib/auth/scopes.ts";
-import { markOrgDid, orgControllerFor } from "#lib/auth/accounts.ts";
+import { markOrgDid } from "#lib/auth/accounts.ts";
 import { mintServiceAuth, serviceDidForHost } from "#lib/auth/agent.ts";
-import { isDeadSessionError } from "#lib/auth/session.ts";
+import { forgetRefusedSession, isDeadSessionError } from "#lib/auth/session.ts";
 import { nsidOf } from "#lib/api/syntax.ts";
 import { MANAGE_ACCOUNT_SCOPE } from "#lib/oauth-client-metadata.ts";
 
@@ -164,7 +165,9 @@ export const createDelegatedSession = async (
 		session.info.sub !== delegatedDid ||
 		delegatedSessionController(session) !== controllerAgent.sub
 	) {
-		deleteStoredSession(session.info.sub);
+		if (session.revision !== undefined) {
+			await deleteStoredSessionAt(session.info.sub, session.revision);
+		}
 		throw new Error("The authorized organization or controller did not match the request.");
 	}
 	return new OAuthUserAgent(session);
@@ -174,22 +177,25 @@ const storedDelegatedSession = async (
 	controllerDid: Did,
 	delegatedDid: Did
 ): Promise<Session | null> => {
-	const recordedController = orgControllerFor(delegatedDid);
-	if (recordedController && recordedController !== controllerDid) {
-		deleteStoredSession(delegatedDid);
-		return null;
-	}
-	try {
-		const session = await getSession(delegatedDid);
-		if (delegatedSessionController(session) !== controllerDid) {
-			deleteStoredSession(delegatedDid);
+	for (let attempt = 0; attempt < 3; attempt++) {
+		let session: Session;
+		try {
+			session = await getSession(delegatedDid);
+		} catch (cause) {
+			if (!isDeadSessionError(cause)) throw cause;
+			if (!(cause instanceof TokenRefreshError) || cause.revision === undefined) return null;
+			if (await forgetRefusedSession(delegatedDid, cause)) return null;
+			continue;
+		}
+		if (delegatedSessionController(session) === controllerDid) return session;
+		if (
+			session.revision === undefined ||
+			(await deleteStoredSessionAt(delegatedDid, session.revision))
+		) {
 			return null;
 		}
-		return session;
-	} catch (cause) {
-		if (!isDeadSessionError(cause)) throw cause;
-		return null;
 	}
+	return null;
 };
 
 // prefer this over createDelegatedSession directly

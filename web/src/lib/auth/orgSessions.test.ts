@@ -43,7 +43,10 @@ describe("revokeOrgSessionsFor", () => {
 		expect(deps.getSession).toHaveBeenCalledWith(acme, { allowStale: true });
 		expect(deps.getSession).toHaveBeenCalledWith(globex, { allowStale: true });
 		expect(deps.getSession).not.toHaveBeenCalledWith(initech, expect.anything());
-		expect(signOut).toHaveBeenCalledTimes(2);
+		expect(signOut.mock.calls).toEqual([
+			[{ onlyThisSession: true }],
+			[{ onlyThisSession: true }]
+		]);
 		expect(deps.forgetOrgDid).toHaveBeenCalledWith(acme);
 		expect(deps.forgetOrgDid).toHaveBeenCalledWith(globex);
 		expect(deps.forgetOrgDid).not.toHaveBeenCalledWith(initech);

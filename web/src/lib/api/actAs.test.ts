@@ -5,6 +5,7 @@ import {
 	TokenRefreshError,
 	createAuthorizationUrl,
 	deleteStoredSession,
+	deleteStoredSessionAt,
 	finalizeAuthorization,
 	getSession,
 	type Session
@@ -15,6 +16,7 @@ import {
 	delegatedSessionController,
 	getOrCreateDelegatedSession
 } from "#lib/api/actAs.ts";
+import { markOrgDid } from "#lib/auth/accounts.ts";
 import type { Fetch } from "#lib/fetch.ts";
 
 vi.mock("@atcute/oauth-browser-client", async (importOriginal) => {
@@ -31,9 +33,15 @@ vi.mock("@atcute/oauth-browser-client", async (importOriginal) => {
 		createAuthorizationUrl: vi.fn(),
 		finalizeAuthorization: vi.fn(),
 		getSession: vi.fn(),
-		deleteStoredSession: vi.fn()
+		deleteStoredSession: vi.fn(),
+		deleteStoredSessionAt: vi.fn()
 	};
 });
+
+vi.mock("$app/env", async (importOriginal) => ({
+	...(await importOriginal<typeof import("$app/env")>()),
+	browser: true
+}));
 
 const fetchMock = vi.fn<Fetch>();
 vi.stubGlobal("fetch", fetchMock);
@@ -51,8 +59,9 @@ const sessionWithClaims = (claims: unknown): Session => {
 };
 
 // a session on pds.example for the org, minted by `controller`
-const orgSession = (controller: string): Session =>
+const orgSession = (controller: string, revision = 1): Session =>
 	({
+		revision,
 		info: { sub: delegatedDid, aud: "https://pds.example" },
 		token: {
 			access: sessionWithClaims({ act: { sub: controller } }).token.access,
@@ -98,9 +107,29 @@ const answerHeadlessFlow = (
 };
 
 beforeEach(() => {
-	vi.clearAllMocks();
-	fetchMock.mockReset();
+	vi.resetAllMocks();
+	const storage = new Map<string, string>();
+	vi.stubGlobal("localStorage", {
+		getItem: (key: string) => storage.get(key) ?? null,
+		setItem: (key: string, value: string) => storage.set(key, value)
+	});
 });
+
+const sessionStore = (initial?: Session) => {
+	let stored = initial;
+	vi.mocked(deleteStoredSession).mockImplementation(() => {
+		stored = undefined;
+	});
+	vi.mocked(deleteStoredSessionAt).mockImplementation(async (_did, revision) => {
+		if (revision !== stored?.revision) return false;
+		stored = undefined;
+		return true;
+	});
+	return {
+		get: () => stored,
+		set: (session: Session) => (stored = session)
+	};
+};
 
 describe("delegatedSessionController", () => {
 	it("returns the controller DID from the access token act claim", () => {
@@ -171,6 +200,24 @@ describe("createDelegatedSession", () => {
 	);
 });
 
+describe("a mismatched authorization", () => {
+	it.each([false, true])(
+		"discards only the mismatched exchange (replaced: %s)",
+		async (replaced) => {
+			const mismatched = orgSession("did:plc:other");
+			const newer = orgSession(controllerDid, 2);
+			const stored = sessionStore(replaced ? newer : mismatched);
+			answerHeadlessFlow(mismatched);
+
+			await expect(
+				createDelegatedSession(controllerAgentOn("https://pds.example"), delegatedDid)
+			).rejects.toBeInstanceOf(Error);
+
+			expect(stored.get()).toBe(replaced ? newer : undefined);
+		}
+	);
+});
+
 describe("getOrCreateDelegatedSession", () => {
 	const controllerAgent = controllerAgentOn("https://pds.example");
 
@@ -214,14 +261,91 @@ describe("getOrCreateDelegatedSession", () => {
 		expect(agent.session).toBe(minted);
 	});
 
-	it("remints when the stored session was minted by another controller", async () => {
-		vi.mocked(getSession).mockResolvedValue(orgSession("did:plc:other"));
-		answerHeadlessFlow(orgSession(controllerDid));
+	it("uses the stored session for this controller even if old metadata says otherwise", async () => {
+		const session = orgSession(controllerDid);
+		const stored = sessionStore(session);
+		markOrgDid(delegatedDid, "did:plc:other");
+		vi.mocked(getSession).mockResolvedValue(session);
+		answerHeadlessFlow(orgSession(controllerDid, 2));
+
+		const agent = await getOrCreateDelegatedSession(controllerAgent, delegatedDid);
+
+		expect(agent.session).toBe(session);
+		expect(stored.get()).toBe(session);
+		expect(finalizeAuthorization).not.toHaveBeenCalled();
+	});
+
+	it.each([false, true])(
+		"discards only the session for another controller (replaced: %s)",
+		async (replaced) => {
+			const mismatched = orgSession("did:plc:other");
+			const newer = orgSession(controllerDid, 2);
+			const stored = sessionStore(mismatched);
+			vi.mocked(getSession).mockImplementationOnce(async () => {
+				if (replaced) stored.set(newer);
+				return mismatched;
+			});
+			vi.mocked(getSession).mockResolvedValue(newer);
+			answerHeadlessFlow(newer);
+
+			const agent = await getOrCreateDelegatedSession(controllerAgent, delegatedDid);
+
+			expect(agent.session).toBe(newer);
+			expect(stored.get()).toBe(replaced ? newer : undefined);
+			expect(finalizeAuthorization).toHaveBeenCalledTimes(replaced ? 0 : 1);
+		}
+	);
+
+	it.each([false, true])("discards only the refused session (replaced: %s)", async (replaced) => {
+		const refused = orgSession(controllerDid);
+		const newer = orgSession(controllerDid, 2);
+		const stored = sessionStore(refused);
+		vi.mocked(getSession).mockImplementationOnce(async () => {
+			if (replaced) stored.set(newer);
+			throw new TokenRefreshError(delegatedDid, "session was revoked", { revision: 1 });
+		});
+		vi.mocked(getSession).mockResolvedValue(newer);
+		answerHeadlessFlow(newer);
+
+		const agent = await getOrCreateDelegatedSession(controllerAgent, delegatedDid);
+
+		expect(agent.session).toBe(newer);
+		expect(stored.get()).toBe(replaced ? newer : undefined);
+		expect(finalizeAuthorization).toHaveBeenCalledTimes(replaced ? 0 : 1);
+	});
+
+	it("doesn't discard a session saved after finding nothing stored", async () => {
+		const newer = orgSession(controllerDid, 2);
+		const stored = sessionStore();
+		vi.mocked(getSession).mockImplementationOnce(async () => {
+			stored.set(newer);
+			throw new TokenRefreshError(delegatedDid, "session deleted");
+		});
+		answerHeadlessFlow(newer);
 
 		await getOrCreateDelegatedSession(controllerAgent, delegatedDid);
 
-		expect(deleteStoredSession).toHaveBeenCalledWith(delegatedDid);
-		expect(finalizeAuthorization).toHaveBeenCalledTimes(1);
+		expect(stored.get()).toBe(newer);
+	});
+
+	it("stops retrying a refused session while another tab keeps replacing it", async () => {
+		const newer = orgSession(controllerDid, 4);
+		const minted = orgSession(controllerDid, 5);
+		const stored = sessionStore(orgSession(controllerDid));
+		let revision = 1;
+		vi.mocked(getSession).mockImplementation(async () => {
+			if (revision === 4) return newer;
+			const cause = new TokenRefreshError(delegatedDid, "session was revoked", { revision });
+			stored.set(orgSession(controllerDid, ++revision));
+			throw cause;
+		});
+		answerHeadlessFlow(minted);
+
+		const agent = await getOrCreateDelegatedSession(controllerAgent, delegatedDid);
+
+		expect(getSession).toHaveBeenCalledTimes(3);
+		expect(agent.session).toBe(minted);
+		expect(stored.get()?.revision).toBe(4);
 	});
 
 	it("keeps a session that only failed transiently", async () => {

@@ -48,7 +48,7 @@ diff --git a/dist/agents/sessions.js b/dist/agents/sessions.js
  import { OAuthResponseError, TokenRefreshError } from '../errors.js';
  import { getLockManager } from '../utils/runtime.js';
  import { OAuthServerAgent } from './server-agent.js';
-@@ -38,6 +38,7 @@
+@@ -38,24 +38,22 @@
      const run = async () => {
          const record = database.sessions.getRecord(sub);
          if (record === undefined) {
@@ -56,15 +56,48 @@ diff --git a/dist/agents/sessions.js b/dist/agents/sessions.js
              throw new TokenRefreshError(sub, `session deleted`);
          }
          if (staleAccessToken !== undefined && record.value.token.access !== staleAccessToken) {
-@@ -74,6 +75,7 @@
+             // already rotated past the token the caller was told to discard
+-            return { isFresh: true, value: record.value };
++            return { isFresh: true, value: sessionFromRecord(record) };
+         }
+         if (allowStored(record.value)) {
+             // Use the stored value as return value for the current execution
+             // flow. Notify other concurrent execution flows (that should be
+             // "stuck" in the loop before until this promise resolves) that we got
+             // a value, but that it came from the store (isFresh = false).
+-            return { isFresh: false, value: record.value };
++            return { isFresh: false, value: sessionFromRecord(record) };
+         }
+         const { rotated, session } = await refreshToken(sub, record);
+-        if (rotated) {
+-            storeSession(sub, session);
+-        }
+-        return { isFresh: true, value: session };
++        return { isFresh: true, value: rotated ? storeSession(sub, session) : session };
+     };
+     // oxlint-disable-next-line typescript/no-explicit-any
+     let promise = getLockManager().request(`atcute-oauth:${sub}`, run);
+@@ -71,17 +69,46 @@
+     const { value } = await promise;
+     return value;
+ };
++const sessionFromRecord = ({ value, revision }) => ({ ...value, revision });
  export const storeSession = (sub, newSession) => {
++    let revision;
      try {
-         database.sessions.set(sub, newSession);
+-        database.sessions.set(sub, newSession);
++        revision = database.sessions.set(sub, newSession);
 +        onSessionSaved?.(sub);
      }
      catch (err) {
          // not fatal, the store keeps the session in memory; only surviving a reload is lost
-@@ -82,6 +84,27 @@
++        const stored = database.sessions.getRecord(sub);
++        if (stored?.value === newSession) {
++            revision = stored.revision;
++        }
+         onPersistError?.(sub, err);
+     }
++    return { ...newSession, revision };
  };
  export const deleteStoredSession = (sub) => {
      database.sessions.delete(sub);
@@ -92,7 +125,7 @@ diff --git a/dist/agents/sessions.js b/dist/agents/sessions.js
  };
  export const listStoredSessions = () => {
      return database.sessions.keys();
-@@ -119,7 +142,12 @@
+@@ -119,17 +146,22 @@
          return { rotated: true, session: { dpopKey, info, token: newToken } };
      }
      catch (cause) {
@@ -106,8 +139,11 @@ diff --git a/dist/agents/sessions.js b/dist/agents/sessions.js
              // the refresh token rotates on every use, so this reads the same whether
              // another document spent it or the server revoked the session; wait for
              // their rotation before giving up
-@@ -129,7 +157,7 @@
-                     return { rotated: false, session: reconciled.value };
+             if (await waitForNewerRevision(sub, record.revision)) {
+                 const reconciled = database.sessions.getRecord(sub);
+                 if (reconciled !== undefined) {
+-                    return { rotated: false, session: reconciled.value };
++                    return { rotated: false, session: sessionFromRecord(reconciled) };
                  }
              }
 -            throw new TokenRefreshError(sub, `session was revoked`, { cause });
@@ -194,21 +230,25 @@ diff --git a/dist/agents/exchange.js b/dist/agents/exchange.js
  import { storeSession } from './sessions.js';
  /**
   * Create authentication URL for authorization
-@@ -101,6 +102,7 @@
+@@ -100,7 +101,7 @@
+     const { info, token } = await server.exchangeCode(code, stored.verifier);
      // We're finished!
      const sub = info.sub;
-     const session = { dpopKey, info, token };
+-    const session = { dpopKey, info, token };
 -    storeSession(sub, session);
 +    // under the session lock, so a compare-and-delete in another document can't interleave
-+    await getLockManager().request(`atcute-oauth:${sub}`, () => storeSession(sub, session));
++    const session = await getLockManager().request(`atcute-oauth:${sub}`, () => storeSession(sub, { dpopKey, info, token }));
      return { session, state };
  };
 diff --git a/dist/agents/sessions.d.ts b/dist/agents/sessions.d.ts
 --- a/dist/agents/sessions.d.ts
 +++ b/dist/agents/sessions.d.ts
-@@ -13,4 +13,6 @@
+@@ -11,6 +11,8 @@
+     staleAccessToken?: string;
+ }
  export declare const getSession: (sub: Did, options?: SessionGetOptions) => Promise<Session>;
- export declare const storeSession: (sub: Did, newSession: Session) => void;
+-export declare const storeSession: (sub: Did, newSession: Session) => void;
++export declare const storeSession: (sub: Did, newSession: Session) => Session;
  export declare const deleteStoredSession: (sub: Did) => void;
 +export declare const deleteStoredSessionAt: (sub: Did, revision: number) => Promise<boolean>;
 +export declare const whileNoStoredSession: (sub: Did, run: () => void) => Promise<boolean>;
@@ -216,7 +256,40 @@ diff --git a/dist/agents/sessions.d.ts b/dist/agents/sessions.d.ts
 diff --git a/dist/agents/user-agent.js b/dist/agents/user-agent.js
 --- a/dist/agents/user-agent.js
 +++ b/dist/agents/user-agent.js
-@@ -38,7 +38,8 @@
+@@ -1,6 +1,6 @@
+ import { createDPoPFetch } from '../dpop.js';
+ import { OAuthServerAgent } from './server-agent.js';
+-import { deleteStoredSession, getSession } from './sessions.js';
++import { deleteStoredSession, deleteStoredSessionAt, getSession } from './sessions.js';
+ export class OAuthUserAgent {
+     #fetch;
+     #getSessionPromise;
+@@ -26,19 +26,29 @@
+         });
+         return (this.#getSessionPromise = promise);
+     }
+-    async signOut() {
+-        const sub = this.session.info.sub;
++    async signOut({ onlyThisSession = false } = {}) {
++        const current = this.session;
++        const sub = current.info.sub;
++        if (onlyThisSession && current.revision === undefined) {
++            return;
++        }
+         try {
+-            const { dpopKey, info, token } = await getSession(sub, { allowStale: true });
++            const { dpopKey, info, token } = onlyThisSession ? current : await getSession(sub, { allowStale: true });
+             const server = new OAuthServerAgent(info.server, dpopKey);
+             await server.revoke(token.refresh ?? token.access);
+         }
+         finally {
+-            deleteStoredSession(sub);
++            if (onlyThisSession) {
++                await deleteStoredSessionAt(sub, current.revision);
++            }
++            else {
++                deleteStoredSession(sub);
++            }
          }
      }
      async handle(pathname, init) {
@@ -279,3 +352,25 @@ diff --git a/dist/index.js b/dist/index.js
 -export { getSession, deleteStoredSession, listStoredSessions, } from './agents/sessions.js';
 +export { getSession, deleteStoredSession, deleteStoredSessionAt, whileNoStoredSession, listStoredSessions, } from './agents/sessions.js';
  export * from './agents/user-agent.js';
+diff --git a/dist/agents/user-agent.d.ts b/dist/agents/user-agent.d.ts
+--- a/dist/agents/user-agent.d.ts
++++ b/dist/agents/user-agent.d.ts
+@@ -8,6 +8,6 @@
+     constructor(session: Session);
+     get sub(): Did;
+     getSession(options?: SessionGetOptions): Promise<Session>;
+-    signOut(): Promise<void>;
++    signOut(options?: { onlyThisSession?: boolean }): Promise<void>;
+     handle(pathname: string, init?: RequestInit): Promise<Response>;
+ }
+diff --git a/dist/types/token.d.ts b/dist/types/token.d.ts
+--- a/dist/types/token.d.ts
++++ b/dist/types/token.d.ts
+@@ -14,6 +14,7 @@
+     server: PersistedAuthorizationServerMetadata;
+ }
+ export interface Session {
++    revision?: number;
+     dpopKey: DpopPrivateJwk;
+     info: ExchangeInfo;
+     token: TokenInfo;

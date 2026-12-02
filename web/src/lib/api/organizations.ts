@@ -1,5 +1,5 @@
 import { isHandle, type ActorIdentifier, type Did } from "@atcute/lexicons/syntax";
-import { deleteStoredSession, type OAuthUserAgent } from "@atcute/oauth-browser-client";
+import { whileNoStoredSession, type OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { getOrCreateDelegatedSession } from "#lib/api/actAs.ts";
 import { cached, invalidate } from "#lib/api/cache.ts";
 import type { BobbinContext, XrpcRequestInit } from "#lib/api/client.ts";
@@ -94,8 +94,6 @@ export const leaveOrganization = async (
 	const orgAgent = await getOrCreateDelegatedSession(controllerAgent, orgDid);
 	await removeController(orgAgent, controllerAgent.sub as Did);
 	invalidate(controlledKey(controllerAgent, serviceDid));
-	// the grant is gone, so the org session is dead whether or not the pds
-	// accepts the revocation
-	await orgAgent.signOut().catch(() => deleteStoredSession(orgDid));
-	forgetOrgDid(orgDid);
+	await orgAgent.signOut({ onlyThisSession: true }).catch(() => {});
+	await whileNoStoredSession(orgDid, () => forgetOrgDid(orgDid));
 };

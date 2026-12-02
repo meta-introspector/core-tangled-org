@@ -1,5 +1,10 @@
 import type { Did } from "@atcute/lexicons/syntax";
-import { OAuthUserAgent, getSession, type Session } from "@atcute/oauth-browser-client";
+import {
+	OAuthUserAgent,
+	getSession,
+	whileNoStoredSession,
+	type Session
+} from "@atcute/oauth-browser-client";
 import {
 	forgetOrgDid,
 	loadOrgControllers,
@@ -14,7 +19,7 @@ export interface OrgSessionDependencies {
 	loadOrgControllers: () => Record<string, Did>;
 	getSession: (sub: Did, options?: { allowStale?: boolean }) => Promise<Session>;
 	createAgent: (session: Session) => Pick<OAuthUserAgent, "signOut">;
-	forgetOrgDid: (did: Did) => void;
+	forgetOrgDid: (did: Did) => void | Promise<void>;
 }
 
 const defaultDependencies: OrgSessionDependencies = {
@@ -22,19 +27,18 @@ const defaultDependencies: OrgSessionDependencies = {
 	loadOrgControllers,
 	getSession,
 	createAgent: (session) => new OAuthUserAgent(session),
-	forgetOrgDid
+	forgetOrgDid: async (did) => {
+		await whileNoStoredSession(did, () => forgetOrgDid(did));
+	}
 };
 
 const revokeOne = async (orgDid: Did, deps: OrgSessionDependencies): Promise<void> => {
 	try {
 		// allowStale skips a refresh, the token is about to be revoked anyway
 		const session = await deps.getSession(orgDid, { allowStale: true });
-		await deps.createAgent(session).signOut();
-	} catch {
-		// signOut drops the stored copy even when the pds refused, and a missing one leaves
-		// nothing to drop. another tab may have stored a newer one since
-	}
-	deps.forgetOrgDid(orgDid);
+		await deps.createAgent(session).signOut({ onlyThisSession: true });
+	} catch {}
+	await deps.forgetOrgDid(orgDid);
 };
 
 const revoke = async (orgDids: Did[], deps: OrgSessionDependencies): Promise<void> => {

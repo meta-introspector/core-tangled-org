@@ -1,4 +1,5 @@
 import {
+	OAuthUserAgent,
 	configureOAuth,
 	getSession,
 	listStoredSessions,
@@ -26,7 +27,8 @@ const sessionWith = async (refresh: string): Promise<Session> => {
 			server: {
 				issuer: "https://pds.example",
 				authorization_endpoint: "https://pds.example/oauth/authorize",
-				token_endpoint: tokenUrl
+				token_endpoint: tokenUrl,
+				revocation_endpoint: "https://pds.example/oauth/revoke"
 			}
 		},
 		dpopKey: { ...jwk, alg: "ES256" },
@@ -124,4 +126,58 @@ it("calls an account nothing is stored behind stale", async () => {
 
 	expect(await whileNoStoredSession(sub, stale)).toBe(true);
 	expect(stale).toHaveBeenCalledOnce();
+});
+
+it.each([false, true])(
+	"only removes the revoked copy when another tab may write (replaced: %s)",
+	async (replaced) => {
+		storeFromElsewhere(await sessionWith("old"), 1);
+		const agent = new OAuthUserAgent(await getSession(sub, { allowStale: true }));
+		const newer = await sessionWith("fresh");
+		const revoked: Array<string | null> = [];
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (request: Request) => {
+				revoked.push(new URLSearchParams(await request.text()).get("token"));
+				if (replaced) storeFromElsewhere(newer, 2);
+				return Response.json({ error: "invalid_grant" }, { status: 400 });
+			})
+		);
+
+		await agent.signOut({ onlyThisSession: true });
+
+		expect(revoked).toEqual(["old"]);
+		expect(stored()?.token.refresh).toBe(replaced ? "fresh" : undefined);
+	}
+);
+
+it("does not revoke a login stored before the old agent signs out", async () => {
+	storeFromElsewhere(await sessionWith("old"), 1);
+	const agent = new OAuthUserAgent(await getSession(sub, { allowStale: true }));
+	storeFromElsewhere(await sessionWith("fresh"), 2);
+	const revoked: Array<string | null> = [];
+	vi.stubGlobal(
+		"fetch",
+		vi.fn(async (request: Request) => {
+			revoked.push(new URLSearchParams(await request.text()).get("token"));
+			return Response.json({});
+		})
+	);
+
+	await agent.signOut({ onlyThisSession: true });
+
+	expect(revoked).toEqual(["old"]);
+	expect(stored()?.token.refresh).toBe("fresh");
+});
+
+it("does not revoke or remove a stored login for an agent with no stored revision", async () => {
+	const agent = new OAuthUserAgent(await sessionWith("never-stored"));
+	storeFromElsewhere(await sessionWith("fresh"), 1);
+	const revoke = vi.fn(async () => Response.json({}));
+	vi.stubGlobal("fetch", revoke);
+
+	await agent.signOut({ onlyThisSession: true });
+
+	expect(revoke).not.toHaveBeenCalled();
+	expect(stored()?.token.refresh).toBe("fresh");
 });
