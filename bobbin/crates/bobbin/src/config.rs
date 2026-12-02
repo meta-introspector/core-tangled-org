@@ -67,6 +67,7 @@ const KNOWN_KEYS: &[&str] = &[
     "private_sync.service_endpoint",
     "private_sync.notify_endpoint",
     "private_sync.notice_topic",
+    "private_sync.plc_url",
     "private_sync.poll_secs",
     "private_sync.scheme",
     "private_sync.allow_private_hosts",
@@ -122,6 +123,7 @@ const KNOWN_ENVS: &[&str] = &[
     "BOBBIN_PRIVATE_SYNC_SERVICE_ENDPOINT",
     "BOBBIN_PRIVATE_SYNC_NOTIFY_ENDPOINT",
     "BOBBIN_PRIVATE_SYNC_NOTICE_TOPIC",
+    "BOBBIN_PRIVATE_SYNC_PLC_URL",
     "BOBBIN_PRIVATE_SYNC_POLL_SECS",
     "BOBBIN_PRIVATE_SYNC_SCHEME",
     "BOBBIN_PRIVATE_SYNC_ALLOW_PRIVATE_HOSTS",
@@ -462,6 +464,13 @@ pub struct PrivateSyncConfig {
     #[config(env = "BOBBIN_PRIVATE_SYNC_NOTICE_TOPIC")]
     pub notice_topic: Option<String>,
 
+    /// PLC directory used to resolve private repo DIDs.
+    #[config(
+        env = "BOBBIN_PRIVATE_SYNC_PLC_URL",
+        default = "https://plc.directory/"
+    )]
+    pub plc_url: Url,
+
     /// Number of seconds that we wait between poll requests. Unused when `mirror.did` is set.
     #[config(env = "BOBBIN_PRIVATE_SYNC_POLL_SECS", default = 60)]
     pub poll_secs: u64,
@@ -774,6 +783,7 @@ mod tests {
             service_endpoint: None,
             notify_endpoint: None,
             notice_topic: None,
+            plc_url: Url::parse("https://plc.directory/").unwrap(),
             poll_secs,
             scheme,
             allow_private_hosts: false,

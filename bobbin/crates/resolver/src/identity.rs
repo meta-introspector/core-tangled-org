@@ -21,6 +21,7 @@ use tokio_util::sync::CancellationToken;
 use tracing::debug;
 use url::Url;
 
+use crate::KnotIdentity;
 use crate::SlingshotProbe;
 use crate::hydrant::{HydrantClient, HydrantError};
 
@@ -189,7 +190,7 @@ struct IdentityResolverStats {
 
 #[derive(Clone)]
 struct KnotEntry {
-    identity: crate::hydrant::KnotIdentity,
+    identity: KnotIdentity,
     expires: Option<Instant>,
 }
 
@@ -308,7 +309,7 @@ impl IdentityResolver {
     async fn knot_identity(
         &self,
         did: &Did<DefaultStr>,
-    ) -> Result<Option<crate::hydrant::KnotIdentity>, HydrantError> {
+    ) -> Result<Option<KnotIdentity>, HydrantError> {
         let now = self.clock.as_ref().map(|clock| clock.now_instant());
         let cached = self.knots.read_sync(did, |_, entry| entry.clone());
         if let Some(entry) = cached

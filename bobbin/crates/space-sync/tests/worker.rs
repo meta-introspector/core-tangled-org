@@ -30,7 +30,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 const OWNER: &str = "did:plc:nel";
 const PEER: &str = "did:plc:squid";
 const REPO: &str = "did:plc:reef";
-const KNOT_DID: &str = "did:web:knot";
+const KNOT_DID: &str = "did:plc:knot";
 const MIRROR_DID: &str = "did:web:mirror";
 const CID: &str = "bafyreieqygohnz2zqyvtvktbjpvhutphobcmbsnt4q5lc36ri7vpcmoz4i";
 const MANIFEST: &str = "org.tangled.repo.manifest";
@@ -71,6 +71,7 @@ fn signer() -> ServiceSigner {
 
 struct Fixture {
     server: MockServer,
+    plc: MockServer,
     pocket: MockServer,
     worker: SyncWorker,
     index: Arc<PrivateIndex>,
@@ -131,6 +132,16 @@ async fn fixture_using_clock(
     with_pocket: bool,
     clock_override: Option<Arc<dyn Clock>>,
 ) -> Fixture {
+    fixture_with_hydrant(spaces, ops, with_pocket, clock_override, None).await
+}
+
+async fn fixture_with_hydrant(
+    spaces: Value,
+    ops: Value,
+    with_pocket: bool,
+    clock_override: Option<Arc<dyn Clock>>,
+    hydrant_origin: Option<&MockServer>,
+) -> Fixture {
     let server = MockServer::start().await;
     let hostname = format!("127.0.0.1:{}", server.address().port());
     for (path, key, body) in [
@@ -145,22 +156,16 @@ async fn fixture_using_clock(
     ] {
         mount(&server, path, key, body).await;
     }
-    // hydrant and the knot are one mock, and every did doc points to it as the knot
-    over(
-        &server,
-        DESCRIBE_REPO,
-        None,
-        200,
-        json!({"didDoc": doc(&server.uri())}),
-        10,
-    )
-    .await;
+    let plc = MockServer::start().await;
+    for subject in [REPO, KNOT_DID] {
+        mount_home(&plc, subject, &server.uri(), 10).await;
+    }
     let clock = Arc::new(SettableClock::new());
     let worker_clock = clock_override.unwrap_or_else(|| Arc::clone(&clock) as Arc<dyn Clock>);
     let index = Arc::new(PrivateIndex::with_clock(Arc::clone(&worker_clock)));
     let claims = Arc::new(ClaimIndex::new());
     let hydrant = HydrantClient::new(
-        Url::parse(&server.uri()).unwrap(),
+        Url::parse(&hydrant_origin.unwrap_or(&server).uri()).unwrap(),
         Arc::new(ReqwestHttp::new(reqwest::Client::new())),
     )
     .unwrap();
@@ -181,6 +186,7 @@ async fn fixture_using_clock(
     declare(&pocket, "shell-cove", REPO).await;
     let worker = SyncWorker::new(
         hydrant,
+        &Url::parse(&plc.uri()).unwrap(),
         proxy,
         Arc::new(signer()),
         Arc::clone(&index),
@@ -188,7 +194,8 @@ async fn fixture_using_clock(
         worker_clock,
         Duration::from_secs(60),
         Scheme::Http,
-    );
+    )
+    .unwrap();
     let worker = match with_pocket {
         true => worker.with_pocket(
             Arc::new(ReqwestHttp::new(reqwest::Client::new())),
@@ -199,6 +206,7 @@ async fn fixture_using_clock(
     };
     Fixture {
         server,
+        plc,
         pocket,
         worker,
         index,
@@ -258,7 +266,7 @@ async fn seed(server: &MockServer) {
         server,
         DESCRIBE_REPO,
         Some(("repo", REPO)),
-        json!({"did": REPO, "collections": [MANIFEST, COLLABORATOR], "didDoc": doc(&server.uri())}),
+        json!({"did": REPO, "collections": [MANIFEST, COLLABORATOR]}),
     )
     .await;
     for (collection, rkey, value) in roster() {
@@ -544,7 +552,15 @@ async fn a_large_bootstrap_reads_the_roster_and_one_snapshot() {
         1,
     )
     .await;
-    over(&fixture.server, DESCRIBE_REPO, Some(("repo", REPO)), 200, json!({"collections": [MANIFEST, COLLABORATOR, TICKET], "didDoc": doc(&fixture.server.uri())}), 1).await;
+    over(
+        &fixture.server,
+        DESCRIBE_REPO,
+        Some(("repo", REPO)),
+        200,
+        json!({"collections": [MANIFEST, COLLABORATOR, TICKET]}),
+        1,
+    )
+    .await;
     Mock::given(method("GET"))
         .and(path(LIST_RECORDS))
         .and(query_param("collection", TICKET))
@@ -723,7 +739,6 @@ async fn a_size_refused_snapshot_falls_back_to_paged_records() {
             .await;
         let described = json!({
             "collections": [MANIFEST, COLLABORATOR, TICKET],
-            "didDoc": doc(&fixture.server.uri()),
         });
         over(
             &fixture.server,
@@ -756,8 +771,16 @@ async fn a_size_refused_snapshot_falls_back_to_paged_records() {
     }
 }
 
-fn doc(knot: &str) -> Value {
-    json!({"service": [{"id": "#tangled_knot", "type": "TangledKnot", "serviceEndpoint": knot}]})
+async fn mount_home(plc: &MockServer, did: &str, knot: &str, priority: u8) {
+    over(
+        plc,
+        &format!("/{did}"),
+        None,
+        200,
+        json!({"id": did, "service": [{"id": "#tangled_knot", "type": "TangledKnot", "serviceEndpoint": knot}]}),
+        priority,
+    )
+    .await;
 }
 
 fn live_space() -> Value {
@@ -1276,6 +1299,7 @@ fn audience(request: &wiremock::Request) -> String {
 async fn private_reads_go_through_the_mirror_naming_the_knot() {
     let Fixture {
         server: knot,
+        plc: _plc,
         worker,
         index,
         pocket: _pocket,
@@ -1345,6 +1369,7 @@ async fn a_restart_takes_back_the_spaces_the_mirror_holds() {
     // keep knot and _pocket bound or wiremock's pool can hand one of them to mirror
     let Fixture {
         server: knot,
+        plc: _plc,
         worker,
         index,
         pocket: _pocket,
@@ -1400,6 +1425,7 @@ async fn a_lease_granted_again_whose_notice_got_lost_is_taken_within_the_hour() 
     // can hand it to the mirror
     let Fixture {
         server: _knot,
+        plc: _plc,
         worker,
         index,
         clock,
@@ -1475,6 +1501,7 @@ async fn a_recall_after_a_registration_blip_leaves_members_reading() {
     // to the mirror
     let Fixture {
         server: knot,
+        plc: _plc,
         worker,
         index,
         pocket: _pocket,
@@ -1671,7 +1698,8 @@ async fn notify_registration_runs_at_startup_and_on_the_workers_tick() {
 async fn a_lease_notice_recovers_from_a_home_miss_before_the_next_tick() {
     let (clock, mut sleeps) = frozen_clock();
     let Fixture {
-        server: knot,
+        server: _knot,
+        plc,
         worker,
         index,
         pocket: _pocket,
@@ -1686,12 +1714,11 @@ async fn a_lease_notice_recovers_from_a_home_miss_before_the_next_tick() {
     let mirror = mirror_holding_the_space().await;
     over(&mirror, LIST_PRIVATE, None, 200, json!({"spaces": []}), 1).await;
     Mock::given(method("GET"))
-        .and(path(DESCRIBE_REPO))
-        .and(query_param("repo", REPO))
+        .and(path(format!("/{REPO}")))
         .respond_with(ResponseTemplate::new(404))
         .up_to_n_times(1)
         .with_priority(1)
-        .mount(&knot)
+        .mount(&plc)
         .await;
 
     let worker = through(&mirror, worker);
@@ -1705,7 +1732,7 @@ async fn a_lease_notice_recovers_from_a_home_miss_before_the_next_tick() {
         .send(SpaceNotice::Changed(vec![repo.clone()]))
         .unwrap();
     let after_miss = next_sleep(&mut sleeps).await;
-    assert_eq!(hits(&knot, DESCRIBE_REPO).await, 1);
+    assert_eq!(hits(&plc, &format!("/{REPO}")).await, 1);
     assert!(!index.contains(&repo), "the first home lookup missed");
 
     let within = clock.now_instant() + Duration::from_secs(3);
@@ -1728,6 +1755,7 @@ async fn a_public_claim_retires_a_space_on_notice_without_waiting_for_tick() {
     let (clock, mut sleeps) = frozen_clock();
     let Fixture {
         server: _knot,
+        plc: _plc,
         worker,
         index,
         claims,
@@ -1782,22 +1810,77 @@ async fn a_public_claim_retires_a_space_on_notice_without_waiting_for_tick() {
 }
 
 #[tokio::test]
+async fn a_private_space_missing_from_hydrant_is_synced_from_its_knot() {
+    let hydrant = MockServer::start().await;
+    over(
+        &hydrant,
+        DESCRIBE_REPO,
+        Some(("repo", REPO)),
+        400,
+        json!({"error": "InvalidRequest", "message": "repo not found"}),
+        1,
+    )
+    .await;
+    let fixture =
+        fixture_with_hydrant(live_space(), json!({"ops": []}), true, None, Some(&hydrant)).await;
+    seed(&fixture.server).await;
+
+    let repo = did(REPO);
+    fixture
+        .worker
+        .handle(SpaceNotice::Changed(vec![repo.clone()]))
+        .await;
+
+    let manifest = viewed(|| {
+        fixture
+            .index
+            .resolve(&repo, Some(&did(OWNER)), &nsid(MANIFEST), &rkey("self"))
+    })
+    .await;
+    assert!(matches!(manifest, Some(PrivateHit::Serve(_))));
+    assert!(hits(&fixture.plc, &format!("/{REPO}")).await > 0);
+    assert_eq!(hits(&hydrant, DESCRIBE_REPO).await, 0);
+}
+
+#[tokio::test]
+async fn a_did_doc_for_a_different_repo_cannot_name_its_knot() {
+    let fixture = fixture(live_space(), json!({"ops": []})).await;
+    seed(&fixture.server).await;
+    over(
+        &fixture.plc,
+        &format!("/{REPO}"),
+        None,
+        200,
+        json!({"id": "did:plc:other", "service": [{"id": "#tangled_knot", "type": "TangledKnot", "serviceEndpoint": fixture.server.uri()}]}),
+        1,
+    )
+    .await;
+
+    let repo = did(REPO);
+    fixture
+        .worker
+        .handle(SpaceNotice::Changed(vec![repo.clone()]))
+        .await;
+    assert_eq!(hits(&fixture.plc, &format!("/{REPO}")).await, 1);
+    assert!(!fixture.index.contains(&repo));
+}
+
+#[tokio::test]
 async fn another_space_notice_retries_a_home_lookup_without_waiting_for_tick() {
     let fixture = fixture(live_space(), json!({"ops": []})).await;
     seed(&fixture.server).await;
     Mock::given(method("GET"))
-        .and(path(DESCRIBE_REPO))
-        .and(query_param("repo", REPO))
+        .and(path(format!("/{REPO}")))
         .respond_with(ResponseTemplate::new(404))
         .up_to_n_times(1)
         .with_priority(1)
-        .mount(&fixture.server)
+        .mount(&fixture.plc)
         .await;
 
     let repo = did(REPO);
     let changed = SpaceNotice::Changed(vec![repo.clone()]);
     fixture.worker.handle(changed.clone()).await;
-    assert_eq!(hits(&fixture.server, DESCRIBE_REPO).await, 1);
+    assert_eq!(hits(&fixture.plc, &format!("/{REPO}")).await, 1);
     assert!(
         !fixture.index.contains(&repo),
         "the repo has no visible home yet"
@@ -1853,33 +1936,11 @@ async fn a_lease_that_looks_run_out_stays_only_if_its_knot_renewed_it() {
 async fn a_knot_the_did_doc_doesnt_name_cant_fill_a_space() {
     let fixture = fixture(live_space(), json!({"ops": []})).await;
     seed(&fixture.server).await;
-    let elsewhere = json!({"did": REPO, "didDoc": doc("https://knot.elsewhere.example")});
-    over(
-        &fixture.server,
-        DESCRIBE_REPO,
-        Some(("repo", REPO)),
-        200,
-        elsewhere,
-        1,
-    )
-    .await;
+    mount_home(&fixture.plc, REPO, "https://knot.elsewhere.example", 1).await;
     fixture.worker.round().await;
     fixture.worker.round().await;
     assert!(!fixture.index.contains(&did(REPO)));
-    let lookups = fixture
-        .server
-        .received_requests()
-        .await
-        .unwrap()
-        .iter()
-        .filter(|request| {
-            request.url.path() == DESCRIBE_REPO
-                && request
-                    .url
-                    .query_pairs()
-                    .any(|(key, value)| key == "repo" && value == REPO)
-        })
-        .count();
+    let lookups = hits(&fixture.plc, &format!("/{REPO}")).await;
     assert_eq!(
         lookups, 1,
         "the second round remembers the knot isn't the repo's"
@@ -1892,16 +1953,7 @@ async fn a_knot_the_did_doc_doesnt_name_cant_drop_a_space() {
     let fixture = fixture(past, json!({"ops": []})).await;
     let home = Url::parse("https://knot.elsewhere.example").unwrap();
     fixture.index.note_space(home.clone(), &did(REPO), None);
-    let elsewhere = json!({"did": REPO, "didDoc": doc(home.as_str())});
-    over(
-        &fixture.server,
-        DESCRIBE_REPO,
-        Some(("repo", REPO)),
-        200,
-        elsewhere,
-        1,
-    )
-    .await;
+    mount_home(&fixture.plc, REPO, home.as_str(), 1).await;
     fixture.worker.round().await;
     assert!(fixture.index.contains(&did(REPO)));
 }
@@ -2280,23 +2332,14 @@ async fn a_space_that_moved_is_taken_from_its_new_knot_while_the_old_one_still_l
         &moved,
         "/xrpc/org.tangled.knot.describeKnot",
         None,
-        json!({"did": "did:web:moved"}),
+        json!({"did": "did:plc:moved"}),
     )
     .await;
     mount(&moved, LIST_SPACES, None, live_space()).await;
     mount(&moved, LIST_OPS, Some(("space", REPO)), json!({"ops": []})).await;
     seed(&moved).await;
-    for subject in [REPO, "did:web:moved"] {
-        let elsewhere = json!({"did": subject, "didDoc": doc(&moved.uri())});
-        over(
-            &fixture.server,
-            DESCRIBE_REPO,
-            Some(("repo", subject)),
-            200,
-            elsewhere,
-            1,
-        )
-        .await;
+    for subject in [REPO, "did:plc:moved"] {
+        mount_home(&fixture.plc, subject, &moved.uri(), 1).await;
     }
     fixture
         .worker
@@ -2320,23 +2363,14 @@ async fn a_space_handed_back_to_its_old_knot_isnt_taken_again_on_every_change() 
         &foster,
         "/xrpc/org.tangled.knot.describeKnot",
         None,
-        json!({"did": "did:web:foster"}),
+        json!({"did": "did:plc:foster"}),
     )
     .await;
     mount(&foster, LIST_SPACES, None, live_space()).await;
     mount(&foster, LIST_OPS, Some(("space", REPO)), json!({"ops": []})).await;
     seed(&foster).await;
-    for subject in [REPO, "did:web:foster"] {
-        let fostered = json!({"did": subject, "didDoc": doc(&foster.uri())});
-        over(
-            &fixture.server,
-            DESCRIBE_REPO,
-            Some(("repo", subject)),
-            200,
-            fostered,
-            2,
-        )
-        .await;
+    for subject in [REPO, "did:plc:foster"] {
+        mount_home(&fixture.plc, subject, &foster.uri(), 2).await;
     }
     let changed = || {
         fixture
@@ -2349,16 +2383,7 @@ async fn a_space_handed_back_to_its_old_knot_isnt_taken_again_on_every_change() 
         Some(Url::parse(&foster.uri()).unwrap())
     );
 
-    let home = json!({"did": REPO, "didDoc": doc(&fixture.server.uri())});
-    over(
-        &fixture.server,
-        DESCRIBE_REPO,
-        Some(("repo", REPO)),
-        200,
-        home,
-        1,
-    )
-    .await;
+    mount_home(&fixture.plc, REPO, &fixture.server.uri(), 1).await;
     changed().await;
     assert_eq!(
         fixture.index.origin(&repo),
@@ -2376,16 +2401,7 @@ async fn a_knot_the_did_doc_stopped_naming_cant_keep_filling_a_space() {
     fixture.worker.round().await;
     assert!(fixture.index.contains(&did(REPO)));
 
-    let elsewhere = json!({"did": REPO, "didDoc": doc("https://knot.elsewhere.example")});
-    over(
-        &fixture.server,
-        DESCRIBE_REPO,
-        Some(("repo", REPO)),
-        200,
-        elsewhere,
-        1,
-    )
-    .await;
+    mount_home(&fixture.plc, REPO, "https://knot.elsewhere.example", 1).await;
     fixture.worker.round().await;
     assert!(!fixture.index.contains(&did(REPO)));
 }
@@ -2419,7 +2435,7 @@ async fn a_space_dropped_while_its_knot_was_unreachable_is_taken_back_once_it_an
 
 #[tokio::test]
 async fn polling_never_hands_a_host_a_token_for_a_knot_its_did_doc_doesnt_name() {
-    const VICTIM_KNOT: &str = "did:web:knot.victim.example";
+    const VICTIM_KNOT: &str = "did:plc:victimknot";
     let fixture = fixture(live_space(), json!({"ops": []})).await;
     seed(&fixture.server).await;
     over(
@@ -2431,15 +2447,7 @@ async fn polling_never_hands_a_host_a_token_for_a_knot_its_did_doc_doesnt_name()
         1,
     )
     .await;
-    over(
-        &fixture.server,
-        DESCRIBE_REPO,
-        Some(("repo", VICTIM_KNOT)),
-        200,
-        json!({"did": VICTIM_KNOT, "didDoc": doc("https://knot.victim.example")}),
-        1,
-    )
-    .await;
+    mount_home(&fixture.plc, VICTIM_KNOT, "https://knot.victim.example", 1).await;
 
     fixture.worker.round().await;
 

@@ -11,24 +11,30 @@ use bobbin_knot_proxy::KnotProxyError;
 use bobbin_knot_proxy::MirrorProxy;
 use bobbin_knot_proxy::ProxyResponse;
 use bobbin_knot_proxy::Scheme;
-use bobbin_resolver::{HydrantClient, HydrantError};
+use bobbin_resolver::{HydrantClient, HydrantError, KnotIdentity as RepoKnotIdentity};
 use bobbin_runtime::Clock;
 use bobbin_runtime::HttpRequest;
 use bobbin_runtime::HttpTransport;
 use bobbin_runtime::NetworkError;
+use bobbin_runtime::ReqwestHttp;
 use bobbin_runtime::UnixMicros;
 use bobbin_types::record::RecordBody;
 use bytes::Bytes;
 use chrono::{DateTime, TimeDelta, Utc};
 use futures::{StreamExt, TryStreamExt};
 use http::HeaderMap;
+use jacquard_common::deps::fluent_uri::Uri;
 use jacquard_common::types::did::Did;
+use jacquard_common::types::did_doc::DidDocument;
 use jacquard_common::types::nsid::Nsid;
 use jacquard_common::types::recordkey::Rkey;
 use jacquard_common::types::string::AtUri;
 use jacquard_common::types::string::Cid;
 use jacquard_common::types::tid::Tid;
+use jacquard_common::types::value::Data;
 use jacquard_common::{DefaultStr, IntoStatic};
+use jacquard_identity::JacquardResolver;
+use jacquard_identity::resolver::{DidStep, IdentityError, PlcSource, ResolverOptions};
 use parking_lot::Mutex;
 use replicas::{Listener, Sealed, TopicError};
 use serde::{Deserialize, Serialize};
@@ -575,8 +581,53 @@ struct HomeRetry {
     backoff: Duration,
 }
 
+// uncached so the next sync uses a moved repo's new knot
+struct HomeDirectory(JacquardResolver<ReqwestHttp>);
+
+impl HomeDirectory {
+    fn new(plc: &Url, allow_private: bool) -> anyhow::Result<Self> {
+        anyhow::ensure!(
+            matches!(plc.scheme(), "http" | "https")
+                && plc.query().is_none()
+                && plc.fragment().is_none(),
+            "invalid private sync PLC directory URL"
+        );
+        let base = Uri::parse(format!("{}/", plc.as_str().trim_end_matches('/'))).map_err(
+            |(error, _)| anyhow::anyhow!("invalid private sync PLC directory URL: {error}"),
+        )?;
+        let mut http = ReqwestHttp::new(
+            reqwest::Client::builder()
+                .connect_timeout(Duration::from_secs(5))
+                .timeout(Duration::from_secs(10))
+                .redirect(reqwest::redirect::Policy::none())
+                .build()?,
+        );
+        if !allow_private {
+            http = http.public_only(&[])?;
+        }
+        let options = ResolverOptions {
+            plc_source: PlcSource::PlcDirectory { base },
+            did_order: vec![DidStep::DidWebHttps, DidStep::PlcHttp],
+            ..Default::default()
+        };
+        Ok(Self(JacquardResolver::new(http, options)))
+    }
+
+    async fn resolve(&self, did: &Did) -> Result<DidDocument, Box<IdentityError>> {
+        let document = tangled_axum::atproto::resolve_did_doc(&self.0, did).await?;
+        if &document.id != did {
+            return Err(Box::new(IdentityError::doc_id_mismatch(
+                did.clone(),
+                document,
+            )));
+        }
+        Ok(document)
+    }
+}
+
 pub struct SyncWorker {
     hydrant: HydrantClient,
+    homes: HomeDirectory,
     proxy: Arc<KnotProxy>,
     signer: Arc<ServiceSigner>,
     index: Arc<PrivateIndex>,
@@ -603,6 +654,7 @@ impl SyncWorker {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         hydrant: HydrantClient,
+        plc_url: &Url,
         proxy: Arc<KnotProxy>,
         signer: Arc<ServiceSigner>,
         index: Arc<PrivateIndex>,
@@ -610,10 +662,12 @@ impl SyncWorker {
         clock: Arc<dyn Clock>,
         poll_interval: Duration,
         scheme: Scheme,
-    ) -> Self {
+    ) -> anyhow::Result<Self> {
+        let homes = HomeDirectory::new(plc_url, proxy.allows_private_hosts())?;
         let (notices, inbox) = mpsc::channel(NOTICE_QUEUE);
-        Self {
+        Ok(Self {
             hydrant,
+            homes,
             proxy,
             signer,
             index,
@@ -633,7 +687,7 @@ impl SyncWorker {
             inbox: Some(inbox),
             dirty: Mutex::new(HashMap::new()),
             recalled: Mutex::new(None),
-        }
+        })
     }
 
     pub fn with_mirror(
@@ -1087,7 +1141,7 @@ impl SyncWorker {
                 Ok(None) => {
                     self.dirty.lock().remove(&repo);
                 }
-                Err(error) => {
+                Err(_) => {
                     if let Some(retry) = self.dirty.lock().get_mut(&repo) {
                         let backoff = retry.map_or(HOME_RETRY_FIRST, |last| {
                             (last.backoff * 2).min(HOME_RETRY_MAX)
@@ -1097,7 +1151,6 @@ impl SyncWorker {
                             backoff,
                         });
                     }
-                    debug!(repo = %repo, %error, "couldn't look up the space's knot, will retry")
                 }
             }
         }
@@ -1415,7 +1468,7 @@ impl SyncWorker {
         for space in &spaces {
             match self.lives_on(&knot.host, &space.did).await {
                 Some(true) => {}
-                // on a hydrant error, keep held spaces without syncing instead of dropping them
+                // keep held spaces if their home couldn't be checked
                 None if checked.contains(&space.did) => {
                     present.insert(space.did.clone());
                     continue;
@@ -1435,12 +1488,20 @@ impl SyncWorker {
         }
     }
 
-    async fn home_of(&self, repo: &Did<DefaultStr>) -> Result<Option<KnotHost>, HydrantError> {
-        let home = self
-            .hydrant
-            .repo_knot(repo)
-            .await?
-            .and_then(|home| KnotHost::from_parts(self.scheme, &home).ok());
+    async fn home_of(&self, repo: &Did) -> Result<Option<KnotHost>, Box<IdentityError>> {
+        let doc = self.homes.resolve(repo).await.inspect_err(|error| {
+            warn!(%repo, %error, "couldn't look up the space's knot");
+        })?;
+        let services = doc.service.iter().flatten().map(|service| {
+            let endpoint = match service.service_endpoint.as_ref() {
+                Some(Data::String(endpoint)) => Some(endpoint.as_ref()),
+                _ => None,
+            };
+            (service.id.as_str(), endpoint)
+        });
+        let home = RepoKnotIdentity::from_services(repo, services)
+            .host
+            .and_then(|authority| KnotHost::from_parts(self.scheme, &authority).ok());
         if let Some(host) = &home {
             self.not_here.lock().remove(&(host.clone(), repo.clone()));
         }
@@ -1479,11 +1540,7 @@ impl SyncWorker {
                 }
                 Some(false)
             }
-            // a hydrant error says nothing about the repo, don't cache it
-            Err(error) => {
-                debug!(repo = %repo, %error, "couldn't look up the space's knot, will try again next round");
-                None
-            }
+            Err(_) => None,
         }
     }
 
