@@ -1,22 +1,28 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet, hash_map::Entry};
 use std::sync::Arc;
 use std::time::Duration;
 
 use bobbin_runtime::Clock;
-use futures::StreamExt as _;
-use knotmirror_types::jacquard_ext::DidDocumentExt as _;
+use futures::{Stream, StreamExt as _, stream};
 use knotmirror_types::{KnotHost, KnotPolicy, NotifyClient, REGISTER_NOTIFY, ServiceSigner};
-use serde::de::DeserializeOwned;
+use serde::{Deserialize, de::DeserializeOwned};
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, warn};
 use url::Url;
 
 use super::{
-    BackfillError, DESCRIBE_KNOT, Described, Did, Directory, HOST_CONCURRENCY, MAX_BODY_BYTES,
-    PAGE_LIMIT, PrivateError, REQUEST_TIMEOUT, TICK, error_name,
+    DESCRIBE_KNOT, Did, HOST_CONCURRENCY, MAX_BODY_BYTES, PAGE_LIMIT, PrivateError,
+    REQUEST_TIMEOUT, TICK, error_name,
 };
 
 const REGISTER_TIMEOUT: Duration = Duration::from_secs(15);
+const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
+const PROBE_BODY_BYTES: usize = 16 * 1024;
+const PROBE_CONCURRENCY: usize = 64;
+const PROBES_PER_ROUND: usize = 1024;
+const NEGATIVE_RECHECK_SECS: u64 = 24 * 60 * 60;
+const FAILED_RECHECK_SECS: u64 = 10 * 60;
+const KNOT_SERVICE: &str = "#tangled_knot";
 
 pub(super) enum Registration {
     Accepted { created: bool },
@@ -28,7 +34,6 @@ pub struct NotifyUpstream {
     pub http: reqwest::Client,
     pub ops: reqwest::Client,
     pub hydrant: Url,
-    pub directory: Arc<Directory>,
     pub clock: Arc<dyn Clock>,
     pub policy: KnotPolicy,
     pub scheme: &'static str,
@@ -38,7 +43,7 @@ pub struct NotifyUpstream {
 
 impl NotifyUpstream {
     pub async fn run(self: Arc<Self>, cancel: CancellationToken) {
-        let mut hosts = HashSet::new();
+        let mut hosts = Discovery::default();
         loop {
             let next = self.clock.now_instant() + TICK;
             tokio::select! {
@@ -51,25 +56,33 @@ impl NotifyUpstream {
         }
     }
 
-    async fn register_hosts(&self, hosts: &mut HashSet<String>) {
-        match list_hosts(&self.ops, &self.hydrant).await {
-            Ok(discovered) => *hosts = discovered,
-            Err(error) => warn!(%error, "host discovery failed"),
-        }
-        futures::stream::iter(hosts.iter())
-            .for_each_concurrent(HOST_CONCURRENCY, |hostname| async move {
-                if let Some(host) = safe_host(self.policy, self.scheme, hostname) {
-                    self.register_notify(&host).await;
+    async fn register_hosts(&self, hosts: &mut Discovery) {
+        hosts
+            .advertisements(
+                &self.http,
+                &self.ops,
+                &self.hydrant,
+                &*self.clock,
+                self.policy,
+                self.scheme,
+            )
+            .await
+            .for_each_concurrent(HOST_CONCURRENCY, |advertisement| async move {
+                match advertisement.vouch(&self.http).await {
+                    Ok(knot) => {
+                        self.register_notify(&knot).await;
+                    }
+                    Err(error) => debug!(%error, "knot description could not be verified"),
                 }
             })
             .await;
     }
 
-    pub(super) async fn register_notify(&self, host: &KnotHost) -> Registration {
-        match tokio::time::timeout(REGISTER_TIMEOUT, self.try_register_notify(host)).await {
+    pub(super) async fn register_notify(&self, knot: &VouchedKnot) -> Registration {
+        match tokio::time::timeout(REGISTER_TIMEOUT, self.try_register_notify(knot)).await {
             Ok(Ok(created)) => Registration::Accepted { created },
             Ok(Err(error)) => {
-                debug!(knot = %host.url(), %error, "couldn't register for notices");
+                debug!(knot = %knot.host().url(), %error, "couldn't register for notices");
                 match error {
                     PrivateError::Status { status, .. } if status.is_client_error() => {
                         Registration::Refused
@@ -78,21 +91,20 @@ impl NotifyUpstream {
                 }
             }
             Err(_) => {
-                debug!(knot = %host.url(), "registering for notices timed out");
+                debug!(knot = %knot.host().url(), "registering for notices timed out");
                 Registration::Uncertain
             }
         }
     }
 
-    async fn try_register_notify(&self, host: &KnotHost) -> Result<bool, PrivateError> {
+    async fn try_register_notify(&self, knot: &VouchedKnot) -> Result<bool, PrivateError> {
         #[derive(serde::Deserialize)]
         struct Registered {
             created: bool,
         }
-        let knot = vouched_knot(&self.http, &self.directory, self.policy, host).await?;
-        let mut url = host.url().clone();
+        let mut url = knot.host().url().clone();
         url.set_path(&format!("/xrpc/{REGISTER_NOTIFY}"));
-        let did = knot.as_str();
+        let did = knot.did().as_str();
         let auth = self.signer.token(
             did,
             REGISTER_NOTIFY,
@@ -107,44 +119,199 @@ impl NotifyUpstream {
     }
 }
 
-/// any host can claim a knot's did, so check the did doc points back here
-pub(super) async fn vouched_knot(
-    http: &reqwest::Client,
-    directory: &Directory,
-    policy: KnotPolicy,
-    host: &KnotHost,
-) -> Result<Did, PrivateError> {
-    let knot: Described = get_json(http, host, DESCRIBE_KNOT, &[], None).await?;
-    let document = tangled_axum::atproto::resolve_did_doc(directory, &knot.did)
-        .await
-        .map_err(|error| BackfillError::Resolve(knot.did.clone(), error.to_string()))?;
-    let declared = document
-        .knot_endpoint()
-        .and_then(|endpoint| policy.safe_knot_host(endpoint.as_str()).ok());
-    if declared.as_ref() != Some(host) {
-        warn!(knot = %host.url(), did = %knot.did, "the host claims a knot did whose doc points to another host, skipping it");
-        return Err(PrivateError::Request {
-            url: host.url().to_string(),
-            error: "the knot's did doesn't name this endpoint".to_owned(),
-        });
-    }
-    Ok(knot.did)
+#[derive(Default)]
+pub(super) struct Discovery {
+    hosts: HashMap<KnotHost, HostState>,
 }
 
-pub(super) fn safe_host(policy: KnotPolicy, scheme: &str, hostname: &str) -> Option<KnotHost> {
-    match policy.safe_knot_host(&format!("{scheme}://{hostname}")) {
-        Ok(host) => Some(host),
-        Err(reason) => {
-            debug!(hostname, reason, "host isn't a usable knot");
-            None
+#[derive(Clone, Copy)]
+enum HostState {
+    Advertised,
+    CheckAt(u64),
+}
+
+impl Discovery {
+    pub(super) async fn advertisements<'a>(
+        &'a mut self,
+        http: &'a reqwest::Client,
+        ops: &reqwest::Client,
+        hydrant: &Url,
+        clock: &dyn Clock,
+        policy: KnotPolicy,
+        scheme: &str,
+    ) -> impl Stream<Item = KnotAdvertisement> + 'a {
+        let mut fresh = HashSet::new();
+        match list_hosts(ops, hydrant, policy, scheme).await {
+            Ok(hosts) => {
+                self.hosts.retain(|host, _| hosts.contains(host));
+                for host in hosts {
+                    if let Entry::Vacant(entry) = self.hosts.entry(host) {
+                        fresh.insert(entry.key().clone());
+                        entry.insert(HostState::CheckAt(0));
+                    }
+                }
+            }
+            Err(error) => warn!(%error, "host discovery failed"),
         }
+
+        let now = clock.now_unix_micros().raw() / 1_000_000;
+        let mut advertised = Vec::new();
+        let mut due = Vec::new();
+        for (host, state) in &self.hosts {
+            match *state {
+                HostState::Advertised => advertised.push(host.clone()),
+                HostState::CheckAt(at) if at <= now => {
+                    due.push((!fresh.contains(host), at, host.clone()));
+                }
+                HostState::CheckAt(_) => {}
+            }
+        }
+        due.sort_unstable_by_key(|(old, at, _)| (*old, *at));
+        let probe = move |host| async move {
+            let result = KnotAdvertisement::read(http, policy, &host).await;
+            (host, result)
+        };
+        let advertised = stream::iter(advertised)
+            .map(probe)
+            .buffer_unordered(HOST_CONCURRENCY);
+        let unknown = stream::iter(
+            due.into_iter()
+                .take(PROBES_PER_ROUND)
+                .map(|(_, _, host)| host),
+        )
+        .map(probe)
+        .buffer_unordered(PROBE_CONCURRENCY);
+        stream::select(advertised, unknown).filter_map(move |(host, result)| {
+            let (state, knot) = match result {
+                Ok(knot) => (HostState::Advertised, Some(knot)),
+                Err(error) => {
+                    let definite = match &error {
+                        PrivateError::Status { status, .. } => matches!(
+                            *status,
+                            reqwest::StatusCode::NOT_FOUND | reqwest::StatusCode::GONE
+                        ),
+                        PrivateError::Decode { .. } => true,
+                        _ => false,
+                    };
+                    let delay = if definite {
+                        NEGATIVE_RECHECK_SECS
+                    } else {
+                        FAILED_RECHECK_SECS
+                    };
+                    (HostState::CheckAt(now + delay), None)
+                }
+            };
+            self.hosts.insert(host, state);
+            futures::future::ready(knot)
+        })
     }
 }
 
-pub(super) async fn list_hosts(
+pub(super) struct KnotAdvertisement {
+    host: KnotHost,
+    did: Did,
+}
+
+impl KnotAdvertisement {
+    pub(super) async fn read(
+        http: &reqwest::Client,
+        policy: KnotPolicy,
+        host: &KnotHost,
+    ) -> Result<Self, PrivateError> {
+        #[derive(Deserialize)]
+        struct Document {
+            id: Did,
+            #[serde(default)]
+            service: Vec<Service>,
+        }
+        #[derive(Deserialize)]
+        struct Service {
+            id: String,
+            #[serde(rename = "type")]
+            kind: serde_json::Value,
+            #[serde(rename = "serviceEndpoint")]
+            endpoint: serde_json::Value,
+        }
+
+        policy
+            .safe_knot_host(host.url().as_str())
+            .map_err(|reason| PrivateError::Request {
+                url: host.url().to_string(),
+                error: reason.to_owned(),
+            })?;
+        let mut url = host.url().clone();
+        url.set_path("/.well-known/did.json");
+        let bad_document = || PrivateError::Decode {
+            url: url.to_string(),
+            error: "did document does not name a knot at this origin".to_owned(),
+        };
+        let expected = format!("did:web:{}", host.url().authority().replace(':', "%3A"));
+        let mut budget = PROBE_BODY_BYTES;
+        let doc: Document = tokio::time::timeout(
+            PROBE_TIMEOUT,
+            read_json(http.get(url.clone()), url.as_str(), &mut budget),
+        )
+        .await
+        .map_err(|error| PrivateError::Request {
+            url: url.to_string(),
+            error: error.to_string(),
+        })??;
+        let service_id = format!("{expected}{KNOT_SERVICE}");
+        let names_host = doc.service.iter().any(|service| {
+            (service.id == KNOT_SERVICE || service.id == service_id)
+                && service.kind == "TangledKnot"
+                && service
+                    .endpoint
+                    .as_str()
+                    .is_some_and(|endpoint| Url::parse(endpoint).as_ref() == Ok(host.url()))
+        });
+        if doc.id.as_str() != expected || !names_host {
+            return Err(bad_document());
+        }
+        Ok(Self {
+            host: host.clone(),
+            did: doc.id,
+        })
+    }
+
+    pub(super) fn host(&self) -> &KnotHost {
+        &self.host
+    }
+
+    pub(super) async fn vouch(self, http: &reqwest::Client) -> Result<VouchedKnot, PrivateError> {
+        #[derive(Deserialize)]
+        struct Described {
+            did: Did,
+        }
+        let described: Described = get_json(http, &self.host, DESCRIBE_KNOT, &[], None).await?;
+        if described.did != self.did {
+            return Err(PrivateError::Request {
+                url: self.host.url().to_string(),
+                error: "knot description differs from its did document".to_owned(),
+            });
+        }
+        Ok(VouchedKnot(self))
+    }
+}
+
+pub(super) struct VouchedKnot(KnotAdvertisement);
+
+impl VouchedKnot {
+    pub(super) fn host(&self) -> &KnotHost {
+        self.0.host()
+    }
+
+    pub(super) fn did(&self) -> &Did {
+        &self.0.did
+    }
+}
+
+async fn list_hosts(
     ops: &reqwest::Client,
     hydrant: &Url,
-) -> Result<HashSet<String>, PrivateError> {
+    policy: KnotPolicy,
+    scheme: &str,
+) -> Result<HashSet<KnotHost>, PrivateError> {
     #[derive(serde::Deserialize)]
     struct Page {
         #[serde(default)]
@@ -174,7 +341,11 @@ pub(super) async fn list_hosts(
             page.hosts
                 .into_iter()
                 .filter(|host| host.status.as_deref() != Some("banned"))
-                .map(|host| host.hostname),
+                .filter_map(|host| {
+                    policy
+                        .safe_knot_host(&format!("{scheme}://{}", host.hostname))
+                        .ok()
+                }),
         );
         cursor = page.cursor;
         if cursor.is_none() {
@@ -232,13 +403,13 @@ async fn read_json<T: DeserializeOwned>(
     let status = response.status();
     let mut body = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(request_error)? {
-        body.extend_from_slice(&chunk);
-        if body.len() > MAX_BODY_BYTES {
+        if body.len() + chunk.len() > MAX_BODY_BYTES {
             return Err(PrivateError::TooLarge(url.to_owned()));
         }
         *budget = budget
             .checked_sub(chunk.len())
             .ok_or_else(|| PrivateError::OverBudget(url.to_owned()))?;
+        body.extend_from_slice(&chunk);
     }
     if !status.is_success() {
         return Err(PrivateError::Status {

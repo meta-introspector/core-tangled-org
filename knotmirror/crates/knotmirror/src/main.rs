@@ -327,7 +327,6 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
             http: http.clone(),
             ops: ops_http.clone(),
             hydrant: hydrant.clone(),
-            directory: directory.clone(),
             clock: clock.clone(),
             policy: knot_policy,
             scheme: "https",

@@ -25,6 +25,7 @@ use super::*;
 
 mod budget;
 mod deputy;
+mod discovery;
 mod languages;
 mod model;
 mod recovery;
@@ -103,6 +104,10 @@ struct Leased {
 
 struct KnotState {
     did: String,
+    document: Mutex<Value>,
+    did_reads: AtomicUsize,
+    descriptions: AtomicUsize,
+    described_as: Mutex<Option<String>>,
     mirror_did: String,
     mirror_key: PublicKey,
     repos: Mutex<HashMap<String, Leased>>,
@@ -282,7 +287,9 @@ async fn upload_pack(
 }
 
 async fn describe_knot(State(knot): State<Arc<KnotState>>) -> axum::Json<Value> {
-    axum::Json(json!({ "did": knot.did }))
+    knot.descriptions.fetch_add(1, Ordering::SeqCst);
+    let did = knot.described_as.lock().unwrap().clone();
+    axum::Json(json!({ "did": did.as_ref().unwrap_or(&knot.did) }))
 }
 
 async fn register_notify(
@@ -384,7 +391,11 @@ async fn get_record(
 }
 
 impl TestKnot {
-    async fn start(name: &str, mirror_did: &str, mirror: &ServiceSigner) -> Self {
+    async fn start(mirror_did: &str, mirror: &ServiceSigner) -> Self {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let url = format!("http://{addr}");
+        let did = format!("did:web:{}%3A{}", addr.ip(), addr.port());
         let document = mirror.did_document();
         let multikey = document["verificationMethod"][0]["publicKeyMultibase"]
             .as_str()
@@ -395,7 +406,14 @@ impl TestKnot {
         let mirror_key =
             PublicKey::from_k256_bytes(bytes.strip_prefix(&[0xe7, 0x01]).unwrap()).unwrap();
         let state = Arc::new(KnotState {
-            did: plc(name),
+            document: Mutex::new(json!({
+                "id": did,
+                "service": [{ "id": "#tangled_knot", "type": "TangledKnot", "serviceEndpoint": url }],
+            })),
+            did_reads: AtomicUsize::new(0),
+            descriptions: AtomicUsize::new(0),
+            described_as: Mutex::default(),
+            did,
             mirror_did: mirror_did.to_owned(),
             mirror_key,
             repos: Mutex::default(),
@@ -414,6 +432,13 @@ impl TestKnot {
             padding: AtomicUsize::new(0),
         });
         let router = Router::new()
+            .route(
+                "/.well-known/did.json",
+                get(|State(knot): State<Arc<KnotState>>| async move {
+                    knot.did_reads.fetch_add(1, Ordering::SeqCst);
+                    axum::Json(knot.document.lock().unwrap().clone())
+                }),
+            )
             .route("/xrpc/org.tangled.knot.describeKnot", get(describe_knot))
             .route(&format!("/xrpc/{REGISTER_NOTIFY}"), post(register_notify))
             .route("/xrpc/org.tangled.space.listSpaces", get(list_spaces))
@@ -421,10 +446,8 @@ impl TestKnot {
             .route("/{did}/info/refs", get(info_refs))
             .route("/{did}/git-upload-pack", post(upload_pack))
             .with_state(state.clone());
-        Self {
-            url: serve(router).await,
-            state,
-        }
+        tokio::spawn(async move { axum::serve(listener, router).await });
+        Self { url, state }
     }
 
     fn lease(&self, did: &str, git_dir: &Path, expires_at: Option<&str>) {
@@ -602,60 +625,29 @@ fn knot_doc(name: &str, home: &TestKnot) -> Value {
     })
 }
 
-/// the did doc is right, the policy just drops its http endpoint
 #[tokio::test]
 async fn a_knot_whose_doc_declares_http_is_refused_when_https_is_required() {
     let (mirror, mirror_signer) = signer("mirror", 1);
-    let knot = TestKnot::start("httpsless", &mirror, &mirror_signer).await;
-    let docs: Arc<Mutex<HashMap<String, Value>>> = Arc::default();
-    type Docs = Arc<Mutex<HashMap<String, Value>>>;
-    let plc_url = serve(
-        Router::new()
-            .route(
-                "/{did}",
-                get(
-                    |State(docs): State<Docs>, UrlPath(did): UrlPath<String>| async move {
-                        docs.lock()
-                            .unwrap()
-                            .get(&did)
-                            .cloned()
-                            .map(axum::Json)
-                            .ok_or(StatusCode::NOT_FOUND)
-                    },
-                ),
-            )
-            .with_state(docs.clone()),
-    )
-    .await;
-    docs.lock()
-        .unwrap()
-        .insert(plc("httpsless"), knot_doc("httpsless", &knot));
-    let http = reqwest::Client::new();
-    let directory = JacquardResolver::new(ReqwestHttp::new(http.clone()), Default::default())
-        .with_plc_source(PlcSource::PlcDirectory {
-            base: BaseUri::parse(format!("{plc_url}/").as_str())
-                .unwrap()
-                .to_owned(),
-        });
+    let knot = TestKnot::start(&mirror, &mirror_signer).await;
     let host = KnotHost::parse(&knot.url).unwrap();
-
+    let http = reqwest::Client::new();
     let strict = KnotPolicy {
         allow_private: true,
         require_https: true,
     };
-    let refused = vouched_knot(&http, &directory, strict, &host).await;
-    let error = match refused.unwrap_err() {
-        PrivateError::Request { error, .. } => error,
-        other => panic!("expected the vouch refusal, got {other:?}"),
-    };
-    assert_eq!(error, "the knot's did doesn't name this endpoint");
+    assert!(KnotAdvertisement::read(&http, strict, &host).await.is_err());
 
     let permissive = KnotPolicy {
-        allow_private: true,
         require_https: false,
+        ..strict
     };
-    let vouched = vouched_knot(&http, &directory, permissive, &host).await;
-    assert_eq!(vouched.unwrap().as_str(), plc("httpsless"));
+    let knot = KnotAdvertisement::read(&http, permissive, &host)
+        .await
+        .unwrap()
+        .vouch(&http)
+        .await
+        .unwrap();
+    assert_eq!(knot.host(), &host);
 }
 
 async fn world() -> Option<World> {
@@ -672,8 +664,8 @@ async fn world_at_with_notify(
 ) -> Option<World> {
     let db = test_db().await?;
     let (mirror, signer) = signer("mirror", 1);
-    let knot = TestKnot::start("knot", &mirror, &signer).await;
-    let other_knot = TestKnot::start("other", &mirror, &signer).await;
+    let knot = TestKnot::start(&mirror, &signer).await;
+    let other_knot = TestKnot::start(&mirror, &signer).await;
 
     let docs: Arc<Mutex<HashMap<String, Value>>> = Arc::default();
     let plc_outage = Arc::new(Outage::default());
@@ -700,8 +692,6 @@ async fn world_at_with_notify(
     )
     .await;
     for (name, home) in [
-        ("knot", &knot),
-        ("other", &other_knot),
         ("reef", &knot),
         ("kelp", &knot),
         ("tide", &knot),
@@ -761,7 +751,6 @@ async fn world_at_with_notify(
             http: http.clone(),
             ops: http.clone(),
             hydrant: hydrant.clone(),
-            directory: directory.clone(),
             clock: clock.clone(),
             policy,
             scheme: "http",
@@ -802,6 +791,19 @@ impl Shared {
     async fn round(&self) {
         self.forget_orphans().await;
         self.sync_hosts().await;
+    }
+
+    async fn sync_host_at(
+        &self,
+        host: &KnotHost,
+        held: &[PrivateRepoRow],
+    ) -> Result<(), PrivateError> {
+        let run = self.listings.begin_when_free(host.url().as_str()).await;
+        let knot = KnotAdvertisement::read(&self.http, self.policy, host)
+            .await?
+            .vouch(&self.http)
+            .await?;
+        self.sync_host(&knot, held, &run).await
     }
 
     async fn tick(&self) {
@@ -943,7 +945,7 @@ async fn a_lease_notice_fetches_the_repo_with_a_token_into_the_private_root() {
     for (path, claims) in [
         (
             "listSpaces",
-            signed_by_the_mirror(LIST_SPACES, &plc("knot")),
+            signed_by_the_mirror(LIST_SPACES, &world.knot.state.did),
         ),
         (
             "getRecord",
@@ -1782,11 +1784,11 @@ async fn a_repo_that_moved_during_the_round_stays_with_its_new_knot() {
     // the new knot's move has to survive a stale old-knot sync
     let shared = &world.worker.shared;
     shared
-        .sync_host(&KnotHost::parse(&world.other_knot.url).unwrap(), &held)
+        .sync_host_at(&KnotHost::parse(&world.other_knot.url).unwrap(), &held)
         .await
         .unwrap();
     shared
-        .sync_host(&KnotHost::parse(&world.knot.url).unwrap(), &held)
+        .sync_host_at(&KnotHost::parse(&world.knot.url).unwrap(), &held)
         .await
         .unwrap();
 
@@ -2088,7 +2090,7 @@ async fn a_notice_during_a_listing(case: Case) {
         match case {
             Case::LeaseCheck => shared.refresh_expiring().await,
             _ => shared
-                .sync_host(&KnotHost::parse(&world.knot.url).unwrap(), &held)
+                .sync_host_at(&KnotHost::parse(&world.knot.url).unwrap(), &held)
                 .await
                 .unwrap(),
         }
