@@ -27,6 +27,15 @@ pub(crate) const MEMBERSHIP: [&str; 2] = [
     "org.tangled.graph.collaborator",
 ];
 
+/// what a viewer may know of a repo, read under one lock so membership and home agree
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Admission {
+    Public,
+    /// a member of a private repo, with the knot its did doc names
+    Member(Url),
+    Refused,
+}
+
 #[derive(Clone, Debug)]
 pub enum PrivateHit {
     Serve(Arc<RecordBody>),
@@ -963,6 +972,21 @@ impl PrivateReader {
 
     pub fn syncing(&self, repo: &Did<DefaultStr>, viewer: Option<&Did<DefaultStr>>) -> bool {
         self.0.syncing(repo, viewer)
+    }
+
+    pub fn contains(&self, repo: &Did<DefaultStr>) -> bool {
+        self.0.contains(repo)
+    }
+
+    pub fn admission(&self, repo: &Did<DefaultStr>, viewer: Option<&Did<DefaultStr>>) -> Admission {
+        let now = self.0.now();
+        match self.0.spaces.read().get(repo) {
+            None => Admission::Public,
+            Some(space) if space.member(viewer, now).is_some() => {
+                Admission::Member(space.origin.clone())
+            }
+            Some(_) => Admission::Refused,
+        }
     }
 
     pub fn refuses(&self, repo: &Did<DefaultStr>, viewer: Option<&Did<DefaultStr>>) -> bool {

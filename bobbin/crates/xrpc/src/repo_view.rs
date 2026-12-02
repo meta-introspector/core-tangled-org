@@ -23,8 +23,10 @@ use serde::{Deserialize, Serialize};
 use url::Url;
 
 use crate::{
-    AppState, Seen, XrpcError, XrpcQuery, fetch, private_forks_of,
-    repo::repo_name_output,
+    AppState, Seen, XrpcError, XrpcQuery,
+    auth::Admitted,
+    fetch, private_forks_of,
+    repo::{admit, repo_name_output},
     repo_did, subscription_for_actor,
     view::{manifest_uri, refs_uri},
 };
@@ -126,29 +128,27 @@ pub(super) async fn get_repo_view(
 struct RepoAccess<'a> {
     state: &'a AppState,
     did: Did,
+    admitted: Admitted,
     private: bool,
 }
 
 impl<'a> RepoAccess<'a> {
     fn resolve(state: &'a AppState, owner: &Did, name: &str) -> Result<Self, XrpcError> {
         let did = repo_did(&state.claims, &state.edges, owner, name).ok_or(XrpcError::NotFound)?;
-        let mut access = Self {
+        let admitted = admit(state, &did)?;
+        Ok(Self {
             state,
             did,
-            private: false,
-        };
-        access.check()?;
-        Ok(access)
+            private: admitted.private(),
+            admitted,
+        })
     }
 
     // checked again after every await, so a viewer dropped mid-load hears not found and a
     // repo that turns private stays private
     fn check(&mut self) -> Result<(), XrpcError> {
-        let viewer = self.state.edges.viewer();
-        if self.state.private.refuses(&self.did, viewer.as_ref()) {
-            return Err(XrpcError::NotFound);
-        }
-        self.private |= self.state.private.knot(&self.did).is_some();
+        self.admitted = admit(self.state, &self.did)?;
+        self.private |= self.admitted.private();
         Ok(())
     }
 
@@ -192,7 +192,7 @@ async fn load_repo_view(state: &AppState, q: RepoViewQuery) -> Result<RepoViewOu
                 .await
                 .map(|(_, refs)| refs)
         },
-        state.identity.resolve_repo_knot(&access.did),
+        access.admitted.knot(&state.identity),
         state.identity.resolve_minidoc(&repo_identifier),
         fork_source(state, &manifest),
     );

@@ -1887,20 +1887,19 @@ async fn get_manifest(
     state: &AppState,
     uri: AtUri<DefaultStr>,
 ) -> Result<Json<Deduped<RepoOutput>>, XrpcError> {
-    let viewer = state.edges.viewer();
     // gate knot and refs on claimed or permitted so refused and made up repos both skip upstream
-    let repo_did = owner_did_from_aturi(&uri)
-        .filter(|did| state.claims.is_claimed(&uri) || state.private.permits(did, viewer.as_ref()));
+    let admitted = owner_did_from_aturi(&uri).and_then(|did| {
+        let admitted = repo::admit(state, &did).ok()?;
+        (admitted.private() || state.claims.is_claimed(&uri)).then_some((did, admitted))
+    });
     let (fetched, knot, default_branch) = tokio::join!(
         fetch_from_uri::<ManifestRecord, Manifest<DefaultStr>>(state, uri),
         async {
-            match &repo_did {
-                Some(did) => state.identity.repo_knot(did).await,
-                None => None,
-            }
+            let (_, admitted) = admitted.as_ref()?;
+            admitted.knot(&state.identity).await.ok().flatten()
         },
         async {
-            let did = repo_did.as_ref()?;
+            let (did, _) = admitted.as_ref()?;
             let refs = view::refs_uri(did);
             let (_, value) = fetch_from_uri::<RefsRecord, Refs<DefaultStr>>(state, refs)
                 .await

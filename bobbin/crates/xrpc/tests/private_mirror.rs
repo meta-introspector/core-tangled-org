@@ -1023,6 +1023,147 @@ async fn the_repo_view_of_a_private_repo_is_each_members_own() {
 }
 
 #[tokio::test]
+async fn a_member_gets_the_private_repos_knot_without_asking_hydrant() {
+    use bobbin_resolver::{HydrantClient, IdentityResolver};
+    use bobbin_runtime::ReqwestHttp;
+    use wiremock::matchers::{path, query_param};
+
+    let hydrant = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/xrpc/com.atproto.repo.describeRepo"))
+        .and(query_param("repo", PUBLIC))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"didDoc": {
+            "id": PUBLIC,
+            "service": [{"id": "#tangled_knot", "serviceEndpoint": "https://knot.kelp.example"}],
+        }})))
+        .mount(&hydrant)
+        .await;
+    // hydrant only holds public repos
+    Mock::given(method("GET"))
+        .respond_with(
+            ResponseTemplate::new(400)
+                .set_body_json(json!({"error": "InvalidRequest", "message": "repo not found"})),
+        )
+        .with_priority(100)
+        .mount(&hydrant)
+        .await;
+    let hydrant_url = Url::parse(&hydrant.uri()).unwrap();
+    let w = world_with(|state| {
+        let hydrant =
+            HydrantClient::new(hydrant_url, ReqwestHttp::shared(reqwest::Client::new())).unwrap();
+        let identity = IdentityResolver::with_slingshot(
+            state.slingshot.clone(),
+            Arc::new(SystemClock::new()),
+            RuntimeHasher::default(),
+        )
+        .with_hydrant(hydrant);
+        state.with_identity(Arc::new(identity))
+    })
+    .await;
+    for (did, handle) in [(OWNER, "nel.test"), (PRIVATE, "handle.invalid")] {
+        Mock::given(path("/xrpc/blue.microcosm.identity.resolveMiniDoc"))
+            .and(query_param("identifier", did))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(json!({ "did": did, "handle": handle })),
+            )
+            .mount(&w.slingshot)
+            .await;
+    }
+    common::claim_in(&w.claims, PUBLIC, OWNER, "kelp");
+    public_record(
+        &w.slingshot,
+        &format!("at://{PUBLIC}/org.tangled.repo.manifest/self"),
+        json!({
+            "$type": "org.tangled.repo.manifest",
+            "declaration": {"owner": OWNER, "name": "kelp"},
+            "createdAt": "2026-11-10T00:00:00Z"
+        }),
+    )
+    .await;
+
+    let reads = |repo: &str, name: &str| {
+        [
+            (
+                "org.tangled.temp.repo.getRepoView",
+                format!("owner={OWNER}&name={name}"),
+                "/repo/knot",
+            ),
+            (
+                "org.tangled.repo.getRepo",
+                format!("repo=at://{repo}/org.tangled.repo.manifest/self"),
+                "/knot",
+            ),
+            (
+                "org.tangled.repo.getRepoByRepoDid",
+                format!("repoDid={repo}"),
+                "/knot",
+            ),
+            (
+                "org.tangled.repo.getRepoByName",
+                format!("owner={OWNER}&name={name}"),
+                "/knot",
+            ),
+            (
+                "org.tangled.temp.repo.getRepoByName",
+                format!("owner={OWNER}&name={name}"),
+                "/knot",
+            ),
+            (
+                "org.tangled.temp.identity.resolveActor",
+                format!("identifier={repo}"),
+                "/repo/knot",
+            ),
+        ]
+    };
+    let owner = w.minted(&w.owner).await;
+    for (repo, name, knot) in [
+        (PRIVATE, "Shell-Cove", "knot.oyster.cafe"),
+        (PUBLIC, "kelp", "knot.kelp.example"),
+    ] {
+        for (route, query, pointer) in reads(repo, name) {
+            let response = w.viewing(route, &query, &[(VIEWER_HEADER, &owner)]).await;
+            assert_eq!(response.status(), StatusCode::OK, "{route} {repo}");
+            let body: Value =
+                serde_json::from_slice(&to_bytes(response.into_body(), 1 << 20).await.unwrap())
+                    .unwrap();
+            assert_eq!(body.pointer(pointer), Some(&json!(knot)), "{route} {body}");
+            if route.ends_with("getRepoView") {
+                assert_eq!(body["complete"], json!(true), "{body}");
+            }
+        }
+    }
+
+    let stranger = w.minted(&w.stranger).await;
+    for headers in [vec![], vec![(VIEWER_HEADER, stranger.as_str())]] {
+        for ((route, private, _), (_, unknown, _)) in reads(PRIVATE, "Shell-Cove")
+            .into_iter()
+            .zip(reads(UNKNOWN, "Nope-Nopes"))
+        {
+            let hidden = snapshot(w.viewing(route, &private, &headers).await, PRIVATE).await;
+            let missing = snapshot(w.viewing(route, &unknown, &headers).await, UNKNOWN).await;
+            assert_eq!(hidden.0, StatusCode::NOT_FOUND, "{route}");
+            assert_eq!(hidden, missing, "{route}");
+        }
+    }
+
+    let asked: Vec<_> = hydrant
+        .received_requests()
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|request| {
+            request.url.path() == "/xrpc/com.atproto.repo.describeRepo"
+                && request.url.query_pairs().any(|(_, value)| value == PRIVATE)
+        })
+        .map(|request| request.url)
+        .collect();
+    assert!(
+        asked.is_empty(),
+        "hydrant was asked about the private repo: {asked:?}"
+    );
+}
+
+#[tokio::test]
 async fn a_public_archive_redirect_carries_no_token() {
     let w = world().await;
     let query = format!("repo={PUBLIC}&ref={COMMIT}&prefix=x");

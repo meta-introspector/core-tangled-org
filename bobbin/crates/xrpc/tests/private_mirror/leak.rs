@@ -2,7 +2,9 @@ use std::path::Path;
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use bobbin_resolver::{HydrantClient, IdentityResolver};
 use bobbin_runtime::Clock;
+use bobbin_runtime::ReqwestHttp;
 use bobbin_search::SearchKey;
 use jacquard_common::DefaultStr;
 use jacquard_common::types::recordkey::Rkey;
@@ -105,10 +107,11 @@ struct Leaky {
     base: String,
     served: Vec<String>,
     keys: Arc<Keys>,
-    upstreams: [(&'static str, Arc<AtomicUsize>); 3],
+    upstreams: [(&'static str, Arc<AtomicUsize>); 4],
     _km: MockServer,
     _plc: MockServer,
     slingshot: MockServer,
+    hydrant: MockServer,
 }
 
 async fn counted(server: &MockServer, ignore: fn(&wiremock::Request) -> bool) -> Arc<AtomicUsize> {
@@ -288,9 +291,42 @@ async fn leaky() -> Leaky {
         Did::new_owned(CRAB).unwrap(),
         "moss-den".into(),
     );
+    let hydrant = MockServer::start().await;
+    let knot = json!({ "id": "#tangled_knot", "serviceEndpoint": "https://knot.kelp.example" });
+    let describe = wiremock::matchers::path("/xrpc/com.atproto.repo.describeRepo");
+    Mock::given(describe)
+        .and(wiremock::matchers::query_param("repo", PUBLIC))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "didDoc": { "id": PUBLIC, "service": [knot] } })),
+        )
+        .mount(&hydrant)
+        .await;
+    // hydrant only holds public repos
+    Mock::given(wiremock::matchers::any())
+        .respond_with(
+            ResponseTemplate::new(400)
+                .set_body_json(json!({ "error": "InvalidRequest", "message": "repo not found" })),
+        )
+        .with_priority(100)
+        .mount(&hydrant)
+        .await;
     let state = state(&km, &slingshot, directory, edges, Arc::new(private))
         .with_await_timeout(Duration::from_millis(50))
         .with_clock(Arc::new(*CLOCK));
+    let identity = IdentityResolver::with_slingshot(
+        state.slingshot.clone(),
+        Arc::new(*CLOCK),
+        RuntimeHasher::default(),
+    )
+    .with_hydrant(
+        HydrantClient::new(
+            Url::parse(&hydrant.uri()).unwrap(),
+            ReqwestHttp::shared(reqwest::Client::new()),
+        )
+        .unwrap(),
+    );
+    let state = state.with_identity(Arc::new(identity));
     common::claim(&state, PUBLIC, OWNER, "kelp-forest");
     let (app, served) = bobbin_xrpc::router_and_served(state);
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -321,10 +357,12 @@ async fn leaky() -> Leaky {
                 })
                 .await,
             ),
+            ("hydrant", counted(&hydrant, |_| false).await),
         ],
         _km: km,
         _plc: plc,
         slingshot,
+        hydrant,
     }
 }
 
@@ -748,9 +786,16 @@ async fn a_private_repo_answers_like_a_missing_one_on_every_route() {
     for caller in callers(&w.keys).into_iter().chain(viewers(&w.keys)) {
         service = service.caller(caller);
     }
-    for canary in ["Shell-Cove", "shell-cove", "tide pools", HELPER, HERMIT]
-        .iter()
-        .chain(GIT)
+    for canary in [
+        "Shell-Cove",
+        "shell-cove",
+        "tide pools",
+        "knot.oyster.cafe",
+        HELPER,
+        HERMIT,
+    ]
+    .iter()
+    .chain(GIT)
     {
         service = service.canary(canary);
     }
@@ -986,6 +1031,22 @@ async fn a_private_repo_answers_like_a_missing_one_on_every_route() {
     assert!(
         private.is_empty(),
         "slingshot received private lookups: {private:?}"
+    );
+    let requests = w.hydrant.received_requests().await.unwrap();
+    let private: Vec<_> = requests
+        .iter()
+        .filter(|request| {
+            request.url.path() == "/xrpc/com.atproto.repo.describeRepo"
+                && request
+                    .url
+                    .query_pairs()
+                    .any(|(_, value)| matches!(value.as_ref(), PRIVATE | OWN))
+        })
+        .map(|request| &request.url)
+        .collect();
+    assert!(
+        private.is_empty(),
+        "hydrant was asked where private repos live: {private:?}"
     );
     report.assert_clean();
 }
