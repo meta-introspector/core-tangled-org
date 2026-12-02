@@ -1,8 +1,10 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
+use std::time::Duration;
 
 use futures::future::BoxFuture;
 use parking_lot::Mutex;
+use tokio::sync::Notify;
 
 pub type TopicFuture<'a, T> = BoxFuture<'a, Result<T, TopicError>>;
 
@@ -25,6 +27,7 @@ pub trait Topic: Send + Sync + 'static {
 pub trait Subscription: Send + Sync {
     /// unique among the topic's subscriptions
     fn name(&self) -> &str;
+    /// waits a while for messages, and can still come back empty
     fn pull(&self) -> TopicFuture<'_, Vec<Message>>;
     fn ack(&self, ack_ids: Vec<String>) -> TopicFuture<'_, ()>;
     fn delete(&self) -> TopicFuture<'_, ()>;
@@ -36,8 +39,11 @@ pub struct Message {
     pub data: Vec<u8>,
 }
 
+// how long a pull waits on a quiet topic, like pub/sub holding it open
+const HOLD: Duration = Duration::from_secs(20);
+
 #[derive(Clone, Default)]
-pub struct MemoryTopic(Arc<Mutex<Memory>>);
+pub struct MemoryTopic(Arc<Mutex<Memory>>, Arc<Notify>);
 
 #[derive(Default)]
 struct Memory {
@@ -68,10 +74,12 @@ impl MemoryTopic {
         self.0.lock().subscriptions.values_mut().for_each(|queue| {
             queue.insert(id, data.clone());
         });
+        self.1.notify_waiters();
     }
 
     pub fn drop_subscriptions(&self) {
         self.0.lock().subscriptions.clear();
+        self.1.notify_waiters();
     }
 
     pub fn subscriptions(&self) -> usize {
@@ -93,6 +101,7 @@ impl Topic for MemoryTopic {
             memory.subscriptions.values_mut().for_each(|queue| {
                 queue.insert(id, data.clone());
             });
+            self.1.notify_waiters();
         }
         Box::pin(async { Ok(()) })
     }
@@ -146,16 +155,31 @@ impl Subscription for MemorySubscription {
     }
 
     fn pull(&self) -> TopicFuture<'_, Vec<Message>> {
-        let pulled = self.with_queue(|queue| {
-            queue
-                .iter()
-                .map(|(id, data)| Message {
-                    ack_id: id.to_string(),
-                    data: data.clone(),
-                })
-                .collect()
-        });
-        Box::pin(async { pulled })
+        Box::pin(async move {
+            let held = tokio::time::sleep(HOLD);
+            tokio::pin!(held);
+            loop {
+                let published = self.topic.1.notified();
+                tokio::pin!(published);
+                published.as_mut().enable();
+                let pulled: Vec<_> = self.with_queue(|queue| {
+                    queue
+                        .iter()
+                        .map(|(id, data)| Message {
+                            ack_id: id.to_string(),
+                            data: data.clone(),
+                        })
+                        .collect()
+                })?;
+                if !pulled.is_empty() {
+                    return Ok(pulled);
+                }
+                tokio::select! {
+                    _ = &mut held => return Ok(pulled),
+                    _ = published => {}
+                }
+            }
+        })
     }
 
     fn ack(&self, ack_ids: Vec<String>) -> TopicFuture<'_, ()> {
@@ -180,7 +204,7 @@ impl Subscription for MemorySubscription {
 mod tests {
     use super::*;
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_subscription_hears_what_comes_after_it_until_acked() {
         let topic = MemoryTopic::default();
         topic.publish(b"before".to_vec()).await.unwrap();

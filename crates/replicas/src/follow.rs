@@ -2,14 +2,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::task::JoinHandle;
-use tokio::time::{Instant, sleep, timeout};
+use tokio::time::{Instant, sleep, sleep_until, timeout};
 use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
 
 use crate::seal::Sealed;
 use crate::topic::{Subscription, TopicError, TopicFuture};
 
-const IDLE: Duration = Duration::from_secs(1);
+// when the listener refused everything it was handed, like a full inbox
+const REFUSED: Duration = Duration::from_secs(1);
 const CALL_TIMEOUT: Duration = Duration::from_secs(10);
 const DELETE_TIMEOUT: Duration = Duration::from_secs(5);
 const RETRY_FIRST: Duration = Duration::from_secs(1);
@@ -85,23 +86,26 @@ impl Follower {
         let mut canary_at = Instant::now();
         let mut heard_at: Option<Instant> = None;
         loop {
-            if Instant::now() >= canary_at {
-                canary_at = Instant::now() + CANARY_EVERY;
-                match self.call(self.topic.publish(&canary)).await {
-                    None => return false,
-                    Some(Err(error)) => warn!(%error, "couldn't publish a canary"),
-                    Some(Ok(())) => {}
-                }
-            }
-            if heard_at.is_none_or(|at| at.elapsed() >= HEALTH) {
-                self.deafen();
-            }
-            let Some(pulled) = self.call(subscription.pull()).await else {
+            if self.tend(&canary, &mut canary_at, heard_at).await.is_none() {
                 return false;
+            }
+            // the pull stays open across canaries, because dropping it could strand what it was handed
+            let pull = subscription.pull();
+            tokio::pin!(pull);
+            let pulled = loop {
+                tokio::select! {
+                    _ = self.cancel.cancelled() => return false,
+                    pulled = &mut pull => break pulled,
+                    _ = sleep_until(canary_at) => {}
+                }
+                if self.tend(&canary, &mut canary_at, heard_at).await.is_none() {
+                    return false;
+                }
             };
             match pulled {
                 Ok(messages) => {
                     self.retry = RETRY_FIRST;
+                    let refused_all = !messages.is_empty();
                     let opened: Vec<_> = messages
                         .into_iter()
                         .map(|message| (message.ack_id, self.topic.open(&message.data)))
@@ -133,7 +137,7 @@ impl Follower {
                         .map(|(ack_id, _)| ack_id)
                         .collect();
                     if acks.is_empty() {
-                        if self.pause(IDLE).await.is_none() {
+                        if refused_all && self.pause(REFUSED).await.is_none() {
                             return false;
                         }
                     } else {
@@ -158,6 +162,26 @@ impl Follower {
                 }
             }
         }
+    }
+
+    /// publishes a canary when one is due, and goes deaf when ours hasn't come back in time.
+    /// None means cancelled
+    async fn tend(
+        &mut self,
+        canary: &[u8],
+        canary_at: &mut Instant,
+        heard_at: Option<Instant>,
+    ) -> Option<()> {
+        if Instant::now() >= *canary_at {
+            *canary_at = Instant::now() + CANARY_EVERY;
+            if let Err(error) = self.call(self.topic.publish(canary)).await? {
+                warn!(%error, "couldn't publish a canary");
+            }
+        }
+        if heard_at.is_none_or(|at| at.elapsed() >= HEALTH) {
+            self.deafen();
+        }
+        Some(())
     }
 
     fn deafen(&mut self) {
@@ -259,6 +283,18 @@ mod tests {
         let ours = sealed(&topic, SECRET, Arc::new(SystemClock::new()));
         ours.publish(b"one").await.unwrap();
         sleep(Duration::from_secs(2)).await;
+        assert_eq!(recorder.take(), [Heard::Message(b"one".to_vec())]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_message_on_a_quiet_topic_is_heard_at_once() {
+        let topic = MemoryTopic::default();
+        let (recorder, _cancel, _handle) = start(&topic);
+        sleep(Duration::from_millis(2300)).await;
+        assert_eq!(recorder.take(), [Heard::Deaf, Heard::Hearing]);
+        let ours = sealed(&topic, SECRET, Arc::new(SystemClock::new()));
+        ours.publish(b"one").await.unwrap();
+        sleep(Duration::from_millis(50)).await;
         assert_eq!(recorder.take(), [Heard::Message(b"one".to_vec())]);
     }
 
