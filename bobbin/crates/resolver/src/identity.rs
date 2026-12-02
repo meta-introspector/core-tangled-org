@@ -31,6 +31,11 @@ const WARM_RETRY_AFTER: Duration = Duration::from_secs(300);
 // identity frames are best effort and can miss a did doc change, so cached knots
 // expire on their own too
 const KNOT_TTL: Duration = Duration::from_secs(3600);
+const INVALID_HANDLE: &str = "handle.invalid";
+
+fn is_invalid_handle(handle: &Handle<DefaultStr>) -> bool {
+    handle.as_str() == INVALID_HANDLE
+}
 
 enum Upstream {
     Live(MiniDoc),
@@ -274,10 +279,11 @@ impl IdentityResolver {
     }
 
     pub fn warm(&self, did: &Did<DefaultStr>) {
-        if !matches!(
+        let settled = matches!(
             self.by_did.get_sync(did).as_deref(),
-            Some(IdentityState::Cached { .. })
-        ) {
+            Some(IdentityState::Cached { doc, .. }) if !is_invalid_handle(&doc.handle)
+        );
+        if !settled {
             self.enqueue(did);
         }
     }
@@ -419,7 +425,6 @@ impl IdentityResolver {
 
         match outcome {
             Ok(()) => {
-                self.cooldown.remove_sync(&did);
                 self.stats.warm_resolved.fetch_add(1, Ordering::Relaxed);
             }
             Err(error) => {
@@ -436,6 +441,7 @@ impl IdentityResolver {
         match self.fetch_upstream(&AtIdentifier::Did(did.clone())).await? {
             Upstream::Live(doc) => self.accept_fetched(doc, true).await.map(drop),
             Upstream::Gone(did) => {
+                self.cooldown.remove_sync(&did);
                 self.deactivate(did);
                 Ok(())
             }
@@ -477,6 +483,7 @@ impl IdentityResolver {
 
     fn cache_doc_locked(&self, doc: MiniDoc, mut resolved: bool) {
         let (did, handle) = (doc.did.clone(), doc.handle.clone());
+        let fetched = resolved;
         let mut previous_handle = None;
         match self.by_did.entry_sync(did.clone()) {
             MapEntry::Occupied(mut occupied) => {
@@ -509,6 +516,14 @@ impl IdentityResolver {
         }
         self.remove_by_handle_if_owned(&did, previous_handle.as_ref());
         self.insert_by_handle(did.clone(), handle.clone());
+        // firehose observes shouldn't delay a retry
+        if fetched {
+            if is_invalid_handle(&handle) {
+                self.arm_cooldown(&did);
+            } else {
+                self.cooldown.remove_sync(&did);
+            }
+        }
         if let Some(sink) = self.sink.as_ref() {
             sink.identity_changed(&did, previous_handle.as_ref(), &handle);
         }
@@ -563,7 +578,7 @@ impl IdentityResolver {
 
     fn insert_by_handle(&self, did: Did<DefaultStr>, handle: Handle<DefaultStr>) {
         // every did without a handle shares handle.invalid, which can't point back to one
-        if handle.as_str() == "handle.invalid" {
+        if is_invalid_handle(&handle) {
             return;
         }
         if let Some(displaced_did) = self
@@ -657,7 +672,12 @@ impl IdentityResolver {
     /// reads the cache without waiting, a miss queues a background warm
     pub fn get_by_did(&self, did: &Did<DefaultStr>) -> Result<MiniDoc, IdentityResolveError> {
         match self.get_cached(&AtIdentifier::Did(did.clone()), IdentityState::doc)? {
-            Some(doc) => Ok(doc),
+            Some(doc) => {
+                if is_invalid_handle(&doc.handle) {
+                    self.warm(did);
+                }
+                Ok(doc)
+            }
             None => {
                 self.warm(did);
                 Err(IdentityResolveError::NotFound)
@@ -670,10 +690,17 @@ impl IdentityResolver {
         &self,
         identifier: &AtIdentifier<DefaultStr>,
     ) -> Result<MiniDoc, IdentityResolveError> {
-        if let Some(doc) = self.get_cached(identifier, IdentityState::resolved_doc)? {
-            return Ok(doc);
+        if matches!(identifier, AtIdentifier::Handle(handle) if is_invalid_handle(handle)) {
+            return Err(IdentityResolveError::NotFound);
         }
-        match identifier {
+        let mut retrying = None;
+        if let Some(doc) = self.get_cached(identifier, IdentityState::resolved_doc)? {
+            if !is_invalid_handle(&doc.handle) || self.cooling_down(&doc.did) {
+                return Ok(doc);
+            }
+            retrying = Some(doc);
+        }
+        let resolved = match identifier {
             AtIdentifier::Did(did) if self.needs_revalidation(did) => {
                 self.revalidate_did(did).await
             }
@@ -687,6 +714,13 @@ impl IdentityResolver {
                 self.resolve_uncached(identifier).await
             }
             AtIdentifier::Did(_) => self.resolve_uncached(identifier).await,
+        };
+        match (resolved, retrying) {
+            (Err(error), Some(doc)) if error != IdentityResolveError::NotFound => {
+                self.arm_cooldown(&doc.did);
+                Ok(doc)
+            }
+            (resolved, _) => resolved,
         }
     }
 
@@ -785,10 +819,10 @@ impl IdentityResolver {
             match state {
                 Some(IdentityState::Inactive { .. } | IdentityState::Revalidating { .. }) => {}
                 Some(IdentityState::Cached {
-                    doc,
+                    doc: cached,
                     resolved: true,
-                }) if !overwrite_cached => {
-                    return Ok(doc.as_ref().clone());
+                }) if !overwrite_cached && !is_invalid_handle(&cached.handle) => {
+                    return Ok(cached.as_ref().clone());
                 }
                 Some(IdentityState::Cached { .. }) | None => {
                     self.cache_doc_locked(doc.clone(), true);
@@ -878,7 +912,6 @@ impl IdentityResolver {
                 )))
             }
             Ok(doc) => {
-                self.cooldown.remove_sync(did);
                 self.cache_doc_locked(doc.clone(), true);
                 Ok(doc)
             }
@@ -2093,5 +2126,305 @@ mod tests {
                 },
             ]
         );
+    }
+
+    struct TestClock {
+        base: Instant,
+        elapsed: AtomicU64,
+    }
+
+    impl TestClock {
+        fn advance(&self, by: Duration) {
+            self.elapsed.fetch_add(by.as_secs(), Ordering::SeqCst);
+        }
+    }
+
+    impl Clock for TestClock {
+        fn now_unix_micros(&self) -> bobbin_runtime::UnixMicros {
+            bobbin_runtime::UnixMicros::new(self.elapsed.load(Ordering::SeqCst) * 1_000_000)
+        }
+
+        fn now_instant(&self) -> Instant {
+            self.base + Duration::from_secs(self.elapsed.load(Ordering::SeqCst))
+        }
+
+        fn sleep(&self, _: Duration) -> bobbin_runtime::SleepFuture {
+            Box::pin(std::future::ready(()))
+        }
+
+        fn sleep_until(&self, _: Instant) -> bobbin_runtime::SleepFuture {
+            Box::pin(std::future::ready(()))
+        }
+    }
+
+    fn slingshot_with_clock(server: &MockServer) -> (Arc<IdentityResolver>, Arc<TestClock>) {
+        let clock = Arc::new(TestClock {
+            base: Instant::now(),
+            elapsed: AtomicU64::new(0),
+        });
+        let base = Url::parse(&server.uri()).unwrap();
+        let resolver = IdentityResolver::with_slingshot(
+            SlingshotClient::with_default_http(base.clone()).unwrap(),
+            clock.clone(),
+            hasher(),
+        )
+        .with_hydrant(
+            HydrantClient::new(base, ReqwestHttp::shared(default_http_client().unwrap())).unwrap(),
+        );
+        (Arc::new(resolver), clock)
+    }
+
+    fn mini_doc(handle: &str) -> serde_json::Value {
+        serde_json::json!({
+            "did": "did:plc:dawn",
+            "handle": handle,
+            "pds": "https://pds.example.com",
+            "signing_key": SIGNING_KEY,
+        })
+    }
+
+    async fn mount_mini_doc(server: &MockServer, response: ResponseTemplate, times: u64) {
+        Mock::given(method("GET"))
+            .and(path("/xrpc/blue.microcosm.identity.resolveMiniDoc"))
+            .respond_with(response)
+            .up_to_n_times(times)
+            .mount(server)
+            .await;
+    }
+
+    fn handle_owner(resolver: &IdentityResolver, name: &str) -> Option<Did<DefaultStr>> {
+        resolver
+            .by_handle
+            .get_sync(&handle(name))
+            .map(|owner| owner.get().clone())
+    }
+
+    #[test]
+    fn handle_invalid_is_never_indexed_by_handle() {
+        let resolver = resolver();
+        resolver.observe(did("did:plc:valid"), handle("ptr.pet"));
+        for name in ["a", "b", "c"] {
+            resolver.observe(did(&format!("did:plc:{name}")), handle("handle.invalid"));
+        }
+
+        assert_eq!(resolver.by_handle.len(), 1);
+        assert_eq!(
+            handle_owner(&resolver, "ptr.pet"),
+            Some(did("did:plc:valid"))
+        );
+        for name in ["valid", "a", "b", "c"] {
+            assert!(
+                resolver
+                    .get_by_did(&did(&format!("did:plc:{name}")))
+                    .is_ok()
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_handle_lookup_for_handle_invalid_never_names_a_did() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/xrpc/blue.microcosm.identity.resolveMiniDoc"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(mini_doc("handle.invalid")))
+            .expect(0)
+            .mount(&server)
+            .await;
+        let (resolver, _) = slingshot_with_clock(&server);
+        resolver.observe(did("did:plc:dawn"), handle("handle.invalid"));
+
+        assert_eq!(
+            resolver
+                .resolve_minidoc(&AtIdentifier::Handle(handle("handle.invalid")))
+                .await,
+            Err(IdentityResolveError::NotFound)
+        );
+        assert_eq!(resolver.stats().upstream_requests, 0);
+    }
+
+    #[tokio::test]
+    async fn a_cached_handle_invalid_recovers_after_the_cooldown() {
+        let server = MockServer::start().await;
+        mount_mini_doc(
+            &server,
+            ResponseTemplate::new(200).set_body_json(mini_doc("handle.invalid")),
+            1,
+        )
+        .await;
+        mount_mini_doc(
+            &server,
+            ResponseTemplate::new(200).set_body_json(mini_doc("ptr.pet")),
+            1,
+        )
+        .await;
+        let (resolver, clock) = slingshot_with_clock(&server);
+        let identity = did("did:plc:dawn");
+        let by_did = AtIdentifier::Did(identity.clone());
+
+        let first = resolver.resolve_minidoc(&by_did).await.unwrap();
+        assert_eq!(first.handle, handle("handle.invalid"));
+        clock.advance(WARM_RETRY_AFTER - Duration::from_secs(1));
+        for _ in 0..3 {
+            assert_eq!(resolver.resolve_minidoc(&by_did).await.unwrap(), first);
+        }
+        assert_eq!(resolver.stats().upstream_requests, 1);
+
+        clock.advance(Duration::from_secs(1));
+        let recovered = resolver.resolve_minidoc(&by_did).await.unwrap();
+        assert_eq!(recovered.handle, handle("ptr.pet"));
+        assert_eq!(recovered.pds, first.pds);
+        assert_eq!(recovered.signing_key, first.signing_key);
+        assert_eq!(resolver.get_by_did(&identity).unwrap(), recovered);
+        assert_eq!(handle_owner(&resolver, "ptr.pet"), Some(identity));
+        assert_eq!(resolver.resolve_minidoc(&by_did).await.unwrap(), recovered);
+        assert_eq!(resolver.stats().upstream_requests, 2);
+    }
+
+    #[tokio::test]
+    async fn a_handle_invalid_that_stays_invalid_is_retried_once_per_cooldown() {
+        let server = MockServer::start().await;
+        mount_mini_doc(
+            &server,
+            ResponseTemplate::new(200).set_body_json(mini_doc("handle.invalid")),
+            1,
+        )
+        .await;
+        mount_mini_doc(&server, ResponseTemplate::new(500), 1).await;
+        mount_mini_doc(
+            &server,
+            ResponseTemplate::new(200).set_body_json(mini_doc("handle.invalid")),
+            1,
+        )
+        .await;
+        let (resolver, clock) = slingshot_with_clock(&server);
+        let by_did = AtIdentifier::Did(did("did:plc:dawn"));
+        let first = resolver.resolve_minidoc(&by_did).await.unwrap();
+
+        clock.advance(WARM_RETRY_AFTER);
+        for _ in 0..3 {
+            assert_eq!(resolver.resolve_minidoc(&by_did).await.unwrap(), first);
+        }
+        assert_eq!(resolver.stats().upstream_requests, 2);
+
+        clock.advance(WARM_RETRY_AFTER);
+        for _ in 0..3 {
+            assert_eq!(resolver.resolve_minidoc(&by_did).await.unwrap(), first);
+        }
+        assert_eq!(resolver.stats().upstream_requests, 3);
+    }
+
+    #[tokio::test]
+    async fn a_handle_invalid_account_that_goes_inactive_stops_resolving() {
+        let server = MockServer::start().await;
+        mount_mini_doc(
+            &server,
+            ResponseTemplate::new(200).set_body_json(mini_doc("handle.invalid")),
+            2,
+        )
+        .await;
+        Mock::given(method("GET"))
+            .and(path("/xrpc/com.atproto.sync.getRepoStatus"))
+            .respond_with(inactive_on_hydrant("takendown"))
+            .mount(&server)
+            .await;
+        let (resolver, clock) = slingshot_with_clock(&server);
+        let identity = did("did:plc:dawn");
+        let by_did = AtIdentifier::Did(identity.clone());
+        resolver.cache_doc_locked(
+            serde_json::from_value(mini_doc("handle.invalid")).unwrap(),
+            true,
+        );
+
+        clock.advance(WARM_RETRY_AFTER);
+        assert_eq!(
+            resolver.resolve_minidoc(&by_did).await,
+            Err(IdentityResolveError::NotFound)
+        );
+        assert_eq!(
+            resolver.get_by_did(&identity),
+            Err(IdentityResolveError::NotFound)
+        );
+    }
+
+    #[tokio::test]
+    async fn reading_a_handle_invalid_queues_one_warm_per_cooldown() {
+        let server = MockServer::start().await;
+        mount_mini_doc(
+            &server,
+            ResponseTemplate::new(200).set_body_json(mini_doc("handle.invalid")),
+            1,
+        )
+        .await;
+        mount_mini_doc(
+            &server,
+            ResponseTemplate::new(200).set_body_json(mini_doc("ptr.pet")),
+            1,
+        )
+        .await;
+        let (resolver, clock) = slingshot_with_clock(&server);
+        let identity = did("did:plc:dawn");
+        resolver.observe(identity.clone(), handle("handle.invalid"));
+
+        for _ in 0..3 {
+            assert_eq!(
+                resolver.get_by_did(&identity).unwrap().handle,
+                handle("handle.invalid")
+            );
+        }
+        assert_eq!(resolver.stats().warm_queued, 1);
+        resolver.warm_one(identity.clone()).await;
+        assert_eq!(resolver.stats().warm_resolved, 1);
+
+        for _ in 0..3 {
+            resolver.get_by_did(&identity).unwrap();
+        }
+        assert_eq!(resolver.stats().warm_queued, 1);
+
+        clock.advance(WARM_RETRY_AFTER);
+        assert_eq!(
+            resolver.get_by_did(&identity).unwrap().handle,
+            handle("handle.invalid")
+        );
+        assert_eq!(resolver.stats().warm_queued, 2);
+        resolver.warm_one(identity.clone()).await;
+
+        let recovered = resolver.get_by_did(&identity).unwrap();
+        assert_eq!(recovered.handle, handle("ptr.pet"));
+        assert_eq!(
+            recovered.pds,
+            Some(Url::parse("https://pds.example.com").unwrap())
+        );
+        assert_eq!(handle_owner(&resolver, "ptr.pet"), Some(identity));
+        assert_eq!(resolver.stats().warm_queued, 2);
+    }
+
+    #[test]
+    fn an_identity_frame_without_a_handle_replaces_the_handle_and_keeps_the_pds() {
+        let resolver = resolver();
+        let identity = did("did:plc:dawn");
+        let pds = Url::parse("https://pds.example.com").unwrap();
+        resolver.cache_doc_locked(
+            MiniDoc {
+                did: identity.clone(),
+                handle: handle("ptr.pet"),
+                pds: Some(pds.clone()),
+                signing_key: None,
+            },
+            true,
+        );
+
+        resolver.observe(identity.clone(), handle("handle.invalid"));
+        let doc = resolver.get_by_did(&identity).unwrap();
+        assert_eq!(doc.handle, handle("handle.invalid"));
+        assert_eq!(doc.pds, Some(pds));
+        assert_eq!(handle_owner(&resolver, "ptr.pet"), None);
+        assert_eq!(resolver.stats().warm_queued, 1);
+
+        resolver.observe(identity.clone(), handle("ptr.pet"));
+        assert_eq!(
+            resolver.get_by_did(&identity).unwrap().handle,
+            handle("ptr.pet")
+        );
+        assert_eq!(handle_owner(&resolver, "ptr.pet"), Some(identity));
     }
 }
