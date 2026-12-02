@@ -4,12 +4,13 @@ use axum::extract::{FromRequestParts, MatchedPath};
 use axum::http::HeaderMap;
 use axum::http::request::Parts;
 use bobbin_edge_index::{ParsedCid, Watch};
-use bobbin_resolver::{HydrantError, IdentityResolver};
+use bobbin_resolver::{HydrantError, IdentityResolveError, IdentityResolver, MiniDoc};
 use bobbin_runtime::visibility::Visibility;
 use bobbin_space_sync::{Admission, PrivateFork, PrivateHit, PrivateReader};
 use jacquard_axum::service_auth::{ReplayKey, ServiceAuth as _};
 use jacquard_common::DefaultStr;
 use jacquard_common::types::did::Did;
+use jacquard_common::types::ident::AtIdentifier;
 use jacquard_common::types::nsid::Nsid;
 use jacquard_common::types::recordkey::Rkey;
 use jacquard_common::types::string::{AtUri, DidService};
@@ -70,12 +71,15 @@ pub(crate) struct Admitted(Home);
 
 enum Home {
     Public(Did<DefaultStr>),
-    Private(Url),
+    Private {
+        home: Url,
+        doc: Option<Arc<MiniDoc>>,
+    },
 }
 
 impl Admitted {
     pub(crate) fn private(&self) -> bool {
-        matches!(self.0, Home::Private(_))
+        matches!(self.0, Home::Private { .. })
     }
 
     /// a private repo's knot is the home space sync verified, hydrant never hears of it
@@ -85,9 +89,26 @@ impl Admitted {
     ) -> Result<Option<String>, HydrantError> {
         match &self.0 {
             Home::Public(repo) => identity.resolve_repo_knot(repo).await,
-            Home::Private(home) => Ok(Some(
+            Home::Private { home, .. } => Ok(Some(
                 home[Position::BeforeHost..Position::AfterPort].to_owned(),
             )),
+        }
+    }
+
+    pub(crate) async fn minidoc(
+        &self,
+        identity: &IdentityResolver,
+    ) -> Result<MiniDoc, IdentityResolveError> {
+        match &self.0 {
+            Home::Public(repo) => {
+                identity
+                    .resolve_minidoc(&AtIdentifier::Did(repo.clone()))
+                    .await
+            }
+            Home::Private { doc, .. } => doc
+                .as_deref()
+                .cloned()
+                .ok_or(IdentityResolveError::NotFound),
         }
     }
 }
@@ -117,9 +138,9 @@ impl Private {
     ) -> Option<Admitted> {
         match self.0.admission(repo, viewer.map(Verified::did)) {
             Admission::Public => Some(Admitted(Home::Public(repo.clone()))),
-            Admission::Member(home) => {
+            Admission::Member { home, doc } => {
                 mark_private_if(true);
-                Some(Admitted(Home::Private(home)))
+                Some(Admitted(Home::Private { home, doc }))
             }
             Admission::Refused => {
                 mark_private_if(true);

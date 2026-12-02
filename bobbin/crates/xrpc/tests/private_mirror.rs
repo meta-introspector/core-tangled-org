@@ -1023,10 +1023,40 @@ async fn the_repo_view_of_a_private_repo_is_each_members_own() {
 }
 
 #[tokio::test]
-async fn a_member_gets_the_private_repos_knot_without_asking_hydrant() {
+async fn reading_a_private_repo_does_not_ask_public_identity_services() {
     use bobbin_resolver::{HydrantClient, IdentityResolver};
     use bobbin_runtime::ReqwestHttp;
     use wiremock::matchers::{path, query_param};
+
+    const MINIDOC: &str = "blue.microcosm.identity.resolveMiniDoc";
+    const PRIVATE_PDS: &str = "https://private-pds.example/";
+    const PUBLIC_PDS: &str = "https://public-pds.example/";
+
+    async fn asked_about(server: &MockServer, did: &str) -> Vec<String> {
+        server
+            .received_requests()
+            .await
+            .unwrap()
+            .into_iter()
+            .filter(|request| {
+                request
+                    .url
+                    .query_pairs()
+                    .any(|(_, value)| value.contains(did))
+            })
+            .map(|request| {
+                let mut normalized = request.url.clone();
+                normalized.set_query(None);
+                normalized.query_pairs_mut().extend_pairs(
+                    request
+                        .url
+                        .query_pairs()
+                        .map(|(key, value)| (key, value.replace(did, "{did}"))),
+                );
+                format!("{} {normalized}", request.method)
+            })
+            .collect()
+    }
 
     let hydrant = MockServer::start().await;
     Mock::given(method("GET"))
@@ -1060,11 +1090,22 @@ async fn a_member_gets_the_private_repos_knot_without_asking_hydrant() {
         state.with_identity(Arc::new(identity))
     })
     .await;
-    for (did, handle) in [(OWNER, "nel.test"), (PRIVATE, "handle.invalid")] {
-        Mock::given(path("/xrpc/blue.microcosm.identity.resolveMiniDoc"))
+    w.private.note_verified_space(
+        Url::parse("https://knot.oyster.cafe").unwrap(),
+        serde_json::from_value(json!({
+            "did": PRIVATE,
+            "handle": "handle.invalid",
+            "pds": PRIVATE_PDS,
+        }))
+        .unwrap(),
+        None,
+    );
+    for (did, handle) in [(OWNER, "nel.test"), (PUBLIC, "handle.invalid")] {
+        Mock::given(path(format!("/xrpc/{MINIDOC}")))
             .and(query_param("identifier", did))
             .respond_with(
-                ResponseTemplate::new(200).set_body_json(json!({ "did": did, "handle": handle })),
+                ResponseTemplate::new(200)
+                    .set_body_json(json!({ "did": did, "handle": handle, "pds": PUBLIC_PDS })),
             )
             .mount(&w.slingshot)
             .await;
@@ -1116,9 +1157,9 @@ async fn a_member_gets_the_private_repos_knot_without_asking_hydrant() {
         ]
     };
     let owner = w.minted(&w.owner).await;
-    for (repo, name, knot) in [
-        (PRIVATE, "Shell-Cove", "knot.oyster.cafe"),
-        (PUBLIC, "kelp", "knot.kelp.example"),
+    for (repo, name, knot, pds) in [
+        (PRIVATE, "Shell-Cove", "knot.oyster.cafe", PRIVATE_PDS),
+        (PUBLIC, "kelp", "knot.kelp.example", PUBLIC_PDS),
     ] {
         for (route, query, pointer) in reads(repo, name) {
             let response = w.viewing(route, &query, &[(VIEWER_HEADER, &owner)]).await;
@@ -1129,12 +1170,54 @@ async fn a_member_gets_the_private_repos_knot_without_asking_hydrant() {
             assert_eq!(body.pointer(pointer), Some(&json!(knot)), "{route} {body}");
             if route.ends_with("getRepoView") {
                 assert_eq!(body["complete"], json!(true), "{body}");
+                assert_eq!(body["repoPds"], json!(pds), "{body}");
             }
         }
+        let doc = w
+            .viewing(
+                MINIDOC,
+                &format!("identifier={repo}"),
+                &[(VIEWER_HEADER, &owner)],
+            )
+            .await;
+        assert_eq!(doc.status(), StatusCode::OK);
+        if repo == PRIVATE {
+            assert_eq!(doc.headers()["cache-control"], "no-store");
+        }
+        let body: Value =
+            serde_json::from_slice(&to_bytes(doc.into_body(), 1 << 20).await.unwrap()).unwrap();
+        assert_eq!(body["did"], json!(repo));
+        assert_eq!(body["pds"], json!(pds));
+    }
+    let qualified = w
+        .viewing(
+            "org.tangled.temp.identity.resolveActor",
+            &format!("identifier={PRIVATE}&name=Shell-Cove"),
+            &[(VIEWER_HEADER, &owner)],
+        )
+        .await;
+    assert_eq!(qualified.status(), StatusCode::NOT_FOUND);
+    for server in [&w.slingshot, &hydrant] {
+        let asked = asked_about(server, PRIVATE).await;
+        assert!(
+            asked.is_empty(),
+            "member's private repo was requested: {asked:?}"
+        );
     }
 
     let stranger = w.minted(&w.stranger).await;
     for headers in [vec![], vec![(VIEWER_HEADER, stranger.as_str())]] {
+        let hidden = w
+            .viewing(MINIDOC, &format!("identifier={PRIVATE}"), &headers)
+            .await;
+        let missing = w
+            .viewing(MINIDOC, &format!("identifier={UNKNOWN}"), &headers)
+            .await;
+        assert_eq!(hidden.status(), StatusCode::NOT_FOUND);
+        assert_eq!(
+            snapshot(hidden, PRIVATE).await,
+            snapshot(missing, UNKNOWN).await
+        );
         for ((route, private, _), (_, unknown, _)) in reads(PRIVATE, "Shell-Cove")
             .into_iter()
             .zip(reads(UNKNOWN, "Nope-Nopes"))
@@ -1146,21 +1229,12 @@ async fn a_member_gets_the_private_repos_knot_without_asking_hydrant() {
         }
     }
 
-    let asked: Vec<_> = hydrant
-        .received_requests()
-        .await
-        .unwrap()
-        .into_iter()
-        .filter(|request| {
-            request.url.path() == "/xrpc/com.atproto.repo.describeRepo"
-                && request.url.query_pairs().any(|(_, value)| value == PRIVATE)
-        })
-        .map(|request| request.url)
-        .collect();
-    assert!(
-        asked.is_empty(),
-        "hydrant was asked about the private repo: {asked:?}"
-    );
+    for server in [&w.slingshot, &hydrant] {
+        assert_eq!(
+            asked_about(server, PRIVATE).await,
+            asked_about(server, UNKNOWN).await
+        );
+    }
 }
 
 #[tokio::test]

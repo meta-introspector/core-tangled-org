@@ -11,7 +11,7 @@ use bobbin_knot_proxy::KnotProxyError;
 use bobbin_knot_proxy::MirrorProxy;
 use bobbin_knot_proxy::ProxyResponse;
 use bobbin_knot_proxy::Scheme;
-use bobbin_resolver::{HydrantClient, HydrantError, KnotIdentity as RepoKnotIdentity};
+use bobbin_resolver::{HydrantClient, HydrantError, KnotIdentity as RepoKnotIdentity, MiniDoc};
 use bobbin_runtime::Clock;
 use bobbin_runtime::HttpRequest;
 use bobbin_runtime::HttpTransport;
@@ -29,6 +29,7 @@ use jacquard_common::types::nsid::Nsid;
 use jacquard_common::types::recordkey::Rkey;
 use jacquard_common::types::string::AtUri;
 use jacquard_common::types::string::Cid;
+use jacquard_common::types::string::Handle;
 use jacquard_common::types::tid::Tid;
 use jacquard_common::types::value::Data;
 use jacquard_common::{DefaultStr, IntoStatic};
@@ -580,6 +581,22 @@ struct HomeRetry {
     backoff: Duration,
 }
 
+struct RepoHome {
+    host: KnotHost,
+    doc: MiniDoc,
+}
+
+fn repo_minidoc(doc: DidDocument) -> MiniDoc {
+    MiniDoc {
+        handle: Handle::new_static("handle.invalid").expect("handle.invalid is a valid handle"),
+        pds: doc
+            .pds_endpoint()
+            .and_then(|uri| Url::parse(uri.as_str()).ok()),
+        signing_key: doc.atproto_public_key().ok().flatten(),
+        did: doc.id,
+    }
+}
+
 // uncached so the next sync uses a moved repo's new knot
 struct HomeDirectory(JacquardResolver<ReqwestHttp>);
 
@@ -1097,13 +1114,16 @@ impl SyncWorker {
 
     async fn resync(&self, origin: &Url, repo: &Did<DefaultStr>) -> bool {
         let synced = match self.knot_at(origin).await {
-            Ok(knot) => match self.lives_on(&knot.host, repo).await {
-                Some(true) => self.fill(&knot, repo).await,
-                Some(false) => {
+            Ok(knot) => match self.document_on(&knot.host, repo).await {
+                Ok(Some(doc)) => {
+                    self.index.refresh_document(knot.host.url(), doc);
+                    self.fill(&knot, repo).await
+                }
+                Ok(None) => {
                     self.retire(repo);
                     return true;
                 }
-                None => Err(SyncError::HomeUnknown),
+                Err(_) => Err(SyncError::HomeUnknown),
             },
             Err(error) => Err(error),
         };
@@ -1128,14 +1148,14 @@ impl SyncWorker {
             .buffer_unordered(LOOKUP_CONCURRENCY)
             .collect()
             .await;
-        let mut by_knot: HashMap<KnotHost, HashSet<Did<DefaultStr>>> = HashMap::new();
+        let mut by_knot: HashMap<KnotHost, HashMap<Did<DefaultStr>, MiniDoc>> = HashMap::new();
         for (repo, home) in homes {
             match home {
-                Ok(Some(host)) => {
+                Ok(Some(RepoHome { host, doc })) => {
                     if let Some(retry) = self.dirty.lock().get_mut(&repo) {
                         *retry = None;
                     }
-                    by_knot.entry(host).or_default().insert(repo);
+                    by_knot.entry(host).or_default().insert(repo, doc);
                 }
                 Ok(None) => {
                     self.dirty.lock().remove(&repo);
@@ -1154,7 +1174,7 @@ impl SyncWorker {
             }
         }
         let mut taken = Vec::new();
-        for (host, wanted) in by_knot {
+        for (host, mut wanted) in by_knot {
             let spaces = match self.knot(host).await {
                 Ok(knot) => self.list_spaces(&knot).await.map(|spaces| (knot, spaces)),
                 Err(error) => Err(error),
@@ -1166,22 +1186,21 @@ impl SyncWorker {
                     continue;
                 }
             };
-            for space in spaces.iter().filter(|space| wanted.contains(&space.did)) {
-                if let Err(error) = self.sync_space(&knot, &space.did, space).await {
+            for space in &spaces {
+                let Some(doc) = wanted.remove(&space.did) else {
+                    continue;
+                };
+                if let Err(error) = self.sync_space(&knot, space, doc).await {
                     debug!(repo = %space.did, %error, "space sync incomplete, will try again next tick");
                     continue;
                 }
                 self.dirty.lock().remove(&space.did);
                 taken.push(space.did.clone());
             }
-            let listed: HashSet<_> = spaces.iter().map(|space| &space.did).collect();
             let mut dirty = self.dirty.lock();
-            wanted
-                .iter()
-                .filter(|repo| !listed.contains(repo))
-                .for_each(|repo| {
-                    dirty.remove(repo);
-                });
+            for repo in wanted.keys() {
+                dirty.remove(repo);
+            }
         }
         taken
     }
@@ -1460,17 +1479,17 @@ impl SyncWorker {
         let checked: HashSet<_> = self.index.spaces_on(knot.host.url()).into_iter().collect();
         let mut present = HashSet::new();
         for space in &spaces {
-            match self.lives_on(&knot.host, &space.did).await {
-                Some(true) => {}
+            let doc = match self.document_on(&knot.host, &space.did).await {
+                Ok(Some(doc)) => doc,
                 // keep held spaces if their home couldn't be checked
-                None if checked.contains(&space.did) => {
+                Err(_) if checked.contains(&space.did) => {
                     present.insert(space.did.clone());
                     continue;
                 }
                 _ => continue,
-            }
+            };
             present.insert(space.did.clone());
-            if let Err(error) = self.sync_space(&knot, &space.did, space).await {
+            if let Err(error) = self.sync_space(&knot, space, doc).await {
                 debug!(repo = %space.did, %error, "space sync incomplete, will try again next round");
             }
         }
@@ -1482,7 +1501,7 @@ impl SyncWorker {
         }
     }
 
-    async fn home_of(&self, repo: &Did) -> Result<Option<KnotHost>, Box<IdentityError>> {
+    async fn home_of(&self, repo: &Did) -> Result<Option<RepoHome>, Box<IdentityError>> {
         let doc = self.homes.resolve(repo).await.inspect_err(|error| {
             warn!(%repo, %error, "couldn't look up the space's knot");
         })?;
@@ -1499,11 +1518,18 @@ impl SyncWorker {
         if let Some(host) = &home {
             self.not_here.lock().remove(&(host.clone(), repo.clone()));
         }
-        Ok(home)
+        Ok(home.map(|host| RepoHome {
+            host,
+            doc: repo_minidoc(doc),
+        }))
     }
 
     // any knot can list any repo, but only the one its did doc points to may fill or drop the space
-    async fn lives_on(&self, host: &KnotHost, repo: &Did<DefaultStr>) -> Option<bool> {
+    async fn document_on(
+        &self,
+        host: &KnotHost,
+        repo: &Did<DefaultStr>,
+    ) -> Result<Option<MiniDoc>, Box<IdentityError>> {
         let key = (host.clone(), repo.clone());
         let now = self.clock.now_instant();
         if self
@@ -1512,12 +1538,13 @@ impl SyncWorker {
             .get(&key)
             .is_some_and(|entry| entry.until > now)
         {
-            return Some(false);
+            return Ok(None);
         }
-        match self.home_of(repo).await {
-            Ok(Some(home)) if &home == host => Some(true),
-            Ok(home) => {
-                debug!(repo = %repo, knot = %host.url(), ?home, "a knot listed a space its did doc puts elsewhere, skipping");
+        match self.home_of(repo).await? {
+            Some(home) if &home.host == host => Ok(Some(home.doc)),
+            home => {
+                let other = home.map(|home| home.host);
+                debug!(repo = %repo, knot = %host.url(), ?other, "a knot listed a space its did doc puts elsewhere, skipping");
                 let mut not_here = self.not_here.lock();
                 let backoff = not_here
                     .get(&key)
@@ -1532,18 +1559,18 @@ impl SyncWorker {
                         },
                     );
                 }
-                Some(false)
+                Ok(None)
             }
-            Err(_) => None,
         }
     }
 
     async fn sync_space(
         &self,
         knot: &Knot,
-        repo: &Did<DefaultStr>,
         space: &SpaceView,
+        doc: MiniDoc,
     ) -> Result<(), SyncError> {
+        let repo = &space.did;
         if self.backing_off(repo) {
             debug!(repo = %repo, "still backing off after hitting a record limit");
             return Ok(());
@@ -1554,7 +1581,7 @@ impl SyncWorker {
             return Ok(());
         }
         self.index
-            .note_space(knot.host.url().clone(), repo, space.expires_at);
+            .note_verified_space(knot.host.url().clone(), doc, space.expires_at);
         // a public claim can land before the space does, so check for it here
         if self.claims.repo(repo).is_some() {
             self.retire(repo);
@@ -2051,7 +2078,7 @@ impl SyncWorker {
     async fn names(&self, did: &Did<DefaultStr>, host: &KnotHost) -> bool {
         matches!(
             self.home_of(did).await,
-            Ok(Some(home)) if &home == host
+            Ok(Some(home)) if &home.host == host
         )
     }
 

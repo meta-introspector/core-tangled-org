@@ -5,6 +5,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use bobbin_edge_index::{ParsedCid, RecordOutcome, Settlement, Settlements, Watch};
+use bobbin_resolver::MiniDoc;
 use bobbin_runtime::{Clock, SystemClock};
 use bobbin_types::{ids::nsid_static, record::RecordBody};
 use chrono::{DateTime, Utc};
@@ -34,7 +35,10 @@ pub(crate) const MEMBERSHIP: [&str; 2] = [
 pub enum Admission {
     Public,
     /// a member of a private repo, with the knot its did doc names
-    Member(Url),
+    Member {
+        home: Url,
+        doc: Option<Arc<MiniDoc>>,
+    },
     Refused,
 }
 
@@ -128,6 +132,7 @@ impl Drop for PrivateRecords {
 struct PrivateSpace {
     repo: Did<DefaultStr>,
     origin: Url,
+    doc: Option<Arc<MiniDoc>>,
     expires_at: Option<DateTime<Utc>>,
     watermark: Option<Tid>,
     records: PrivateRecords,
@@ -159,6 +164,7 @@ impl PrivateSpace {
         Self {
             repo,
             origin,
+            doc: None,
             expires_at,
             watermark: None,
             records: PrivateRecords::new(slots),
@@ -706,6 +712,26 @@ impl PrivateIndex {
         repo: &Did<DefaultStr>,
         expires_at: Option<DateTime<Utc>>,
     ) {
+        self.remember_space(origin, repo, expires_at, None);
+    }
+
+    pub fn note_verified_space(
+        &self,
+        origin: Url,
+        doc: MiniDoc,
+        expires_at: Option<DateTime<Utc>>,
+    ) {
+        let repo = doc.did.clone();
+        self.remember_space(origin, &repo, expires_at, Some(doc));
+    }
+
+    fn remember_space(
+        &self,
+        origin: Url,
+        repo: &Did<DefaultStr>,
+        expires_at: Option<DateTime<Utc>>,
+        doc: Option<MiniDoc>,
+    ) {
         let mut spaces = self.spaces.write();
         let space = spaces.entry(repo.clone()).or_insert_with(|| PrivateSpace {
             deaf: self.deaf.load(Ordering::Relaxed),
@@ -716,8 +742,19 @@ impl PrivateIndex {
                 self.record_slots.clone(),
             )
         });
+        if doc.is_some() || space.origin != origin {
+            space.doc = doc.map(Arc::new);
+        }
         space.origin = origin;
         space.expires_at = expires_at;
+    }
+
+    pub(crate) fn refresh_document(&self, home: &Url, doc: MiniDoc) {
+        if let Some(space) = self.spaces.write().get_mut(&doc.did)
+            && &space.origin == home
+        {
+            space.doc = Some(Arc::new(doc));
+        }
     }
 
     pub fn put_record(&self, repo: &Did<DefaultStr>, body: RecordBody) -> Result<(), RecordLimit> {
@@ -985,9 +1022,10 @@ impl PrivateReader {
         let now = self.0.now();
         match self.0.spaces.read().get(repo) {
             None => Admission::Public,
-            Some(space) if space.member(viewer, now).is_some() => {
-                Admission::Member(space.origin.clone())
-            }
+            Some(space) if space.member(viewer, now).is_some() => Admission::Member {
+                home: space.origin.clone(),
+                doc: space.doc.clone(),
+            },
             Some(_) => Admission::Refused,
         }
     }

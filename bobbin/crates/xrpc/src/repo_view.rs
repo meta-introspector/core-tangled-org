@@ -3,7 +3,6 @@ use axum::{
     response::{Json, Response},
 };
 use bobbin_edge_index::TicketStateKind;
-use bobbin_resolver::IdentityResolveError;
 use bobbin_types::{
     edges::{REPO_SOURCE_EDGE_KIND, TICKET_ISSUE_KIND, TICKET_PULL_KIND},
     ids::{EdgeKey, SubjectRef, nsid_static},
@@ -26,7 +25,7 @@ use crate::{
     AppState, Seen, XrpcError, XrpcQuery,
     auth::Admitted,
     fetch, private_forks_of,
-    repo::{admit, repo_name_output},
+    repo::{admit, identity_doc, repo_name_output},
     repo_did, subscription_for_actor,
     view::{manifest_uri, refs_uri},
 };
@@ -171,7 +170,7 @@ impl<'a> RepoAccess<'a> {
 }
 
 async fn load_repo_view(state: &AppState, q: RepoViewQuery) -> Result<RepoViewOutput, XrpcError> {
-    let owner = state.identity.resolve_minidoc(&q.owner).await?;
+    let owner = identity_doc(state, &q.owner).await?;
     let mut access = RepoAccess::resolve(state, &owner.did, &q.name)?;
     let (body, manifest) =
         fetch::<ManifestRecord, Manifest>(state, &manifest_uri(&access.did)).await?;
@@ -185,7 +184,6 @@ async fn load_repo_view(state: &AppState, q: RepoViewQuery) -> Result<RepoViewOu
         });
     }
 
-    let repo_identifier = AtIdentifier::Did(access.did.clone());
     let (refs, knot, repo_doc, source) = tokio::join!(
         async {
             fetch::<RefsRecord, Refs>(state, &refs_uri(&access.did))
@@ -193,7 +191,7 @@ async fn load_repo_view(state: &AppState, q: RepoViewQuery) -> Result<RepoViewOu
                 .map(|(_, refs)| refs)
         },
         access.admitted.knot(&state.identity),
-        state.identity.resolve_minidoc(&repo_identifier),
+        access.admitted.minidoc(&state.identity),
         fork_source(state, &manifest),
     );
     access.check()?;
@@ -255,11 +253,11 @@ async fn fork_source(
     let (_, upstream) =
         fetch::<ManifestRecord, Manifest>(state, &manifest_uri(&source.did)).await?;
     let owner = AtIdentifier::Did(upstream.declaration.owner);
-    let owner_handle = match state.identity.resolve_minidoc(&owner).await {
+    let owner_handle = match identity_doc(state, &owner).await {
         Ok(doc) if doc.handle.as_str() != INVALID_HANDLE => AtIdentifier::Handle(doc.handle),
         Ok(doc) => AtIdentifier::Did(doc.did),
-        Err(IdentityResolveError::NotFound) => owner,
-        Err(error) => return Err(error.into()),
+        Err(XrpcError::NotFound) => owner,
+        Err(error) => return Err(error),
     };
     Ok(Some(RepoSource {
         owner_handle,

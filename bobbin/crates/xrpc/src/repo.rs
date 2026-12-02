@@ -122,16 +122,14 @@ pub(crate) async fn resolve_actor(
     {
         if params.name.is_none() && shown(&state, did) {
             let (repo, owner, private) = visible_repo_view(&state, did).await?;
-            let actor = actor_doc(&state, &AtIdentifier::Did(owner)).await?;
+            let actor = identity_doc(&state, &AtIdentifier::Did(owner)).await?;
             return Ok(actor_response(actor, Some(repo), private));
         }
-        // a hidden repo still resolves its did first. an upstream outage
-        // errors out instead of saying not found
-        actor_doc(&state, &params.identifier).await?;
+        identity_doc(&state, &params.identifier).await?;
         return Err(XrpcError::NotFound);
     }
 
-    let actor = actor_doc(&state, &params.identifier).await?;
+    let actor = identity_doc(&state, &params.identifier).await?;
     if catalogued_repo(&state, &actor.did) {
         return Err(XrpcError::NotFound);
     }
@@ -150,15 +148,24 @@ pub(crate) async fn resolve_actor(
     Ok(actor_response(actor, Some(repo), private))
 }
 
-async fn actor_doc(
+pub(crate) async fn identity_doc(
     state: &AppState,
     identifier: &AtIdentifier<DefaultStr>,
 ) -> Result<MiniDoc, XrpcError> {
-    state
-        .identity
-        .resolve_minidoc(identifier)
-        .await
-        .map_err(XrpcError::from)
+    if let AtIdentifier::Did(did) = identifier {
+        if let Ok(admitted) = admit(state, did) {
+            return Ok(admitted.minidoc(&state.identity).await?);
+        }
+        // keep the same upstream errors as an unknown did without returning its document
+        state.identity.resolve_minidoc(identifier).await?;
+        return Err(XrpcError::NotFound);
+    }
+
+    let doc = state.identity.resolve_minidoc(identifier).await?;
+    if state.private.contains(&doc.did) {
+        return Err(XrpcError::NotFound);
+    }
+    Ok(doc)
 }
 
 fn catalogued_repo(state: &AppState, did: &Did<DefaultStr>) -> bool {

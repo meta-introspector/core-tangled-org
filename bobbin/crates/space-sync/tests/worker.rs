@@ -11,8 +11,8 @@ use bobbin_runtime::{
     Clock, OsEntropy, ReqwestHttp, RuntimeHasher, SleepFuture, SystemClock, UnixMicros,
 };
 use bobbin_space_sync::{
-    NotifyRegistration, PrivateHit, PrivateIndex, ServiceSigner, SpaceNotice, SyncWorker,
-    track_served,
+    Admission, NotifyRegistration, PrivateHit, PrivateIndex, ServiceSigner, SpaceNotice,
+    SyncWorker, track_served,
 };
 use bobbin_testkit::car::{Blocks, Entry, Node, block, commit_car, snapshot_car};
 use bobbin_testkit::{at, did, nsid, rkey};
@@ -1842,6 +1842,19 @@ async fn a_private_space_missing_from_hydrant_is_synced_from_its_knot() {
     let fixture =
         fixture_with_hydrant(live_space(), json!({"ops": []}), true, None, Some(&hydrant)).await;
     seed(&fixture.server).await;
+    let pds = "https://space.example/";
+    over(
+        &fixture.plc,
+        &format!("/{REPO}"),
+        None,
+        200,
+        json!({"id": REPO, "service": [
+            {"id": "#tangled_knot", "type": "TangledKnot", "serviceEndpoint": fixture.server.uri()},
+            {"id": "#atproto_pds", "type": "AtprotoPersonalDataServer", "serviceEndpoint": pds},
+        ]}),
+        1,
+    )
+    .await;
 
     let repo = did(REPO);
     fixture
@@ -1856,6 +1869,12 @@ async fn a_private_space_missing_from_hydrant_is_synced_from_its_knot() {
     })
     .await;
     assert!(matches!(manifest, Some(PrivateHit::Serve(_))));
+    let admission = viewed(|| fixture.index.reader().admission(&repo, Some(&did(OWNER)))).await;
+    let Admission::Member { doc: Some(doc), .. } = admission else {
+        panic!("member received no document: {admission:?}");
+    };
+    assert_eq!(doc.did, repo);
+    assert_eq!(doc.pds.as_ref().map(Url::as_str), Some(pds));
     assert!(hits(&fixture.plc, &format!("/{REPO}")).await > 0);
     assert_eq!(hits(&hydrant, DESCRIBE_REPO).await, 0);
 }

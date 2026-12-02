@@ -3984,10 +3984,10 @@ struct ResolveMiniDocParams {
 }
 
 async fn resolve_mini_doc(
-    State(state): State<AppState>,
+    Seen(state): Seen,
     XrpcQuery(q): XrpcQuery<ResolveMiniDocParams>,
 ) -> Result<Response, XrpcError> {
-    let doc = state.identity.resolve_minidoc(&q.identifier).await?;
+    let doc = repo::identity_doc(&state, &q.identifier).await?;
     Ok(Json(doc).into_response())
 }
 
