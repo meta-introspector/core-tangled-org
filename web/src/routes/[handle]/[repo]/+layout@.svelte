@@ -314,7 +314,6 @@
 					privateReposPreview={hasPrivateRepos(data)}
 					{activeTab}
 					showTabs={!bare}
-					syncing={data.syncing}
 				/>
 			</Pending>
 		{/if}

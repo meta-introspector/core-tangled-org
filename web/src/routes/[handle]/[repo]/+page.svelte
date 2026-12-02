@@ -97,5 +97,6 @@
 		access={data.viewerAccess}
 		{pipelineStatuses}
 		{importStatus}
+		syncing={data.syncing}
 	/>
 </Pending>

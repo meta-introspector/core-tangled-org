@@ -261,13 +261,28 @@ The web client, appview, knot, spindle, and bobbin live together so protocol and
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await waitFor(() =>
-			expect(
-				canvas.getByText(
-					"This repository is still importing from GitHub. Its content will appear here as it lands."
-				)
-			).toBeVisible()
+			expect(canvas.getByText("This repository is still being imported...")).toBeVisible()
 		);
 		expect(canvas.queryByText("This is an empty repository.")).toBeNull();
+	}}
+/>
+<Story
+	name="Private, still syncing"
+	args={{ repo: { ...repo, private: true }, syncing: Promise.resolve(true) }}
+	play={async ({ canvas }) => {
+		await expect(
+			await canvas.findByText("This repository is still being synced...")
+		).toBeVisible();
+		await expect(canvas.queryByRole("link", { name: "README.md" })).toBeNull();
+		await expect(canvas.queryByText(commits[0]!.subject)).toBeNull();
+	}}
+/>
+<Story
+	name="Private, synced"
+	args={{ repo: { ...repo, private: true }, syncing: Promise.resolve(false) }}
+	play={async ({ canvas }) => {
+		await expect(await canvas.findByRole("link", { name: "README.md" })).toBeVisible();
+		await expect(canvas.queryByText(/still being synced/)).toBeNull();
 	}}
 />
 <Story

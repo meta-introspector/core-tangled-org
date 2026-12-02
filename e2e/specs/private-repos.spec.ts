@@ -538,7 +538,7 @@ flow(
 	.sees(notFound);
 
 const slowRepo = "https://github.tngl.boltless.dev/octostub/slow.git";
-const stillImporting = text(/This repository is still importing from/);
+const stillImporting = text(/This repository is still being imported/);
 
 flow("the owner of a private import sees it still importing until it lands")
 	.actor("owner")

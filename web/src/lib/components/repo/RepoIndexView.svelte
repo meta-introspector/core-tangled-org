@@ -36,11 +36,13 @@
 		bobbinUrl: string;
 		pipelineStatuses?: CommitStatuses;
 		importStatus?: ImportState | null;
+		syncing?: Promise<boolean> | boolean;
 		access?: RepoAccess | Promise<RepoAccess>;
 	}
 
 	let {
 		importStatus = null,
+		syncing = false,
 		access = NO_ACCESS,
 		pipelineStatuses,
 		bobbinUrl,
@@ -58,7 +60,9 @@
 	{/snippet}
 
 	{@const content = await data.content}
-	{@const availability = content && withImportAvailability(content.availability, importStatus)}
+	{@const availability =
+		content &&
+		((await syncing) ? "syncing" : withImportAvailability(content.availability, importStatus))}
 	{#if !hasGit(repo) || !content || availability !== "ok"}
 		<Card class="relative mx-auto w-full">
 			{#if !hasGit(repo) || !content}
@@ -83,8 +87,14 @@
 				<div class="flex h-96 items-center justify-center text-center">
 					<span class="flex items-center gap-2">
 						<Spinner class="size-5 shrink-0" />
-						This repository is still importing from {repo.importSource ?? "its source"}.
-						Its content will appear here as it lands.
+						This repository is still being imported...
+					</span>
+				</div>
+			{:else if availability === "syncing"}
+				<div class="flex h-96 items-center justify-center text-center">
+					<span class="flex items-center gap-2">
+						<Spinner class="size-5 shrink-0" />
+						This repository is still being synced...
 					</span>
 				</div>
 			{:else if availability === "import-failed"}
@@ -228,7 +238,7 @@
 	{/snippet}
 
 	{@const content = await data.content}
-	{#if content?.files.status === "loaded" && content.files.value.readme}
+	{#if !(await syncing) && content?.files.status === "loaded" && content.files.value.readme}
 		<Readme
 			{...content.files.value.readme}
 			markup={repoMarkupContext(`${repo.ownerHandle}/${repo.name}`, content.ref)}

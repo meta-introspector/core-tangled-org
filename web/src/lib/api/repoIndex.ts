@@ -34,11 +34,11 @@ const isNotSynced = (cause: unknown): boolean =>
 	cause instanceof ClientResponseError && cause.error === "RepoNotFound";
 
 export type RepoAvailability =
-	"ok" | "empty" | "not-synced" | "error" | "importing" | "import-failed";
+	"ok" | "empty" | "not-synced" | "error" | "importing" | "import-failed" | "syncing";
 
 export const classifyRepoAvailability = (
 	attempts: readonly { value: unknown | null; error: unknown | null }[]
-): Exclude<RepoAvailability, "empty" | "importing" | "import-failed"> => {
+): Exclude<RepoAvailability, "empty" | "importing" | "import-failed" | "syncing"> => {
 	if (attempts.every((result) => result.value === null && isNotSynced(result.error))) {
 		return "not-synced";
 	}
