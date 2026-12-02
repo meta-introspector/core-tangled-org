@@ -126,7 +126,7 @@
 		<ErrorAlert label={download.error} />
 		<div class="mt-md flex gap-xs">
 			{#each archiveFormats as format (format)}
-				{@const label = format === "zip" ? ".zip" : format}
+				{@const label = `.${format}`}
 				{#if repo.private}
 					<Button
 						size="small"

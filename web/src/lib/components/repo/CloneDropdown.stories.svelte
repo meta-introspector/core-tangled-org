@@ -61,7 +61,7 @@
 			`https://git.example.test:8443/${privateRepo.repoDid}`
 		);
 		await expect(canvas.queryByTestId("downloadArchiveLink")).toBeNull();
-		await expect(canvas.getByRole("button", { name: "tar.gz" })).toBeEnabled();
+		await expect(canvas.getByRole("button", { name: ".tar.gz", exact: true })).toBeEnabled();
 		await expect(canvas.getByRole("button", { name: ".zip" })).toBeEnabled();
 	};
 
