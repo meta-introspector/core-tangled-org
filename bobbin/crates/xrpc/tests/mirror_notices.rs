@@ -244,7 +244,7 @@ async fn a_notice_from_the_mirror_reaches_the_private_sync() {
         world.post(GRANTED, &world.mirror, GRANTED).await,
         StatusCode::OK
     );
-    assert_eq!(world.heard(), Some(SpaceNotice::Changed(reef())));
+    assert_eq!(world.heard(), Some(SpaceNotice::LeaseGranted(reef())));
     assert_eq!(
         world.post(LAPSED, &world.mirror, LAPSED).await,
         StatusCode::OK

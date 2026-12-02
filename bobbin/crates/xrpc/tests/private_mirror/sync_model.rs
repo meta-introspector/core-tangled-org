@@ -145,7 +145,7 @@ impl Landed {
         let heard = (heard == Heard::Now).then(|| notice(vec![Did::new_owned(PRIVATE).unwrap()]));
         if let Some(notice) = &heard {
             match notice {
-                SpaceNotice::Changed(_) => {}
+                SpaceNotice::LeaseGranted(_) | SpaceNotice::Changed(_) => {}
                 SpaceNotice::Members(..) => knot.told_changed(),
                 SpaceNotice::Gone(_) => knot.told_gone(),
                 SpaceNotice::Write(_) => unreachable!("model injects wake notices"),
@@ -778,7 +778,10 @@ impl Model {
         if let Some(notice) = landed.heard {
             // a plain write doesn't move oldest. a removal bobbin missed still counts
             // until a pull or the resync
-            if !matches!(notice, SpaceNotice::Changed(_)) {
+            if !matches!(
+                notice,
+                SpaceNotice::LeaseGranted(_) | SpaceNotice::Changed(_)
+            ) {
                 self.oldest = self.versions.len() - 1;
             }
             self.pending.push_back(notice);
@@ -1366,7 +1369,7 @@ async fn private_repo_view_retries_a_rate_limited_space_listing() {
     let _stop_on_panic = stop.clone().drop_guard();
     let task = worker.spawn(stop.clone());
     notices
-        .send(SpaceNotice::Changed(vec![repo.clone()]))
+        .send(SpaceNotice::LeaseGranted(vec![repo.clone()]))
         .unwrap();
 
     let first = tokio::time::timeout(Duration::from_secs(10), attempts.recv())

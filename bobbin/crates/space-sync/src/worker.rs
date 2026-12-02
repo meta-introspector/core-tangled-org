@@ -320,6 +320,7 @@ struct Undeclared {
 /// a knot notice the mirror passed on, by what it means for the spaces it mentions
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SpaceNotice {
+    LeaseGranted(Vec<Did<DefaultStr>>),
     Changed(Vec<Did<DefaultStr>>),
     /// a commit that touched the manifest or collaborators. this and `Gone` lock the space
     /// as soon as they're heard
@@ -484,7 +485,7 @@ impl MirrorNotice {
         let spaces = self.spaces();
         match self.method.as_str() {
             NOTIFY_WRITE => SpaceNotice::write(spaces, &self.body, self.origin.as_deref()),
-            NOTIFY_LEASE_GRANTED => SpaceNotice::Changed(spaces),
+            NOTIFY_LEASE_GRANTED => SpaceNotice::LeaseGranted(spaces),
             NOTIFY_SPACE_DELETED | NOTIFY_LEASE_LAPSED => SpaceNotice::Gone(spaces),
             // unknown methods come from a newer instance and count as a roster change
             _ => SpaceNotice::Members(spaces, None),
@@ -553,7 +554,7 @@ impl Notices {
                     .notice(std::slice::from_ref(&write.repo), Some(&write.rev));
             }
             SpaceNotice::Gone(repos) => self.index.gone(repos),
-            SpaceNotice::Changed(_) | SpaceNotice::Write(_) => {}
+            SpaceNotice::LeaseGranted(_) | SpaceNotice::Changed(_) | SpaceNotice::Write(_) => {}
         }
         self.inbox
             .try_send(notice)
@@ -593,6 +594,7 @@ struct Retry {
 
 #[derive(Clone, Copy)]
 enum RetryCause {
+    LeaseGrant,
     Home,
     Bootstrap(Option<Duration>),
 }
@@ -665,6 +667,7 @@ pub struct SyncWorker {
     index: Arc<PrivateIndex>,
     claims: Arc<ClaimIndex>,
     clock: Arc<dyn Clock>,
+    entropy: Arc<dyn Entropy>,
     poll_interval: Duration,
     scheme: Scheme,
     knot_dids: Mutex<HashMap<KnotHost, KnotIdentity>>,
@@ -705,6 +708,7 @@ impl SyncWorker {
             index,
             claims,
             clock,
+            entropy: Arc::new(OsEntropy),
             poll_interval,
             scheme,
             knot_dids: Mutex::new(HashMap::new()),
@@ -720,6 +724,11 @@ impl SyncWorker {
             dirty: Mutex::new(HashMap::new()),
             recalled: Mutex::new(None),
         })
+    }
+
+    pub fn with_entropy(mut self, entropy: Arc<dyn Entropy>) -> Self {
+        self.entropy = entropy;
+        self
     }
 
     pub fn with_mirror(
@@ -854,6 +863,7 @@ impl SyncWorker {
 
     fn note(&self, notice: SpaceNotice) {
         match notice {
+            SpaceNotice::LeaseGranted(repos) => self.mark_granted(repos),
             SpaceNotice::Changed(repos) | SpaceNotice::Members(repos, _) => {
                 self.mark_noticed(repos)
             }
@@ -983,6 +993,26 @@ impl SyncWorker {
         repos.into_iter().for_each(|repo| {
             dirty.entry(repo).or_insert(None);
         });
+    }
+
+    fn mark_granted(&self, repos: Vec<Did<DefaultStr>>) {
+        let mut dirty = self.dirty.lock();
+        let mut scheduled = None;
+        for repo in repos {
+            let bootstrapped = self.index.watermark(&repo).is_some();
+            let retry = dirty.entry(repo).or_default();
+            if retry.is_some_and(|retry| !matches!(retry.cause, RetryCause::Home)) {
+                continue;
+            }
+            *retry = (!bootstrapped).then(|| {
+                *scheduled.get_or_insert_with(|| Retry {
+                    at: self.clock.now_instant()
+                        + Duration::from_millis(self.entropy.next_u64() % 2_001),
+                    backoff: Duration::ZERO,
+                    cause: RetryCause::LeaseGrant,
+                })
+            });
+        }
     }
 
     fn mark_noticed(&self, repos: impl IntoIterator<Item = Did<DefaultStr>>) {
@@ -1271,12 +1301,14 @@ impl SyncWorker {
     fn schedule_retry(&self, repo: &Did<DefaultStr>, cause: RetryCause) {
         let mut dirty = self.dirty.lock();
         let retry = dirty.entry(repo.clone()).or_default();
-        let backoff = retry.map_or(RETRY_FIRST, |last| (last.backoff * 2).min(RETRY_MAX));
+        let backoff = retry.map_or(RETRY_FIRST, |last| {
+            (last.backoff * 2).clamp(RETRY_FIRST, RETRY_MAX)
+        });
         let (retry_after, jitter) = match cause {
-            RetryCause::Home => (Duration::ZERO, Duration::ZERO),
+            RetryCause::Home | RetryCause::LeaseGrant => (Duration::ZERO, Duration::ZERO),
             RetryCause::Bootstrap(after) => (
                 after.unwrap_or_default(),
-                Duration::from_millis(OsEntropy.next_u64() % 1000),
+                Duration::from_millis(self.entropy.next_u64() % 1000),
             ),
         };
         let now = self.clock.now_instant();

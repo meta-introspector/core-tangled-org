@@ -8,11 +8,12 @@ use bobbin_edge_index::ClaimIndex;
 use bobbin_knot_proxy::{KnotHttpConfig, KnotProxy, KnotProxyConfig, MirrorProxy, Scheme};
 use bobbin_resolver::HydrantClient;
 use bobbin_runtime::{
-    Clock, OsEntropy, ReqwestHttp, RuntimeHasher, SleepFuture, SystemClock, UnixMicros,
+    Clock, Entropy, OsEntropy, ReqwestHttp, RuntimeHasher, SeededEntropy, SleepFuture, SystemClock,
+    UnixMicros,
 };
 use bobbin_space_sync::{
-    Admission, NotifyRegistration, PrivateHit, PrivateIndex, ServiceSigner, SpaceNotice,
-    SyncWorker, track_served, track_updating,
+    Admission, MirrorNotice, NotifyRegistration, PrivateHit, PrivateIndex, ServiceSigner,
+    SpaceNotice, SyncWorker, track_served, track_updating,
 };
 use bobbin_testkit::car::{Blocks, Entry, Node, block, commit_car, snapshot_car};
 use bobbin_testkit::{at, did, nsid, rkey};
@@ -1709,6 +1710,55 @@ async fn notify_registration_runs_at_startup_and_on_the_workers_tick() {
             32
         );
     }
+}
+
+#[tokio::test]
+async fn a_lease_grant_spreads_the_first_space_listing() {
+    let (clock, mut sleeps) = frozen_clock();
+    let Fixture {
+        server: _knot,
+        plc: _plc,
+        worker,
+        index,
+        pocket: _pocket,
+        ..
+    } = fixture_using_clock(
+        json!({"spaces": []}),
+        json!({"ops": []}),
+        true,
+        Some(clock.clone()),
+    )
+    .await;
+    let mirror = mirror_holding_the_space().await;
+    over(&mirror, LIST_PRIVATE, None, 200, json!({"spaces": []}), 1).await;
+
+    let worker = through(&mirror, worker).with_entropy(Arc::new(SeededEntropy::new(1)));
+    let notices = worker.notices();
+    let stop = CancellationToken::new();
+    let _stop_on_panic = stop.clone().drop_guard();
+    let task = worker.spawn(stop.clone());
+    let tick = next_sleep(&mut sleeps).await;
+    notices
+        .relay(MirrorNotice::new(
+            "org.tangled.knot.notifyLeaseGranted",
+            json!({"spaces": [REPO]}),
+            None,
+        ))
+        .await
+        .unwrap();
+    let wake = next_sleep(&mut sleeps).await;
+    assert_eq!(hits(&mirror, LIST_SPACES).await, 0);
+    assert_eq!(
+        wake - clock.now_instant(),
+        Duration::from_millis(SeededEntropy::new(1).next_u64() % 2_001)
+    );
+    assert!(wake < tick);
+    clock.now.send_replace(wake);
+    next_sleep(&mut sleeps).await;
+    let repo = did(REPO);
+    assert!(viewed(|| index.permits(&repo, Some(&did(OWNER)))).await);
+    stop.cancel();
+    task.await.unwrap();
 }
 
 #[tokio::test]
