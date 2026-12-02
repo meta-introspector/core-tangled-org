@@ -1,13 +1,32 @@
 <script lang="ts">
+	import { untrack } from "svelte";
+	import { getSpaceRecovery } from "#lib/components/repo/spaceRecovery.svelte.ts";
 	import { resolve } from "$app/paths";
 	import { spaceUpdatingMessage, spaceUpdatingTitle } from "#lib/api/load.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import NotFound from "#lib/components/landing/NotFound.svelte";
 	import Button from "#lib/components/ui/Button.svelte";
 
-	let { status, message, code }: { status: number; message?: string; code?: App.Error["code"] } =
-		$props();
+	let {
+		status,
+		message,
+		code,
+		retry,
+		reset
+	}: {
+		status: number;
+		message?: string;
+		code?: App.Error["code"];
+		retry?: boolean;
+		reset?: () => void;
+	} = $props();
 	const updating = $derived(status === 503 && code === "SpaceUpdating");
+	const recovery = getSpaceRecovery();
+	$effect(() => {
+		if (!updating || !retry) return;
+		const resetBoundary = reset;
+		return untrack(() => recovery?.watch(resetBoundary));
+	});
 
 	// signed out, the root layout hands the 404 its own shell, so it draws the landing navbar
 	const auth = getAuth();

@@ -194,6 +194,7 @@ it("never writes a private repo's content to sharing, canonical, or indexing tag
 
 it("doesn't emit repository discovery tags in a stranger's 404", async () => {
 	const event = {
+		depends: () => {},
 		params: { handle: "alice.test", repo: "hidden-repo-marker" },
 		parent: async () => ({ publicConfig: { bobbinUrl: "https://mirror.test" } }),
 		fetch: async (input: RequestInfo | URL) => {

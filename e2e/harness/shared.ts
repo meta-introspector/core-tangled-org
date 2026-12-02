@@ -450,6 +450,14 @@ export const forkedAhead = (name: string, options: { ci?: boolean } = {}) =>
 		})
 		.mirrored();
 
+export const reachesEmptyOverview = async (ctx: Ctx) => {
+	const empty = testid("emptyRepoNote").locate(ctx.page, ctx);
+	const error = testid("repoOverviewError").locate(ctx.page, ctx);
+	await expect(empty.or(error)).toBeVisible({ timeout: 65_000 });
+	await expect(error).toHaveCount(0);
+	await expect(empty).toBeVisible();
+};
+
 // a fork's first diff read fetches its commits, so the page fails until a reload
 export const reloadsUntil = (what: Target) => async (ctx: Ctx) =>
 	until(`reloading should show ${what.describe}`, 60_000, async () => {

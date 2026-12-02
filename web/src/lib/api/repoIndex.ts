@@ -30,19 +30,34 @@ export type RepoSectionData<T> = { status: "loaded"; value: T } | { status: "fai
 export const sectionData = <T>(value: T | null): RepoSectionData<T> =>
 	value === null ? { status: "failed" } : { status: "loaded", value };
 
-const isNotSynced = (cause: unknown): boolean =>
-	cause instanceof ClientResponseError && cause.error === "RepoNotFound";
+export const REPO_OVERVIEW = "tangled:repo-overview";
+
+const isMissing = (cause: unknown, name: string): boolean =>
+	cause instanceof ClientResponseError && cause.status === 404 && cause.error === name;
 
 export type RepoAvailability =
-	"ok" | "empty" | "not-synced" | "error" | "importing" | "import-failed" | "syncing";
+	| "ok"
+	| "empty"
+	| "not-synced"
+	| "error"
+	| "importing"
+	| "import-failed"
+	| "syncing"
+	| "retrying";
 
 export const classifyRepoAvailability = (
 	attempts: readonly { value: unknown | null; error: unknown | null }[]
-): Exclude<RepoAvailability, "empty" | "importing" | "import-failed" | "syncing"> => {
-	if (attempts.every((result) => result.value === null && isNotSynced(result.error))) {
+): "ok" | "not-synced" | "error" => {
+	if (attempts.some(({ value }) => value !== null)) return "ok";
+	if (
+		attempts.some(({ error }) => isMissing(error, "RepoNotFound")) &&
+		attempts.every(
+			({ error }) => isMissing(error, "RepoNotFound") || isMissing(error, "RefNotFound")
+		)
+	) {
 		return "not-synced";
 	}
-	return attempts.every((result) => result.value === null) ? "error" : "ok";
+	return "error";
 };
 
 export const isEmptyOverview = ({
@@ -58,9 +73,7 @@ export const isEmptyOverview = ({
 }): boolean =>
 	ref === undefined &&
 	isEmpty &&
-	tree.error instanceof ClientResponseError &&
-	tree.error.status === 404 &&
-	tree.error.error === "RefNotFound" &&
+	isMissing(tree.error, "RefNotFound") &&
 	branches.value?.branches.length === 0 &&
 	(branches.value.total ?? 0) === 0;
 

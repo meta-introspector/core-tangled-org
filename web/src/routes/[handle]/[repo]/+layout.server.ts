@@ -3,6 +3,7 @@ import { error, redirect } from "@sveltejs/kit";
 import { tryHostForKnot } from "#lib/api/_request.ts";
 import { createBobbinClient } from "#lib/api/client.ts";
 import { repoSyncing } from "#lib/api/repo.ts";
+import { REPO_OVERVIEW } from "#lib/api/repoIndex.ts";
 import { accessFor, NO_ACCESS } from "#lib/api/access.ts";
 import { canonicalHandle, profileIdentifier } from "#lib/api/identity.ts";
 import { early, settle, stream, toHttpError } from "#lib/api/load.ts";
@@ -43,6 +44,7 @@ const toRepoInfo = ({ owner, repo, repoPds, public: isPublic }: RepoViewData): R
 };
 
 export const load: LayoutServerLoad = async (event) => {
+	event.depends(REPO_OVERVIEW);
 	const { auth, publicConfig } = await event.parent();
 	const { handle: owner, repo: name } = event.params;
 	if (!isDid(owner) && !isHandle(owner)) error(404, "Not found");

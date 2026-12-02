@@ -9,6 +9,7 @@
 	} from "#lib/components/repo/languageColors.ts";
 	import type { LanguageSlice } from "#lib/components/repo/types.ts";
 	import { resolve } from "$app/paths";
+	import { getSpaceRecovery } from "#lib/components/repo/spaceRecovery.svelte.ts";
 	import { isSpaceUpdating } from "#lib/api/load.ts";
 	import ErrorPage from "#lib/components/shell/ErrorPage.svelte";
 	import { page } from "$app/state";
@@ -84,6 +85,7 @@
 	const publicRepo = $derived(resolvedRepo && ifPublic(resolvedRepo));
 
 	const auth = getAuth();
+	const recovery = getSpaceRecovery();
 	$effect(() => {
 		if (auth.agent && resolvedRepo) keepLeaseOn(auth.agent, resolvedRepo);
 	});
@@ -326,8 +328,8 @@
 			{@render children()}
 			{#snippet failed(cause: unknown, reset: () => void)}
 				{noteFailure(reset)}
-				{#if isSpaceUpdating(cause)}
-					<ErrorPage status={503} code="SpaceUpdating" />
+				{#if recovery?.waiting || isSpaceUpdating(cause)}
+					<ErrorPage status={503} code="SpaceUpdating" retry {reset} />
 				{:else}
 					<EmptyState
 						icon={OctagonAlert}

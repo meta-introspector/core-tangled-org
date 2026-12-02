@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { invalidate } from "$app/navigation";
+	import { untrack } from "svelte";
 	import Code from "$icon/code";
 	import FolderTree from "$icon/folder-tree";
 	import GitBranch from "$icon/git-branch";
@@ -23,7 +25,8 @@
 	import Card from "#lib/components/ui/Card.svelte";
 	import type { Settled } from "#lib/api/load.ts";
 	import { hasGit } from "#lib/api/gitclient.ts";
-	import { withImportAvailability } from "#lib/api/repoIndex.ts";
+	import { retryRepoLoad } from "#lib/components/repo/retryLoad.ts";
+	import { REPO_OVERVIEW, withImportAvailability } from "#lib/api/repoIndex.ts";
 	import type { loadRepoIndex } from "#lib/server/repoIndex.ts";
 	import type { ImportState } from "#lib/api/repo.ts";
 	import type { CommitStatuses } from "#lib/api/commitStatuses.ts";
@@ -37,12 +40,14 @@
 		pipelineStatuses?: CommitStatuses;
 		importStatus?: ImportState | null;
 		syncing?: Promise<boolean> | boolean;
+		retrySetup?: boolean;
 		access?: RepoAccess | Promise<RepoAccess>;
 	}
 
 	let {
 		importStatus = null,
 		syncing = false,
+		retrySetup,
 		access = NO_ACCESS,
 		pipelineStatuses,
 		bobbinUrl,
@@ -52,6 +57,28 @@
 
 	const base = $derived(`/${repo.ownerHandle}/${repo.name}`);
 	const hasItems = (items: readonly unknown[]) => items.length > 0;
+	const retryKey = $derived(`${repo.uri}/${data.ref}`);
+	type Content = Awaited<ReturnType<typeof loadRepoIndex>["content"]>;
+	let expiredContent = $state.raw<Content>(null);
+	const attachRetry = (initial: Content) => {
+		if (!retrySetup) return;
+		let latest = initial;
+		let retryAt = Date.now() + (latest?.retryAfter ?? 0);
+		return retryRepoLoad(
+			async (signal) => {
+				await invalidate(REPO_OVERVIEW);
+				if (signal.aborted) return;
+				latest = await data.content;
+				retryAt = Date.now() + (latest?.retryAfter ?? 0);
+			},
+			{
+				notBefore: () => retryAt,
+				onExpired: () => {
+					expiredContent = latest;
+				}
+			}
+		);
+	};
 </script>
 
 <Pending>
@@ -61,21 +88,40 @@
 
 	{@const content = await data.content}
 	{@const availability =
-		content &&
-		((await syncing) ? "syncing" : withImportAvailability(content.availability, importStatus))}
+		content?.availability === "retrying"
+			? expiredContent === content
+				? "error"
+				: "syncing"
+			: !hasGit(repo) || !content || (content.availability !== "error" && (await syncing))
+				? "syncing"
+				: withImportAvailability(content.availability, importStatus)}
 	{#if !hasGit(repo) || !content || availability !== "ok"}
 		<Card class="relative mx-auto w-full">
-			{#if !hasGit(repo) || !content}
-				<p class="flex h-96 items-center justify-center text-center text-foreground-subtle">
-					This repository doesn't support git. You can still create issues.
-				</p>
-			{:else if availability === "not-synced"}
-				<p class="flex h-96 items-center justify-center text-center text-foreground-subtle">
-					This repository hasn't been mirrored yet. Its content will appear here once it
-					syncs.
-				</p>
+			{#if availability === "syncing" || availability === "not-synced"}
+				{#key retryKey}
+					<div
+						role="status"
+						data-testid="repoOverviewSyncing"
+						class="flex h-96 items-center justify-center text-center"
+						{@attach () => attachRetry(untrack(() => content))}
+					>
+						{#if availability === "not-synced"}
+							<p class="text-foreground-subtle">
+								This repository hasn't been mirrored yet. Its content will appear
+								here once it syncs.
+							</p>
+						{:else}
+							<span class="flex items-center gap-2">
+								<Spinner class="size-5 shrink-0" />
+								This repository is still being synced...
+							</span>
+						{/if}
+					</div>
+				{/key}
 			{:else if availability === "error"}
 				<div
+					role="alert"
+					data-testid="repoOverviewError"
 					class="flex h-96 items-center justify-center text-center text-foreground-danger"
 				>
 					<span class="flex items-center gap-xs">
@@ -88,13 +134,6 @@
 					<span class="flex items-center gap-2">
 						<Spinner class="size-5 shrink-0" />
 						This repository is still being imported...
-					</span>
-				</div>
-			{:else if availability === "syncing"}
-				<div class="flex h-96 items-center justify-center text-center">
-					<span class="flex items-center gap-2">
-						<Spinner class="size-5 shrink-0" />
-						This repository is still being synced...
 					</span>
 				</div>
 			{:else if availability === "import-failed"}
@@ -111,7 +150,7 @@
 						</p>
 					</div>
 				</div>
-			{:else if availability === "empty"}
+			{:else if availability === "empty" && hasGit(repo)}
 				<EmptyRepo {repo} canPush={(await access).canPush} />
 			{/if}
 		</Card>

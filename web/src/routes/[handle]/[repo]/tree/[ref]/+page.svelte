@@ -23,5 +23,11 @@
 		<Bones capture={repoRepoindexviewSkeletonFixture} />
 	{/snippet}
 	{@const repo = await data.repo}
-	<RepoIndexView {repo} {data} bobbinUrl={data.publicConfig.bobbinUrl} {pipelineStatuses} />
+	<RepoIndexView
+		{repo}
+		{data}
+		bobbinUrl={data.publicConfig.bobbinUrl}
+		{pipelineStatuses}
+		retrySetup
+	/>
 </Pending>

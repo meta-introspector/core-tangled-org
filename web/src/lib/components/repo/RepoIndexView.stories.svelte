@@ -211,7 +211,13 @@ The web client, appview, knot, spindle, and bobbin live together so protocol and
 
 <Story name="Populated repository" />
 <Story name="Not synced yet" args={{ data: indexData({ availability: "not-synced" }) }} />
-<Story name="Failed to load" args={{ data: indexData({ availability: "error" }) }} />
+<Story
+	name="Failed to load while syncing"
+	args={{ data: indexData({ availability: "error" }), syncing: true }}
+	play={async ({ canvasElement }) => {
+		await expect(await within(canvasElement).findByRole("alert")).toBeVisible();
+	}}
+/>
 <Story
 	name="Files and branches failed to load"
 	args={{
@@ -362,17 +368,10 @@ The web client, appview, knot, spindle, and bobbin live together so protocol and
 	<RepoIndexView {repo} data={emptyData} bobbinUrl="https://bobbin.example.test" />
 </Story>
 <Story
-	name="No git"
+	name="Waiting for refs"
 	args={{ repo: { ...repo, git: undefined }, data: noGitData }}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await waitFor(() =>
-			expect(
-				canvas.getByText(
-					"This repository doesn't support git. You can still create issues."
-				)
-			).toBeVisible()
-		);
-		expect(canvas.queryByText("Commits")).toBeNull();
+		await expect(await canvas.findByRole("status")).toBeVisible();
 	}}
 />

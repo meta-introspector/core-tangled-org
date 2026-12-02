@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { lookups } from "#lib/api/lookupCache.ts";
+import { REPO_OVERVIEW } from "#lib/api/repoIndex.ts";
 import type { Fetch } from "#lib/fetch.ts";
 import { load } from "./+layout.server.ts";
 
@@ -46,6 +47,7 @@ const makeEvent = (
 		url,
 		params: { handle, repo: "proposal" },
 		isDataRequest,
+		depends: () => {},
 		request: new Request(url),
 		fetch,
 		parent: async () => ({
@@ -72,8 +74,11 @@ afterEach(() => {
 describe("repository layout", () => {
 	it("loads public chrome in one anonymous read", async () => {
 		const fetch = caller();
-		const data = await result(fetch);
+		const event = makeEvent(fetch);
+		const depends = vi.spyOn(event, "depends");
+		const data = await load(event);
 
+		expect(depends).toHaveBeenCalledWith(REPO_OVERVIEW);
 		expect(data).toMatchObject({
 			repo: {
 				name: "Proposal",

@@ -43,8 +43,8 @@
 		const controller = new AbortController();
 		let stopPoll: (() => void) | undefined;
 
-		Promise.all([data.repo, Promise.resolve(data.importStatus)]).then(
-			async ([repo, initialStatus]) => {
+		Promise.all([data.repo, Promise.resolve(data.importStatus)])
+			.then(async ([repo, initialStatus]) => {
 				if (controller.signal.aborted) return;
 				const fetchState = () =>
 					orNull(
@@ -67,8 +67,8 @@
 					},
 					onSettled: () => void refreshAll()
 				});
-			}
-		);
+			})
+			.catch(() => {});
 
 		return () => {
 			controller.abort();
@@ -97,6 +97,7 @@
 		access={data.viewerAccess}
 		{pipelineStatuses}
 		{importStatus}
+		retrySetup
 		syncing={data.syncing}
 	/>
 </Pending>

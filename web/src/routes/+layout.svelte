@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { page } from "$app/state";
 	import { afterNavigate, goto, refreshAll } from "$app/navigation";
+	import { provideSpaceRecovery } from "#lib/components/repo/spaceRecovery.svelte.ts";
 	import { endNavigation } from "#lib/api/load.ts";
 	import { resolve } from "$app/paths";
 	import type { Did } from "@atcute/lexicons/syntax";
@@ -122,7 +123,9 @@
 			page.url.pathname === "/privacy"
 	);
 	// signed out, the 404 is drawn like the landing, navbar and all (NotFound.svelte)
-	const isNotFoundShell = $derived(!signedIn && page.status === 404);
+	const recovery = provideSpaceRecovery();
+	const isNotFound = $derived(page.status === 404 && !recovery.waiting);
+	const isNotFoundShell = $derived(!signedIn && isNotFound);
 	const migrating = $derived(data.migrationPending && !isBareShell);
 	const isShowcaseShell = $derived(page.url.pathname.startsWith("/dev/components"));
 </script>
@@ -170,7 +173,7 @@
 				"isolate",
 				isBareShell
 					? "flex grow justify-center px-7 py-5xl"
-					: page.status === 404
+					: isNotFound
 						? "flex grow flex-col"
 						: "grow pb-2xl has-data-flush-bottom:pb-none"
 			]}

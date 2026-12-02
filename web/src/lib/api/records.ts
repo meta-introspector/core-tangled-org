@@ -33,7 +33,7 @@ export type ProfileActivityRepoRef = OrgTangledActorGetProfileActivity.RepoRef;
 
 export const BULK_LIMIT = 50;
 
-// absent when the repo doesn't support git at all
+// absent when the refs record is unavailable
 export interface GitInfo {
 	defaultBranch: string;
 	isEmpty: boolean;

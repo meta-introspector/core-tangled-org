@@ -77,7 +77,7 @@
 		variant="default"
 		icon={GitFork}
 		disabled={!repo.git}
-		title={repo.git ? undefined : "This repository doesn't support git"}
+		title={repo.git ? undefined : "This repository is still syncing"}
 		class={className}
 	>
 		Fork

@@ -37,6 +37,7 @@ import {
 	type RepoAvailability,
 	withAuthorHandles
 } from "#lib/api/repoIndex.ts";
+import { retryAfterMs } from "#lib/api/retryAfter.ts";
 import type { RepoInfo } from "#lib/components/repo/types.ts";
 import { blobHref } from "#lib/components/repo/urls.ts";
 
@@ -76,7 +77,15 @@ export const loadRepoIndex = (
 	const { fetch } = getRequestEvent();
 	const repoP = Promise.resolve(parent.repo);
 
-	// null content is a repo without git, nothing on this page applies to it
+	const languageResult = repoP.then(async (repo) => {
+		if (!hasGit(repo)) return null;
+		const targetRef = ref ?? repo.git.defaultBranch;
+		if (targetRef === repo.git.defaultBranch && repo.git.languages) {
+			return { value: { languages: repo.git.languages }, error: null };
+		}
+		return attempt(gitLanguages(gitTarget(parent.publicConfig, repo, fetch), targetRef));
+	});
+
 	const content = repoP.then(async (repo) => {
 		if (requireRef) requireGit(repo);
 		if (!hasGit(repo)) return null;
@@ -91,10 +100,24 @@ export const loadRepoIndex = (
 			tags: attempt(gitTags(git, REF_LIMIT))
 		});
 
-		const updating = Object.values(results).find(({ error }) => isSpaceUpdating(error));
-		if (updating) toHttpError(updating.error);
+		const causes = [...Object.values(results), await languageResult].map(
+			(result) => result?.error
+		);
+		const updating = causes.find(isSpaceUpdating);
+		if (updating) toHttpError(updating);
 
-		if (requireRef && results.tree.value === null) {
+		const transient = causes.filter(
+			(cause): cause is ClientResponseError =>
+				cause instanceof ClientResponseError &&
+				(cause.status === 429 || cause.status === 503)
+		);
+		const retryAfter = transient.length
+			? Math.max(
+					...transient.map((cause) => retryAfterMs(cause.headers.get("retry-after")) ?? 0)
+				)
+			: undefined;
+
+		if (requireRef && retryAfter === undefined && results.tree.value === null) {
 			const cause = results.tree.error;
 			if (!(cause instanceof ClientResponseError && cause.status === 404)) {
 				toHttpError(cause, "Could not load tree");
@@ -105,14 +128,17 @@ export const loadRepoIndex = (
 		}
 
 		const { tree, log } = results;
-		const availability: RepoAvailability = isEmptyOverview({
-			ref,
-			isEmpty: repo.git.isEmpty,
-			tree,
-			branches: results.branches
-		})
-			? "empty"
-			: classifyRepoAvailability([tree, log, results.branches]);
+		const availability: RepoAvailability =
+			retryAfter !== undefined
+				? "retrying"
+				: isEmptyOverview({
+							ref,
+							isEmpty: repo.git.isEmpty,
+							tree,
+							branches: results.branches
+					  })
+					? "empty"
+					: classifyRepoAvailability([tree, log, results.branches]);
 		const files = tree.value && {
 			entries: sortTreeEntries(tree.value.files.map(toTreeEntrySummary)),
 			readme: readmeOf(tree.value)
@@ -130,6 +156,7 @@ export const loadRepoIndex = (
 		return {
 			ref: targetRef,
 			availability,
+			...(retryAfter !== undefined && { retryAfter }),
 			files: sectionData(files),
 			commits: sectionData(commits),
 			tagsByCommit: commits && tags ? tagsByCommitHash(commits, tags) : {},
@@ -148,16 +175,9 @@ export const loadRepoIndex = (
 		};
 	});
 
-	const languages = repoP.then(async (repo) => {
-		if (!hasGit(repo)) return [];
-		const targetRef = ref ?? repo.git.defaultBranch;
-		if (targetRef === repo.git.defaultBranch && repo.git.languages) {
-			return toLanguageSlices(repo.git.languages);
-		}
-		const git = gitTarget(parent.publicConfig, repo, fetch);
-		const result = await attempt(gitLanguages(git, targetRef));
-		return toLanguageSlices(result.value?.languages ?? []);
-	});
+	const languages = languageResult.then((result) =>
+		toLanguageSlices(result?.value?.languages ?? [])
+	);
 
 	const importStatusP = withImportStatus
 		? repoP.then(async (repo): Promise<ImportState | null> => {

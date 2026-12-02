@@ -107,6 +107,7 @@ import {
 	mergesThrough,
 	pipelinesPage,
 	pushedPipeline,
+	reachesEmptyOverview,
 	recall,
 	reloadsUntil,
 	remember,
@@ -375,6 +376,15 @@ const findsNothing = (flow: Flow) =>
 			"bobbin's own raw url says the repo isn't there",
 			typesBobbinRaw(/repository not found/i)
 		);
+
+flow("a fresh private repo settles to an empty overview without a reload")
+	.step("leave room for creation and indexing", async () => test.setTimeout(180_000))
+	.actor("owner")
+	.member()
+	.open(page.newRepo)
+	.step("make an empty private repo in the form", makesPrivateInTheForm)
+	.at(page.repo, 80_000)
+	.step("the empty overview settles without an error", reachesEmptyOverview);
 
 flow("a private repo is read with the viewer cookies by its owner and nobody else")
 	.step("leave room for three readers and a merge", async () => {

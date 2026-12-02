@@ -40,7 +40,15 @@ import {
 	stubRepo
 } from "../harness/migrate";
 import { partsOf, selfUri, stamp, until } from "../harness/net";
-import { base, forgetTheLogin, manifestOf, mirrorLists, recall, remember } from "../harness/shared";
+import {
+	base,
+	forgetTheLogin,
+	manifestOf,
+	mirrorLists,
+	reachesEmptyOverview,
+	recall,
+	remember
+} from "../harness/shared";
 
 const files = { "README.md": "hello from e2e\n" };
 
@@ -121,7 +129,7 @@ flow("creating a repo from the form opens a page that already works")
 	.click(testid("submit"))
 	.traceNewRepo(() => made, through(pds, hydrant, bobbin))
 	.at(page.repo, 45_000)
-	.sees(testid("emptyRepoNote"));
+	.step("the empty overview settles without an error", reachesEmptyOverview);
 
 flow("a name the owner already has is refused by the form")
 	.actor("owner")

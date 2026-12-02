@@ -1,4 +1,5 @@
 import { ClientResponseError } from "#lib/api/client.ts";
+import { retryAfterMs } from "#lib/api/retryAfter.ts";
 import type { FileDiffMetadata } from "@pierre/diffs";
 import {
 	fetchSides,
@@ -37,17 +38,6 @@ export interface DiffQueue {
 const CONCURRENCY = 6;
 const MAX_WAIT_MS = 30_000;
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-
-const retryAfterMs = (value: string | null) => {
-	let delay = 2000;
-	if (value && /^\d+$/.test(value)) delay = Number(value) * 1000;
-	else if (value) {
-		const date = new Date(value);
-		if (Number.isFinite(date.getTime()) && date.toUTCString() === value)
-			delay = date.getTime() - Date.now();
-	}
-	return Math.min(MAX_WAIT_MS, Math.max(1000, delay));
-};
 
 export const createDiffQueue = (host: DiffQueueHost): DiffQueue => {
 	let running = 0;
@@ -124,7 +114,10 @@ export const createDiffQueue = (host: DiffQueueHost): DiffQueue => {
 				return await load();
 			} catch (cause) {
 				if (cause instanceof ClientResponseError && cause.status === 429) {
-					const delay = retryAfterMs(cause.headers.get("retry-after"));
+					const delay = Math.min(
+						MAX_WAIT_MS,
+						Math.max(1_000, retryAfterMs(cause.headers.get("retry-after")) ?? 2_000)
+					);
 					pausedUntil = Math.max(pausedUntil, Date.now() + delay);
 					if (rateRetries++ >= 2) return undefined;
 					continue;

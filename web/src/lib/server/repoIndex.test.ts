@@ -55,6 +55,72 @@ describe("loadRepoTree", () => {
 });
 
 describe("loadRepoIndex", () => {
+	it.each([
+		["not-synced", "RepoNotFound", "RepoNotFound", "RepoNotFound"],
+		["not-synced", "RefNotFound", "RepoNotFound", "RepoNotFound"],
+		["empty", "RefNotFound", "RefNotFound", null],
+		["error", "RefNotFound", "RepoNotFound", "UpstreamUnavailable"]
+	] as const)(
+		"loads %s when the mirror replies %s / %s / %s",
+		async (availability, tree, log, branches) => {
+			const replies: Record<string, string | null> = {
+				getTree: tree,
+				listCommitsByRef: log,
+				listBranches: branches
+			};
+			fetch.mockImplementation(async (input) => {
+				const endpoint = new URL(String(input)).pathname.split(".").at(-1)!;
+				const error = replies[endpoint];
+				if (error === null) return Response.json({ branches: [], total: 0 });
+				if (error === "UpstreamUnavailable")
+					return Response.json({ error }, { status: 502 });
+				return Response.json({ error: error ?? "RefNotFound" }, { status: 404 });
+			});
+			const repo = { ...(await parent.repo), git: { defaultBranch: "main", isEmpty: true } };
+			await expect(loadRepoIndex({ ...parent, repo }).content).resolves.toMatchObject({
+				availability
+			});
+		}
+	);
+
+	it.each([429, 503])(
+		"waits on %i from just one overview call, then loads all sections",
+		async (status) => {
+			let overloaded = true;
+			fetch.mockImplementation(async (input) => {
+				const endpoint = new URL(String(input)).pathname.split(".").at(-1);
+				switch (endpoint) {
+					case "getTree":
+						return overloaded
+							? Response.json(
+									{ error: status === 429 ? "RateLimitExceeded" : "Overloaded" },
+									{ status, headers: { "Retry-After": "5" } }
+								)
+							: Response.json({ entries: [] });
+					case "listBranches":
+						return Response.json({ branches: [] });
+					case "listCommitsByRef":
+						return Response.json({ commits: [] });
+					case "listTags":
+						return Response.json({ tags: [] });
+					case "getRef":
+						return Response.json({ totalCommits: 0 });
+					default:
+						throw new Error(`Unexpected request: ${String(input)}`);
+				}
+			});
+
+			const content = await loadRepoIndex(parent).content;
+			expect(content?.availability).toBe("retrying");
+			expect(content?.retryAfter).toBe(5_000);
+			overloaded = false;
+			await expect(loadRepoIndex(parent).content).resolves.toMatchObject({
+				availability: "ok",
+				files: { status: "loaded" }
+			});
+		}
+	);
+
 	it.each([false, true])(
 		"keeps partial content when the tree fails (branches fail: %s)",
 		async (branchesFail) => {
@@ -62,10 +128,10 @@ describe("loadRepoIndex", () => {
 				const endpoint = new URL(String(input)).pathname.split(".").at(-1);
 				switch (endpoint) {
 					case "getTree":
-						return Response.json({ error: "RateLimitExceeded" }, { status: 429 });
+						return Response.json({ error: "UpstreamFailed" }, { status: 502 });
 					case "listBranches":
 						return branchesFail
-							? Response.json({ error: "RateLimitExceeded" }, { status: 429 })
+							? Response.json({ error: "UpstreamFailed" }, { status: 502 })
 							: Response.json({ branches: [] });
 					case "listCommitsByRef":
 						return Response.json({ commits: [] });
@@ -103,7 +169,6 @@ describe("loadRepoIndex", () => {
 
 	it.each([
 		[404, "RefNotFound"],
-		[429, "RateLimitExceeded"],
 		[502, "UpstreamFailed"]
 	] as const)("preserves %i %s even when other refs exist", async (status, error) => {
 		fetch.mockImplementation(async (input) => {
