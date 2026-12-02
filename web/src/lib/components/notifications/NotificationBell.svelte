@@ -39,6 +39,7 @@
 	> | null>(null);
 	let session = 0;
 	let stop: (() => void) | undefined;
+	let warmedAt: number | undefined;
 
 	const visible = $derived(shared.overlay(rows).slice(0, PREVIEW_LIMIT));
 	const badge = $derived(shared.unread > 99 ? "99+" : String(shared.unread));
@@ -77,7 +78,20 @@
 		stop = undefined;
 		rows = visible.filter((row) => !row.read);
 		loading = false;
+		warmedAt = shared.unread;
 	};
+
+	$effect(() => {
+		const unread = shared.unread;
+		if (panel || warmedAt === undefined || unread === warmedAt) return;
+		warmedAt = unread;
+		const id = session;
+		void untrack(() => shared.list({ read: "unread", limit: PREVIEW_LIMIT }))
+			.then((incoming) => {
+				if (id === session) rows = incoming;
+			})
+			.catch(() => {});
+	});
 
 	const dismiss = (event: MouseEvent & { currentTarget: Element }) => {
 		const popover = event.currentTarget.closest("[popover]");

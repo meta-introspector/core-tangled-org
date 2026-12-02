@@ -2,6 +2,7 @@
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, userEvent, waitFor, within } from "storybook/test";
 	import NotificationBell from "#lib/components/notifications/NotificationBell.svelte";
+	import LiveNotificationBell from "#lib/components/notifications/LiveNotificationBell.svelte";
 	import { notifications } from "#lib/components/notifications/mock.ts";
 
 	const read = notifications.map((n) => ({ ...n, read: true }));
@@ -79,3 +80,30 @@
 		expect(rows()).toHaveLength(0);
 	}}
 />
+
+<Story
+	name="Reopening after new notifications arrive shows them at once"
+	asChild
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		const bell = () => canvas.getByRole("button", { name: /notifications/i });
+		const rows = () => canvas.queryAllByTestId("notificationRow");
+
+		await userEvent.click(bell());
+		await waitFor(() => expect(rows()).toHaveLength(2), { timeout: 3000 });
+		await userEvent.click(bell());
+		await waitFor(() => expect(rows()).toHaveLength(0));
+
+		await userEvent.click(canvas.getByRole("button", { name: /receive a notification/i }));
+		await new Promise((resolve) => setTimeout(resolve, 1500));
+
+		await userEvent.click(bell());
+		await waitFor(() => expect(rows()).toHaveLength(3), { timeout: 300 });
+	}}
+>
+	<LiveNotificationBell
+		initial={notifications.slice(0, 2)}
+		incoming={{ ...notifications[2], uri: "at://mock/notif/arrived" }}
+		latency={1000}
+	/>
+</Story>
