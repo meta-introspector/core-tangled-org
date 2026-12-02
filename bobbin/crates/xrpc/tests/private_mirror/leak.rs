@@ -291,6 +291,7 @@ async fn leaky() -> Leaky {
         Did::new_owned(CRAB).unwrap(),
         "moss-den".into(),
     );
+    common::finish_private_bootstrap(&private, OWN);
     let hydrant = MockServer::start().await;
     let knot = json!({ "id": "#tangled_knot", "serviceEndpoint": "https://knot.kelp.example" });
     let describe = wiremock::matchers::path("/xrpc/com.atproto.repo.describeRepo");

@@ -219,7 +219,9 @@ impl PrivateSpace {
 
     // a roster change might be a removal. nobody reads until a pull gets past it
     fn pulled(&self) -> bool {
-        self.noticed == self.synced && self.awaiting.as_ref().is_none_or(|rev| self.read_past(rev))
+        self.watermark.is_some()
+            && self.noticed == self.synced
+            && self.awaiting.as_ref().is_none_or(|rev| self.read_past(rev))
     }
 
     fn read_past(&self, rev: &Tid) -> bool {
@@ -359,10 +361,6 @@ impl<'a> Member<'a> {
     fn derived(&self) -> &'a Derived {
         &self.0.derived
     }
-
-    fn syncing(&self) -> bool {
-        self.0.watermark.is_none()
-    }
 }
 
 pub struct PrivateIndex {
@@ -422,15 +420,6 @@ impl PrivateIndex {
             .read()
             .get(repo)
             .is_some_and(|space| space.member(viewer, now).is_some())
-    }
-
-    pub fn syncing(&self, repo: &Did<DefaultStr>, viewer: Option<&Did<DefaultStr>>) -> bool {
-        let now = self.now();
-        self.spaces
-            .read()
-            .get(repo)
-            .and_then(|space| space.member(viewer, now))
-            .is_some_and(|member| member.syncing())
     }
 
     pub fn resolve(
@@ -758,34 +747,46 @@ impl PrivateIndex {
     }
 
     pub fn put_record(&self, repo: &Did<DefaultStr>, body: RecordBody) -> Result<(), RecordLimit> {
+        if let Some(space) = self.spaces.write().get_mut(repo)
+            && self.store_record(space, body)?
+        {
+            self.refresh_members(repo, space);
+        }
+        Ok(())
+    }
+
+    fn store_record(
+        &self,
+        space: &mut PrivateSpace,
+        body: RecordBody,
+    ) -> Result<bool, RecordLimit> {
         let Some(collection) = body.uri.collection().map(Nsid::into_static) else {
-            return Ok(());
+            return Ok(false);
         };
         let Some(rkey) = body.uri.rkey().map(|r| r.convert::<DefaultStr>()) else {
-            return Ok(());
+            return Ok(false);
         };
         let settlement = Settlement {
             source: body.uri.clone(),
             cid: body.cid.to_ipld().ok().map(ParsedCid::from),
             outcome: RecordOutcome::Indexed,
         };
-        let membership = MEMBERSHIP.contains(&collection.as_str());
-        if let Some(space) = self.spaces.write().get_mut(repo) {
-            let body = Arc::new(body);
-            space
-                .records
-                .insert(collection.clone(), rkey.clone(), Arc::clone(&body))?;
-            space.derive(&collection, &rkey, &body.value);
-            space.derived = Derived::default();
-            if membership {
-                space
-                    .collaborators
-                    .retain(|member| !self.deleted.read().contains(member));
-                self.relist(repo, space);
-            }
-            space.settle(&self.settlements, settlement);
-        }
-        Ok(())
+        let body = Arc::new(body);
+        space
+            .records
+            .insert(collection.clone(), rkey.clone(), Arc::clone(&body))?;
+        space.derive(&collection, &rkey, &body.value);
+        space.derived = Derived::default();
+        space.settle(&self.settlements, settlement);
+        Ok(MEMBERSHIP.contains(&collection.as_str()))
+    }
+
+    fn refresh_members(&self, repo: &Did<DefaultStr>, space: &mut PrivateSpace) {
+        let deleted = self.deleted.read();
+        space
+            .collaborators
+            .retain(|member| !deleted.contains(member));
+        self.relist(repo, space);
     }
 
     pub fn delete_record(
@@ -968,19 +969,47 @@ impl PrivateIndex {
         self.settled.notify_waiters();
     }
 
-    pub fn reset_space(&self, repo: &Did<DefaultStr>) {
+    pub(crate) fn begin_bootstrap(&self, repo: &Did<DefaultStr>) {
         if let Some(space) = self.spaces.write().get_mut(repo) {
+            space.watermark = None;
+        }
+    }
+
+    pub(crate) fn replace_roster(
+        &self,
+        repo: &Did<DefaultStr>,
+        records: Vec<RecordBody>,
+        deleted: &[Did<DefaultStr>],
+    ) -> Result<(), RecordLimit> {
+        if let Some(space) = self.spaces.write().get_mut(repo) {
+            let claim = space.claimed.take();
             space.records = PrivateRecords::new(self.record_slots.clone());
             space.collaborators.clear();
             space.owner = None;
             space.slug = None;
-            space.claimed = None;
             space.fork_source = None;
             space.held.clear();
             space.watermark = None;
             space.derived = Derived::default();
-            self.relist(repo, space);
+            let stored = records
+                .into_iter()
+                .try_for_each(|body| self.store_record(space, body).map(|_| ()));
+            if stored.is_ok()
+                && let Some((owner, slug)) = claim
+            {
+                space.claim(owner, slug);
+            }
+            self.deleted.write().extend(deleted.iter().cloned());
+            self.refresh_members(repo, space);
+            self.settled.notify_waiters();
+            stored?;
         }
+        Ok(())
+    }
+
+    #[cfg(test)]
+    fn reset_space(&self, repo: &Did<DefaultStr>) {
+        self.replace_roster(repo, Vec::new(), &[]).unwrap();
     }
 
     pub fn spaces_on(&self, host_url: &Url) -> Vec<Did<DefaultStr>> {
@@ -1008,10 +1037,6 @@ impl PrivateReader {
 
     pub fn permits(&self, repo: &Did<DefaultStr>, viewer: Option<&Did<DefaultStr>>) -> bool {
         self.0.permits(repo, viewer)
-    }
-
-    pub fn syncing(&self, repo: &Did<DefaultStr>, viewer: Option<&Did<DefaultStr>>) -> bool {
-        self.0.syncing(repo, viewer)
     }
 
     pub fn contains(&self, repo: &Did<DefaultStr>) -> bool {
@@ -1283,6 +1308,8 @@ mod tests {
         index.claim(&did(REPO), did(OWNER), "elsewhere".into());
         assert!(!permits(OWNER).await);
         index.claim(&did(REPO), did(OWNER), "cove".into());
+        assert!(!permits(OWNER).await);
+        index.set_watermark(&did(REPO), Tid::new("3zzzzzzzzzzz2").unwrap());
         assert!(permits(OWNER).await);
         assert!(permits("did:plc:squid").await);
         assert!(!permits("did:plc:stranger").await);
@@ -1356,6 +1383,7 @@ mod tests {
             index.put_record(&did(repo), record).unwrap();
         }
         index.claim(&did(repo), did(owner), name.to_ascii_lowercase());
+        index.set_watermark(&did(repo), Tid::new("3zzzzzzzzzzz2").unwrap());
     }
 
     async fn seen(list: impl FnOnce() -> Vec<Did<DefaultStr>>) -> Vec<String> {
@@ -1517,6 +1545,7 @@ mod tests {
             )
             .unwrap();
         index.claim(&did(REPO), did(OWNER), "cove".into());
+        index.set_watermark(&did(REPO), Tid::new("3zzzzzzzzzzz2").unwrap());
         assert_eq!(derive(&index, OWNER, &builds).await, Some(1));
         assert_eq!(derive(&index, OWNER, &builds).await, Some(1));
         assert_eq!(derive(&index, "did:plc:stranger", &builds).await, None);
@@ -1550,6 +1579,7 @@ mod tests {
             )
             .unwrap();
         index.claim(&did(REPO), did(OWNER), "cove".into());
+        index.set_watermark(&did(REPO), Tid::new("3zzzzzzzzzzz2").unwrap());
         let ticket = body("org.tangled.track.ticket", "3kelp", serde_json::json!({}));
         let uri = ticket.uri.clone();
         let cid = ticket.cid.to_ipld().ok().map(ParsedCid::from);

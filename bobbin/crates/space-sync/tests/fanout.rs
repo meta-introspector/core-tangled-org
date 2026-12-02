@@ -8,6 +8,7 @@ use bobbin_types::record::RecordBody;
 use bytes::Bytes;
 use jacquard_common::DefaultStr;
 use jacquard_common::types::string::{AtUri, Cid};
+use jacquard_common::types::tid::Tid;
 use replicas::{HEALTH, MemoryTopic, Sealed};
 use serde_json::json;
 use tokio::sync::mpsc;
@@ -47,6 +48,7 @@ fn index() -> PrivateIndex {
         )
         .unwrap();
     index.claim(&did(REEF), did(OWNER), "shell-cove".into());
+    index.set_watermark(&did(REEF), Tid::new("3zzzzzzzzzzz2").unwrap());
     index
 }
 

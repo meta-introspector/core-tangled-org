@@ -156,7 +156,6 @@ pub(crate) async fn build_repo_view_basic_from_record(
         .map(|language| language.name);
     let verified = state.edges.viewer();
     let private = state.private.permits(&repo_did, verified.as_ref());
-    let syncing = state.private.syncing(&repo_did, verified.as_ref());
     Ok(repo::RepoViewBasic::new()
         .did(repo_did)
         .owner(owner)
@@ -169,7 +168,6 @@ pub(crate) async fn build_repo_view_basic_from_record(
         .open_pull_count(open_pull_count)
         .maybe_primary_language(primary_language)
         .maybe_private(private.then_some(true))
-        .maybe_syncing(syncing.then_some(true))
         .viewer(viewer)
         .build())
 }

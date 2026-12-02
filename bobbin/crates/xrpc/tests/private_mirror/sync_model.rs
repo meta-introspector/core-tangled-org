@@ -18,6 +18,7 @@ const RESOLVE: &str = "org.tangled.temp.identity.resolveActor";
 const MANIFEST: &str = "org.tangled.repo.manifest";
 const COLLABORATOR: &str = "org.tangled.graph.collaborator";
 const TICKET: &str = "org.tangled.track.ticket";
+const REFS: &str = "org.tangled.git.refs";
 // plc still knows the deleted repo. same length as PRIVATE so the two answers can be compared
 const GONE: &str = "did:plc:gone";
 const KNOT_DID: &str = "did:plc:knot";
@@ -299,6 +300,10 @@ impl Knot {
             TICKET => (1..=self.tickets)
                 .map(|n| (format!("t{n}"), common::ticket(false)))
                 .collect(),
+            REFS => vec![(
+                "self".to_owned(),
+                json!({"$type": REFS, "defaultBranch": "main", "refs": {"$bytes": ""}}),
+            )],
             _ => Vec::new(),
         }
     }
@@ -340,7 +345,7 @@ impl Knot {
         match path.trim_start_matches("/xrpc/") {
             "com.atproto.repo.describeRepo" => ok(json!({
                 "did": PRIVATE,
-                "collections": [MANIFEST, COLLABORATOR, TICKET],
+                "collections": [MANIFEST, COLLABORATOR, TICKET, REFS],
             })),
             "com.atproto.sync.getRepoStatus" => {
                 let did = param("did");
@@ -423,7 +428,7 @@ impl Knot {
                 let mut blocks = bobbin_testkit::car::Blocks::new();
                 let Some(since) = param("since") else {
                     let mut leaves = Vec::new();
-                    for collection in [MANIFEST, COLLABORATOR, TICKET] {
+                    for collection in [MANIFEST, COLLABORATOR, TICKET, REFS] {
                         for (key, value) in self.records(collection) {
                             let cid = bobbin_testkit::car::block(&mut blocks, &value);
                             leaves.push((format!("{collection}/{key}"), cid));
@@ -548,6 +553,12 @@ struct Model {
 
 impl Model {
     async fn start() -> Self {
+        let model = Self::unbootstrapped().await;
+        model.bobbin.worker.tick().await;
+        model
+    }
+
+    async fn unbootstrapped() -> Self {
         let clock = Arc::new(ModelClock {
             inner: SystemClock::new(),
             offset_micros: AtomicU64::new(0),
@@ -599,7 +610,7 @@ impl Model {
             live: true,
             members: knot.lock().unwrap().members(),
         };
-        let model = Self {
+        Self {
             knot,
             knot_server,
             pocket,
@@ -611,9 +622,7 @@ impl Model {
             granted: now + LEASE,
             pending: VecDeque::new(),
             trace: Vec::new(),
-        };
-        model.bobbin.worker.tick().await;
-        model
+        }
     }
 
     async fn boot(
@@ -1284,4 +1293,171 @@ fn bobbin_answers_a_private_repo_from_what_the_knot_says_now() {
     if let Err(error) = outcome {
         panic!("{error}");
     }
+}
+
+#[tokio::test]
+async fn private_repo_views_wait_for_the_snapshot_and_retry_before_the_tick() {
+    let Model {
+        knot,
+        knot_server,
+        bobbin,
+        clock,
+        pocket: _pocket,
+        ..
+    } = Model::unbootstrapped().await;
+    let (snapshot_knot, snapshot_clock) = (Arc::clone(&knot), Arc::clone(&clock));
+    let path = "/xrpc/com.atproto.sync.getRepo";
+    let (attempt, mut attempts) = mpsc::unbounded_channel();
+    let first_attempt = AtomicBool::new(true);
+    Mock::given(wiremock::matchers::path(path))
+        .respond_with(move |request: &wiremock::Request| {
+            attempt.send(Instant::now()).unwrap();
+            if first_attempt.swap(false, std::sync::atomic::Ordering::Relaxed) {
+                ResponseTemplate::new(429).insert_header("retry-after", "3")
+            } else {
+                snapshot_knot
+                    .lock()
+                    .unwrap()
+                    .answer(request, snapshot_clock.secs())
+            }
+        })
+        .with_priority(1)
+        .mount(&knot_server)
+        .await;
+    let roster_reads = AtomicU64::new(0);
+    let (refusal, mut refused) = mpsc::unbounded_channel();
+    let roster_knot = Arc::clone(&knot);
+    Mock::given(wiremock::matchers::path(
+        "/xrpc/com.atproto.repo.listRecords",
+    ))
+    .and(wiremock::matchers::query_param("collection", COLLABORATOR))
+    .respond_with(move |request: &wiremock::Request| {
+        if roster_reads.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 1 {
+            refusal.send(Instant::now()).unwrap();
+            ResponseTemplate::new(429).insert_header("retry-after", "3")
+        } else {
+            roster_knot.lock().unwrap().answer(request, clock.secs())
+        }
+    })
+    .with_priority(1)
+    .mount(&knot_server)
+    .await;
+
+    let Bobbin {
+        world,
+        worker,
+        index,
+        notices,
+    } = bobbin;
+    let repo = bobbin_testkit::did(PRIVATE);
+    let owner = bobbin_testkit::did(OWNER);
+    let stop = tokio_util::sync::CancellationToken::new();
+    let _stop_on_panic = stop.clone().drop_guard();
+    let task = worker.spawn(stop.clone());
+    let first = tokio::time::timeout(Duration::from_secs(10), attempts.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    let query = format!("owner={OWNER}&name=shell-cove");
+    let absent = format!("owner={OWNER}&name=not-a-repo");
+    let routes = [
+        ("org.tangled.temp.repo.getRepoView", "/repo/git"),
+        ("org.tangled.temp.repo.getRepoByName", "/git"),
+    ];
+    let strangers_see_absence = || async {
+        for (route, _) in routes {
+            let hidden = snapshot(
+                world.get(route, &query, Some(&world.stranger)).await,
+                PRIVATE,
+            )
+            .await;
+            let missing = snapshot(
+                world.get(route, &absent, Some(&world.stranger)).await,
+                UNKNOWN,
+            )
+            .await;
+            assert_eq!(hidden, missing, "{route}");
+        }
+    };
+    strangers_see_absence().await;
+    for (route, _) in routes {
+        let answer = snapshot(world.get(route, &query, Some(&world.owner)).await, PRIVATE).await;
+        assert!(told_updating(&answer), "{route}: {answer:?}");
+        assert!(
+            answer
+                .1
+                .iter()
+                .any(|(k, v)| k == "cache-control" && v.contains("no-store"))
+        );
+    }
+
+    let roster_retry = tokio::time::timeout(Duration::from_secs(10), refused.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(roster_retry - first >= Duration::from_secs(3));
+    assert!(knot.lock().unwrap().collaborators.remove(&Who::Helper));
+    for (route, _) in routes {
+        for viewer in [&world.owner, &world.helper] {
+            let answer = snapshot(world.get(route, &query, Some(viewer)).await, PRIVATE).await;
+            assert!(told_updating(&answer), "{route}: {answer:?}");
+        }
+    }
+    strangers_see_absence().await;
+
+    let reader = index.reader();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !reader.settles(&repo, Some(&owner)).await {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("the bootstrap should retry before the periodic tick");
+    let second = attempts.try_recv().unwrap();
+    assert!(second - roster_retry >= Duration::from_secs(3));
+    let completed_views = || async {
+        for (route, git) in routes {
+            let answer =
+                snapshot(world.get(route, &query, Some(&world.owner)).await, PRIVATE).await;
+            assert_eq!(answer.0, StatusCode::OK, "{route}: {answer:?}");
+            let body: Value = serde_json::from_str(&answer.2).unwrap();
+            assert_eq!(
+                body.pointer(&format!("{git}/defaultBranch")),
+                Some(&json!("main"))
+            );
+        }
+    };
+    completed_views().await;
+    strangers_see_absence().await;
+    for (route, _) in routes {
+        let removed = snapshot(world.get(route, &query, Some(&world.helper)).await, PRIVATE).await;
+        let absent = snapshot(
+            world.get(route, &absent, Some(&world.helper)).await,
+            UNKNOWN,
+        )
+        .await;
+        assert_eq!(removed, absent, "{route}");
+    }
+
+    let pulling = Arc::new(tokio::sync::Notify::new());
+    let started = Arc::clone(&pulling);
+    Mock::given(wiremock::matchers::path(
+        "/xrpc/org.tangled.space.listRepoOps",
+    ))
+    .respond_with(move |_: &wiremock::Request| {
+        started.notify_one();
+        ResponseTemplate::new(200)
+            .set_body_json(json!({"ops": []}))
+            .set_delay(Duration::from_secs(1))
+    })
+    .with_priority(1)
+    .mount(&knot_server)
+    .await;
+    notices.send(SpaceNotice::Changed(vec![repo])).unwrap();
+    tokio::time::timeout(Duration::from_secs(10), pulling.notified())
+        .await
+        .unwrap();
+    completed_views().await;
+    stop.cancel();
+    task.await.unwrap();
 }

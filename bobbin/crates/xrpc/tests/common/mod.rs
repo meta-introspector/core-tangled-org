@@ -7,6 +7,7 @@ use jacquard_common::deps::fluent_uri::Uri;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::nsid::Nsid;
 use jacquard_common::types::string::{AtUri, Cid};
+use jacquard_common::types::tid::Tid;
 use jacquard_identity::JacquardResolver;
 use jacquard_identity::resolver::PlcSource;
 use k256::ecdsa::SigningKey;
@@ -135,7 +136,13 @@ pub fn private_index(repo: &str, owner: &str, collaborator: &str) -> PrivateInde
         put_private(&index, repo, collection, rkey, value);
     }
     index.claim(&did(repo), did(owner), "shell-cove".into());
+    finish_private_bootstrap(&index, repo);
     index
+}
+
+#[allow(dead_code)]
+pub fn finish_private_bootstrap(index: &PrivateIndex, repo: &str) {
+    index.set_watermark(&did(repo), Tid::new("3kzzzzzzzzz22").unwrap());
 }
 
 #[allow(dead_code)]

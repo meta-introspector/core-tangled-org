@@ -12,11 +12,11 @@ use bobbin_knot_proxy::MirrorProxy;
 use bobbin_knot_proxy::ProxyResponse;
 use bobbin_knot_proxy::Scheme;
 use bobbin_resolver::{HydrantClient, HydrantError, KnotIdentity as RepoKnotIdentity, MiniDoc};
-use bobbin_runtime::Clock;
 use bobbin_runtime::HttpRequest;
 use bobbin_runtime::HttpTransport;
 use bobbin_runtime::NetworkError;
 use bobbin_runtime::ReqwestHttp;
+use bobbin_runtime::{Clock, Entropy, OsEntropy};
 use bobbin_types::record::RecordBody;
 use bytes::Bytes;
 use chrono::{DateTime, TimeDelta, Utc};
@@ -47,7 +47,7 @@ use tracing::{Instrument as _, debug, info, warn};
 use url::Url;
 
 use crate::car::{Car, CarError, MAX_CAR_BYTES, Records};
-use crate::index::{Claims, MEMBERSHIP, PrivateIndex};
+use crate::index::{Claims, MAX_RECORDS_PER_SPACE, MEMBERSHIP, PrivateIndex};
 use crate::signer::ServiceSigner;
 
 const REGISTER_NOTIFY: &str = "org.tangled.space.registerNotify";
@@ -100,8 +100,8 @@ const TICK: Duration = Duration::from_secs(60);
 // every space is pulled again this often because a lost notice hides a write
 const RESYNC: Duration = Duration::from_secs(3600);
 const REGISTER_TIMEOUT: Duration = Duration::from_secs(15);
-const HOME_RETRY_FIRST: Duration = Duration::from_secs(1);
-const HOME_RETRY_MAX: Duration = Duration::from_secs(16);
+const RETRY_FIRST: Duration = Duration::from_secs(1);
+const RETRY_MAX: Duration = Duration::from_secs(16);
 
 #[derive(Debug, thiserror::Error)]
 enum SyncError {
@@ -109,6 +109,7 @@ enum SyncError {
     Upstream {
         status: http::StatusCode,
         error: Option<String>,
+        retry_after: Option<Duration>,
     },
     #[error("body too large, {MAX_BODY_BYTES} bytes")]
     TooLarge,
@@ -135,6 +136,13 @@ enum SyncError {
 impl SyncError {
     fn repo_size_refused(&self) -> bool {
         matches!(self, Self::TooLarge) || self.error_name() == Some("RequestTooLarge")
+    }
+
+    fn retry_after(&self) -> Option<Duration> {
+        match self {
+            Self::Upstream { retry_after, .. } => *retry_after,
+            _ => None,
+        }
     }
 
     fn error_name(&self) -> Option<&str> {
@@ -576,9 +584,16 @@ impl Listener for Notices {
 type Manifest = (Did<DefaultStr>, String);
 
 #[derive(Clone, Copy)]
-struct HomeRetry {
+struct Retry {
     at: Instant,
     backoff: Duration,
+    cause: RetryCause,
+}
+
+#[derive(Clone, Copy)]
+enum RetryCause {
+    Home,
+    Bootstrap(Option<Duration>),
 }
 
 struct RepoHome {
@@ -661,7 +676,7 @@ pub struct SyncWorker {
     prelude_proofs: Mutex<HashMap<Did<DefaultStr>, Manifest>>,
     notices: mpsc::Sender<SpaceNotice>,
     inbox: Option<mpsc::Receiver<SpaceNotice>>,
-    dirty: Mutex<HashMap<Did<DefaultStr>, Option<HomeRetry>>>,
+    dirty: Mutex<HashMap<Did<DefaultStr>, Option<Retry>>>,
     /// the last time the mirror listed its held repos, which catches a grant with a lost notice
     recalled: Mutex<Option<Instant>>,
 }
@@ -763,9 +778,18 @@ impl SyncWorker {
         info!(did = %self.signer.did(), interval = ?self.poll_interval, "polling knots for private spaces");
         loop {
             self.round().await;
-            tokio::select! {
-                _ = cancel.cancelled() => break,
-                _ = self.clock.sleep(self.poll_interval) => {}
+            let next_round = self.clock.now_instant() + self.poll_interval;
+            loop {
+                let wake = self.next_wake(next_round);
+                tokio::select! {
+                    _ = cancel.cancelled() => return,
+                    _ = self.clock.sleep_until(wake) => {}
+                }
+                let now = self.clock.now_instant();
+                if now >= next_round {
+                    break;
+                }
+                self.retry_due(now).await;
             }
         }
     }
@@ -776,9 +800,7 @@ impl SyncWorker {
         self.recall().await;
         let mut next_tick = self.clock.now_instant() + TICK;
         loop {
-            let wake = self
-                .next_home_retry()
-                .map_or(next_tick, |retry| retry.min(next_tick));
+            let wake = self.next_wake(next_tick);
             tokio::select! {
                 _ = cancel.cancelled() => break,
                 notice = inbox.recv() => match notice {
@@ -797,7 +819,7 @@ impl SyncWorker {
                         self.tick().await;
                         next_tick = self.clock.now_instant() + TICK;
                     } else {
-                        self.retry_homes(now).await;
+                        self.retry_due(now).await;
                     }
                 }
             }
@@ -811,14 +833,13 @@ impl SyncWorker {
 
     fn note(&self, notice: SpaceNotice) {
         match notice {
-            SpaceNotice::Changed(repos) | SpaceNotice::Members(repos, _) => self
-                .dirty
-                .lock()
-                .extend(repos.into_iter().map(|repo| (repo, None))),
+            SpaceNotice::Changed(repos) | SpaceNotice::Members(repos, _) => {
+                self.mark_noticed(repos)
+            }
             SpaceNotice::Write(write) => {
                 let repo = write.repo.clone();
                 if !self.try_write(*write) {
-                    self.dirty.lock().insert(repo, None);
+                    self.mark_noticed(std::iter::once(repo));
                 }
             }
             SpaceNotice::Gone(repos) => repos.iter().for_each(|repo| {
@@ -943,6 +964,16 @@ impl SyncWorker {
         });
     }
 
+    fn mark_noticed(&self, repos: impl IntoIterator<Item = Did<DefaultStr>>) {
+        let mut dirty = self.dirty.lock();
+        for repo in repos {
+            let retry = dirty.entry(repo).or_default();
+            if retry.is_some_and(|retry| matches!(retry.cause, RetryCause::Home)) {
+                *retry = None;
+            }
+        }
+    }
+
     async fn register_with_mirror(&self) -> bool {
         let Some(mirror) = &self.mirror else {
             return false;
@@ -1057,16 +1088,17 @@ impl SyncWorker {
         });
     }
 
-    fn next_home_retry(&self) -> Option<Instant> {
+    fn next_wake(&self, tick: Instant) -> Instant {
         self.dirty
             .lock()
             .values()
             .flatten()
             .map(|retry| retry.at)
             .min()
+            .map_or(tick, |retry| retry.min(tick))
     }
 
-    async fn retry_homes(&self, now: Instant) {
+    async fn retry_due(&self, now: Instant) {
         let due = self
             .dirty
             .lock()
@@ -1074,7 +1106,7 @@ impl SyncWorker {
             .filter(|(_, retry)| retry.is_some_and(|retry| retry.at <= now))
             .map(|(repo, _)| repo.clone())
             .collect();
-        let taken = self.take(due).await;
+        let taken = self.sync_dirty(due).await;
         futures::stream::iter(taken)
             .for_each_concurrent(LOOKUP_CONCURRENCY, |repo| async move {
                 if self.proof_due(&repo) {
@@ -1094,9 +1126,15 @@ impl SyncWorker {
             .filter(|(_, retry)| retry.is_none_or(|retry| retry.at <= now))
             .map(|(repo, _)| repo.clone())
             .collect();
-        let unknown: Vec<_> = futures::stream::iter(dirty)
+        self.sync_dirty(dirty).await;
+        self.prove_all().await;
+    }
+
+    async fn sync_dirty(&self, repos: Vec<Did<DefaultStr>>) -> Vec<Did<DefaultStr>> {
+        let unknown: Vec<_> = futures::stream::iter(repos)
             .map(|repo| async move {
                 if self.backing_off(&repo) {
+                    self.dirty.lock().insert(repo, None);
                     return None;
                 }
                 let Some(origin) = self.index.origin(&repo) else {
@@ -1108,8 +1146,7 @@ impl SyncWorker {
             .filter_map(std::future::ready)
             .collect()
             .await;
-        let _ = self.take(unknown).await;
-        self.prove_all().await;
+        self.take(unknown).await
     }
 
     async fn resync(&self, origin: &Url, repo: &Did<DefaultStr>) -> bool {
@@ -1131,9 +1168,7 @@ impl SyncWorker {
             Ok(()) => {
                 self.dirty.lock().remove(repo);
             }
-            Err(error) => {
-                debug!(repo = %repo, %error, "space sync incomplete, will try again next tick")
-            }
+            Err(error) => self.sync_failed(repo, &error),
         }
         false
     }
@@ -1161,15 +1196,7 @@ impl SyncWorker {
                     self.dirty.lock().remove(&repo);
                 }
                 Err(_) => {
-                    if let Some(retry) = self.dirty.lock().get_mut(&repo) {
-                        let backoff = retry.map_or(HOME_RETRY_FIRST, |last| {
-                            (last.backoff * 2).min(HOME_RETRY_MAX)
-                        });
-                        *retry = Some(HomeRetry {
-                            at: self.clock.now_instant() + backoff,
-                            backoff,
-                        });
-                    }
+                    self.schedule_retry(&repo, RetryCause::Home);
                 }
             }
         }
@@ -1191,7 +1218,7 @@ impl SyncWorker {
                     continue;
                 };
                 if let Err(error) = self.sync_space(&knot, space, doc).await {
-                    debug!(repo = %space.did, %error, "space sync incomplete, will try again next tick");
+                    self.sync_failed(&space.did, &error);
                     continue;
                 }
                 self.dirty.lock().remove(&space.did);
@@ -1203,6 +1230,34 @@ impl SyncWorker {
             }
         }
         taken
+    }
+
+    fn sync_failed(&self, repo: &Did<DefaultStr>, error: &SyncError) {
+        if self.index.contains(repo) && self.index.watermark(repo).is_none() {
+            self.schedule_retry(repo, RetryCause::Bootstrap(error.retry_after()));
+        } else if let Some(retry) = self.dirty.lock().get_mut(repo) {
+            *retry = None;
+        }
+        debug!(%repo, %error, "space sync incomplete");
+    }
+
+    fn schedule_retry(&self, repo: &Did<DefaultStr>, cause: RetryCause) {
+        let mut dirty = self.dirty.lock();
+        let retry = dirty.entry(repo.clone()).or_default();
+        let backoff = retry.map_or(RETRY_FIRST, |last| (last.backoff * 2).min(RETRY_MAX));
+        let (retry_after, jitter) = match cause {
+            RetryCause::Home => (Duration::ZERO, Duration::ZERO),
+            RetryCause::Bootstrap(after) => (
+                after.unwrap_or_default(),
+                Duration::from_millis(OsEntropy.next_u64() % 1000),
+            ),
+        };
+        let now = self.clock.now_instant();
+        let delay = backoff.max(retry_after).saturating_add(jitter);
+        let at = now
+            .checked_add(delay)
+            .unwrap_or_else(|| now + backoff + jitter);
+        *retry = Some(Retry { at, backoff, cause });
     }
 
     // renewals never reach us, but the knot's listing has the new expiry
@@ -1438,7 +1493,11 @@ impl SyncWorker {
         match (status, error.as_deref()) {
             (http::StatusCode::NOT_FOUND, _)
             | (_, Some("NotFound" | "RecordNotFound" | "Forbidden")) => Ok(None),
-            _ => Err(SyncError::Upstream { status, error }),
+            _ => Err(SyncError::Upstream {
+                status,
+                error,
+                retry_after: None,
+            }),
         }
     }
 
@@ -1489,14 +1548,23 @@ impl SyncWorker {
                 _ => continue,
             };
             present.insert(space.did.clone());
-            if let Err(error) = self.sync_space(&knot, space, doc).await {
-                debug!(repo = %space.did, %error, "space sync incomplete, will try again next round");
+            let deferred = self.dirty.lock().get(&space.did).is_some_and(|retry| {
+                retry.is_some_and(|retry| retry.at > self.clock.now_instant())
+            });
+            if !deferred {
+                match self.sync_space(&knot, space, doc).await {
+                    Ok(()) => {
+                        self.dirty.lock().remove(&space.did);
+                    }
+                    Err(error) => self.sync_failed(&space.did, &error),
+                }
             }
         }
         for repo in self.index.spaces_on(knot.host.url()) {
             if !present.contains(&repo) {
                 debug!(repo = %repo, "space has been removed from knot listing, probably deleted, so we delete it on our side");
-                self.index.drop_space(&repo);
+                self.dirty.lock().remove(&repo);
+                self.retire(&repo);
             }
         }
     }
@@ -1640,14 +1708,15 @@ impl SyncWorker {
     }
 
     async fn bootstrap_space(&self, knot: &Knot, repo: &Did<DefaultStr>) -> Result<(), SyncError> {
-        self.index.reset_space(repo);
+        self.prelude_proofs.lock().remove(repo);
+        self.index.begin_bootstrap(repo);
         let mut roster = self.bootstrap_roster(knot, repo).await?;
         self.prove_prelude(repo).await;
 
         let bytes = match self.get_repo(knot, repo, None).await {
             Ok(bytes) => bytes,
             Err(error) if error.repo_size_refused() => {
-                return self.bootstrap_paged(knot, repo, roster).await;
+                return self.bootstrap_paged(knot, repo).await;
             }
             Err(error) => return Err(error),
         };
@@ -1685,12 +1754,7 @@ impl SyncWorker {
         Ok(())
     }
 
-    async fn bootstrap_paged(
-        &self,
-        knot: &Knot,
-        repo: &Did<DefaultStr>,
-        previous_roster: HashSet<(Nsid<DefaultStr>, Rkey<DefaultStr>)>,
-    ) -> Result<(), SyncError> {
+    async fn bootstrap_paged(&self, knot: &Knot, repo: &Did<DefaultStr>) -> Result<(), SyncError> {
         let tip: LatestCommit = self
             .call_json(
                 &knot.host,
@@ -1707,30 +1771,39 @@ impl SyncWorker {
                 &[("repo", repo.as_str())],
             )
             .await?;
-        let roster = self.bootstrap_roster(knot, repo).await?;
-        for (collection, rkey) in previous_roster.difference(&roster) {
-            self.index.delete_record(repo, collection, rkey);
-        }
+        self.bootstrap_roster(knot, repo).await?;
         self.prove_prelude(repo).await;
         for collection in described.collections {
             if !MEMBERSHIP.contains(&collection.as_str()) {
-                self.list_collection(knot, repo, collection.as_str(), |_, _| {})
-                    .await?;
+                self.list_collection(knot, repo, collection.as_str(), |_, _, body| {
+                    self.put_record(repo, body)
+                })
+                .await?;
             }
         }
         self.finish_batch(repo, tip.rev)
     }
 
-    // membership goes first so members get in before the paged collections
+    // a proved roster lets members wait without admitting them to a partial snapshot
     async fn bootstrap_roster(
         &self,
         knot: &Knot,
         repo: &Did<DefaultStr>,
     ) -> Result<HashSet<(Nsid<DefaultStr>, Rkey<DefaultStr>)>, SyncError> {
         let mut roster = HashSet::new();
+        let mut records = Vec::new();
+        let mut remaining = MAX_BODY_BYTES;
         for collection in MEMBERSHIP {
-            self.list_collection(knot, repo, collection, |nsid, rkey| {
+            self.list_collection(knot, repo, collection, |nsid, rkey, body| {
+                remaining = remaining
+                    .checked_sub(body.value.len())
+                    .ok_or_else(|| self.over_capacity(repo))?;
+                if records.len() == MAX_RECORDS_PER_SPACE {
+                    return Err(self.over_capacity(repo));
+                }
                 roster.insert((nsid, rkey));
+                records.push(body);
+                Ok(())
             })
             .await?;
         }
@@ -1740,20 +1813,21 @@ impl SyncWorker {
             .filter(|(collection, _)| collection.as_str() == COLLABORATOR)
             .filter_map(|(_, rkey)| Did::new_owned(rkey.as_ref()).ok())
             .collect();
-        let looked_up: Result<Vec<_>, _> = futures::stream::iter(collaborators)
+        let deleted: Vec<_> = futures::stream::iter(collaborators)
             .map(|did| async move {
                 let deleted = self.hydrant.account_deleted(&did).await?;
                 Ok::<_, SyncError>(deleted.then_some(did))
             })
             .buffer_unordered(LOOKUP_CONCURRENCY)
+            .try_filter_map(|deleted| async move { Ok(deleted) })
             .try_collect()
-            .await;
-        // the roster is already indexed, so a failed lookup resets the whole space
-        let deleted = looked_up.inspect_err(|_| self.index.reset_space(repo))?;
-        deleted
-            .into_iter()
-            .flatten()
-            .for_each(|did| self.index.account_deleted(&did));
+            .await?;
+        self.index
+            .replace_roster(repo, records, &deleted)
+            .map_err(|_| self.over_capacity(repo))?;
+        for did in deleted {
+            self.index.account_deleted(&did);
+        }
         Ok(roster)
     }
 
@@ -1762,7 +1836,7 @@ impl SyncWorker {
         knot: &Knot,
         repo: &Did<DefaultStr>,
         collection: &str,
-        mut seen: impl FnMut(Nsid<DefaultStr>, Rkey<DefaultStr>),
+        mut record: impl FnMut(Nsid<DefaultStr>, Rkey<DefaultStr>, RecordBody) -> Result<(), SyncError>,
     ) -> Result<(), SyncError> {
         let mut cursor: Option<String> = None;
         for _ in 0..PAGE_LIMIT {
@@ -1792,8 +1866,7 @@ impl SyncWorker {
                     continue;
                 }
                 if let Some(body) = record_body(&entry.uri, &entry.cid, &entry.value) {
-                    self.put_record(repo, body)?;
-                    seen(nsid.into_static(), rkey);
+                    record(nsid.into_static(), rkey, body)?;
                 }
             }
             cursor = page.cursor;
@@ -2153,8 +2226,21 @@ impl SyncWorker {
         decode_json(&self.read_body(response).await?)
     }
 
+    fn retry_after(&self, value: &str) -> Option<Duration> {
+        if let Ok(seconds) = value.parse::<u64>() {
+            return Some(Duration::from_secs(seconds));
+        }
+        let date = DateTime::parse_from_rfc2822(value).ok()?;
+        (date.to_utc() - self.now()).to_std().ok()
+    }
+
     async fn read_body(&self, response: ProxyResponse) -> Result<Vec<u8>, SyncError> {
         let status = response.status();
+        let retry_after = (status == http::StatusCode::TOO_MANY_REQUESTS)
+            .then(|| response.headers().get(http::header::RETRY_AFTER))
+            .flatten()
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| self.retry_after(value));
         let mut stream = response.into_body_stream();
         let mut body = Vec::new();
         while let Some(chunk) = stream.next().await {
@@ -2168,7 +2254,11 @@ impl SyncWorker {
             let error = serde_json::from_slice::<ErrorBody>(&body)
                 .ok()
                 .map(|known| known.error);
-            return Err(SyncError::Upstream { status, error });
+            return Err(SyncError::Upstream {
+                status,
+                error,
+                retry_after,
+            });
         }
         Ok(body)
     }

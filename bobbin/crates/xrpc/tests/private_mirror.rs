@@ -971,6 +971,7 @@ async fn the_repo_view_of_a_private_repo_is_each_members_own() {
         Did::new_owned(STRANGER).unwrap(),
         "rock-pool".into(),
     );
+    common::finish_private_bootstrap(&w.private, FORK);
     async fn view(w: &World, viewer: &ServiceSigner) -> Value {
         let query = format!(
             "owner={STRANGER}&name=rock-pool&viewer={}",
@@ -1353,6 +1354,7 @@ async fn a_stranger_is_answered_as_if_the_subject_had_no_private_repos() {
         Did::new_owned(STRANGER).unwrap(),
         "tidepool".into(),
     );
+    common::finish_private_bootstrap(&w.private, elsewhere);
 
     let asks = [
         (LIST_REPOS, format!("subject={OWNER}")),
@@ -1711,25 +1713,15 @@ async fn the_owner_reads_their_private_repo_with_a_viewer_token_like_with_a_pds_
 }
 
 #[tokio::test]
-async fn a_member_sees_a_private_repo_is_private_and_syncing_until_it_caught_up() {
+async fn a_member_sees_the_private_repo_flag_in_a_ticket_view() {
     let w = world().await;
     let route = "org.tangled.track.getTicketView";
     let query = format!("uri=at://{PRIVATE}/org.tangled.track.ticket/i1");
-    let mut syncing = Vec::new();
-    for caught_up in [false, true] {
-        if caught_up {
-            let tip = jacquard_common::types::tid::Tid::new("3kzzzzzzzzzz2").unwrap();
-            w.private
-                .set_watermark(&Did::new_owned(PRIVATE).unwrap(), tip);
-        }
-        let response = w.get(route, &query, Some(&w.owner)).await;
-        assert_eq!(response.status(), StatusCode::OK);
-        let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
-        let body: Value = serde_json::from_slice(&body).unwrap();
-        assert_eq!(body["repo"]["private"], json!(true), "{body}");
-        syncing.push(body["repo"].get("syncing").cloned());
-    }
-    assert_eq!(syncing, [Some(json!(true)), None]);
+    let response = w.get(route, &query, Some(&w.owner)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+    let body: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(body["repo"]["private"], json!(true), "{body}");
 }
 
 #[tokio::test]
@@ -1792,6 +1784,7 @@ fn seed_private_fork(w: &World, repo: &str, owner: &str, name: &str, upstream: &
     );
     w.private
         .claim(&did, Did::new_owned(owner).unwrap(), name.to_owned());
+    common::finish_private_bootstrap(&w.private, repo);
 }
 
 async fn seed_public_fork(w: &World, repo: &str, owner: &str, name: &str) {

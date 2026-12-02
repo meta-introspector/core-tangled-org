@@ -12,7 +12,7 @@ use bobbin_runtime::{
 };
 use bobbin_space_sync::{
     Admission, NotifyRegistration, PrivateHit, PrivateIndex, ServiceSigner, SpaceNotice,
-    SyncWorker, track_served,
+    SyncWorker, track_served, track_updating,
 };
 use bobbin_testkit::car::{Blocks, Entry, Node, block, commit_car, snapshot_car};
 use bobbin_testkit::{at, did, nsid, rkey};
@@ -659,15 +659,14 @@ async fn a_malformed_snapshot_doesnt_advance_or_put_records_and_retries_its_rost
         .await;
         fixture.worker.round().await;
         let repo = did(REPO);
-        assert!(viewed(|| fixture.index.permits(&repo, Some(&did(PEER)))).await);
+        assert!(!viewed(|| fixture.index.permits(&repo, Some(&did(PEER)))).await);
         assert!(fixture.index.watermark(&repo).is_none());
         assert!(
             viewed(|| fixture
                 .index
                 .records(&repo, Some(&did(PEER)), &nsid(TICKET)))
             .await
-            .unwrap()
-            .is_empty()
+            .is_none()
         );
 
         // the listing still has the collaborator but the car leaves them out
@@ -676,6 +675,7 @@ async fn a_malformed_snapshot_doesnt_advance_or_put_records_and_retries_its_rost
             .take(1)
             .chain([(TICKET, REV, ticket_value())]);
         mount_car(&fixture.server, None, snapshot(rows, TIP), 1).await;
+        fixture.clock.advance(Duration::from_secs(2));
         fixture.worker.round().await;
         assert_eq!(fixture.index.watermark(&repo), Some(Tid::new(TIP).unwrap()));
         assert!(!viewed(|| fixture.index.permits(&repo, Some(&did(PEER)))).await);
@@ -823,21 +823,22 @@ async fn slow_tickets(server: &MockServer) {
         .await;
 }
 
-async fn permitted_while_syncing(fixture: &Fixture) -> bool {
-    let repo = did(REPO);
-    let syncing = async {
-        tokio::time::sleep(Duration::from_millis(250)).await;
-        viewed(|| fixture.index.permits(&repo, Some(&did(PEER)))).await
-    };
-    tokio::join!(fixture.worker.round(), syncing).1
-}
-
 #[tokio::test]
-async fn a_bootstrapping_space_knows_its_members_before_its_other_records() {
+async fn a_bootstrapping_space_knows_who_to_ask_to_wait() {
     let fixture = fixture(live_space(), json!({"ops": []})).await;
     seed(&fixture.server).await;
     slow_tickets(&fixture.server).await;
-    assert!(permitted_while_syncing(&fixture).await);
+    let repo = did(REPO);
+    let syncing = async {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        for (viewer, waits) in [(did(PEER), true), (did("did:plc:stranger"), false)] {
+            let (permitted, updating) =
+                track_updating(viewed(|| fixture.index.permits(&repo, Some(&viewer)))).await;
+            assert!(!permitted);
+            assert_eq!(!updating.is_empty(), waits);
+        }
+    };
+    tokio::join!(fixture.worker.round(), syncing);
 }
 
 #[tokio::test]
@@ -1162,10 +1163,8 @@ async fn a_rebuild_that_failed_is_tried_again_instead_of_pulling_without_a_water
         .await;
     assert!(fixture.index.watermark(&repo).is_none());
 
-    fixture
-        .worker
-        .handle(SpaceNotice::Changed(vec![repo.clone()]))
-        .await;
+    fixture.clock.advance(Duration::from_secs(2));
+    fixture.worker.tick().await;
     assert!(fixture.index.watermark(&repo).is_some());
     assert!(viewed(|| fixture.index.permits(&repo, Some(&did(OWNER)))).await);
 }
@@ -2296,6 +2295,7 @@ async fn a_roster_hydrant_cant_vouch_for_is_read_again_on_the_next_tick() {
 
     fixture.worker.round().await;
     nobody_gets_in(&fixture).await;
+    fixture.clock.advance(Duration::from_secs(2));
     fixture.worker.tick().await;
     members_get_in(&fixture).await;
 }
