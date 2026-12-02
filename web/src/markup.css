@@ -1,5 +1,13 @@
 /* styles for rendered markdown, see $lib/markup. the html is sanitised to a known
    set of tags and classes, so everything here is addressed by element */
+@layer base {
+	/* undo Preflight's height reset in its own layer to honor the HTML height */
+	.markup img[height]:not([width]) {
+		height: revert-layer;
+		@apply object-contain object-top-left;
+	}
+}
+
 @layer components {
 	.markup {
 		@apply typography-paragraph-large text-foreground-default;

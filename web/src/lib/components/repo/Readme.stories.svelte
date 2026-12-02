@@ -1,6 +1,8 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import { expect } from "storybook/test";
 	import Readme from "#lib/components/repo/Readme.svelte";
+	import type { PlayContext } from "#storybook/play.ts";
 
 	const contents = `# tangled
 
@@ -33,6 +35,14 @@ social code collaboration for the at protocol.
 		fence("invalid", "not a diagram --> at all")
 	].join("\n");
 
+	const origin = globalThis.location?.origin ?? "http://localhost:6006";
+	const images = `<img src="${origin}/logos/dolly.svg" alt="Dolly" height="128">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="${origin}/logos/logotype.svg">
+  <img src="${origin}/logos/logotype.svg" alt="Tangled" height="22">
+</picture>`;
+
 	const { Story } = defineMeta({
 		title: "Repo/Readme",
 		component: Readme,
@@ -48,3 +58,14 @@ social code collaboration for the at protocol.
 <Story name="Raw contents" args={{ filename: "README" }} />
 <Story name="Rendered markdown" />
 <Story name="Mermaid diagrams" args={{ contents: mermaid }} />
+<Story
+	name="Image heights"
+	args={{ contents: images }}
+	play={async ({ canvas }: PlayContext) => {
+		const logo = await canvas.findByRole<HTMLImageElement>("img", { name: "Dolly" });
+		const picture = await canvas.findByRole<HTMLImageElement>("img", { name: "Tangled" });
+		await Promise.all([logo.decode(), picture.decode()]);
+		await expect(logo).toHaveStyle({ width: "128px", height: "128px" });
+		await expect(picture).toHaveStyle({ height: "22px" });
+	}}
+/>
