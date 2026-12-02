@@ -246,7 +246,11 @@
 </script>
 
 {#if resolvedRepo?.private}
-	<Meta title="Private repository" description="This repository is private." />
+	<Meta
+		title={isCustomOgChildRoute ? undefined : og.title}
+		shareTitle="Private repository"
+		description="This repository is private."
+	/>
 {:else if publicRepo && !isCustomOgChildRoute}
 	<Meta
 		title={og.title}
