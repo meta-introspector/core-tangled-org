@@ -315,12 +315,12 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
     };
     let private_sync_runs = private.is_some();
     let proxies_private = private_sync_runs || !cfg.proxy.services.is_empty();
-    let notify = match (proxies_private, &cfg.proxy.endpoint) {
-        (true, Some(endpoint)) => {
+    let notify = match (proxies_private, &cfg.proxy.endpoint, signer.as_deref()) {
+        (true, Some(endpoint), Some(signer)) => {
             let endpoint =
                 knotmirror_types::OpsEndpoint::parse(endpoint.as_str()).map_err(|e| anyhow!(e))?;
             Some(Arc::new(knotmirror_types::NotifyClient::new(
-                endpoint, &OsEntropy,
+                endpoint, signer,
             )))
         }
         _ => None,

@@ -1334,7 +1334,7 @@ pub(crate) mod tests {
         let endpoint = "https://mirror.example";
         let notify = Arc::new(NotifyClient::new(
             OpsEndpoint::parse(endpoint).unwrap(),
-            &OsEntropy,
+            &mirror.signer,
         ));
         let clock = Arc::new(TestClock::new());
         let state = AppState::new(

@@ -659,6 +659,11 @@ async fn a_knot_whose_doc_declares_http_is_refused_when_https_is_required() {
     assert_eq!(knot.host(), &host);
 }
 
+fn notify_client() -> Arc<NotifyClient> {
+    let endpoint = knotmirror_types::OpsEndpoint::parse("https://mirror.example").unwrap();
+    Arc::new(NotifyClient::new(endpoint, &signer("mirror", 1).1))
+}
+
 async fn world() -> Option<World> {
     world_at(Arc::new(SystemClock::new())).await
 }
@@ -2322,8 +2327,7 @@ async fn a_failed_startup_host_round_retries_on_the_next_tick() {
 
 #[tokio::test]
 async fn startup_registers_and_a_lost_registration_reply_catches_up_on_the_next_tick() {
-    let endpoint = knotmirror_types::OpsEndpoint::parse("https://mirror.example").unwrap();
-    let notify = Arc::new(NotifyClient::new(endpoint, &OsEntropy));
+    let notify = notify_client();
     let Some(mut world) =
         world_at_with_notify(Arc::new(SystemClock::new()), Some(notify.clone())).await
     else {
@@ -2380,8 +2384,7 @@ async fn startup_registers_and_a_lost_registration_reply_catches_up_on_the_next_
 
 #[tokio::test]
 async fn an_upstream_only_worker_registers_without_listing_private_repos() {
-    let endpoint = knotmirror_types::OpsEndpoint::parse("https://mirror.example").unwrap();
-    let notify = Arc::new(NotifyClient::new(endpoint, &OsEntropy));
+    let notify = notify_client();
     let Some(world) =
         world_at_with_notify(Arc::new(SystemClock::new()), Some(notify.clone())).await
     else {

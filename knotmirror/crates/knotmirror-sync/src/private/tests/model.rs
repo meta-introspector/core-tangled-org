@@ -765,10 +765,7 @@ impl Model {
 
 async fn model_case(notify: bool, ops: Vec<Op>) -> TestCaseResult {
     let clock = Arc::new(TestClock::default());
-    let notify = notify.then(|| {
-        let endpoint = knotmirror_types::OpsEndpoint::parse("https://mirror.example").unwrap();
-        Arc::new(NotifyClient::new(endpoint, &OsEntropy))
-    });
+    let notify = notify.then(notify_client);
     let Some(mut world) = world_at_with_notify(clock.clone(), notify).await else {
         return Ok(());
     };

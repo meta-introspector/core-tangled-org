@@ -1,8 +1,10 @@
 use bobbin_runtime::Entropy;
+use hmac::{Hmac, KeyInit, Mac};
 use jacquard_common::types::did::Did;
 use k256::ecdsa::SigningKey;
 use serde_json::{Value, json};
 use service_jwt::{Bound, Claims, Jti, key_from_multibase, mint};
+use sha2::Sha256;
 
 const SECP256K1_PUBLIC: [u8; 2] = [0xe7, 0x01];
 const TOKEN_TTL_SECS: u64 = 60;
@@ -37,6 +39,14 @@ impl ServiceSigner {
             jti: Some(&jti),
         };
         mint(&self.key, &claims, &Bound::default())
+    }
+
+    pub(crate) fn notify_key(&self) -> [u8; 32] {
+        let mut mac = Hmac::<Sha256>::new_from_slice(&self.key.to_bytes())
+            .expect("HMAC accepts keys of any length");
+        mac.update(b"tangled:knotmirror:notify:v1\0");
+        mac.update(self.did.as_str().as_bytes());
+        mac.finalize().into_bytes().into()
     }
 
     pub fn did_document(&self) -> Value {

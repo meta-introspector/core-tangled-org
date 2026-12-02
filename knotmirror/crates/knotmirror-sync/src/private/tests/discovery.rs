@@ -2,8 +2,7 @@ use super::*;
 
 #[tokio::test]
 async fn a_host_round_only_syncs_hosts_with_a_knot_service() {
-    let endpoint = knotmirror_types::OpsEndpoint::parse("https://mirror.example").unwrap();
-    let notify = Arc::new(NotifyClient::new(endpoint, &OsEntropy));
+    let notify = notify_client();
     let Some(world) = world_at_with_notify(Arc::new(SystemClock::new()), Some(notify)).await else {
         return;
     };
@@ -91,8 +90,7 @@ async fn a_negative_is_rechecked_later_without_delaying_new_hosts() {
 
 #[tokio::test]
 async fn registration_stops_when_the_knot_document_no_longer_names_its_origin() {
-    let endpoint = knotmirror_types::OpsEndpoint::parse("https://mirror.example").unwrap();
-    let notify = Arc::new(NotifyClient::new(endpoint, &OsEntropy));
+    let notify = notify_client();
     let Some(world) = world_at_with_notify(Arc::new(SystemClock::new()), Some(notify)).await else {
         return;
     };
