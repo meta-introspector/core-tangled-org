@@ -10,7 +10,7 @@ async fn a_spaces_page_holding_more_than_it_was_asked_for_is_refused() {
 
     let host = KnotHost::parse(&world.knot.url).unwrap();
 
-    let listing = world.worker.shared.list_spaces(&host).await;
+    let listing = world.worker.shared.list_at(&host).await;
 
     assert!(
         listing.is_err(),
@@ -29,7 +29,7 @@ async fn a_spaces_listing_stops_reading_at_its_byte_budget() {
 
     let host = KnotHost::parse(&world.knot.url).unwrap();
 
-    let listing = world.worker.shared.list_spaces(&host).await;
+    let listing = world.worker.shared.list_at(&host).await;
 
     assert!(
         listing.is_err() && world.knot.listings() < PAGE_LIMIT,
@@ -48,7 +48,7 @@ async fn a_spaces_listing_past_its_deadline_stops_paging() {
     world.knot.hold_listings();
     let host = KnotHost::parse(&world.knot.url).unwrap();
 
-    let (listing, ()) = tokio::join!(world.worker.shared.list_spaces(&host), async {
+    let (listing, ()) = tokio::join!(world.worker.shared.list_at(&host), async {
         world.knot.listing_after(0).await;
         clock.set(86_400);
         world.knot.release_listings();

@@ -26,7 +26,9 @@ use crate::{Directory, SyncConfig};
 mod host;
 
 pub use self::host::NotifyUpstream;
-use self::host::{Registration, get_json, get_json_within, list_hosts, safe_host, vouched_knot};
+use self::host::{
+    Discovery, KnotAdvertisement, Registration, VouchedKnot, get_json, get_json_within,
+};
 
 const DESCRIBE_KNOT: &str = "org.tangled.knot.describeKnot";
 const LIST_SPACES: &str = "org.tangled.space.listSpaces";
@@ -93,11 +95,6 @@ pub struct PrivateRuntime {
     pub notify: Option<Arc<NotifyUpstream>>,
     pub notices: mpsc::Receiver<PrivateNotice>,
     pub index_notify: Arc<Notify>,
-}
-
-#[derive(serde::Deserialize)]
-struct Described {
-    did: Did,
 }
 
 struct Space {
@@ -254,9 +251,14 @@ impl Drop for Run {
 
 #[derive(Default)]
 struct HostRound {
-    known: HashSet<String>,
-    pending: Option<HashSet<String>>,
-    uncertain: HashSet<String>,
+    discovery: Discovery,
+    synced: HashMap<KnotHost, HostSync>,
+}
+
+#[derive(Clone, Copy, Default)]
+struct HostSync {
+    listed: bool,
+    registration_uncertain: bool,
 }
 
 struct Shared {
@@ -380,9 +382,7 @@ impl PrivateWorker {
     async fn on_tick(&mut self) {
         self.shared.drop_pending().await;
         self.shared.retire_published().await;
-        if self.shared.notify.is_some() || self.shared.boot_sync_pending() {
-            self.spawn_job(|shared| async move { shared.sync_hosts().await });
-        }
+        self.spawn_job(|shared| async move { shared.sync_hosts().await });
         self.spawn_job(|shared| async move { shared.refresh_expiring().await });
         self.spawn_job(|shared| async move { shared.take_wanted().await });
         self.next_tick = self.shared.clock.now_instant() + TICK;
@@ -470,94 +470,94 @@ impl Shared {
         unheld
     }
 
-    fn boot_sync_pending(&self) -> bool {
-        self.hosts.try_lock().is_ok_and(|hosts| {
-            hosts
-                .pending
-                .as_ref()
-                .is_none_or(|pending| !pending.is_empty())
-        })
-    }
-
     async fn sync_hosts(&self) {
         let Ok(mut round) = self.hosts.try_lock() else {
             return;
         };
-        if round.pending.is_none() || self.notify.is_some() {
-            match list_hosts(&self.ops, &self.hydrant).await {
-                Ok(hosts) => round.known = hosts,
-                Err(error) => {
-                    warn!(%error, "host discovery failed");
-                    if round.pending.is_none() {
-                        return;
-                    }
-                }
-            }
-        }
-        let hosts = if self.notify.is_some() {
-            &round.known
-        } else {
-            let hosts = round.pending.as_ref().unwrap_or(&round.known);
-            if hosts.is_empty() && round.pending.is_some() {
-                return;
-            }
-            hosts
-        };
+        let HostRound { discovery, synced } = &mut *round;
         let held = &OnceCell::new();
-        let pending = &round.pending;
-        let uncertain = &round.uncertain;
-        let (pending, uncertain) = futures::stream::iter(hosts.iter().cloned())
-            .map(|hostname| async move {
-                let host = safe_host(self.policy, self.scheme, &hostname)?;
-                let registration = match &self.notify {
-                    Some(notify) => notify.register_notify(&host).await,
-                    None => Registration::Refused,
-                };
-                // a lost register reply can still stick and make the retry answer `created: false`
-                let needs_listing = pending
-                    .as_ref()
-                    .is_none_or(|pending| pending.contains(&hostname))
-                    || matches!(registration, Registration::Accepted { created }
-                        if created || uncertain.contains(&hostname));
-                let failed = if needs_listing {
-                    let result = async {
-                        let held = held.get_or_try_init(|| self.db.private_repos()).await?;
-                        self.sync_host(&host, held).await
-                    }
-                    .await;
-                    if let Err(error) = result {
-                        debug!(hostname, %error, "no spaces listing, trying again next tick");
-                        true
-                    } else {
-                        false
-                    }
-                } else {
-                    false
-                };
-                let uncertain = matches!(registration, Registration::Uncertain);
-                (failed || uncertain).then_some((hostname, failed, uncertain))
+        let before = std::mem::take(synced);
+        let before = &before;
+        *synced = discovery
+            .advertisements(
+                &self.http,
+                &self.ops,
+                &self.hydrant,
+                &*self.clock,
+                self.policy,
+                self.scheme,
+            )
+            .await
+            .map(|candidate| async move {
+                let host = candidate.host().clone();
+                let previous = before.get(&host).copied().unwrap_or_default();
+                let sync = self.sync_advertised(candidate, previous, held).await;
+                (host, sync)
             })
             .buffer_unordered(HOST_CONCURRENCY)
-            .filter_map(futures::future::ready)
-            .fold(
-                (HashSet::new(), HashSet::new()),
-                |(mut pending, mut uncertain), (host, failed, may_have_registered)| async move {
-                    if failed {
-                        pending.insert(host.clone());
-                    }
-                    if may_have_registered {
-                        uncertain.insert(host);
-                    }
-                    (pending, uncertain)
-                },
-            )
+            .collect()
             .await;
-        round.pending = Some(pending);
-        round.uncertain = uncertain;
-        if self.notify.is_none() {
-            round.known.clear();
-        }
         self.retire_published().await;
+    }
+
+    async fn sync_advertised(
+        &self,
+        candidate: KnotAdvertisement,
+        previous: HostSync,
+        held: &OnceCell<Vec<PrivateRepoRow>>,
+    ) -> HostSync {
+        if previous.listed && self.notify.is_none() {
+            return previous;
+        }
+        let host = candidate.host().clone();
+        let result = async {
+            let (run, candidate) = match self.listings.begin(host.url().as_str()) {
+                Some(run) => (run, candidate),
+                None => {
+                    let run = self.listings.begin_when_free(host.url().as_str()).await;
+                    (
+                        run,
+                        KnotAdvertisement::read(&self.http, self.policy, &host).await?,
+                    )
+                }
+            };
+            Ok::<_, PrivateError>((run, candidate.vouch(&self.http).await?))
+        }
+        .await;
+        let (run, knot) = match result {
+            Ok(proof) => proof,
+            Err(error) => {
+                debug!(knot = %host.url(), %error, "knot identity could not be verified");
+                return HostSync::default();
+            }
+        };
+        let registration = match &self.notify {
+            Some(notify) => notify.register_notify(&knot).await,
+            None => Registration::Refused,
+        };
+        // a lost register reply can still stick and make the retry answer `created: false`
+        let needs_listing = !previous.listed
+            || matches!(registration, Registration::Accepted { created }
+            if created || previous.registration_uncertain);
+        let listed = if needs_listing {
+            let result = async {
+                let held = held.get_or_try_init(|| self.db.private_repos()).await?;
+                self.sync_host(&knot, held, &run).await
+            }
+            .await;
+            if let Err(error) = result {
+                debug!(knot = %host.url(), %error, "no spaces listing, trying again next tick");
+                false
+            } else {
+                true
+            }
+        } else {
+            true
+        };
+        HostSync {
+            listed,
+            registration_uncertain: matches!(registration, Registration::Uncertain),
+        }
     }
 
     async fn remember_leases(&self) {
@@ -718,7 +718,7 @@ impl Shared {
             debug!(knot = %host.url(), "the knot stayed busy, trying again next tick");
             return;
         };
-        let Listing { spaces, complete } = match self.list_spaces(&host).await {
+        let Listing { spaces, complete } = match self.list_at(&host).await {
             Ok(listing) => listing,
             Err(error) => {
                 debug!(knot = %host.url(), %error, "no spaces listing, trying again next tick");
@@ -788,14 +788,15 @@ impl Shared {
 
     async fn sync_host(
         &self,
-        host: &KnotHost,
+        knot: &VouchedKnot,
         held: &[PrivateRepoRow],
+        run: &Run,
     ) -> Result<(), PrivateError> {
-        let run = self.listings.begin_when_free(host.url().as_str()).await;
-        let Listing { spaces, complete } = match self.list_spaces(host).await {
+        let host = knot.host();
+        let Listing { spaces, complete } = match self.list_spaces(knot).await {
             Ok(listing) => listing,
             Err(error) => {
-                self.retire_unreachable(host.url().as_str(), &run).await;
+                self.retire_unreachable(host.url().as_str(), run).await;
                 return Err(error);
             }
         };
@@ -817,17 +818,17 @@ impl Shared {
                 self.queue_moved(&space.did).await;
                 continue;
             }
-            self.hold(host, space, held_here, &run).await;
+            self.hold(host, space, held_here, run).await;
         }
         if complete {
             for repo in here.difference(&listed) {
                 debug!(repo = %repo, "the knot stopped listing the repo, dropping it");
-                self.retire_from(repo, host.url().as_str(), &run).await;
+                self.retire_from(repo, host.url().as_str(), run).await;
             }
         } else {
             let unlisted = here.difference(&listed).map(|repo| (*repo).clone());
             self.unreached().extend(unlisted);
-            self.retire_overdue(host.url().as_str(), self.now(), &run)
+            self.retire_overdue(host.url().as_str(), self.now(), run)
                 .await;
         }
         Ok(())
@@ -884,7 +885,7 @@ impl Shared {
             return;
         };
         let listing = match KnotHost::parse(&knot) {
-            Ok(host) => self.list_spaces(&host).await.map(|listing| (host, listing)),
+            Ok(host) => self.list_at(&host).await.map(|listing| (host, listing)),
             Err(error) => Err(PrivateError::Request {
                 url: knot.clone(),
                 error: error.to_string(),
@@ -1021,7 +1022,16 @@ impl Shared {
         Ok(record.value.default_branch)
     }
 
-    async fn list_spaces(&self, host: &KnotHost) -> Result<Listing, PrivateError> {
+    async fn list_at(&self, host: &KnotHost) -> Result<Listing, PrivateError> {
+        let knot = KnotAdvertisement::read(&self.http, self.policy, host)
+            .await?
+            .vouch(&self.http)
+            .await?;
+        self.list_spaces(&knot).await
+    }
+
+    async fn list_spaces(&self, knot: &VouchedKnot) -> Result<Listing, PrivateError> {
+        let host = knot.host();
         #[derive(serde::Deserialize)]
         struct Page {
             #[serde(default)]
@@ -1034,7 +1044,6 @@ impl Shared {
             #[serde(rename = "expiresAt")]
             expires_at: Option<String>,
         }
-        let knot = vouched_knot(&self.http, &self.directory, self.policy, host).await?;
         let deadline = self.now() + LISTING_DEADLINE;
         let limit = SPACES_PER_PAGE.to_string();
         let mut budget = LISTING_BUDGET;
@@ -1048,7 +1057,7 @@ impl Shared {
             // the token audience is the knot's did because listSpaces isn't for any one repo
             let token = self
                 .signer
-                .token(knot.as_str(), LIST_SPACES, self.now_secs());
+                .token(knot.did().as_str(), LIST_SPACES, self.now_secs());
             let page: Page = get_json_within(
                 &self.http,
                 host,
