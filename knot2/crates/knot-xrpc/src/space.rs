@@ -9,7 +9,7 @@ use knot_git::Repo;
 use knot_index::Resolved;
 use knot_record::chain;
 use knot_runtime::{Clock, HttpTransport};
-use knot_types::{AccountDid, Nsid, RepoDid, UnixMicros, UnixSeconds};
+use knot_types::{AccountDid, RepoDid, UnixMicros, UnixSeconds};
 use serde::{Deserialize, Serialize};
 
 use crate::atproto::EXPORT_FRAME_WINDOW;
@@ -78,11 +78,7 @@ pub(crate) async fn list_repo_ops<H: HttpTransport, C: Clock>(
     ValidatedQuery(params): ValidatedQuery<ListRepoOpsParams>,
 ) -> Result<Response, XrpcError> {
     let viewer = state.reader(&headers, &method, &params.space).await?;
-    let grant = match knot_acl::read_grant(&state.index, params.space, &viewer) {
-        Resolved::Ready(Some(grant)) => grant,
-        Resolved::Ready(None) => return Err(space_not_found()),
-        Resolved::Warming => return Err(crate::reads::warming()),
-    };
+    let grant = state.read_grant(params.space, &viewer, Some(&method), space_not_found)?;
     let repo = state.repos.open(&grant)?;
     let after = params
         .cursor
@@ -178,14 +174,13 @@ pub(crate) async fn list_spaces<H: HttpTransport, C: Clock>(
         .reader_proof(&headers, &method, &state.knot_repo)
         .await?;
     let spaces = match Member::admit(proof.clone(), &state.indexers) {
-        Ok(member) => state
-            .index
-            .private_repos_of(member.did())
-            .map(|repos| repos.into_iter().map(|repo| (repo, None)).collect()),
-        Err(_) => indexer_spaces(&state, proof.did(), method.nsid()),
-    };
-    let Resolved::Ready(spaces) = spaces else {
-        return Err(crate::reads::warming());
+        Ok(member) => {
+            let Resolved::Ready(repos) = state.index.private_repos_of(member.did()) else {
+                return Err(crate::reads::warming());
+            };
+            repos.into_iter().map(|repo| (repo, None)).collect()
+        }
+        Err(_) => indexer_spaces(&state, proof.did(), &method)?,
     };
     json(
         spaces_page(spaces, params.cursor, params.limit.get()),
@@ -197,23 +192,29 @@ pub(crate) async fn list_spaces<H: HttpTransport, C: Clock>(
 fn indexer_spaces<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     indexer: &AccountDid,
-    method: &Nsid,
-) -> Resolved<Vec<(RepoDid, Option<UnixSeconds>)>> {
+    method: &Method,
+) -> Result<Vec<(RepoDid, Option<UnixSeconds>)>, XrpcError> {
     let configured = state.indexers.get(indexer).is_some();
     if configured && !state.index.indexer_lists_ready() {
-        return Resolved::Warming;
+        return Err(crate::reads::warming());
     }
+    let service = indexer.into();
     let mut spaces = Vec::new();
-    for (repo, expiry) in state.index.leases_of(&indexer.into(), state.now()) {
+    let mut private = false;
+    for (repo, expiry) in state.index.leases_of(&service, state.now()) {
         match state.index.indexer_on(&repo, indexer) {
-            Resolved::Ready(Some(entry)) if state.indexers.allows(&entry, method) => {
+            Resolved::Ready(Some(entry)) if state.indexers.allows(&entry, method.nsid()) => {
+                private = private || knot_acl::privately_hosted(&state.index, &repo);
                 spaces.push((repo, Some(expiry)));
             }
-            Resolved::Warming if configured => return Resolved::Warming,
+            Resolved::Warming if configured => return Err(crate::reads::warming()),
             _ => (),
         }
     }
-    Resolved::Ready(spaces)
+    if private {
+        state.charge_leased_read(method, &service);
+    }
+    Ok(spaces)
 }
 
 fn spaces_page(

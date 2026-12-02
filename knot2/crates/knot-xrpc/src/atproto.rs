@@ -17,7 +17,6 @@ use jacquard_repo::car::write_car_bytes;
 use jacquard_repo::storage::BlockStore;
 use knot_acl::{ReadGrant, Viewer};
 use knot_git::Repo;
-use knot_index::Resolved;
 use knot_record::blocks::GitBlocks;
 use knot_record::chain::{self, ChainTip};
 use knot_runtime::Signer as _;
@@ -167,13 +166,14 @@ pub(crate) async fn resolve_for_reader<H: HttpTransport, C: Clock>(
         RepoSubject::Did(did) => state.reader(headers, method, did).await?,
         RepoSubject::Host(_) => Viewer::anonymous(),
     };
-    resolve(state, subject, &viewer)
+    resolve(state, subject, &viewer, Some(method))
 }
 
 pub(crate) fn resolve<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     subject: &RepoSubject,
     viewer: &Viewer,
+    method: Option<&Method>,
 ) -> Result<AtprotoRepo, XrpcError> {
     let self_hosted = match subject {
         RepoSubject::Did(did) => *did == state.knot_repo,
@@ -189,15 +189,14 @@ pub(crate) fn resolve<H: HttpTransport, C: Clock>(
     let RepoSubject::Did(did) = subject else {
         return Err(repo_not_found(subject.as_str()));
     };
-    match knot_acl::read_grant(&state.index, did.clone(), viewer) {
-        Resolved::Ready(Some(grant)) => Ok(AtprotoRepo {
-            repo: state.repos.open(&grant)?,
-            did: grant.repo().clone(),
-            grant: Some(grant),
-        }),
-        Resolved::Ready(None) => Err(repo_not_found(subject.as_str())),
-        Resolved::Warming => Err(crate::reads::warming()),
-    }
+    let grant = state.read_grant(did.clone(), viewer, method, || {
+        repo_not_found(subject.as_str())
+    })?;
+    Ok(AtprotoRepo {
+        repo: state.repos.open(&grant)?,
+        did: grant.repo().clone(),
+        grant: Some(grant),
+    })
 }
 
 fn tip_of(repo: &Repo, did: &RepoDid) -> Result<ChainTip, XrpcError> {
@@ -276,6 +275,8 @@ pub(crate) struct RepoExportParams {
 }
 
 pub(crate) const EXPORT_FRAME_WINDOW: usize = 5_000;
+pub(crate) const GET_REPO_ROUTE: &str = "/xrpc/com.atproto.sync.getRepo";
+pub(crate) const LIST_RECORDS_ROUTE: &str = "/xrpc/com.atproto.repo.listRecords";
 
 pub(crate) async fn sync_get_repo<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
@@ -575,7 +576,7 @@ pub(crate) async fn sync_list_repos<H: HttpTransport, C: Clock>(
         let repos: Vec<Value> = page
             .iter()
             .filter_map(|did| {
-                resolve(&state, did, &Viewer::anonymous())
+                resolve(&state, did, &Viewer::anonymous(), None)
                     .and_then(|found| {
                         tip_of(&found.repo, &found.did).and_then(|tip| {
                             let head = chain::commit_cid(&chain::commit_bytes(&found.repo, &tip)?)?;

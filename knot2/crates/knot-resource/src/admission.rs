@@ -2,10 +2,10 @@ use std::collections::HashMap;
 use std::hash::Hash;
 use std::net::IpAddr;
 use std::num::{NonZeroU32, NonZeroU64};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use knot_types::{AccountDid, UnixMicros};
+use knot_types::{AccountDid, ServiceDid, UnixMicros};
 
 const MAX_TRACKED_PEERS: usize = 100_000;
 
@@ -221,6 +221,7 @@ impl Inner {
 
 pub struct PreAuthLimiter {
     config: LimitConfig,
+    leased_reads: Pacer<ServiceDid>,
     inner: Mutex<Inner>,
 }
 
@@ -240,6 +241,10 @@ impl PreAuthLimiter {
     pub fn with_config(config: LimitConfig) -> Self {
         Self {
             config,
+            leased_reads: Pacer::new(RateLimit {
+                burst: Burst::literal(48),
+                refill: RefillMicros::literal(50_000),
+            }),
             inner: Mutex::new(Inner {
                 peers: HashMap::new(),
                 global_inflight: 0,
@@ -313,6 +318,7 @@ impl PreAuthLimiter {
                 Ok(AdmitGuard {
                     limiter: Arc::clone(self),
                     peer,
+                    rate_transfer: OnceLock::new(),
                 })
             }
         }
@@ -348,11 +354,24 @@ impl PreAuthLimiter {
 pub struct AdmitGuard {
     limiter: Arc<PreAuthLimiter>,
     peer: Option<IpAddr>,
+    rate_transfer: OnceLock<()>,
 }
 
 impl AdmitGuard {
     pub fn refund(self) {
-        self.limiter.repay(self.peer);
+        if self.rate_transfer.get().is_none() {
+            self.limiter.repay(self.peer);
+        }
+    }
+
+    pub fn try_transfer_rate_to(&self, service: &ServiceDid, now: UnixMicros) {
+        self.rate_transfer.get_or_init(|| {
+            if self.limiter.config.rate.is_some()
+                && self.limiter.leased_reads.reserve_now(service, now)
+            {
+                self.limiter.repay(self.peer);
+            }
+        });
     }
 }
 
@@ -715,6 +734,37 @@ mod tests {
         assert!(
             limiter.admit(peer(1), at(1_000)).is_ok(),
             "a refusal partway through the interval mustn't reset the clock the refill measures from"
+        );
+    }
+
+    #[test]
+    fn transferring_a_rate_charge_refunds_once_and_keeps_both_slots() {
+        let limiter = limiter(LimitConfig {
+            rate: rate(2, 1_000_000),
+            per_peer_inflight: Some(PerPeerInflight::new(2)),
+            global_inflight: Some(GlobalInflight::new(3)),
+        });
+        let guard = limiter.admit(peer(1), at(0)).unwrap();
+        let same = limiter.admit(peer(1), at(0)).unwrap();
+        let other = limiter.admit(peer(2), at(0)).unwrap();
+        let indexer = ServiceDid::new("did:web:indexer.example").unwrap();
+        guard.try_transfer_rate_to(&indexer, at(0));
+        guard.try_transfer_rate_to(&indexer, at(0));
+        assert_eq!(
+            limiter.admit(peer(3), at(0)).err(),
+            Some(Rejection::Saturated)
+        );
+        drop(other);
+        assert_eq!(
+            limiter.admit(peer(1), at(0)).err(),
+            Some(Rejection::Saturated)
+        );
+        drop(same);
+        assert!(limiter.admit(peer(1), at(0)).is_ok());
+        drop(guard);
+        assert_eq!(
+            limiter.admit(peer(1), at(0)).err(),
+            Some(Rejection::RateLimited)
         );
     }
 

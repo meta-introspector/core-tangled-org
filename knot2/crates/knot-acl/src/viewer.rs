@@ -13,7 +13,12 @@ pub(crate) enum Who {
     // a key only proves possession and anyone can publish it so each repo decides who it means
     Key(OfferedKey, UnixSeconds),
     // `None` when the repo doesn't list it, and it's never a member anywhere
-    Indexer(ServiceDid, Option<RepoDid>, UnixSeconds),
+    Indexer {
+        did: ServiceDid,
+        repo: Option<RepoDid>,
+        now: UnixSeconds,
+        method_allowed: bool,
+    },
     // reads only the repo whose manifest lists it and needs no lease
     Spindle(ServiceDid),
 }
@@ -38,12 +43,12 @@ impl Viewer {
     }
 
     pub fn listed_indexer(indexer: ListedIndexer) -> Self {
-        let service = ServiceDid::from(indexer.proof.did());
-        Self(Who::Indexer(
-            service,
-            indexer.repo,
-            indexer.proof.verified_at(),
-        ))
+        Self(Who::Indexer {
+            did: ServiceDid::from(indexer.proof.did()),
+            repo: indexer.repo,
+            now: indexer.proof.verified_at(),
+            method_allowed: indexer.method_allowed,
+        })
     }
 
     pub fn repo_spindle(spindle: NamedSpindle) -> Self {
@@ -53,7 +58,7 @@ impl Viewer {
     pub fn account(&self) -> Option<&AccountDid> {
         match &self.0 {
             Who::Account(account, _) => Some(account),
-            Who::Anonymous | Who::Key(..) | Who::Indexer(..) | Who::Spindle(..) => None,
+            Who::Anonymous | Who::Key(..) | Who::Indexer { .. } | Who::Spindle(..) => None,
         }
     }
 
@@ -155,6 +160,7 @@ impl Member {
 pub struct ListedIndexer {
     proof: Authenticated,
     repo: Option<RepoDid>,
+    method_allowed: bool,
 }
 
 pub enum Admitted {
@@ -183,21 +189,28 @@ impl Admitted {
         });
         match listed {
             None if knot_indexer(proof.did(), proof.listens_as_indexer(), defaults) => {
-                Ok(Self::Indexer(ListedIndexer { proof, repo: None }))
+                Ok(Self::Indexer(ListedIndexer {
+                    proof,
+                    repo: None,
+                    method_allowed: false,
+                }))
             }
             None => Ok(Self::Member(Member(proof))),
-            Some((repo, indexer))
-                if defaults.allows(&indexer, method)
-                    || index
+            Some((repo, indexer)) => {
+                let method_allowed = defaults.allows(&indexer, method);
+                if !method_allowed
+                    && index
                         .lease_expiry(&repo, &ServiceDid::from(proof.did()), proof.verified_at())
-                        .is_none() =>
-            {
+                        .is_some()
+                {
+                    return Err(IndexerRefused::Listed);
+                }
                 Ok(Self::Indexer(ListedIndexer {
                     proof,
                     repo: Some(repo),
+                    method_allowed,
                 }))
             }
-            Some(_) => Err(IndexerRefused::Listed),
         }
     }
 }

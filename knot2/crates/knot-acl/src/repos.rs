@@ -4,7 +4,7 @@ use knot_git::{GitError, Layout, Repo};
 use knot_index::{Index, PublicRepo, Resolved, SocialIndex, SocialView};
 use knot_types::{
     AccountDid, ClonePath, ContributionPermission, KnotId, ObjectFormat, OwnerDid, RepoDid,
-    Visibility,
+    ServiceDid, Visibility,
 };
 
 use crate::viewer::Who;
@@ -134,6 +134,10 @@ pub fn publicly_readable(index: &Index, repo: &RepoDid) -> bool {
     index.visibility_of(repo) == Resolved::Ready(Some(Visibility::Public))
 }
 
+pub fn privately_hosted(index: &Index, repo: &RepoDid) -> bool {
+    index.visibility_of(repo) == Resolved::Ready(Some(Visibility::Private))
+}
+
 pub enum LeaseRefreshAccess {
     Allowed,
     Public,
@@ -161,11 +165,30 @@ pub fn lease_refresh_access(index: &Index, repo: &RepoDid, who: &AccountDid) -> 
 }
 
 pub fn read_grant(index: &Index, repo: RepoDid, viewer: &Viewer) -> Resolved<Option<ReadGrant>> {
+    read_grant_with_lease(index, repo, viewer).map(|grant| grant.map(|(grant, _)| grant))
+}
+
+pub fn read_grant_with_lease<'a>(
+    index: &Index,
+    repo: RepoDid,
+    viewer: &'a Viewer,
+) -> Resolved<Option<(ReadGrant, Option<&'a ServiceDid>)>> {
     index
         .visibility_of(&repo)
         .map(|visibility| match visibility? {
-            Visibility::Public => Some(ReadGrant(repo)),
-            Visibility::Private => reads_private(index, &repo, viewer).then_some(ReadGrant(repo)),
+            Visibility::Public => Some((ReadGrant(repo), None)),
+            Visibility::Private if reads_private(index, &repo, viewer) => {
+                let service = match viewer.who() {
+                    Who::Indexer {
+                        did,
+                        method_allowed: true,
+                        ..
+                    } => Some(did),
+                    _ => None,
+                };
+                Some((ReadGrant(repo), service))
+            }
+            Visibility::Private => None,
         })
 }
 
@@ -173,9 +196,12 @@ pub fn read_grant(index: &Index, repo: RepoDid, viewer: &Viewer) -> Resolved<Opt
 fn reads_private(index: &Index, repo: &RepoDid, viewer: &Viewer) -> bool {
     match viewer.who() {
         Who::Anonymous => false,
-        Who::Indexer(indexer, admitted, now) => {
-            admitted.as_ref() == Some(repo) && index.lease_expiry(repo, indexer, *now).is_some()
-        }
+        Who::Indexer {
+            did,
+            repo: admitted,
+            now,
+            ..
+        } => admitted.as_ref() == Some(repo) && index.lease_expiry(repo, did, *now).is_some(),
         Who::Spindle(did) => {
             matches!(index.spindle_of(repo), Resolved::Ready(Some(named)) if named == *did)
         }

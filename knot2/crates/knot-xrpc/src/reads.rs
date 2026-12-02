@@ -123,11 +123,7 @@ pub(crate) fn require_hosted<H: HttpTransport, C: Clock>(
     repo: RepoDid,
     viewer: &Viewer,
 ) -> Result<ReadGrant, XrpcError> {
-    match knot_acl::read_grant(&state.index, repo, viewer) {
-        Resolved::Ready(Some(grant)) => Ok(grant),
-        Resolved::Ready(None) => Err(repo_not_found()),
-        Resolved::Warming => Err(warming()),
-    }
+    state.read_grant(repo, viewer, None, repo_not_found)
 }
 
 pub(crate) async fn require_readable<H: HttpTransport, C: Clock>(
@@ -137,7 +133,7 @@ pub(crate) async fn require_readable<H: HttpTransport, C: Clock>(
     repo: RepoDid,
 ) -> Result<ReadGrant, XrpcError> {
     let viewer = state.reader(headers, method, &repo).await?;
-    require_hosted(state, repo, &viewer)
+    state.read_grant(repo, &viewer, Some(method), repo_not_found)
 }
 
 pub(crate) fn resolve_repo<H: HttpTransport, C: Clock>(

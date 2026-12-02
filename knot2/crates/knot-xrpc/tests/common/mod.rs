@@ -524,6 +524,7 @@ impl Drop for HeldHost {
 
 struct WorldSetup {
     admins: BTreeSet<AccountDid>,
+    admission: knot_types::AdmissionPolicy,
     policy: knot_types::ContributionPolicy,
     legacy_admin_secret: Option<knot_xrpc::legacy_admin::LegacyAdminSecret>,
     git_http: Option<Arc<dyn knot_runtime::HttpTransport>>,
@@ -537,6 +538,7 @@ impl Default for WorldSetup {
     fn default() -> Self {
         Self {
             admins: BTreeSet::new(),
+            admission: knot_types::AdmissionPolicy::Closed,
             policy: knot_types::ContributionPolicy::Anyone,
             legacy_admin_secret: None,
             git_http: None,
@@ -658,6 +660,7 @@ impl World {
         );
         let setup = WorldSetup {
             admins: self.state.admins.clone(),
+            admission: self.state.admission,
             indexers: self.state.indexers.clone(),
             warmed,
             ..WorldSetup::default()
@@ -825,8 +828,13 @@ impl World {
     }
 
     pub fn declaring(indexers: Indexers) -> Self {
+        Self::declaring_under(indexers, knot_types::AdmissionPolicy::Closed)
+    }
+
+    pub fn declaring_under(indexers: Indexers, admission: knot_types::AdmissionPolicy) -> Self {
         Self::tailored(WorldSetup {
             indexers,
+            admission,
             ..WorldSetup::default()
         })
     }
@@ -893,6 +901,7 @@ impl World {
     ) -> Self {
         let WorldSetup {
             admins,
+            admission,
             policy,
             legacy_admin_secret,
             git_http,
@@ -1109,7 +1118,7 @@ impl World {
             entropy: Arc::new(OsEntropy),
             invite_codes: Default::default(),
             admins,
-            admission: knot_types::AdmissionPolicy::Closed,
+            admission,
             contribution_policy: policy,
             knot_repo: knot_xrpc::knot_repo(&knot).unwrap(),
             knot_did: knot,

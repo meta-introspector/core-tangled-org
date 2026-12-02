@@ -96,7 +96,8 @@ use knot_secrets::SealedStore;
 use knot_storage::{RepoKv, RepoKvKey, StorageError};
 use knot_types::{
     AccountDid, AdmissionPolicy, AppviewEndpoint, ClonePath, ContributionPolicy, Indexers,
-    KnotHostname, KnotId, KnotServiceUrl, Nsid, OwnerDid, OwnerRef, RepoDid, UnixSeconds,
+    KnotHostname, KnotId, KnotServiceUrl, Nsid, OwnerDid, OwnerRef, RepoDid, ServiceDid,
+    UnixSeconds,
 };
 
 use base64::Engine;
@@ -247,6 +248,34 @@ pub fn knot_repo(knot_did: &KnotId) -> Result<RepoDid, knot_types::ParseError> {
 impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
     pub fn now(&self) -> UnixSeconds {
         UnixSeconds::new((self.atproto.now().get() / 1_000_000) as i64)
+    }
+
+    fn read_grant(
+        &self,
+        repo: RepoDid,
+        viewer: &Viewer,
+        method: Option<&Method>,
+        not_found: impl FnOnce() -> XrpcError,
+    ) -> Result<ReadGrant, XrpcError> {
+        match knot_acl::read_grant_with_lease(&self.index, repo, viewer) {
+            Resolved::Ready(Some((grant, service))) => {
+                if let (Some(method), Some(service)) = (method, service) {
+                    self.charge_leased_read(method, service);
+                }
+                Ok(grant)
+            }
+            Resolved::Ready(None) => Err(not_found()),
+            Resolved::Warming => Err(reads::warming()),
+        }
+    }
+
+    fn charge_leased_read(&self, method: &Method, service: &ServiceDid) {
+        if let Some(guard) = &method.admission
+            && (self.admission == AdmissionPolicy::Closed
+                || self.indexers.get(&AccountDid::from(service)).is_some())
+        {
+            guard.try_transfer_rate_to(service, self.atproto.now());
+        }
     }
 
     pub(crate) fn repo_kv(
@@ -632,6 +661,7 @@ fn map_verify_error(error: AtprotoError) -> XrpcError {
 pub(crate) struct Method {
     nsid: Nsid,
     linked: Option<LinkedRead>,
+    admission: Option<Arc<AdmitGuard>>,
 }
 
 impl Method {
@@ -644,6 +674,7 @@ impl Method {
         Self {
             nsid: Nsid::new_owned(nsid).expect("Test route NSID parses"),
             linked: None,
+            admission: None,
         }
     }
 }
@@ -664,6 +695,7 @@ impl<S: Send + Sync> FromRequestParts<S> for Method {
         Ok(Self {
             nsid,
             linked: parts.extensions.get::<LinkedRead>().cloned(),
+            admission: parts.extensions.get::<Arc<AdmitGuard>>().cloned(),
         })
     }
 }
@@ -736,10 +768,7 @@ pub fn router<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) -> Router
         .route(reads::LIST_REFS_ROUTE, get(reads::git_list_refs::<H, C>))
         .route(imports::STATUS_ROUTE, get(imports::import_status::<H, C>))
         .route(service::VERSION_ROUTE, get(service::version::<H, C>))
-        .route(
-            "/xrpc/com.atproto.sync.getRepo",
-            get(atproto::sync_get_repo::<H, C>),
-        )
+        .route(atproto::GET_REPO_ROUTE, get(atproto::sync_get_repo::<H, C>))
         .route(
             "/xrpc/com.atproto.sync.getLatestCommit",
             get(atproto::sync_get_latest_commit::<H, C>),
@@ -765,7 +794,7 @@ pub fn router<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) -> Router
             get(atproto::repo_get_record::<H, C>),
         )
         .route(
-            "/xrpc/com.atproto.repo.listRecords",
+            atproto::LIST_RECORDS_ROUTE,
             get(atproto::repo_list_records::<H, C>),
         )
         .route(
@@ -1293,7 +1322,7 @@ pub const ROUTES: &[RouteSpec] = &[
 pub(crate) async fn enforce_pre_auth_limit<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
     socket: SocketPeer,
-    request: Request,
+    mut request: Request,
     next: Next,
 ) -> Response {
     let peer = state
@@ -1301,6 +1330,27 @@ pub(crate) async fn enforce_pre_auth_limit<H: HttpTransport, C: Clock>(
         .client_peer(request.headers(), socket.ip());
     match admit_pre_auth(&state, peer) {
         Ok(guard) => {
+            if request.headers().contains_key(AUTHORIZATION)
+                && request
+                    .extensions()
+                    .get::<MatchedPath>()
+                    .is_some_and(|path| {
+                        matches!(
+                            path.as_str(),
+                            atproto::GET_REPO_ROUTE
+                                | atproto::LIST_RECORDS_ROUTE
+                                | reads::ENTRY_ROUTE
+                                | space::LIST_REPO_OPS_ROUTE
+                                | space::LIST_SPACES_ROUTE
+                        )
+                    })
+            {
+                let guard = Arc::new(guard);
+                request.extensions_mut().insert(Arc::clone(&guard));
+                let response = next.run(request).await;
+                drop(guard);
+                return response;
+            }
             let response = next.run(request).await;
             drop(guard);
             response

@@ -349,3 +349,196 @@ async fn a_listed_indexer_reads_a_private_repo_only_while_it_holds_a_lease() {
     let (covered, _, body) = describe_as(&world, &hidden, &bobbin()).await;
     assert_eq!(covered, StatusCode::OK, "{body}");
 }
+
+const LIST_RECORDS: &str = "com.atproto.repo.listRecords";
+const LIST_OPS: &str = "org.tangled.space.listRepoOps";
+const GET_ENTRY: &str = "org.tangled.git.getEntry";
+
+fn publish_bobbin(world: &World) {
+    world.publish_service(
+        &Did::new_owned(bobbin().as_str()).unwrap(),
+        "#tangled_indexer",
+        "https://bobbin.example",
+    );
+}
+
+async fn get_from_peer(
+    world: &World,
+    path: &str,
+    headers: http::HeaderMap,
+    peer: u8,
+) -> StatusCode {
+    let mut req = common::request("GET", path, None, None, axum::body::Body::empty());
+    req.headers_mut().extend(headers);
+    req.extensions_mut()
+        .insert(axum::extract::ConnectInfo(std::net::SocketAddr::from((
+            [192, 0, 2, peer],
+            443,
+        ))));
+    common::oneshot(&world.router, req).await.0
+}
+
+#[tokio::test]
+async fn leased_private_sync_shares_a_budget_across_methods_and_peers() {
+    let world = World::new();
+    publish_bobbin(&world);
+    let (repo, _work, _) = common::committed_repo(&world, "hidden", Visibility::Private);
+    common::enable_chain(&world, &repo);
+    let methods = [LIST_SPACES, LIST_RECORDS, GET_REPO, LIST_OPS, GET_ENTRY];
+    list_as_written(&world, &repo, &bobbin(), &methods);
+    lease(&world, &repo);
+    let queries = [
+        String::new(),
+        format!("?repo={repo}&collection={}", common::fixture_collection()),
+        format!("?did={repo}"),
+        format!("?space={repo}"),
+        format!("?repo={repo}&ref=main&path=README.md"),
+    ];
+    let read = |i: usize, peer| {
+        let world = &world;
+        let method = methods[i];
+        let path = format!("/xrpc/{method}{}", queries[i]);
+        async move {
+            let headers = bearer_headers(&nsid(method), &bobbin(), &knot_service_did());
+            get_from_peer(world, &path, headers, peer).await
+        }
+    };
+    for wave in 0..9 {
+        for (method, status) in methods
+            .into_iter()
+            .zip(futures::future::join_all((0..5).map(|i| read(i, 1))).await)
+        {
+            assert_eq!(status, StatusCode::OK, "{method} in wave {wave}");
+        }
+    }
+    for i in 0..3 {
+        assert_eq!(read(i, 1).await, StatusCode::OK);
+    }
+    assert_eq!(read(0, 2).await, StatusCode::OK);
+
+    let path = format!("/xrpc/{DESCRIBE}?repo={}", world.state.knot_repo);
+    for (peer, remaining) in [(1, 20), (2, 19)] {
+        for _ in 0..remaining {
+            assert_eq!(
+                get_from_peer(&world, &path, Default::default(), peer).await,
+                StatusCode::OK
+            );
+        }
+        assert_eq!(
+            get_from_peer(&world, &path, Default::default(), peer).await,
+            StatusCode::TOO_MANY_REQUESTS
+        );
+    }
+}
+
+#[tokio::test]
+async fn on_open_knots_only_configured_indexers_can_move_the_charge() {
+    for configured in [false, true] {
+        let entry = declared(bobbin().as_str(), &[LIST_SPACES]);
+        let indexers = if configured {
+            Indexers::new(vec![entry]).unwrap()
+        } else {
+            Indexers::default()
+        };
+        let world = World::declaring_under(indexers, knot_types::AdmissionPolicy::Open);
+        publish_bobbin(&world);
+        let repo = world.fixture_repo("hidden", Visibility::Private);
+        list_as_written(&world, &repo, &bobbin(), &[LIST_SPACES]);
+        lease(&world, &repo);
+        for _ in 0..20 {
+            assert_eq!(listed_spaces(&world).await, vec![repo.to_string()]);
+        }
+        let expected = if configured {
+            StatusCode::OK
+        } else {
+            StatusCode::TOO_MANY_REQUESTS
+        };
+        assert_eq!(spaces_answer(&world, &bobbin()).await.0, expected);
+    }
+}
+
+#[tokio::test]
+async fn an_indexer_without_a_current_private_allowed_lease_still_spends_peer_tokens() {
+    use std::time::Duration;
+
+    let public = (Visibility::Public, true, LIST_SPACES, Duration::ZERO);
+    let unlisted = (Visibility::Private, false, LIST_SPACES, Duration::ZERO);
+    let disallowed = (Visibility::Private, true, DESCRIBE, Duration::ZERO);
+    let expired = (
+        Visibility::Private,
+        true,
+        LIST_SPACES,
+        knot_index::LeaseTtl::DEFAULT.get(),
+    );
+    for (visibility, listed, method, age) in [public, unlisted, disallowed, expired] {
+        let world = World::new();
+        publish_bobbin(&world);
+        let repo = world.fixture_repo("listed", visibility);
+        if listed {
+            list_as_written(&world, &repo, &bobbin(), &[method]);
+        }
+        lease(&world, &repo);
+        world.advance(age);
+        let headers = common::bearer_headers_at(
+            &nsid(LIST_SPACES),
+            &bobbin(),
+            &knot_service_did(),
+            world.state.now(),
+        );
+        for _ in 0..20 {
+            let (status, _, _) = get_with_headers(
+                &world,
+                "/xrpc/org.tangled.space.listSpaces",
+                headers.clone(),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK);
+        }
+        let (status, _, _) =
+            get_with_headers(&world, "/xrpc/org.tangled.space.listSpaces", headers).await;
+        assert_eq!(
+            status,
+            StatusCode::TOO_MANY_REQUESTS,
+            "{visibility:?} {listed} {method} {age:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn signed_strangers_and_invalid_indexer_proofs_share_the_peer_budget() {
+    let world = world_declaring(&[LIST_SPACES]);
+    let repo = world.fixture_repo("hidden", Visibility::Private);
+    world.list_default_indexers(&repo);
+    lease(&world, &repo);
+    let path = "/xrpc/org.tangled.space.listSpaces";
+    let method = nsid(LIST_SPACES);
+    let audience = knot_service_did();
+    let mut forged = common::service_jwt_for(&method, &bobbin(), &audience);
+    let start = forged.rfind('.').unwrap() + 1;
+    let replacement = if &forged[start..start + 1] == "A" {
+        "B"
+    } else {
+        "A"
+    };
+    forged.replace_range(start..start + 1, replacement);
+    let mut headers = http::HeaderMap::new();
+    headers.insert(
+        http::header::AUTHORIZATION,
+        format!("Bearer {forged}").parse().unwrap(),
+    );
+
+    for actor in [ink(), common::squid()].iter().cycle().take(10) {
+        assert_eq!(
+            get_from_peer(&world, path, headers.clone(), 1).await,
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            get_from_peer(&world, path, bearer_headers(&method, actor, &audience), 1).await,
+            StatusCode::OK
+        );
+    }
+    assert_eq!(
+        get_from_peer(&world, path, bearer_headers(&method, &ink(), &audience), 1).await,
+        StatusCode::TOO_MANY_REQUESTS
+    );
+}
