@@ -66,6 +66,7 @@
 		OTHER_SERVICE,
 		chosenHost
 	} from "#lib/components/repo/ServicePicker.svelte";
+	import { avatarSizeClass } from "#lib/components/ui/Avatar.svelte";
 	import User from "#lib/components/ui/User.svelte";
 	import Button, { buttonIcon } from "#lib/components/ui/Button.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
@@ -392,9 +393,14 @@
 							/>
 						{:else}
 							<div
-								class="hidden min-w-0 items-center gap-2xs self-stretch px-xs typography-paragraph-small text-foreground-muted md:flex md:max-w-[55%] md:rounded-s md:border md:border-e-0 md:border-border-default md:bg-background-inset"
+								class="hidden min-w-0 items-center gap-2xs self-stretch px-xs text-foreground-muted md:flex md:max-w-[55%] md:rounded-s-md md:border md:border-e-0 md:border-border-default md:bg-background-inset"
 							>
-								<User did={user?.did} handle={user?.handle} size="small" />
+								<User
+									did={user?.did}
+									handle={user?.handle}
+									avatarClass={avatarSizeClass.small}
+									handleClass="pointer-coarse:text-[1rem]"
+								/>
 							</div>
 						{/if}
 						<Input
@@ -406,9 +412,7 @@
 							aria-describedby={nameError ? `${id}-error` : undefined}
 							bind:value={name}
 							required
-							class={showOwnerSelector
-								? "flex-1"
-								: "flex-1 md:rounded-s-none md:rounded-e"}
+							class={showOwnerSelector ? "flex-1" : "flex-1 md:rounded-s-none"}
 						/>
 					</div>
 					{#if nameError}
