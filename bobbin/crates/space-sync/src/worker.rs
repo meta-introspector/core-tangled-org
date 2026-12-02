@@ -30,6 +30,7 @@ use jacquard_common::types::string::Cid;
 use jacquard_common::types::tid::Tid;
 use jacquard_common::{DefaultStr, IntoStatic};
 use parking_lot::Mutex;
+use replicas::{Listener, Topic, TopicError};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::mpsc;
@@ -44,6 +45,16 @@ use crate::index::{Claims, MEMBERSHIP, PrivateIndex};
 use crate::signer::ServiceSigner;
 
 const REGISTER_NOTIFY: &str = "org.tangled.space.registerNotify";
+const NOTIFY_WRITE: &str = "org.tangled.space.notifyWrite";
+const NOTIFY_LEASE_GRANTED: &str = "org.tangled.knot.notifyLeaseGranted";
+const NOTIFY_SPACE_DELETED: &str = "org.tangled.space.notifySpaceDeleted";
+const NOTIFY_LEASE_LAPSED: &str = "org.tangled.knot.notifyLeaseLapsed";
+pub const NOTICE_METHODS: [&str; 4] = [
+    NOTIFY_WRITE,
+    NOTIFY_LEASE_GRANTED,
+    NOTIFY_SPACE_DELETED,
+    NOTIFY_LEASE_LAPSED,
+];
 const LIST_SPACES: &str = "org.tangled.space.listSpaces";
 const LIST_REPO_OPS: &str = "org.tangled.space.listRepoOps";
 const DESCRIBE_KNOT: &str = "org.tangled.knot.describeKnot";
@@ -258,7 +269,7 @@ pub struct NotifyRegistration {
 }
 
 impl NotifyRegistration {
-    /// every instance with the signer's key registers the same token, so any of them confirms it
+    /// every instance with the key gets the same token, and any can answer confirmNotify
     pub fn new(endpoint: Url, signer: &ServiceSigner) -> Self {
         Self {
             endpoint,
@@ -426,16 +437,91 @@ impl SpaceNotice {
     }
 }
 
+/// the notice as the mirror sent it, so instances on different revisions read each other's
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MirrorNotice {
+    method: String,
+    body: Value,
+    origin: Option<String>,
+}
+
+impl MirrorNotice {
+    pub fn new(method: &str, body: Value, origin: Option<&str>) -> Self {
+        Self {
+            method: method.to_owned(),
+            body,
+            origin: origin.map(str::to_owned),
+        }
+    }
+
+    pub fn spaces(&self) -> Vec<Did<DefaultStr>> {
+        match (&self.body["space"], &self.body["spaces"]) {
+            (space @ Value::String(_), _) => vec![space],
+            (_, Value::Array(spaces)) => spaces.iter().collect(),
+            _ => Vec::new(),
+        }
+        .into_iter()
+        .filter_map(|space| Did::new_owned(space.as_str()?).ok())
+        .collect()
+    }
+
+    fn decode(&self) -> SpaceNotice {
+        let spaces = self.spaces();
+        match self.method.as_str() {
+            NOTIFY_WRITE => SpaceNotice::write(spaces, &self.body, self.origin.as_deref()),
+            NOTIFY_LEASE_GRANTED => SpaceNotice::Changed(spaces),
+            NOTIFY_SPACE_DELETED | NOTIFY_LEASE_LAPSED => SpaceNotice::Gone(spaces),
+            // unknown methods come from a newer instance and count as a roster change
+            _ => SpaceNotice::Members(spaces, None),
+        }
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum RelayError {
+    #[error("private sync is behind on notices")]
+    Full,
+    #[error(transparent)]
+    Topic(#[from] TopicError),
+}
+
 /// a space stops being readable when its notice goes in, not when the worker gets to it
 #[derive(Clone)]
 pub struct Notices {
     inbox: mpsc::Sender<SpaceNotice>,
     index: Arc<PrivateIndex>,
+    topic: Option<Arc<dyn Topic>>,
 }
 
 impl Notices {
     pub fn new(inbox: mpsc::Sender<SpaceNotice>, index: Arc<PrivateIndex>) -> Self {
-        Self { inbox, index }
+        Self {
+            inbox,
+            index,
+            topic: None,
+        }
+    }
+
+    pub fn with_topic(mut self, topic: Arc<dyn Topic>) -> Self {
+        self.topic = Some(topic);
+        self
+    }
+
+    /// with a topic, this instance gets the notice back from the topic, not directly
+    pub async fn relay(&self, notice: MirrorNotice) -> Result<(), RelayError> {
+        match &self.topic {
+            Some(topic) => {
+                let data = serde_json::to_vec(&notice).expect("a notice is json");
+                Ok(topic.publish(data).await?)
+            }
+            None => self.send(notice.decode()).map_err(|_| RelayError::Full),
+        }
+    }
+
+    fn relock(&self) {
+        let repos = self.index.hear_again();
+        // a full inbox drops these, and the next tick marks the unsettled spaces for a pull
+        let _ = self.inbox.try_send(SpaceNotice::Changed(repos));
     }
 
     pub fn public_claimed(&self, repo: &Did<DefaultStr>) {
@@ -457,6 +543,27 @@ impl Notices {
         self.inbox
             .try_send(notice)
             .map_err(|error| error.into_inner())
+    }
+}
+
+impl Listener for Notices {
+    fn heard(&self, data: &[u8]) -> bool {
+        match serde_json::from_slice::<MirrorNotice>(data) {
+            Ok(notice) => self.send(notice.decode()).is_ok(),
+            Err(error) => {
+                warn!(%error, "a notice on the topic didn't decode, so it could have named any space");
+                self.relock();
+                true
+            }
+        }
+    }
+
+    fn deaf(&self) {
+        self.index.deafen();
+    }
+
+    fn hearing(&self) {
+        self.relock();
     }
 }
 

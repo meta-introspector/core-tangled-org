@@ -221,6 +221,11 @@
 # Can also be specified via environment variable `BOBBIN_PRIVATE_SYNC_NOTIFY_ENDPOINT`.
 #notify_endpoint =
 
+# Google Pub/Sub topic (`projects/<project>/topics/<topic>`) that shares mirror notices between instances. Leave unset when bobbin runs as a single instance.
+#
+# Can also be specified via environment variable `BOBBIN_PRIVATE_SYNC_NOTICE_TOPIC`.
+#notice_topic =
+
 # Number of seconds that we wait between poll requests.
 #
 # Can also be specified via environment variable `BOBBIN_PRIVATE_SYNC_POLL_SECS`.

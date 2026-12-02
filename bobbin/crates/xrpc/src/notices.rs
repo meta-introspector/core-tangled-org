@@ -5,8 +5,7 @@ use axum::extract::State;
 use axum::routing::post;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use bobbin_runtime::visibility::Visibility;
-use bobbin_space_sync::{Notices, NotifyRegistration, SpaceNotice};
-use jacquard_common::DefaultStr;
+use bobbin_space_sync::{MirrorNotice, NOTICE_METHODS, Notices, NotifyRegistration};
 use jacquard_common::types::did::Did;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -14,21 +13,7 @@ use serde_json::{Value, json};
 use crate::auth::{Auth, Verified};
 use crate::{AppState, Routes, XrpcError};
 
-type Kind = fn(Vec<Did<DefaultStr>>, &Value, Option<&str>) -> SpaceNotice;
 const KNOT_ORIGIN_HEADER: &str = "x-tangled-knot-origin";
-
-const NOTICES: &[(&str, Kind)] = &[
-    ("org.tangled.space.notifyWrite", SpaceNotice::write),
-    ("org.tangled.knot.notifyLeaseGranted", |spaces, _, _| {
-        SpaceNotice::Changed(spaces)
-    }),
-    ("org.tangled.space.notifySpaceDeleted", |spaces, _, _| {
-        SpaceNotice::Gone(spaces)
-    }),
-    ("org.tangled.knot.notifyLeaseLapsed", |spaces, _, _| {
-        SpaceNotice::Gone(spaces)
-    }),
-];
 
 #[derive(Clone)]
 pub(crate) struct MirrorNotices {
@@ -39,7 +24,7 @@ pub(crate) struct MirrorNotices {
 
 pub(crate) fn routes() -> Routes {
     let router = Routes::default().route("/xrpc/org.tangled.space.confirmNotify", post(confirm));
-    NOTICES.iter().fold(router, |router, &(method, kind)| {
+    NOTICE_METHODS.iter().fold(router, |router, &method| {
         router.route(
             &format!("/xrpc/{method}"),
             post(
@@ -47,7 +32,7 @@ pub(crate) fn routes() -> Routes {
                       Auth(auth): Auth,
                       headers: axum::http::HeaderMap,
                       Json(body): Json<Value>| {
-                    notice(state, kind, auth, headers, body)
+                    notice(state, method, auth, headers, body)
                 },
             ),
         )
@@ -98,32 +83,24 @@ fn from_mirror<'a>(state: &'a AppState, auth: &Verified) -> Result<&'a MirrorNot
 
 async fn notice(
     state: AppState,
-    kind: Kind,
+    method: &'static str,
     auth: Verified,
     headers: axum::http::HeaderMap,
     body: Value,
 ) -> Result<Json<Value>, XrpcError> {
     let notices = from_mirror(&state, &auth)?;
-    let spaces: Vec<_> = match (&body["space"], &body["spaces"]) {
-        (space @ Value::String(_), _) => vec![space],
-        (_, Value::Array(spaces)) => spaces.iter().collect(),
-        _ => Vec::new(),
-    }
-    .into_iter()
-    .filter_map(|space| Did::new_owned(space.as_str()?).ok())
-    .collect();
-    if !spaces.is_empty() {
-        Visibility::Private.resolve();
-    }
-    // a 502 here fails the knot's call through the mirror, and the knot resends lease notices
     let origin = headers
         .get(KNOT_ORIGIN_HEADER)
         .and_then(|value| value.to_str().ok());
+    let notice = MirrorNotice::new(method, body, origin);
+    if !notice.spaces().is_empty() {
+        Visibility::Private.resolve();
+    }
+    // the knot resends lease notices when it gets a 502
     notices
         .notices
-        .send(kind(spaces, &body, origin))
-        .map_err(|_| {
-            XrpcError::UpstreamUnavailable("private sync is behind on notices".to_owned())
-        })?;
+        .relay(notice)
+        .await
+        .map_err(|error| XrpcError::UpstreamUnavailable(error.to_string()))?;
     Ok(Json(json!({})))
 }

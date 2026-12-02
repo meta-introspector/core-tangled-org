@@ -38,7 +38,7 @@ url = { workspace = true }
 
 [dev-dependencies]
 bobbin-testkit = { workspace = true }
-tokio = { workspace = true, features = ["macros", "rt-multi-thread", "time"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util", "time"] }
 wiremock = { workspace = true }
 
 [lints]
