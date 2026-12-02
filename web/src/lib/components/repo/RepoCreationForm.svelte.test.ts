@@ -11,7 +11,15 @@ import { NO_PRIVATE_KNOTS } from "#lib/components/repo/ServicePicker.svelte";
 import NewRepo from "#routes/repo/new/+page.svelte";
 
 vi.mock("$app/state", () => ({
-	page: { data: {}, url: new URL("https://tangled.test/repo/new") }
+	page: {
+		data: {
+			publicConfig: {
+				primaryKnotHostname: "knot.test",
+				primarySpindleHostname: "spindle.test"
+			}
+		},
+		url: new URL("https://tangled.test/repo/new")
+	}
 }));
 vi.mock("#lib/api/actAs.ts", () => ({
 	getOrCreateDelegatedSession: async () => ({ sub: "did:plc:org" })
@@ -92,6 +100,17 @@ const openForm = (privateSourceKnot?: string, ownerHandle = "org.test") => {
 	});
 	return submit;
 };
+
+it("submits the hosted spindle by default with Advanced closed", async () => {
+	const submit = openForm();
+	await page.getByRole("button", { name: "Save repository" }).click();
+	await expect
+		.poll(() => submit)
+		.toHaveBeenCalledWith(
+			expect.objectContaining({ spindle: "spindle.test" }),
+			expect.anything()
+		);
+});
 
 it("leaves organization members unchecked when forking a private repository", async () => {
 	openForm("source-knot.test");

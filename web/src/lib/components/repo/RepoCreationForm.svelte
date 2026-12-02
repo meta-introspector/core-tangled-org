@@ -223,12 +223,13 @@
 	);
 
 	const NOTHING_SAVED: Preferences = { knots: [], spindles: [], privateKnots: [] };
+	const primarySpindle = $derived(page.data.publicConfig?.primarySpindleHostname ?? "");
 
 	let preferences = $state<Promise<Preferences>>(Promise.resolve(NOTHING_SAVED));
 	let knotChoice = $state(untrack(() => privateSourceKnot ?? ""));
 	let knotAddress = $state("");
 	let rememberKnot = $state(true);
-	let spindleChoice = $state("");
+	let spindleChoice = $state(untrack(() => primarySpindle));
 	let spindleAddress = $state("");
 	let rememberSpindle = $state(true);
 	const selectedKnot = $derived(chosenHost(knotChoice, knotAddress));
@@ -349,9 +350,7 @@
 		)
 	];
 	const makeSpindleList = (spindles: string[] = []): string[] => [
-		...new Set(
-			[page.data.publicConfig?.primarySpindleHostname ?? "", ...spindles].filter(Boolean)
-		)
+		...new Set([primarySpindle, ...spindles].filter(Boolean))
 	];
 	const retrying = $derived(action.loading && action.args?.[0] === true);
 	const creating = $derived(action.loading && !retrying);
@@ -559,7 +558,7 @@
 			<ServicePicker
 				kind="spindle"
 				hosts={preferences.then((saved) => makeSpindleList(saved.spindles))}
-				official={page.data.publicConfig?.primarySpindleHostname ?? ""}
+				official={primarySpindle}
 				none="No spindle"
 				bind:choice={spindleChoice}
 				bind:address={spindleAddress}
