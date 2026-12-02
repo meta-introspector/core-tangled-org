@@ -127,13 +127,18 @@ export const removesCollaborator = (label: string) => (flow: Flow) =>
 		.sends(collaboratorId, knot, collaboratorWrite(label), "delete")
 		.accepted(collaboratorId);
 
-// the login lives in cookies and web storage, so both have to go
+// the login lives in cookies and web storage, so both have to go. a page still starting up
+// writes them back, so they go from a blank page on the web's origin
 export const forgetTheLogin = async (ctx: Ctx) => {
+	const blank = `${config.webUrl}/e2e-blank`;
+	await ctx.page.route(blank, (route) => route.fulfill({ contentType: "text/html", body: "" }));
+	await ctx.page.goto(blank);
 	await ctx.page.context().clearCookies();
 	await ctx.page.evaluate(() => {
 		localStorage.clear();
 		sessionStorage.clear();
 	});
+	await ctx.page.unroute(blank);
 };
 
 export const acceptConfirm = async (ctx: Ctx) => {
