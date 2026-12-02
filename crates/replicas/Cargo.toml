@@ -1,0 +1,14 @@
+[package]
+name = "replicas"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+base64 = { workspace = true }
+hmac = "0.13"
+sha2 = { workspace = true }
+
+[lints]
+workspace = true

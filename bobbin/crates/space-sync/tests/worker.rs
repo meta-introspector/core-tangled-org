@@ -1333,7 +1333,7 @@ fn through(mirror: &MockServer, worker: SyncWorker) -> SyncWorker {
     .unwrap();
     let registration = Arc::new(NotifyRegistration::new(
         Url::parse(NOTIFY_ENDPOINT).unwrap(),
-        &OsEntropy,
+        &signer(),
     ));
     worker
         .with_mirror(Arc::new(proxy), did(MIRROR_DID), registration)

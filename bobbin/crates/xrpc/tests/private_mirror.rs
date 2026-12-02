@@ -6,7 +6,7 @@ use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use bobbin_edge_index::{ClaimIndex, CoverageWatch, EdgeStore, upsert_record_indexes};
 use bobbin_record_lru::{CacheCapacity, LruRecordStore};
 use bobbin_resolver::RepoIdResolver;
-use bobbin_runtime::{OsEntropy, RuntimeHasher, SystemClock};
+use bobbin_runtime::{RuntimeHasher, SystemClock};
 use bobbin_search::{DEFAULT_WRITER_HEAP_BYTES, SearchIndex, SearchReader};
 use bobbin_slingshot_client::SlingshotClient;
 use bobbin_space_sync::{Notices, NotifyRegistration, PrivateIndex, ServiceSigner};
@@ -317,6 +317,9 @@ fn state(
         bobbin_knot_proxy::FillConfig::default(),
     );
     let (notices, _inbox) = mpsc::channel(1);
+    let bobbin = Arc::new(signer(BOBBIN, 5, None));
+    let registration =
+        NotifyRegistration::new(Url::parse("https://bobbin.example").unwrap(), &bobbin);
     AppState::new(
         Arc::new(LruRecordStore::new(CacheCapacity::from_bytes(64 * 1024))),
         SlingshotClient::with_default_http(Url::parse(&slingshot.uri()).unwrap()).unwrap(),
@@ -329,15 +332,12 @@ fn state(
     )
     .with_service_did(Did::new_owned(BOBBIN).unwrap())
     .with_private(private.reader())
-    .with_signer(Some(Arc::new(signer(BOBBIN, 5, None))))
+    .with_signer(Some(bobbin))
     .with_mirror(Some(mirror))
     .with_ticket_authors(authors)
     .with_mirror_notices(
         Did::new_owned(MIRROR).unwrap(),
-        Arc::new(NotifyRegistration::new(
-            Url::parse("https://bobbin.example").unwrap(),
-            &OsEntropy,
-        )),
+        Arc::new(registration),
         Notices::new(notices, private),
     )
     .with_cors(Cors::Any)
