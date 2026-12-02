@@ -10,19 +10,21 @@ pub type TopicFuture<'a, T> = BoxFuture<'a, Result<T, TopicError>>;
 pub enum TopicError {
     #[error("the topic is unavailable: {0}")]
     Unavailable(String),
-    /// what was published to it since it went can't be pulled anymore
+    /// anything published while it was gone is lost
     #[error("the subscription is gone")]
     Gone,
 }
 
-/// every replica subscribes, and every subscription hears every message published after it
+/// a subscription only gets messages published after it was made
 pub trait Topic: Send + Sync + 'static {
     fn publish(&self, data: Vec<u8>) -> TopicFuture<'_, ()>;
     fn subscribe(&self) -> TopicFuture<'_, Box<dyn Subscription>>;
 }
 
-/// at least once, in no particular order. a message comes back until it's acked
+/// at least once, unordered. unacked messages keep coming back
 pub trait Subscription: Send + Sync {
+    /// unique among the topic's subscriptions
+    fn name(&self) -> &str;
     fn pull(&self) -> TopicFuture<'_, Vec<Message>>;
     fn ack(&self, ack_ids: Vec<String>) -> TopicFuture<'_, ()>;
     fn delete(&self) -> TopicFuture<'_, ()>;
@@ -34,7 +36,6 @@ pub struct Message {
     pub data: Vec<u8>,
 }
 
-/// a topic in memory, for replicas in one process
 #[derive(Clone, Default)]
 pub struct MemoryTopic(Arc<Mutex<Memory>>);
 
@@ -44,6 +45,7 @@ struct Memory {
     next: u64,
     refuse_subscribe: bool,
     refuse_pull: bool,
+    swallow: bool,
 }
 
 impl MemoryTopic {
@@ -55,7 +57,11 @@ impl MemoryTopic {
         self.0.lock().refuse_pull = refuse;
     }
 
-    /// as if every subscription expired
+    /// publishes and pulls still work, but nothing published reaches a subscription
+    pub fn swallow(&self, swallow: bool) {
+        self.0.lock().swallow = swallow;
+    }
+
     pub fn drop_subscriptions(&self) {
         self.0.lock().subscriptions.clear();
     }
@@ -74,9 +80,12 @@ impl MemoryTopic {
 impl Topic for MemoryTopic {
     fn publish(&self, data: Vec<u8>) -> TopicFuture<'_, ()> {
         let id = self.next();
-        self.0.lock().subscriptions.values_mut().for_each(|queue| {
-            queue.insert(id, data.clone());
-        });
+        let mut memory = self.0.lock();
+        if !memory.swallow {
+            memory.subscriptions.values_mut().for_each(|queue| {
+                queue.insert(id, data.clone());
+            });
+        }
         Box::pin(async { Ok(()) })
     }
 
@@ -91,6 +100,7 @@ impl Topic for MemoryTopic {
                     Ok(Box::new(MemorySubscription {
                         topic: self.clone(),
                         id,
+                        name: format!("memory-{id}"),
                     }) as Box<dyn Subscription>)
                 }
             }
@@ -102,6 +112,7 @@ impl Topic for MemoryTopic {
 struct MemorySubscription {
     topic: MemoryTopic,
     id: u64,
+    name: String,
 }
 
 impl MemorySubscription {
@@ -122,6 +133,10 @@ impl MemorySubscription {
 }
 
 impl Subscription for MemorySubscription {
+    fn name(&self) -> &str {
+        &self.name
+    }
+
     fn pull(&self) -> TopicFuture<'_, Vec<Message>> {
         let pulled = self.with_queue(|queue| {
             queue

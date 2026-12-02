@@ -18,13 +18,13 @@ const TOKEN_PATH: &str = "computeMetadata/v1/instance/service-accounts/default/t
 const TIMEOUT: Duration = Duration::from_secs(10);
 const TOKEN_MARGIN: Duration = Duration::from_secs(60);
 const ACK_DEADLINE_SECS: u64 = 30;
-// the shortest pub/sub allows. a replica missing messages this old went deaf long before
+// the shortest retention pub/sub allows
 const RETENTION: &str = "600s";
-// the shortest pub/sub allows, for subscriptions a replica died without deleting
+// the shortest pub/sub allows. it cleans up after replicas that died
 const EXPIRY: &str = "86400s";
 const MAX_MESSAGES: usize = 100;
 
-/// a google pub/sub topic, as the service account the metadata server hands out
+/// only works on a google instance, using its default service account
 #[derive(Clone)]
 pub struct PubSub(Arc<Client>);
 
@@ -66,7 +66,7 @@ struct PubsubMessage {
 }
 
 impl PubSub {
-    /// `topic` is the full name, `projects/<project>/topics/<topic>`
+    /// needs the full name, `projects/<project>/topics/<topic>`
     pub fn new(topic: &str, entropy: Arc<dyn Entropy>) -> Result<Self, String> {
         let url = |url| Url::parse(url).expect("literal is a url");
         Self::with_endpoints(topic, entropy, url(API), url(METADATA))
@@ -206,9 +206,13 @@ struct PubSubSubscription {
 }
 
 impl Subscription for PubSubSubscription {
+    fn name(&self) -> &str {
+        &self.name
+    }
+
     fn pull(&self) -> TopicFuture<'_, Vec<Message>> {
         Box::pin(async move {
-            // the caller paces its pulls, so an idle pull answering at once is a health check
+            // the follower paces the pulls itself, so the server needn't hold them open
             let body = json!({"maxMessages": MAX_MESSAGES, "returnImmediately": true});
             let name = format!("{}:pull", self.name);
             let pulled = self.client.call(Method::POST, &name, Some(body)).await?;
