@@ -14,12 +14,18 @@ pub(super) const GRACE_SECS: u64 = 3_600;
 #[derive(Default)]
 pub(super) struct TestClock {
     elapsed_secs: AtomicU64,
+    instant_offset_secs: AtomicU64,
     monotonic: SystemClock,
 }
 
 impl TestClock {
     pub(super) fn set(&self, elapsed: u64) {
         self.elapsed_secs.store(elapsed, Ordering::SeqCst);
+    }
+
+    pub(super) fn advance_monotonic(&self, seconds: u64) {
+        self.instant_offset_secs
+            .fetch_add(seconds, Ordering::SeqCst);
     }
 }
 
@@ -30,6 +36,7 @@ impl Clock for TestClock {
 
     fn now_instant(&self) -> Instant {
         self.monotonic.now_instant()
+            + Duration::from_secs(self.instant_offset_secs.load(Ordering::SeqCst))
     }
 
     fn sleep(&self, duration: Duration) -> SleepFuture {
@@ -37,7 +44,7 @@ impl Clock for TestClock {
     }
 
     fn sleep_until(&self, deadline: Instant) -> SleepFuture {
-        self.monotonic.sleep_until(deadline)
+        self.sleep(deadline.saturating_duration_since(self.now_instant()))
     }
 }
 

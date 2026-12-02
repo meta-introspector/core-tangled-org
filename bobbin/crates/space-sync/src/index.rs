@@ -2,6 +2,7 @@ use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 
 use bobbin_edge_index::{ParsedCid, RecordOutcome, Settlement, Settlements, Watch};
 use bobbin_runtime::{Clock, SystemClock};
@@ -16,6 +17,7 @@ use jacquard_common::types::string::AtUri;
 use jacquard_common::types::tid::Tid;
 use parking_lot::RwLock;
 use tokio::sync::Notify;
+use tokio::time::Instant;
 use url::Url;
 
 use crate::served::{self, admit};
@@ -143,7 +145,7 @@ struct PrivateSpace {
     gone: bool,
     /// notices may be lost, so not even a pull settles it
     deaf: bool,
-    synced_at: Option<DateTime<Utc>>,
+    synced_at: Option<Instant>,
     held: Vec<Settlement>,
 }
 
@@ -819,7 +821,7 @@ impl PrivateIndex {
     }
 
     pub fn caught_up(&self, repo: &Did<DefaultStr>, noticed: u64) {
-        let now = self.now();
+        let now = self.clock.now_instant();
         if let Some(space) = self.spaces.write().get_mut(repo) {
             space.synced = space.synced.max(noticed);
             space.synced_at = Some(now);
@@ -827,11 +829,12 @@ impl PrivateIndex {
         }
     }
 
-    pub fn synced_before(&self, at: DateTime<Utc>) -> Vec<Did<DefaultStr>> {
+    pub(crate) fn due_for_sync(&self, interval: Duration) -> Vec<Did<DefaultStr>> {
+        let now = self.clock.now_instant();
         self.spaces
             .read()
             .iter()
-            .filter(|(_, space)| space.synced_at.is_none_or(|synced| synced <= at))
+            .filter(|(_, space)| space.synced_at.is_none_or(|at| at + interval <= now))
             .map(|(repo, _)| repo.clone())
             .collect()
     }

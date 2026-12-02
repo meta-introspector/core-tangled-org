@@ -27,6 +27,7 @@ impl From<&jacquard_common::types::datetime::Datetime> for UnixMicros {
 pub type SleepFuture = Pin<Box<dyn Future<Output = ()> + Send + 'static>>;
 
 pub trait Clock: Send + Sync + 'static {
+    /// wall time can move backwards
     fn now_unix_micros(&self) -> UnixMicros;
     fn now_instant(&self) -> Instant;
     fn sleep(&self, duration: Duration) -> SleepFuture;
@@ -34,21 +35,19 @@ pub trait Clock: Send + Sync + 'static {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub struct SystemClock {
-    base_unix: UnixMicros,
-    base_instant: Instant,
-}
+pub struct SystemClock;
 
 impl SystemClock {
     pub fn new() -> Self {
-        let raw = SystemTime::now()
+        Self
+    }
+
+    fn now_unix_micros_with(&self, wall_now: impl FnOnce() -> SystemTime) -> UnixMicros {
+        let micros = wall_now()
             .duration_since(UNIX_EPOCH)
-            .expect("system clock before unix epoch")
+            .unwrap_or_default()
             .as_micros();
-        Self {
-            base_unix: UnixMicros::new(u64::try_from(raw).unwrap_or(u64::MAX)),
-            base_instant: Instant::now(),
-        }
+        UnixMicros::new(u64::try_from(micros).unwrap_or(u64::MAX))
     }
 }
 
@@ -60,11 +59,7 @@ impl Default for SystemClock {
 
 impl Clock for SystemClock {
     fn now_unix_micros(&self) -> UnixMicros {
-        let elapsed = self
-            .now_instant()
-            .saturating_duration_since(self.base_instant);
-        let micros = u64::try_from(elapsed.as_micros()).unwrap_or(u64::MAX);
-        UnixMicros::new(self.base_unix.raw().saturating_add(micros))
+        self.now_unix_micros_with(SystemTime::now)
     }
 
     fn now_instant(&self) -> Instant {
@@ -219,23 +214,28 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn system_clock_axes_advance_together_under_paused_time() {
+    async fn system_clock_wall_corrections_do_not_move_monotonic_time() {
         let clock = SystemClock::new();
-        let unix_before = clock.now_unix_micros().raw();
-        let instant_before = clock.now_instant();
-        let bump = Duration::from_secs(60);
-        tokio::time::advance(bump).await;
-        let unix_after = clock.now_unix_micros().raw();
-        let instant_after = clock.now_instant();
+        let base_unix = clock.now_unix_micros().raw();
+        let base = clock.now_instant();
+        let forward = base_unix + 9 * 60 * 60 * 1_000_000;
+        let backward = base_unix - 1_000_000;
+        let wall_at = |micros| move || UNIX_EPOCH + Duration::from_micros(micros);
+
+        assert_eq!(clock.now_unix_micros_with(wall_at(forward)).raw(), forward);
+        assert_eq!(clock.now_instant(), base);
         assert_eq!(
-            instant_after.saturating_duration_since(instant_before),
-            bump,
-            "instant axis must reflect virtual advance",
+            clock.now_unix_micros_with(wall_at(backward)).raw(),
+            backward
         );
+        assert_eq!(clock.now_instant(), base);
+
+        let elapsed = Duration::from_secs(60);
+        tokio::time::advance(elapsed).await;
+        assert_eq!(clock.now_instant(), base + elapsed);
         assert_eq!(
-            unix_after - unix_before,
-            u64::try_from(bump.as_micros()).unwrap(),
-            "unix axis must follow the same virtual advance, not wall clock",
+            clock.now_unix_micros_with(wall_at(backward)).raw(),
+            backward
         );
     }
 }

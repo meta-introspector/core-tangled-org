@@ -81,19 +81,31 @@ struct Fixture {
 
 struct SettableClock {
     inner: SystemClock,
-    offset_micros: AtomicU64,
+    wall_offset_micros: AtomicU64,
+    instant_offset_micros: AtomicU64,
 }
 
 impl SettableClock {
     fn new() -> Self {
         Self {
             inner: SystemClock::new(),
-            offset_micros: AtomicU64::new(0),
+            wall_offset_micros: AtomicU64::new(0),
+            instant_offset_micros: AtomicU64::new(0),
         }
     }
 
     fn advance(&self, jump: Duration) {
-        self.offset_micros
+        self.advance_wall(jump);
+        self.advance_monotonic(jump);
+    }
+
+    fn advance_wall(&self, jump: Duration) {
+        self.wall_offset_micros
+            .fetch_add(jump.as_micros() as u64, Ordering::SeqCst);
+    }
+
+    fn advance_monotonic(&self, jump: Duration) {
+        self.instant_offset_micros
             .fetch_add(jump.as_micros() as u64, Ordering::SeqCst);
     }
 }
@@ -101,12 +113,13 @@ impl SettableClock {
 impl Clock for SettableClock {
     fn now_unix_micros(&self) -> bobbin_runtime::UnixMicros {
         bobbin_runtime::UnixMicros::new(
-            self.inner.now_unix_micros().raw() + self.offset_micros.load(Ordering::SeqCst),
+            self.inner.now_unix_micros().raw() + self.wall_offset_micros.load(Ordering::SeqCst),
         )
     }
 
     fn now_instant(&self) -> tokio::time::Instant {
         self.inner.now_instant()
+            + Duration::from_micros(self.instant_offset_micros.load(Ordering::SeqCst))
     }
 
     fn sleep(&self, duration: Duration) -> SleepFuture {
@@ -114,7 +127,7 @@ impl Clock for SettableClock {
     }
 
     fn sleep_until(&self, deadline: tokio::time::Instant) -> SleepFuture {
-        self.inner.sleep_until(deadline)
+        self.sleep(deadline.saturating_duration_since(self.now_instant()))
     }
 }
 
@@ -1227,7 +1240,12 @@ async fn an_overflowing_space_is_taken_again_once_its_backoff_ends() {
     assert!(!fixture.index.contains(&repo));
 
     listing(&fixture.server, MANIFEST, json!({"records": []}), 1).await;
-    fixture.clock.advance(Duration::from_secs(3_601));
+    let jump = Duration::from_secs(3_601);
+    fixture.clock.advance_wall(jump);
+    fixture.worker.tick().await;
+    assert!(!fixture.index.contains(&repo));
+
+    fixture.clock.advance_monotonic(jump);
     fixture.worker.tick().await;
     assert!(
         fixture.index.contains(&repo),

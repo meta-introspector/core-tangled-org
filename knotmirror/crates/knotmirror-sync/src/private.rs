@@ -43,7 +43,7 @@ const MAX_BODY_BYTES: usize = 16 * 1024 * 1024;
 const PAGE_LIMIT: usize = 100;
 const SPACES_PER_PAGE: usize = 100;
 const LISTING_BUDGET: usize = 64 * 1024 * 1024;
-const LISTING_DEADLINE: TimeDelta = TimeDelta::minutes(2);
+const LISTING_DEADLINE: Duration = Duration::from_secs(120);
 const TICK: Duration = Duration::from_secs(60);
 // a knot that won't answer keeps repos past the lease, because one blip shouldn't drop them
 const UNREACHABLE_GRACE: TimeDelta = TimeDelta::hours(1);
@@ -1048,7 +1048,7 @@ impl Shared {
             #[serde(rename = "expiresAt")]
             expires_at: Option<String>,
         }
-        let deadline = self.now() + LISTING_DEADLINE;
+        let deadline = self.clock.now_instant() + LISTING_DEADLINE;
         let limit = SPACES_PER_PAGE.to_string();
         let mut budget = LISTING_BUDGET;
         let mut spaces = Vec::new();
@@ -1097,8 +1097,8 @@ impl Shared {
                     complete: true,
                 });
             }
-            if self.now() > deadline {
-                warn!(knot = %host.url(), "the spaces listing ran past {LISTING_DEADLINE}, keeping what it listed");
+            if self.clock.now_instant() > deadline {
+                warn!(knot = %host.url(), "the spaces listing ran past {LISTING_DEADLINE:?}, keeping what it listed");
                 return Ok(Listing {
                     spaces,
                     complete: false,

@@ -855,25 +855,38 @@ pub(crate) mod tests {
             .as_secs()
     }
 
-    pub(crate) struct TestClock(AtomicU64);
+    pub(crate) struct TestClock {
+        unix_micros: AtomicU64,
+        instant_offset_secs: AtomicU64,
+    }
 
     impl TestClock {
         pub(crate) fn new() -> Self {
-            Self(AtomicU64::new(SystemClock::new().now_unix_micros().raw()))
+            Self {
+                unix_micros: AtomicU64::new(SystemClock::new().now_unix_micros().raw()),
+                instant_offset_secs: AtomicU64::new(0),
+            }
         }
 
         pub(crate) fn advance(&self, seconds: u64) {
-            self.0.fetch_add(seconds * 1_000_000, Ordering::Relaxed);
+            self.unix_micros
+                .fetch_add(seconds * 1_000_000, Ordering::Relaxed);
+        }
+
+        pub(crate) fn advance_monotonic(&self, seconds: u64) {
+            self.instant_offset_secs
+                .fetch_add(seconds, Ordering::Relaxed);
         }
     }
 
     impl Clock for TestClock {
         fn now_unix_micros(&self) -> UnixMicros {
-            UnixMicros::new(self.0.load(Ordering::Relaxed))
+            UnixMicros::new(self.unix_micros.load(Ordering::Relaxed))
         }
 
         fn now_instant(&self) -> tokio::time::Instant {
             tokio::time::Instant::now()
+                + Duration::from_secs(self.instant_offset_secs.load(Ordering::Relaxed))
         }
 
         fn sleep(&self, duration: Duration) -> SleepFuture {
@@ -881,7 +894,7 @@ pub(crate) mod tests {
         }
 
         fn sleep_until(&self, deadline: tokio::time::Instant) -> SleepFuture {
-            Box::pin(tokio::time::sleep_until(deadline))
+            self.sleep(deadline.saturating_duration_since(self.now_instant()))
         }
     }
 
@@ -1549,7 +1562,7 @@ pub(crate) mod tests {
             .insert(rotated.did.clone(), document);
         world
             .clock
-            .advance(crate::issuer_keys::REFETCH_AFTER.as_secs());
+            .advance_monotonic(crate::issuer_keys::REFETCH_AFTER.as_secs());
         let token = rotated.token(&world.mirror.did, LIST_REPO_OPS);
         assert_eq!(world.list_ops(&token).await, StatusCode::OK);
         assert_eq!(lookups(), 2);

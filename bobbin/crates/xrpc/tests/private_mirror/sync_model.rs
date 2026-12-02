@@ -500,18 +500,19 @@ impl ModelClock {
     fn secs(&self) -> u64 {
         self.now_unix_micros().raw() / 1_000_000
     }
+
+    fn offset_micros(&self) -> u64 {
+        self.offset_micros.load(std::sync::atomic::Ordering::SeqCst)
+    }
 }
 
 impl Clock for ModelClock {
     fn now_unix_micros(&self) -> UnixMicros {
-        UnixMicros::new(
-            self.inner.now_unix_micros().raw()
-                + self.offset_micros.load(std::sync::atomic::Ordering::SeqCst),
-        )
+        UnixMicros::new(self.inner.now_unix_micros().raw() + self.offset_micros())
     }
 
     fn now_instant(&self) -> tokio::time::Instant {
-        self.inner.now_instant()
+        self.inner.now_instant() + Duration::from_micros(self.offset_micros())
     }
 
     fn sleep(&self, duration: Duration) -> SleepFuture {
@@ -519,7 +520,7 @@ impl Clock for ModelClock {
     }
 
     fn sleep_until(&self, deadline: tokio::time::Instant) -> SleepFuture {
-        self.inner.sleep_until(deadline)
+        self.sleep(deadline.saturating_duration_since(self.now_instant()))
     }
 }
 

@@ -17,7 +17,6 @@ use bobbin_runtime::HttpRequest;
 use bobbin_runtime::HttpTransport;
 use bobbin_runtime::NetworkError;
 use bobbin_runtime::ReqwestHttp;
-use bobbin_runtime::UnixMicros;
 use bobbin_types::record::RecordBody;
 use bytes::Bytes;
 use chrono::{DateTime, TimeDelta, Utc};
@@ -98,7 +97,7 @@ const REPROVE: Duration = NOT_DECLARED_MAX;
 const RENEW_AHEAD: TimeDelta = TimeDelta::minutes(10);
 const TICK: Duration = Duration::from_secs(60);
 // every space is pulled again this often because a lost notice hides a write
-const RESYNC: TimeDelta = TimeDelta::hours(1);
+const RESYNC: Duration = Duration::from_secs(3600);
 const REGISTER_TIMEOUT: Duration = Duration::from_secs(15);
 const HOME_RETRY_FIRST: Duration = Duration::from_secs(1);
 const HOME_RETRY_MAX: Duration = Duration::from_secs(16);
@@ -240,7 +239,7 @@ struct Declaration {
 #[derive(Clone, Debug)]
 enum KnotIdentity {
     Known(Did<DefaultStr>),
-    RefusedUntil(UnixMicros),
+    RefusedUntil(Instant),
 }
 
 struct Knot {
@@ -304,7 +303,7 @@ struct Pocket {
 
 struct Undeclared {
     manifest: (Did<DefaultStr>, String),
-    until: UnixMicros,
+    until: Instant,
     backoff: Duration,
 }
 
@@ -636,18 +635,18 @@ pub struct SyncWorker {
     poll_interval: Duration,
     scheme: Scheme,
     knot_dids: Mutex<HashMap<KnotHost, KnotIdentity>>,
-    overflows: Mutex<HashMap<Did<DefaultStr>, UnixMicros>>,
+    overflows: Mutex<HashMap<Did<DefaultStr>, Instant>>,
     not_here: Mutex<HashMap<(KnotHost, Did<DefaultStr>), NotHere>>,
     mirror: Option<Mirror>,
     pocket: Option<Pocket>,
     undeclared: Mutex<HashMap<Did<DefaultStr>, Undeclared>>,
-    proven: Mutex<HashMap<Did<DefaultStr>, UnixMicros>>,
+    proven: Mutex<HashMap<Did<DefaultStr>, Instant>>,
     prelude_proofs: Mutex<HashMap<Did<DefaultStr>, Manifest>>,
     notices: mpsc::Sender<SpaceNotice>,
     inbox: Option<mpsc::Receiver<SpaceNotice>>,
     dirty: Mutex<HashMap<Did<DefaultStr>, Option<HomeRetry>>>,
     /// the last time the mirror listed its held repos, which catches a grant with a lost notice
-    recalled: Mutex<Option<DateTime<Utc>>>,
+    recalled: Mutex<Option<Instant>>,
 }
 
 impl SyncWorker {
@@ -908,7 +907,7 @@ impl SyncWorker {
         let due = self
             .recalled
             .lock()
-            .is_none_or(|recalled| recalled <= self.now() - RESYNC);
+            .is_none_or(|recalled| self.clock.now_instant() >= recalled + RESYNC);
         if self.register_with_mirror().await || due {
             self.recall().await;
         }
@@ -916,7 +915,7 @@ impl SyncWorker {
         self.refresh_expired().await;
         // unsettled spaces get marked, because a notice dropped on a full queue still locked them
         self.mark_dirty(self.index.unsettled());
-        self.mark_dirty(self.index.synced_before(self.now() - RESYNC));
+        self.mark_dirty(self.index.due_for_sync(RESYNC));
         self.catch_up().await;
     }
 
@@ -968,7 +967,7 @@ impl SyncWorker {
     pub async fn recall(&self) {
         match self.held_by_mirror().await {
             Ok(repos) => {
-                *self.recalled.lock() = Some(self.now());
+                *self.recalled.lock() = Some(self.clock.now_instant());
                 self.note(SpaceNotice::Changed(repos));
                 self.catch_up().await;
             }
@@ -1258,16 +1257,12 @@ impl SyncWorker {
 
     fn stale_claims(&self) -> Claims {
         let claimed = self.index.claimed();
-        let now = self.clock.now_unix_micros();
+        let now = self.clock.now_instant();
         let mut proven = self.proven.lock();
         proven.retain(|repo, _| claimed.iter().any(|(claimed, _)| claimed == repo));
         claimed
             .into_iter()
-            .filter(|(repo, _)| {
-                proven
-                    .get(repo)
-                    .is_none_or(|at| UnixMicros::new(at.raw() + REPROVE.as_micros() as u64) <= now)
-            })
+            .filter(|(repo, _)| proven.get(repo).is_none_or(|at| *at + REPROVE <= now))
             .collect()
     }
 
@@ -1279,7 +1274,7 @@ impl SyncWorker {
             Ok(Some(declared)) if &declared == repo => {
                 self.proven
                     .lock()
-                    .insert(repo.clone(), self.clock.now_unix_micros());
+                    .insert(repo.clone(), self.clock.now_instant());
             }
             Ok(_) => {
                 info!(repo = %repo, "the owner's declaration no longer names the space, dropping its claim");
@@ -1324,7 +1319,7 @@ impl SyncWorker {
                 self.undeclared.lock().remove(repo);
                 self.proven
                     .lock()
-                    .insert(repo.clone(), self.clock.now_unix_micros());
+                    .insert(repo.clone(), self.clock.now_instant());
                 self.index.claim(repo, owner, slug);
             }
             Ok(_) => self.note_undeclared(repo, (owner, slug)),
@@ -1340,7 +1335,7 @@ impl SyncWorker {
         manifest: &(Did<DefaultStr>, String),
     ) -> bool {
         self.undeclared.lock().get(repo).is_some_and(|entry| {
-            entry.manifest == *manifest && self.clock.now_unix_micros() < entry.until
+            entry.manifest == *manifest && self.clock.now_instant() < entry.until
         })
     }
 
@@ -1350,8 +1345,7 @@ impl SyncWorker {
             Some(last) if last.manifest == manifest => (last.backoff * 2).min(NOT_DECLARED_MAX),
             _ => NOT_DECLARED_FIRST,
         };
-        let until =
-            UnixMicros::new(self.clock.now_unix_micros().raw() + backoff.as_micros() as u64);
+        let until = self.clock.now_instant() + backoff;
         undeclared.insert(
             repo.clone(),
             Undeclared {
@@ -1596,7 +1590,7 @@ impl SyncWorker {
     fn backing_off(&self, repo: &Did<DefaultStr>) -> bool {
         let mut overflows = self.overflows.lock();
         match overflows.get(repo) {
-            Some(retry_at) if self.clock.now_unix_micros() < *retry_at => true,
+            Some(retry_at) if self.clock.now_instant() < *retry_at => true,
             Some(_) => {
                 overflows.remove(repo);
                 false
@@ -1612,12 +1606,9 @@ impl SyncWorker {
             "no room for the space's records, dropping it and backing off"
         );
         self.index.drop_space(repo);
-        self.overflows.lock().insert(
-            repo.clone(),
-            UnixMicros::new(
-                self.clock.now_unix_micros().raw() + OVERFLOW_BACKOFF.as_micros() as u64,
-            ),
-        );
+        self.overflows
+            .lock()
+            .insert(repo.clone(), self.clock.now_instant() + OVERFLOW_BACKOFF);
         SyncError::SpaceTooLarge
     }
 
@@ -2026,7 +2017,7 @@ impl SyncWorker {
     }
 
     async fn knot_did(&self, host: &KnotHost) -> Result<Did<DefaultStr>, SyncError> {
-        let now = self.clock.now_unix_micros();
+        let now = self.clock.now_instant();
         match self.knot_dids.lock().get(host).cloned() {
             Some(KnotIdentity::Known(did)) => return Ok(did),
             Some(KnotIdentity::RefusedUntil(retry_at)) if now < retry_at => {
@@ -2065,8 +2056,7 @@ impl SyncWorker {
     }
 
     fn refuse_knot(&self, host: &KnotHost) {
-        let retry_at =
-            UnixMicros::new(self.clock.now_unix_micros().raw() + KNOT_RETRY_TTL.as_micros() as u64);
+        let retry_at = self.clock.now_instant() + KNOT_RETRY_TTL;
         self.knot_dids
             .lock()
             .insert(host.clone(), KnotIdentity::RefusedUntil(retry_at));

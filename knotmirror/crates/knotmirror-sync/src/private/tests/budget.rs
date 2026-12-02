@@ -40,25 +40,26 @@ async fn a_spaces_listing_stops_reading_at_its_byte_budget() {
 
 #[tokio::test]
 async fn a_spaces_listing_past_its_deadline_stops_paging() {
-    let clock = Arc::new(TestClock::default());
-    let Some(world) = world_at(clock.clone()).await else {
-        return;
-    };
-    world.knot.state.endless.store(true, Ordering::SeqCst);
-    world.knot.hold_listings();
-    let host = KnotHost::parse(&world.knot.url).unwrap();
+    for (wall_only, pages) in [(true, PAGE_LIMIT), (false, 1)] {
+        let clock = Arc::new(TestClock::default());
+        let Some(world) = world_at(clock.clone()).await else {
+            return;
+        };
+        world.knot.state.endless.store(true, Ordering::SeqCst);
+        world.knot.hold_listings();
+        let host = KnotHost::parse(&world.knot.url).unwrap();
 
-    let (listing, ()) = tokio::join!(world.worker.shared.list_at(&host), async {
-        world.knot.listing_after(0).await;
-        clock.set(86_400);
-        world.knot.release_listings();
-    });
+        let (listing, ()) = tokio::join!(world.worker.shared.list_at(&host), async {
+            world.knot.listing_after(0).await;
+            if wall_only {
+                clock.set(86_400);
+            } else {
+                clock.advance_monotonic(86_400);
+            }
+            world.knot.release_listings();
+        });
 
-    let listing = listing.unwrap();
-    assert!(!listing.complete);
-    assert_eq!(
-        world.knot.listings(),
-        1,
-        "the listing kept paging a day past its start"
-    );
+        assert!(!listing.unwrap().complete);
+        assert_eq!(world.knot.listings(), pages);
+    }
 }

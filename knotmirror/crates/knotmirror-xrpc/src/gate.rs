@@ -2271,7 +2271,15 @@ mod tests {
         let rotated = Actor::new("bobbin", 12);
         let document = rotated.signer.did_document();
         w.docs.lock().unwrap().insert(rotated.did.clone(), document);
-        clock.advance(crate::issuer_keys::REFETCH_AFTER.as_secs());
+        let wait = crate::issuer_keys::REFETCH_AFTER.as_secs();
+        clock.advance(wait);
+        assert_eq!(
+            ask(w.token(&rotated, tree, PRIVATE)).await,
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(lookups(), 1);
+
+        clock.advance_monotonic(wait);
         assert_eq!(ask(w.token(&rotated, tree, PRIVATE)).await, StatusCode::OK);
         assert_eq!(lookups(), 2);
         for _ in 0..3 {

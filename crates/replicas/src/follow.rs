@@ -360,14 +360,13 @@ mod tests {
         topic.swallow(true);
         let (recorder, _cancel, _handle) = start(&topic);
         sleep(Duration::from_secs(1)).await;
-        let clock = SystemClock::new();
-        let then = clock.now_unix_micros().raw() - HEALTH.as_micros() as u64;
-        let stale = sealed(
-            &topic,
-            SECRET,
-            Arc::new(SimClock::at(UnixMicros::new(then))),
-        );
         for _ in 0..6 {
+            let then = SystemClock::new().now_unix_micros().raw() - HEALTH.as_micros() as u64;
+            let stale = sealed(
+                &topic,
+                SECRET,
+                Arc::new(SimClock::at(UnixMicros::new(then))),
+            );
             topic.deliver(b"replicas canary\0memory-1".to_vec());
             topic.deliver(stale.seal(b"replicas canary\0memory-1"));
             sleep(Duration::from_secs(10)).await;

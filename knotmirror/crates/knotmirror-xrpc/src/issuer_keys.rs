@@ -11,6 +11,7 @@ use moka::future::Cache;
 use moka::ops::compute::{CompResult, Op};
 use service_jwt::Token;
 use tangled_axum::atproto::{AuthError, resolve_signing_key};
+use tokio::time::Instant;
 
 use crate::Directory;
 
@@ -22,7 +23,7 @@ const CAPACITY: u64 = 16_384;
 #[derive(Clone)]
 struct Fetched {
     key: PublicKey,
-    at_micros: u64,
+    at: Instant,
 }
 
 pub(crate) struct IssuerKeys(Cache<String, Fetched>);
@@ -45,10 +46,8 @@ impl IssuerKeys {
         if token.verify(&cached.key).is_ok() {
             return Ok(());
         }
-        let fresh = self
-            .key(resolver, clock, issuer, Some(cached.at_micros))
-            .await?;
-        if fresh.at_micros != cached.at_micros && token.verify(&fresh.key).is_ok() {
+        let fresh = self.key(resolver, clock, issuer, Some(cached.at)).await?;
+        if fresh.at != cached.at && token.verify(&fresh.key).is_ok() {
             Ok(())
         } else {
             Err(AuthError::InvalidSignature)
@@ -62,28 +61,22 @@ impl IssuerKeys {
         resolver: &Directory,
         clock: &dyn Clock,
         issuer: &Did,
-        stale: Option<u64>,
+        stale: Option<Instant>,
     ) -> Result<Fetched, AuthError> {
-        let now = clock.now_unix_micros().raw();
-        let refetch_after = REFETCH_AFTER.as_micros() as u64;
+        let now = clock.now_instant();
         let computed = self
             .0
             .entry_by_ref(issuer.as_str())
             .and_try_compute_with(|entry| async move {
                 match entry.map(|entry| entry.into_value()) {
                     Some(cached)
-                        if stale.is_none_or(|at| {
-                            at != cached.at_micros || now.saturating_sub(at) < refetch_after
-                        }) =>
+                        if stale.is_none_or(|at| at != cached.at || now < at + REFETCH_AFTER) =>
                     {
                         Ok(Op::Nop)
                     }
-                    _ => resolve_signing_key(resolver, issuer).await.map(|key| {
-                        Op::Put(Fetched {
-                            key,
-                            at_micros: now,
-                        })
-                    }),
+                    _ => resolve_signing_key(resolver, issuer)
+                        .await
+                        .map(|key| Op::Put(Fetched { key, at: now })),
                 }
             })
             .await?;
