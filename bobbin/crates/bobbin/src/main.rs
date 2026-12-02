@@ -207,7 +207,7 @@ fn private_sync_identity(cfg: &BobbinConfig) -> anyhow::Result<Option<PrivateSyn
                 "private_sync.notify_endpoint (or private_sync.service_endpoint when unset) must use https with a mirror"
             );
         }
-        let registration = Arc::new(NotifyRegistration::new(endpoint.clone(), &OsEntropy));
+        let registration = Arc::new(NotifyRegistration::new(endpoint.clone(), &signer));
         Some((did, registration))
     } else {
         None
@@ -923,6 +923,31 @@ service_endpoint = "{service_endpoint}"
             NOTIFY_ENDPOINT,
             "https is required for the notify endpoint, not the did document"
         );
+    }
+
+    #[test]
+    fn instances_with_one_key_register_one_token() {
+        let config = format!(
+            r#"
+[service_auth]
+did = "did:web:bobbin.example"
+[mirror]
+url = "https://mirror.example"
+did = "did:web:mirror.example"
+[private_sync]
+private_key = "z3vLg4BjdqqMP9QJpGLBCavGPt46ejPPQnA16DfqmE5AmAMV"
+service_endpoint = "{SERVICE_ENDPOINT}"
+"#
+        );
+        let cfg = BobbinConfig::builder()
+            .preloaded(toml::from_str(&config).unwrap())
+            .load()
+            .unwrap();
+        let token = || {
+            let identity = private_sync_identity(&cfg).unwrap().unwrap();
+            identity.notify.unwrap().1.token().to_owned()
+        };
+        assert_eq!(token(), token());
     }
 
     #[tokio::test]

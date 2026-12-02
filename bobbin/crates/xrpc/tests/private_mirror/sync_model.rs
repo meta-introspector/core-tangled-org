@@ -655,10 +655,13 @@ impl Model {
         .without_breaker();
         let mirror =
             MirrorProxy::new(&url, Arc::new(SystemClock::new()), RuntimeHasher::default()).unwrap();
+        let bobbin = Arc::new(signer(BOBBIN, 5, None));
+        let registration =
+            NotifyRegistration::new(Url::parse("https://bobbin.example").unwrap(), &bobbin);
         let worker = SyncWorker::new(
             HydrantClient::new(url.clone(), http()).unwrap(),
             Arc::new(proxy),
-            Arc::new(signer(BOBBIN, 5, None)),
+            bobbin,
             Arc::clone(&index),
             Arc::clone(&world.claims),
             Arc::clone(clock) as Arc<dyn Clock>,
@@ -673,10 +676,7 @@ impl Model {
         .with_mirror(
             Arc::new(mirror),
             Did::new_owned(MIRROR).unwrap(),
-            Arc::new(NotifyRegistration::new(
-                Url::parse("https://bobbin.example").unwrap(),
-                &OsEntropy,
-            )),
+            Arc::new(registration),
         )
         .unwrap();
         let notices = worker.notices();

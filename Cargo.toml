@@ -33,6 +33,7 @@ print_stderr = "warn"
 knot-capability = { path = "crates/knot-capability" }
 leak-testkit = { path = "crates/leak-testkit" }
 lexicons = { path = "crates/lexicons" }
+replicas = { path = "crates/replicas" }
 netguard = { path = "netguard" }
 service-jwt = { path = "crates/service-jwt" }
 tangled-axum = { path = "crates/tangled-axum" }

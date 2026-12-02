@@ -21,6 +21,7 @@ http = { workspace = true }
 jacquard-common = { workspace = true }
 k256 = { workspace = true }
 parking_lot = { workspace = true }
+replicas = { workspace = true }
 reqwest = { workspace = true }
 serde = { workspace = true }
 serde_bytes = { workspace = true }

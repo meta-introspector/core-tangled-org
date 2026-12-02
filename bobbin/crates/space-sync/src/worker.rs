@@ -3,10 +3,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use base64::{
-    Engine as _,
-    engine::general_purpose::{STANDARD_NO_PAD, URL_SAFE_NO_PAD},
-};
+use base64::{Engine as _, engine::general_purpose::STANDARD_NO_PAD};
 use bobbin_edge_index::ClaimIndex;
 use bobbin_knot_proxy::KnotHost;
 use bobbin_knot_proxy::KnotProxy;
@@ -15,11 +12,11 @@ use bobbin_knot_proxy::MirrorProxy;
 use bobbin_knot_proxy::ProxyResponse;
 use bobbin_knot_proxy::Scheme;
 use bobbin_resolver::{HydrantClient, HydrantError};
+use bobbin_runtime::Clock;
 use bobbin_runtime::HttpRequest;
 use bobbin_runtime::HttpTransport;
 use bobbin_runtime::NetworkError;
 use bobbin_runtime::UnixMicros;
-use bobbin_runtime::{Clock, Entropy};
 use bobbin_types::record::RecordBody;
 use bytes::Bytes;
 use chrono::{DateTime, TimeDelta, Utc};
@@ -66,6 +63,7 @@ const NOT_HERE_CACHE_SIZE: usize = 65_536;
 const NOT_HERE_FIRST: Duration = Duration::from_secs(600);
 const NOT_HERE_MAX: Duration = Duration::from_secs(3600);
 const PROXY_HEADER: &str = "atproto-proxy";
+const NOTIFY_TOKEN_LABEL: &str = "org.tangled.space.confirmNotify";
 const NOTICE_QUEUE: usize = 1024;
 const MAX_NOTICE_PAYLOAD_BYTES: usize = 64 * 1024;
 const MAX_NOTICE_OPS: usize = 1024;
@@ -260,11 +258,11 @@ pub struct NotifyRegistration {
 }
 
 impl NotifyRegistration {
-    pub fn new(endpoint: Url, entropy: &dyn Entropy) -> Self {
-        let bytes: [[u8; 8]; 4] = std::array::from_fn(|_| entropy.next_u64().to_le_bytes());
+    /// every instance with the signer's key registers the same token, so any of them confirms it
+    pub fn new(endpoint: Url, signer: &ServiceSigner) -> Self {
         Self {
             endpoint,
-            token: URL_SAFE_NO_PAD.encode(bytes.as_flattened()),
+            token: signer.shared_token(NOTIFY_TOKEN_LABEL),
         }
     }
 

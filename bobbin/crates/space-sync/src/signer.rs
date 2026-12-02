@@ -41,6 +41,10 @@ impl ServiceSigner {
         &self.did
     }
 
+    pub fn shared_token(&self, label: &str) -> String {
+        replicas::shared_token(&self.key.to_bytes(), label)
+    }
+
     pub fn token(&self, audience: &Did, lxm: &Nsid<DefaultStr>, now_secs: u64) -> String {
         self.bound_token(audience, lxm, now_secs, &Bound::default())
     }

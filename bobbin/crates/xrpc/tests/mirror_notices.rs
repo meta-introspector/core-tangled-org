@@ -4,7 +4,7 @@ use axum::body::{Body, to_bytes};
 use bobbin_edge_index::{CoverageWatch, EdgeStore};
 use bobbin_record_lru::{CacheCapacity, LruRecordStore};
 use bobbin_resolver::RepoIdResolver;
-use bobbin_runtime::{OsEntropy, RuntimeHasher, SystemClock};
+use bobbin_runtime::{RuntimeHasher, SystemClock};
 use bobbin_search::{DEFAULT_WRITER_HEAP_BYTES, SearchIndex, SearchReader};
 use bobbin_slingshot_client::SlingshotClient;
 use bobbin_space_sync::{
@@ -52,7 +52,7 @@ async fn world() -> World {
     let base = Url::parse("http://127.0.0.1:1").unwrap();
     let registration = Arc::new(NotifyRegistration::new(
         Url::parse("https://bobbin.example").unwrap(),
-        &OsEntropy,
+        &signer(BOBBIN, 5, None),
     ));
     let (notices, inbox) = mpsc::channel(8);
     let index = Arc::new(private_index(REEF, OWNER, PEER));
@@ -179,6 +179,16 @@ async fn a_write_locks_its_space_only_when_it_changes_who_may_read() {
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(reads().await, !locks, "{collection} at {rev}");
     }
+}
+
+#[tokio::test]
+async fn any_instance_confirms_the_token_another_registered() {
+    let (registered, answering) = (world().await, world().await);
+    let input = json!({"token": registered.registration.token(), "challenge": CHALLENGE});
+    let response = answering
+        .post_json(CONFIRM, &answering.mirror, CONFIRM, input)
+        .await;
+    assert_eq!(response.status(), StatusCode::OK);
 }
 
 #[tokio::test]
