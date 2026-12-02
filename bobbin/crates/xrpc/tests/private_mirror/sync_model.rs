@@ -179,6 +179,7 @@ struct Knot {
     down: bool,
     plc_down: bool,
     pocket_down: bool,
+    declaration_answered: Option<Who>,
     vouched: Option<Who>,
     origin: String,
     /// pulls and heard changes share this counter, which puts them in order
@@ -331,6 +332,7 @@ impl Knot {
             };
         }
         if self.down {
+            self.declaration_answered = None;
             return ResponseTemplate::new(503).set_body_json(json!({"error": "UpstreamFailed"}));
         }
         let listed = self.listed(now);
@@ -340,7 +342,16 @@ impl Knot {
                 "did": PRIVATE,
                 "collections": [MANIFEST, COLLABORATOR, TICKET],
             })),
-            "com.atproto.sync.getRepoStatus" => ok(json!({"did": param("did"), "active": true})),
+            "com.atproto.sync.getRepoStatus" => {
+                let did = param("did");
+                if self
+                    .declaration_answered
+                    .is_some_and(|owner| Some(owner.did()) == did.as_deref())
+                {
+                    self.vouched = self.declaration_answered.take();
+                }
+                ok(json!({"did": did, "active": true}))
+            }
             "org.tangled.knot.describeKnot" => ok(json!({"did": KNOT_DID})),
             "org.tangled.space.registerNotify" => ok(json!({"created": false})),
             "org.tangled.space.listSpaces" => {
@@ -469,9 +480,7 @@ impl Knot {
             .declared
             .iter()
             .find(|who| Some(who.did()) == asked.as_deref());
-        if let Some(who) = declared {
-            self.vouched = Some(*who);
-        }
+        self.declaration_answered = declared.copied();
         match declared {
             Some(who) => ResponseTemplate::new(200).set_body_json(json!({
                 "uri": format!("at://{}/org.tangled.repo.declaration/shell-cove", who.did()),
@@ -559,6 +568,7 @@ impl Model {
             down: false,
             plc_down: false,
             pocket_down: false,
+            declaration_answered: None,
             vouched: None,
             origin: knot_server.uri(),
             events: 0,
@@ -807,6 +817,7 @@ impl Model {
                 {
                     let mut knot = self.knot.lock().unwrap();
                     knot.pulled = None;
+                    knot.declaration_answered = None;
                     knot.vouched = None;
                 }
                 self.bobbin = Self::boot(
@@ -914,8 +925,7 @@ impl Model {
                 );
             }
         }
-        // with the knot up, writes, lost notices and errors can't leave a member locked out
-        // past a pull
+        // a pulled roster with a verified owner stays readable through ordinary errors
         let held = self
             .bobbin
             .index
@@ -1236,6 +1246,19 @@ async fn run(steps: Vec<Step>) {
     }
     model.trace.push("settle".to_owned());
     model.settle().await;
+}
+
+#[tokio::test]
+async fn pocket_recovers_before_hydrant_after_a_transfer() {
+    run(vec![
+        Step::PocketDown(true),
+        Step::Transfer(Who::Helper, Heard::Now),
+        Step::Tick,
+        Step::KnotDown(true),
+        Step::PocketDown(false),
+        Step::Racing(Box::new(Step::Write(Heard::Now))),
+    ])
+    .await;
 }
 
 #[test]
