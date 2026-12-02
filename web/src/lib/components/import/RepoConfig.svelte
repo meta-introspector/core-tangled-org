@@ -9,6 +9,7 @@
 		name: string;
 		description: string;
 		knots: Promise<string[]>;
+		emptyKnots?: string;
 		knotChoice: string;
 		knotAddress: string;
 		rememberKnot: boolean;
@@ -21,6 +22,7 @@
 		name,
 		description,
 		knots,
+		emptyKnots,
 		knotChoice = $bindable(),
 		knotAddress = $bindable(),
 		rememberKnot = $bindable(),
@@ -58,6 +60,7 @@
 		<ServicePicker
 			kind="knot"
 			hosts={knots}
+			empty={emptyKnots}
 			official={page.data.publicConfig?.primaryKnotHostname ?? ""}
 			bind:choice={knotChoice}
 			bind:address={knotAddress}

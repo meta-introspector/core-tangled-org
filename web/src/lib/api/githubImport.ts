@@ -11,6 +11,7 @@ import {
 } from "#lib/api/migrator.ts";
 import { createAuthenticatedBobbinClient } from "#lib/api/client.ts";
 import { nameTaken } from "#lib/api/declaration.ts";
+import { requirePrivateRepos } from "#lib/api/knot.ts";
 import { forgetKnotLists } from "#lib/api/leases.ts";
 import { editPrivateKnots } from "#lib/api/preferences.ts";
 import { getBrowserAuth } from "#lib/auth.svelte.ts";
@@ -250,12 +251,13 @@ const submitImport = async (
 			agent
 		);
 		for (const job of hidden) {
+			const knot = hostForServiceDid(job.knotDid);
+			if (!knot) throw new Error("Choose a valid knot.");
+			await requirePrivateRepos(knot);
 			if (await nameTaken(agent, pocket, recordKeyOf(job.name.toLowerCase()), true))
 				throw new Error(
 					`A repository named "${job.name}" already exists in your account. Choose another name.`
 				);
-			const knot = hostForServiceDid(job.knotDid);
-			if (!knot) throw new Error("Choose a valid knot.");
 			privateKnots.add(knot);
 		}
 		await editPrivateKnots(pocket, { add: [...privateKnots], remove: [] });

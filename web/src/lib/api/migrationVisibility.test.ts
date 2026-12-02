@@ -26,6 +26,11 @@ const repo: GitHubRepo = {
 	defaultBranch: "main"
 };
 
+const knotCapabilities: Record<string, string[]> = {
+	"knot.test": ["tangled1.0", "knot-private-repos"],
+	"old.test": ["tangled1.0", "knot-acl"]
+};
+
 const fixture = () => {
 	const handle = vi.fn(async (_path: string, _init: RequestInit) =>
 		Response.json({ token: "jwt" })
@@ -43,6 +48,13 @@ const fixture = () => {
 		}
 	} as unknown as OAuthUserAgent;
 	const bobbin = vi.fn<Fetch>(async (input) => {
+		const probed = String(input).match(/^\/_internal\/knot\/(.+)$/)?.[1];
+		if (probed !== undefined) {
+			const capabilities = knotCapabilities[probed];
+			return capabilities
+				? Response.json({ capabilities })
+				: Response.json({ error: "KnotUnreachable" }, { status: 502 });
+		}
 		if (String(input).endsWith(".getPreferences")) return Response.json({ preferences: [] });
 		if (String(input).endsWith(".putPreferences")) return new Response(null, { status: 200 });
 		return Response.json({ error: "NotFound" }, { status: 404 });
@@ -196,4 +208,65 @@ it("does not submit a task after a private name check finds an existing declarat
 		)
 	).rejects.toThrow("already exists");
 	expect(broker).not.toHaveBeenCalled();
+});
+
+it.each([
+	["doesn't advertise private repos", "old.test"],
+	["can't be asked", "down.test"]
+])("submits no private import to a knot that %s, and writes nothing", async (_, knot) => {
+	const imports = [
+		(agent: OAuthUserAgent, opts: object) =>
+			importFromUrl(
+				agent,
+				migratorUrl,
+				{
+					...destination,
+					knot,
+					sourceUrl: repo.cloneUrl,
+					name: "Hidden",
+					visibility: "private"
+				},
+				opts
+			),
+		(agent: OAuthUserAgent, opts: object) =>
+			importGitHubRepos(
+				agent,
+				migratorUrl,
+				origin,
+				[{ ...destination, knot, repo: { ...repo, private: true } }],
+				opts
+			),
+		(agent: OAuthUserAgent, opts: object) =>
+			importGitHubRepos(
+				agent,
+				migratorUrl,
+				origin,
+				[
+					{ ...destination, repo, name: "Fine", visibility: "private" },
+					{ ...destination, knot, repo, name: "Hidden", visibility: "private" }
+				],
+				opts
+			)
+	];
+	for (const start of imports) {
+		const { agent, bobbin, broker, opts } = fixture();
+		await expect(start(agent, opts)).rejects.toThrow();
+		expect(broker).not.toHaveBeenCalled();
+		expect(bobbin.mock.calls.map(([url]) => String(url))).not.toContainEqual(
+			expect.stringMatching(/putPreferences|putRecord/)
+		);
+		vi.unstubAllGlobals();
+	}
+});
+
+it("imports publicly onto a knot that can't host private repos", async () => {
+	const { agent, broker, opts, jobs } = fixture();
+	await importFromUrl(
+		agent,
+		migratorUrl,
+		{ ...destination, knot: "old.test", sourceUrl: repo.cloneUrl, name: repo.name },
+		opts
+	);
+	expect(broker).toHaveBeenCalledOnce();
+	expect(jobs()[0]).toMatchObject({ visibility: "public" });
 });

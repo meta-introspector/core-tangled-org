@@ -38,6 +38,7 @@
 	import { getOrCreateDelegatedSession } from "#lib/api/actAs.ts";
 	import { createAuthenticatedBobbinClient } from "#lib/api/client.ts";
 	import { listDelegatedAccounts } from "#lib/api/delegation.ts";
+	import { offeredKnots, requirePrivateRepos } from "#lib/api/knot.ts";
 	import { keepLeaseOn } from "#lib/api/leases.ts";
 	import {
 		addCollaborators,
@@ -61,6 +62,7 @@
 	import AccountSelector from "#lib/components/auth/AccountSelector.svelte";
 	import OrganizationMemberTable from "#lib/components/organization/OrganizationMemberTable.svelte";
 	import ServicePicker, {
+		NO_PRIVATE_KNOTS,
 		OTHER_SERVICE,
 		chosenHost
 	} from "#lib/components/repo/ServicePicker.svelte";
@@ -233,6 +235,25 @@
 		privateSourceKnot !== undefined && isCrossKnotFork(privateSourceKnot, selectedKnot)
 	);
 	const selectedSpindle = $derived(chosenHost(spindleChoice, spindleAddress));
+	const makePrivate = $derived(
+		privateSourceKnot !== undefined || (canBePrivate && visibility === "private")
+	);
+	const knotHosts = $derived(
+		offeredKnots(
+			preferences.then((saved) => makeKnotList(saved.knots)),
+			makePrivate
+		)
+	);
+	$effect(() => {
+		let current = true;
+		void knotHosts.then((knots) => {
+			if (current && knotChoice !== OTHER_SERVICE && !knots.includes(knotChoice))
+				knotChoice = knots[0] ?? "";
+		});
+		return () => {
+			current = false;
+		};
+	});
 	$effect(() => {
 		const did = owner?.did;
 		let current = true;
@@ -244,9 +265,6 @@
 		preferences = loading;
 		void loading.then((saved) => {
 			if (!current) return;
-			const knots = makeKnotList(saved.knots);
-			if (knotChoice !== OTHER_SERVICE && !knots.includes(knotChoice))
-				knotChoice = knots[0] ?? "";
 			if (
 				spindleChoice !== OTHER_SERVICE &&
 				!makeSpindleList(saved.spindles).includes(spindleChoice)
@@ -264,8 +282,8 @@
 		const selectedOwner = owner;
 		const knot = selectedKnot;
 		if (!selectedOwner) throw new Error("Select a repository owner.");
-		const makePrivate =
-			privateSourceKnot !== undefined || (canBePrivate && visibility === "private");
+		const hidden = makePrivate;
+		if (hidden) await requirePrivateRepos(knot);
 		const agent = await agentForOwner(selectedOwner.did);
 		if (auth.currentUser?.did !== controller.did)
 			throw new Error("The active account changed. Try again.");
@@ -285,7 +303,7 @@
 				knot,
 				...(showDefaultBranch ? { defaultBranch: defaultBranch.trim() } : {}),
 				...(selectedSpindle ? { spindle: selectedSpindle } : {}),
-				...(makePrivate ? { private: true } : {})
+				...(hidden ? { private: true } : {})
 			},
 			{ user: selectedOwner, agent, controller, retryImport }
 		);
@@ -301,7 +319,7 @@
 					)
 				: home;
 		// org repos wait for the grants above before bobbin shows them to the controller
-		if (makePrivate && destination === home) {
+		if (hidden && destination === home) {
 			keepLeaseOn(await auth.agentFor(controller.did), {
 				repoDid: repo.repoDid,
 				knot,
@@ -492,8 +510,9 @@
 			<Field label="Select a knot" group>
 				<ServicePicker
 					kind="knot"
-					hosts={preferences.then((saved) => makeKnotList(saved.knots))}
+					hosts={knotHosts}
 					official={page.data.publicConfig?.primaryKnotHostname ?? ""}
+					empty={makePrivate ? NO_PRIVATE_KNOTS : undefined}
 					bind:choice={knotChoice}
 					bind:address={knotAddress}
 					bind:remember={rememberKnot}

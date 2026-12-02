@@ -11,6 +11,7 @@ import {
 } from "#lib/api/client.ts";
 import { getBrowserAuth } from "#lib/auth.svelte.ts";
 import { branches } from "#lib/api/knotmirror.ts";
+import { requirePrivateRepos } from "#lib/api/knot.ts";
 import { GIT_READ_LINK_METHOD, mintLink } from "#lib/api/knotLink.ts";
 import { declareRepo } from "#lib/api/pipelineActions.ts";
 import {
@@ -213,6 +214,7 @@ export const createRepo = async (
 	const makePrivate = Boolean(input.private || privateSource);
 	if (input.retryImport && !crossKnot)
 		throw new Error("Only private forks on another knot can be retried here.");
+	if (makePrivate) await requirePrivateRepos(knotHost);
 
 	const pocket = createAuthenticatedBobbinClient(
 		{ bobbinUrl, pocketServiceDid: getBrowserAuth()?.pocketServiceDid },

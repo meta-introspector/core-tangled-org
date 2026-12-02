@@ -98,6 +98,7 @@
 		expanded={importer.expanded}
 		migratableCount={importer.migratable.length}
 		knotOptions={importer.knotOptions}
+		privateKnotOptions={importer.privateKnotOptions}
 		disabled={importer.disabled}
 		onSelectRepo={importer.select}
 		onToggleExpand={importer.toggleExpand}

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
 	createRememberedGrant,
 	createRunGuard,
+	draftKnot,
 	isMigratable,
 	resolveKnotOptions,
 	taskStatusPatches,
@@ -230,5 +231,55 @@ describe("taskStatusPatches", () => {
 		);
 		expect(id).toBe(1);
 		expect(migration).toMatchObject({ jobId: "a2", jobStatus: "importing" });
+	});
+});
+
+describe("draftKnot", () => {
+	const idle = { status: "idle" } as const;
+	const draft = (
+		knot: string,
+		visibility: "public" | "private",
+		migration: Draft["migration"] = idle
+	) => ({
+		knot,
+		visibility,
+		migration
+	});
+
+	it.each([
+		[
+			"moves a private draft off a knot that can't host it",
+			draft("old.test", "private"),
+			["able.test"],
+			"able.test"
+		],
+		[
+			"keeps a private draft on a knot that can host it",
+			draft("able.test", "private"),
+			["able.test"],
+			"able.test"
+		],
+		[
+			"leaves a private draft with no knot when none can host it",
+			draft("old.test", "private"),
+			[],
+			""
+		],
+		["waits for the knots to answer", draft("old.test", "private"), undefined, undefined],
+		[
+			"leaves a submitted private draft alone",
+			draft("old.test", "private", { status: "submitting" }),
+			["able.test"],
+			undefined
+		],
+		[
+			"gives a public draft without a knot the default",
+			draft("", "public"),
+			["able.test"],
+			"old.test"
+		],
+		["keeps a public draft's knot", draft("other.test", "public"), [], "other.test"]
+	] as const)("%s", (_, given, able, expected) => {
+		expect(draftKnot(given, "old.test", able)).toBe(expected);
 	});
 });

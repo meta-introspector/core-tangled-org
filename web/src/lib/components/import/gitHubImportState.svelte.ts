@@ -4,6 +4,7 @@ import { SvelteSet } from "svelte/reactivity";
 import { isDid, type Did } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { getAuth, type AuthAccount, type CurrentUser } from "#lib/auth.svelte.ts";
+import { offeredKnots } from "#lib/api/knot.ts";
 import { authorizeMigratorAs } from "#lib/api/migratorGrant.ts";
 import { createMigrationOwners } from "#lib/components/import/migrationOwners.svelte.ts";
 import { serviceDidForHost } from "#lib/auth/agent.ts";
@@ -87,6 +88,17 @@ const TRANSPORT_PARAMS = ["return_to", "oauth_error", "migrator"] as const;
 
 const messageOf = (cause: unknown): string =>
 	cause instanceof Error ? cause.message : String(cause);
+
+// undefined leaves the draft's knot alone
+export const draftKnot = (
+	draft: Pick<Draft, "knot" | "visibility" | "migration">,
+	defaultKnot: string,
+	privateKnots: readonly string[] | undefined
+): string | undefined => {
+	if (draft.visibility === "public") return draft.knot || defaultKnot || undefined;
+	if (!privateKnots || draft.migration.status !== "idle") return undefined;
+	return privateKnots.includes(draft.knot) ? draft.knot : (privateKnots[0] ?? "");
+};
 
 export const resolveKnotOptions = async (
 	knots: readonly string[] | Promise<readonly string[]>
@@ -208,11 +220,25 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 		Array.isArray(options.knots()) ? (options.knots() as readonly string[]) : fetchedKnots
 	);
 	const defaultKnot = $derived(knotOptions[0] ?? "");
+	let privateKnotOptions = $state<readonly string[]>();
 
 	$effect(() => {
-		if (!defaultKnot) return;
-		for (const id of Object.keys(drafts)) {
-			if (!drafts[Number(id)].knot) updateDraft(Number(id), { knot: defaultKnot });
+		const knots = knotOptions;
+		let current = true;
+		privateKnotOptions = undefined;
+		if (options.canBePrivate())
+			void offeredKnots(knots, true).then((able) => {
+				if (current) privateKnotOptions = able;
+			});
+		return () => {
+			current = false;
+		};
+	});
+
+	$effect(() => {
+		for (const [id, draft] of Object.entries(drafts)) {
+			const knot = draftKnot(draft, defaultKnot, privateKnotOptions);
+			if (knot !== undefined && knot !== draft.knot) updateDraft(Number(id), { knot });
 		}
 	});
 
@@ -955,6 +981,9 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 		},
 		get knotOptions() {
 			return knotOptions;
+		},
+		get privateKnotOptions() {
+			return privateKnotOptions;
 		},
 		get migratable() {
 			return migratable;

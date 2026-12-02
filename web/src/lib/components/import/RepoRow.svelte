@@ -38,6 +38,7 @@
 		knot: string;
 		visibility: ImportVisibility;
 		knots: readonly string[];
+		privateKnots?: readonly string[];
 		editing: boolean;
 		disabled?: boolean;
 		onEdit: () => void;
@@ -54,6 +55,7 @@
 		knot,
 		visibility,
 		knots,
+		privateKnots = [],
 		editing,
 		disabled = false,
 		onEdit,
@@ -83,7 +85,13 @@
 		}
 	};
 
-	const knotOptions = $derived(knots.map((value) => ({ value })));
+	const offered = $derived(edit.visibility === "private" ? privateKnots : knots);
+	const knotOptions = $derived(offered.map((value) => ({ value })));
+
+	const setVisibility = (visibility: ImportVisibility) => {
+		edit.visibility = visibility;
+		if (!offered.includes(edit.knot)) edit.knot = offered[0] ?? "";
+	};
 	const languageColor = $derived(
 		language ? (LANGUAGE_COLORS[language] ?? LANGUAGE_COLOR_FALLBACK) : null
 	);
@@ -185,8 +193,7 @@
 			class="col-start-2 pb-xs"
 			size="small"
 			checked={edit.visibility === "private"}
-			onchange={(event) =>
-				(edit.visibility = event.currentTarget.checked ? "private" : "public")}
+			onchange={(event) => setVisibility(event.currentTarget.checked ? "private" : "public")}
 			disabled={disabled || repo.private}>Private on Tangled</Toggle
 		>
 	{/if}

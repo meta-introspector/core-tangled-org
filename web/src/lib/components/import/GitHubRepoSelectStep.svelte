@@ -9,6 +9,7 @@
 	import SelectionTable from "#lib/components/ui/SelectionTable.svelte";
 	import { plural } from "#lib/format.ts";
 	import RepoRow, { repoTableGrid } from "#lib/components/import/RepoRow.svelte";
+	import { NO_PRIVATE_KNOTS } from "#lib/components/repo/ServicePicker.svelte";
 	import { isMigratable } from "#lib/components/import/gitHubImportState.svelte.ts";
 	import { isMigrateDisabled, isRepoSelectGated } from "#lib/components/import/stepGating.ts";
 
@@ -22,6 +23,7 @@
 		expanded: Set<number>;
 		migratableCount: number;
 		knotOptions: readonly string[];
+		privateKnotOptions?: readonly string[];
 		disabled: boolean;
 		submitting?: boolean;
 		onSelectRepo: (id: number, checked: boolean) => void;
@@ -40,6 +42,7 @@
 		expanded,
 		migratableCount,
 		knotOptions,
+		privateKnotOptions,
 		disabled,
 		submitting = false,
 		onSelectRepo,
@@ -131,6 +134,7 @@
 					knot={draft.knot}
 					visibility={draft.visibility}
 					knots={knotOptions}
+					privateKnots={privateKnotOptions}
 					disabled={stepDisabled || !isMigratable(draft.migration)}
 					editing={expanded.has(repo.id)}
 					onEdit={() => onToggleExpand(repo.id)}
@@ -147,6 +151,9 @@
 		<p class="typography-paragraph-small text-foreground-muted">
 			No repositories yet. Connect your GitHub account to list them.
 		</p>
+	{/if}
+	{#if privateKnotOptions?.length === 0 && repos.some((repo) => drafts[repo.id]?.visibility === "private")}
+		<p class="mt-sm typography-paragraph-small text-foreground-muted">{NO_PRIVATE_KNOTS}</p>
 	{/if}
 	{#if knotOptions.length === 0}
 		<p class="mt-sm typography-paragraph-small text-foreground-muted">

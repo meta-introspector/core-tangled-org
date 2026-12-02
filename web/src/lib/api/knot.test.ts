@@ -78,6 +78,63 @@ describe("mentionsSupported", () => {
 	});
 });
 
+describe("private repo hosting", () => {
+	const answers: Record<string, () => Response> = {
+		"able.test": () => knotPage(["knot-acl", "knot-private-repos"]),
+		"older.test": () => knotPage(["knot-acl", "tfm"]),
+		"legacy.test": () => new Response(null, { status: 404 }),
+		"broken.test": () => new Response(null, { status: 500 }),
+		"garbled.test": () => Response.json({ capabilities: "knot-private-repos" })
+	};
+	const serve = () =>
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (input: RequestInfo | URL) => {
+				const host = new URL(input instanceof Request ? input.url : String(input)).host;
+				const answer = answers[host];
+				if (!answer) throw new Error("unreachable");
+				return answer();
+			})
+		);
+
+	it("lets a private repo onto a knot that advertises it", async () => {
+		serve();
+		const served = await load("knot.test");
+		await expect(served.requirePrivateRepos("able.test")).resolves.toBeUndefined();
+	});
+
+	it.each([
+		"older.test",
+		"legacy.test",
+		"broken.test",
+		"garbled.test",
+		"gone.test",
+		"not a host"
+	])("refuses a private repo on %s", async (knot) => {
+		serve();
+		const served = await load("knot.test");
+		await expect(served.requirePrivateRepos(knot)).rejects.toBeInstanceOf(
+			served.PrivateReposUnsupported
+		);
+	});
+
+	const knots = ["older.test", "able.test", "broken.test", "gone.test", "legacy.test"];
+
+	it("offers only the knots that advertise private repos for a private repo", async () => {
+		serve();
+		const served = await load("knot.test");
+		expect(await served.offeredKnots(knots, true)).toEqual(["able.test"]);
+	});
+
+	it("offers every knot for a public repo without asking them", async () => {
+		const fetch = vi.fn();
+		vi.stubGlobal("fetch", fetch);
+		const served = await load("knot.test");
+		expect(await served.offeredKnots(Promise.resolve(knots), false)).toEqual(knots);
+		expect(fetch).not.toHaveBeenCalled();
+	});
+});
+
 describe("readTarget", () => {
 	it.each([
 		[

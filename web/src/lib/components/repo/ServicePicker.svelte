@@ -3,6 +3,8 @@
 
 	export const OTHER_SERVICE = "@other";
 
+	export const NO_PRIVATE_KNOTS = "None of your knots can host private repositories yet.";
+
 	export const chosenHost = (choice: string, address: string): string =>
 		choice === OTHER_SERVICE ? hostOf(address) : choice;
 </script>
@@ -19,6 +21,7 @@
 		hosts: Promise<string[]>;
 		official: string;
 		none?: string;
+		empty?: string;
 		choice: string;
 		address: string;
 		remember: boolean;
@@ -29,6 +32,7 @@
 		hosts,
 		official,
 		none,
+		empty,
 		choice = $bindable(),
 		address = $bindable(),
 		remember = $bindable()
@@ -46,6 +50,9 @@
 			<Bones capture={bonesRadioLoadingRow} class="w-36.25" />
 		</div>
 	{:then list}
+		{#if list.length === 0 && empty}
+			<p class="typography-paragraph-small text-foreground-muted">{empty}</p>
+		{/if}
 		{#each list as host (host)}
 			<div class="flex min-h-8 flex-wrap items-center gap-x-xs pl-6">
 				<Radio value={host} data-value={host} bind:group={choice} name={kind} class="-ml-6">

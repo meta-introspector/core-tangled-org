@@ -1648,6 +1648,7 @@ async fn service_metadata_endpoints_answer() {
         Capability::Link,
         Capability::SocialWrites,
         Capability::Tfm,
+        Capability::PrivateRepos,
     ]
     .map(Capability::token);
     assert_eq!(described["capabilities"], serde_json::json!(served));

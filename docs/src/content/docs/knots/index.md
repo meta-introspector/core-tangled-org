@@ -156,7 +156,8 @@ branch, then emits a knot-signed `org.tangled.git.pushEvent` frame
 
 `org.tangled.knot.describeKnot` returns the knot's DID, version and
 capabilities: `tangled1.0`, `knot-acl`, `repo-did-input`,
-`atproto-firehose`, `knot-social-writes` and `tfm`.
+`atproto-firehose`, `knot-social-writes`, `tfm` and
+`knot-private-repos`.
 
 ## Operations
 

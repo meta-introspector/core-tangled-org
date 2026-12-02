@@ -1,11 +1,18 @@
 import { browser } from "$app/env";
 import { createBobbinClient, type BobbinContext } from "#lib/api/client.ts";
 import { resolveRepoKnot } from "#lib/api/repo.ts";
-import { capabilityOf, type Capability, type Did, type KnotOrigin } from "#lib/api/syntax.ts";
+import {
+	capabilityOf,
+	knotOf,
+	type Capability,
+	type Did,
+	type KnotOrigin
+} from "#lib/api/syntax.ts";
 import { fetchPublic } from "#lib/publicFetch.ts";
 
 export const SOCIAL_WRITES_CAPABILITY = capabilityOf("knot-social-writes");
 export const TFM_CAPABILITY = capabilityOf("tfm");
+export const PRIVATE_REPOS_CAPABILITY = capabilityOf("knot-private-repos");
 
 const DESCRIBE_KNOT_NSID = "org.tangled.knot.describeKnot";
 export const CAPABILITY_TTL_MS = 5 * 60_000;
@@ -62,6 +69,48 @@ export const knotCapabilities = async (
 
 export const mentionsSupported = async (knot: KnotOrigin): Promise<boolean> =>
 	(await knotCapabilities(knot))?.includes(TFM_CAPABILITY) ?? false;
+
+export class PrivateReposUnsupported extends Error {
+	constructor(
+		readonly knot: string,
+		unreachable: boolean
+	) {
+		super(
+			unreachable
+				? `Couldn't ask ${knot} whether it can host private repositories. Try again later.`
+				: `${knot} can't host private repositories yet. Ask its admin to update the knot, or choose another.`
+		);
+		this.name = "PrivateReposUnsupported";
+	}
+}
+
+const capabilitiesOfHost = (knot: string): Promise<readonly Capability[] | null> => {
+	try {
+		return knotCapabilities(knotOf(knot));
+	} catch {
+		return Promise.resolve(null);
+	}
+};
+
+const hostsPrivateRepos = async (knot: string): Promise<boolean> =>
+	(await capabilitiesOfHost(knot))?.includes(PRIVATE_REPOS_CAPABILITY) ?? false;
+
+// an older knot ignores createRepo's private flag and makes the repo public
+export const requirePrivateRepos = async (knot: string): Promise<void> => {
+	const capabilities = await capabilitiesOfHost(knot);
+	if (!capabilities?.includes(PRIVATE_REPOS_CAPABILITY))
+		throw new PrivateReposUnsupported(knot, capabilities === null);
+};
+
+export const offeredKnots = async (
+	knots: readonly string[] | Promise<readonly string[]>,
+	isPrivate: boolean
+): Promise<string[]> => {
+	const list = [...(await knots)];
+	if (!isPrivate) return list;
+	const able = await Promise.all(list.map(hostsPrivateRepos));
+	return list.filter((_, index) => able[index]);
+};
 
 export const readTarget = async (
 	ctx: BobbinContext,

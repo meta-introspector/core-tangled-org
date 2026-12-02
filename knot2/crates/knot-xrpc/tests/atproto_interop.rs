@@ -269,6 +269,7 @@ async fn foster_functionality_doesnt_activate_if_no_secret() {
             "knot-link",
             "knot-social-writes",
             "tfm",
+            "knot-private-repos",
         ]),
         "no foster secret means same capabilities as default knot"
     );
@@ -306,6 +307,7 @@ async fn a_fostering_knot_says_so_in_its_capabilities() {
             "knot-link",
             "knot-social-writes",
             "tfm",
+            "knot-private-repos",
             "knot-foster",
         ]),
         "foster secret set means knot-foster in capabilities"

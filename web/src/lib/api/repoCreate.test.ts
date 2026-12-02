@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ClientResponseError } from "@atcute/client";
 import type { Did } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
@@ -24,7 +24,10 @@ interface HarnessOptions {
 	pocketDeleteError?: Error;
 	shownMisses?: number;
 	spindleError?: Error;
+	capabilities?: string[] | "down";
 }
+
+afterEach(() => vi.unstubAllGlobals());
 
 // mocks have to be installed before the module is loaded
 const load = async ({
@@ -41,9 +44,20 @@ const load = async ({
 	pocketPutError,
 	pocketDeleteError,
 	shownMisses = 0,
-	spindleError
+	spindleError,
+	capabilities = ["knot-private-repos"]
 }: HarnessOptions = {}) => {
 	vi.resetModules();
+	const probes: string[] = [];
+	vi.stubGlobal(
+		"fetch",
+		vi.fn(async (request: RequestInfo | URL) => {
+			probes.push(request instanceof Request ? request.url : String(request));
+			return capabilities === "down"
+				? new Response(null, { status: 503 })
+				: Response.json({ capabilities });
+		})
+	);
 	const events: string[] = [];
 	const records: unknown[] = [];
 	const knotInputs: Record<string, unknown>[] = [];
@@ -174,6 +188,7 @@ const load = async ({
 
 	return {
 		api: await import("./repoCreate"),
+		probes,
 		events,
 		records,
 		runCalls,
@@ -769,5 +784,66 @@ describe("private forks", () => {
 			.catch((error: Error) => error);
 		expect(result).toEqual(new Error("knot.test could not start the private fork."));
 		expect(result).not.toHaveProperty("cause");
+	});
+});
+
+describe("private repositories on a knot that can't host them", () => {
+	const orgAgent = { sub: "did:plc:org" } as unknown as OAuthUserAgent;
+	const owned = { ...input, ownerDid: "did:plc:org" as Did, ownerHandle: "org.test" };
+	const forkOf = {
+		did: "did:plc:upstream" as Did,
+		privateSource: { knot: "source.test", agent: async () => agent }
+	};
+	const creations: [string, RepoCreationInput][] = [
+		["a private repo", { ...owned, private: true }],
+		["a private fork onto another knot", { ...owned, forkOf }],
+		["a private fork on the same knot", { ...owned, knot: "did:web:source.test", forkOf }],
+		["a retried private fork", { ...owned, forkOf, retryImport: true }]
+	];
+	const knots: [string, string[] | "down"][] = [
+		["doesn't advertise private repos", ["tangled1.0", "knot-acl"]],
+		["can't be asked", "down"]
+	];
+
+	it.each(
+		knots.flatMap(([knot, capabilities]) =>
+			creations.map(([what, creation]) => ({ knot, capabilities, what, creation }))
+		)
+	)(
+		"refuses $what when the knot $knot, before writing anything",
+		async ({ capabilities, creation }) => {
+			const { api, events, knotInputs, mintLink, pocketPut, leaseOnce, createRecord } =
+				await load({ capabilities });
+
+			await expect(
+				api.createRepo(orgAgent, "https://bobbin.test", creation)
+			).rejects.toThrow();
+
+			expect(events).toEqual([]);
+			expect(knotInputs).toEqual([]);
+			expect(mintLink).not.toHaveBeenCalled();
+			expect(pocketPut).not.toHaveBeenCalled();
+			expect(leaseOnce).not.toHaveBeenCalled();
+			expect(createRecord).not.toHaveBeenCalled();
+		}
+	);
+
+	it.each(creations)("asks the destination knot before creating %s", async (_, creation) => {
+		const { api, probes, knotInputs } = await load();
+
+		await api.createRepo(orgAgent, "https://bobbin.test", creation);
+
+		const destination = creation.knot.replace("did:web:", "");
+		expect(probes).toEqual([`https://${destination}/xrpc/org.tangled.knot.describeKnot`]);
+		expect(knotInputs[0]).toMatchObject({ private: true });
+	});
+
+	it("creates a public repo without asking the knot, whatever it advertises", async () => {
+		const { api, probes, knotInputs } = await load({ capabilities: "down" });
+
+		await api.createRepo(agent, "https://bobbin.test", input);
+
+		expect(probes).toEqual([]);
+		expect(knotInputs[0]).not.toHaveProperty("private");
 	});
 });

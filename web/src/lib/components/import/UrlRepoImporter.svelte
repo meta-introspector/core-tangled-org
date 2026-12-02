@@ -11,6 +11,7 @@
 	import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 	import { getAuth, type AgentOptions, type AuthAccount } from "#lib/auth.svelte.ts";
 	import { importFromUrl, type StartedMigration } from "#lib/api/githubImport.ts";
+	import { offeredKnots, requirePrivateRepos } from "#lib/api/knot.ts";
 	import { authorizeMigratorAs } from "#lib/api/migratorGrant.ts";
 	import {
 		describeSource,
@@ -23,7 +24,11 @@
 		type MigrationJobStatus
 	} from "#lib/api/migrator.ts";
 	import RepoConfig from "#lib/components/import/RepoConfig.svelte";
-	import { chosenHost, OTHER_SERVICE } from "#lib/components/repo/ServicePicker.svelte";
+	import {
+		chosenHost,
+		NO_PRIVATE_KNOTS,
+		OTHER_SERVICE
+	} from "#lib/components/repo/ServicePicker.svelte";
 	import { createAuthenticatedBobbinClient } from "#lib/api/client.ts";
 	import { editSavedServices } from "#lib/api/preferences.ts";
 	import Button from "#lib/components/ui/Button.svelte";
@@ -68,7 +73,6 @@
 		agentFor = (did, options) => auth.agentFor(did, options)
 	}: Props = $props();
 
-	const knotList = $derived(Promise.resolve(knots).then((list) => [...list]));
 	let url = $state("");
 	let urlName = $state("");
 	let urlDescription = $state("");
@@ -76,6 +80,7 @@
 	let knotAddress = $state("");
 	let rememberKnot = $state(true);
 	let makePrivate = $state(false);
+	const knotList = $derived(offeredKnots(knots, makePrivate));
 	const privateDraftUnavailable = $derived(makePrivate && !canBePrivate);
 	const urlKnot = $derived(chosenHost(knotChoice, knotAddress));
 	let urlError = $state("");
@@ -326,6 +331,7 @@
 			grantUrl = null;
 			const hidden = makePrivate;
 			migration = { status: "submitting", private: hidden };
+			if (hidden) await requirePrivateRepos(urlKnot);
 			if (knotChoice === OTHER_SERVICE && rememberKnot) {
 				const agent = await auth.agentFor(user.did);
 				const knot = urlKnot;
@@ -408,6 +414,7 @@
 		name={urlName}
 		description={urlDescription}
 		knots={knotList}
+		emptyKnots={makePrivate ? NO_PRIVATE_KNOTS : undefined}
 		bind:knotChoice
 		bind:knotAddress
 		bind:rememberKnot
