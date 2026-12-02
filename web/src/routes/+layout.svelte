@@ -7,6 +7,9 @@
 	import { AuthorizationError } from "@atcute/oauth-browser-client";
 	import { authFor, resumeSignIn, AUTH_KEY } from "#lib/auth.svelte.ts";
 	import { createNotifications, NOTIFICATIONS_KEY } from "#lib/notifications.svelte.ts";
+	import { createFocus, FOCUS_KEY, onFocusItem } from "#lib/focus.svelte.ts";
+	import { notificationHref } from "#lib/components/notifications/notification.ts";
+	import FocusPill from "#lib/components/notifications/FocusPill.svelte";
 	import { registerRefreshWorker } from "#lib/auth/registerRefreshWorker.ts";
 	import { whenShown } from "#lib/visibility.ts";
 	import Topbar from "#lib/components/shell/Topbar.svelte";
@@ -37,12 +40,16 @@
 	);
 	setContext(NOTIFICATIONS_KEY, notifications);
 
+	const focus = untrack(() => createFocus(notifications, () => auth.currentDid));
+	setContext(FOCUS_KEY, focus);
+
 	const resumed = untrack(() => resumeSignIn(auth, page.url.pathname));
 
 	onMount(() => {
 		if (import.meta.env.PROD) void registerRefreshWorker();
 	});
 	onMount(() => notifications.start());
+	onMount(() => focus.start());
 
 	// closing the window on commit gives the next navigation its own
 	afterNavigate(endNavigation);
@@ -182,6 +189,15 @@
 			{/if}
 		</main>
 	</div>
+	{#if focus.current && !isBareShell && !migrating}
+		<FocusPill
+			href={notificationHref(focus.current)}
+			remaining={focus.remaining}
+			offTrack={!focus.moving && !onFocusItem(page.url.pathname, focus.current)}
+			onExit={focus.end}
+			onNext={focus.next}
+		/>
+	{/if}
 {/if}
 
 <!-- loaded on first zoom: it only ever opens on a click, and every page would otherwise

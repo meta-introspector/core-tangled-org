@@ -8,11 +8,13 @@
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import { createLoad } from "#lib/action.svelte.ts";
 	import { getNotifications, retainRows } from "#lib/notifications.svelte.ts";
+	import { focusQueue, getFocus } from "#lib/focus.svelte.ts";
 	import type { PageData } from "./$types";
 
 	let { data }: { data: PageData } = $props();
 
 	const shared = getNotifications();
+	const focus = getFocus();
 
 	const loaded = createLoad(() =>
 		shared.list({ read: data.readFilter, category: data.categoryFilter })
@@ -58,6 +60,8 @@
 
 	const showSocial = $derived(social.length > 0);
 
+	const canFocus = $derived(!!focus && !focus.active && focusQueue(all).length > 1);
+
 	const error = $derived(rows.length === 0 ? loaded.error : undefined);
 </script>
 
@@ -70,6 +74,8 @@
 		readFilter={data.readFilter}
 		hasNotifications={shared.unread > 0}
 		onMarkAllRead={shared.markAllRead}
+		{canFocus}
+		onFocus={focus?.begin}
 	/>
 
 	<ErrorAlert label={error} />

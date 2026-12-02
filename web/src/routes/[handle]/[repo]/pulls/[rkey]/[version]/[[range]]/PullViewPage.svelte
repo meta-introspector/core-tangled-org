@@ -63,6 +63,7 @@
 	import ResizeHandle from "#lib/components/ui/ResizeHandle.svelte";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import { getNotifications } from "#lib/notifications.svelte.ts";
+	import { getFocus } from "#lib/focus.svelte.ts";
 	import RepoTabs from "#lib/components/repo/RepoTabs.svelte";
 	import Ticket from "#lib/components/repo/tickets/Ticket.svelte";
 	import type { Person, PullSource } from "#lib/components/repo/tickets/TicketInfoBar.svelte";
@@ -155,6 +156,7 @@
 
 	const auth = getAuth();
 	const notifications = getNotifications();
+	const focus = getFocus();
 
 	let pull = $derived(data.pull);
 	let view = $derived(data.view);
@@ -220,6 +222,7 @@
 	const subscription = $derived(ifPublic({ uri: entityUri, private: data.repo.private }));
 
 	$effect(() => {
+		if (untrack(() => focus?.active)) return;
 		void notifications.markEntityVisited(entityUri);
 	});
 

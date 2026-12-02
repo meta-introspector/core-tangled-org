@@ -48,6 +48,7 @@
 	import { awaitDeletedRecord, awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import { getNotifications } from "#lib/notifications.svelte.ts";
+	import { getFocus } from "#lib/focus.svelte.ts";
 	import CommentSection from "#lib/components/comment/CommentSection.svelte";
 	import ModerationNotice from "#lib/components/moderation/ModerationNotice.svelte";
 	import { createAuthorGate } from "#lib/components/moderation/gate.svelte.ts";
@@ -87,6 +88,7 @@
 
 	const auth = getAuth();
 	const notifications = getNotifications();
+	const focus = getFocus();
 
 	// local state for optimistic replies, re-synced when streamed props land
 	let issue = $state<IssueData>(untrack(() => props.issue));
@@ -120,6 +122,7 @@
 	);
 
 	$effect(() => {
+		if (untrack(() => focus?.active)) return;
 		void notifications.markEntityVisited(entityUri);
 	});
 

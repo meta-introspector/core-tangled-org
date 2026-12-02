@@ -4,6 +4,7 @@
 	import Cog from "$icon/cog";
 	import Glasses from "$icon/glasses";
 	import Inbox from "$icon/inbox";
+	import Telescope from "$icon/telescope";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Segment from "#lib/components/ui/Segment.svelte";
 	import SegmentedControl from "#lib/components/ui/SegmentedControl.svelte";
@@ -12,17 +13,21 @@
 	interface Props {
 		readFilter?: ReadFilter;
 		hasNotifications?: boolean;
+		canFocus?: boolean;
 		preferences?: boolean;
 		onReadFilter?: (filter: ReadFilter) => void;
 		onMarkAllRead?: () => void;
+		onFocus?: () => void;
 	}
 
 	let {
 		readFilter = "inbox",
 		hasNotifications = true,
+		canFocus = false,
 		preferences = true,
 		onReadFilter,
-		onMarkAllRead
+		onMarkAllRead,
+		onFocus
 	}: Props = $props();
 
 	const pageHref = (read: ReadFilter) => resolve(`/notifications?read=${read}` as "/");
@@ -46,6 +51,12 @@
 				>Unread</Segment
 			>
 		</SegmentedControl>
+
+		{#if canFocus}
+			<Button icon={Telescope} class="hidden sm:inline-flex" onclick={() => onFocus?.()}>
+				Focus &amp; reply
+			</Button>
+		{/if}
 
 		{#if hasNotifications}
 			<Button

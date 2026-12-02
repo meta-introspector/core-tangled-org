@@ -16,3 +16,5 @@
 <Story name="Unread" args={{ readFilter: "unread" }} />
 
 <Story name="No notifications" args={{ hasNotifications: false }} />
+
+<Story name="Can focus" args={{ canFocus: true, onFocus: fn() }} />
