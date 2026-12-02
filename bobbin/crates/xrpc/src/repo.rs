@@ -8,7 +8,9 @@ use jacquard_common::{DefaultStr, types::ident::AtIdentifier};
 use serde::Serialize;
 
 use crate::{
-    AppState, Seen, XrpcError, authors, fetch,
+    AppState, Seen, XrpcError,
+    auth::Admitted,
+    authors, fetch,
     view::{self, build_profile_basic, build_repo_view_basic},
 };
 use bobbin_types::record::RecordBody;
@@ -53,10 +55,11 @@ async fn repo_view(
     state: &AppState,
     repo_did: &Did<DefaultStr>,
 ) -> Result<(get_repo_by_name::GetRepoByNameOutput, Did<DefaultStr>), XrpcError> {
+    let admitted = admit(state, repo_did)?;
     let (manifest_uri, refs_uri) = (view::manifest_uri(repo_did), view::refs_uri(repo_did));
     let (manifest, knot, refs) = tokio::join!(
         fetch::<ManifestRecord, Manifest>(state, &manifest_uri),
-        state.identity.repo_knot(repo_did),
+        admitted.knot(&state.identity),
         fetch::<RefsRecord, Refs>(state, &refs_uri),
     );
     let (body, manifest) = manifest?;
@@ -67,9 +70,17 @@ async fn repo_view(
     };
     let owner = manifest.declaration.owner.clone();
     Ok((
-        repo_name_output(state, repo_did, &body, &manifest, knot, refs)?,
+        repo_name_output(state, repo_did, &body, &manifest, knot.ok().flatten(), refs)?,
         owner,
     ))
+}
+
+pub(super) fn admit(state: &AppState, did: &Did<DefaultStr>) -> Result<Admitted, XrpcError> {
+    let viewer = state.edges.viewer();
+    state
+        .private
+        .admit(did, viewer.as_ref())
+        .ok_or(XrpcError::NotFound)
 }
 
 pub(super) fn repo_name_output(
@@ -151,13 +162,14 @@ async fn actor_doc(
 }
 
 fn catalogued_repo(state: &AppState, did: &Did<DefaultStr>) -> bool {
-    state.private.knot(did).is_some() || state.claims.is_claimed(&view::manifest_uri(did))
+    state.private.contains(did) || state.claims.is_claimed(&view::manifest_uri(did))
 }
 
 fn shown(state: &AppState, did: &Did<DefaultStr>) -> bool {
-    match state.private.knot(did) {
-        Some(_) => state.private.permits(did, state.edges.viewer().as_ref()),
-        None => state.claims.is_claimed(&view::manifest_uri(did)),
+    if state.private.contains(did) {
+        state.private.permits(did, state.edges.viewer().as_ref())
+    } else {
+        state.claims.is_claimed(&view::manifest_uri(did))
     }
 }
 
@@ -168,7 +180,7 @@ async fn visible_repo_view(
     if !shown(state, did) {
         return Err(XrpcError::NotFound);
     }
-    let private = state.private.knot(did).is_some();
+    let private = state.private.contains(did);
     let (repo, owner) = repo_view(state, did).await.map_err(|error| match error {
         XrpcError::Refused => XrpcError::NotFound,
         error => error,

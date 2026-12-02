@@ -4,8 +4,9 @@ use axum::extract::{FromRequestParts, MatchedPath};
 use axum::http::HeaderMap;
 use axum::http::request::Parts;
 use bobbin_edge_index::{ParsedCid, Watch};
+use bobbin_resolver::{HydrantError, IdentityResolver};
 use bobbin_runtime::visibility::Visibility;
-use bobbin_space_sync::{PrivateFork, PrivateHit, PrivateReader};
+use bobbin_space_sync::{Admission, PrivateFork, PrivateHit, PrivateReader};
 use jacquard_axum::service_auth::{ReplayKey, ServiceAuth as _};
 use jacquard_common::DefaultStr;
 use jacquard_common::types::did::Did;
@@ -14,6 +15,7 @@ use jacquard_common::types::recordkey::Rkey;
 use jacquard_common::types::string::{AtUri, DidService};
 use service_jwt::{Audience, Checks, JtiRule, MethodRule, bearer_of};
 use tangled_axum::atproto::resolve_signing_key;
+use url::{Position, Url};
 
 use crate::copy::PrivateCopy;
 use crate::{AppState, XrpcError, viewer};
@@ -47,16 +49,12 @@ pub(crate) async fn pusher(
     let iss = Did::new_owned(&token.unverified().iss).ok()?;
     let key = resolve_signing_key(&*state.directory, &iss).await.ok()?;
     token.verify(&key).ok()?;
-    // check audience after `verify` or `state.private.knot` timing leaks private repos
+    // check audience after `verify` or `aimed_at_home` timing leaks private repos
     let aimed = |audience: &str| {
         let audience = audience.split_once('#').map_or(audience, |(did, _)| did);
-        repos.iter().all(|repo| {
-            audience == repo.as_str()
-                || state
-                    .private
-                    .knot(repo)
-                    .is_none_or(|knot| audience.eq_ignore_ascii_case(&knot))
-        })
+        repos
+            .iter()
+            .all(|repo| audience == repo.as_str() || state.private.aimed_at_home(repo, audience))
     };
     Checks::new(Audience::Matches(&aimed), MethodRule::Is(PUSH_LXM))
         .check(&token, now)
@@ -66,6 +64,33 @@ pub(crate) async fn pusher(
 
 #[derive(Clone, Default)]
 pub(crate) struct Private(PrivateReader);
+
+/// a repo the viewer got past the private gate for. only `Private::admit` makes one
+pub(crate) struct Admitted(Home);
+
+enum Home {
+    Public(Did<DefaultStr>),
+    Private(Url),
+}
+
+impl Admitted {
+    pub(crate) fn private(&self) -> bool {
+        matches!(self.0, Home::Private(_))
+    }
+
+    /// a private repo's knot is the home space sync verified, hydrant never hears of it
+    pub(crate) async fn knot(
+        &self,
+        identity: &IdentityResolver,
+    ) -> Result<Option<String>, HydrantError> {
+        match &self.0 {
+            Home::Public(repo) => identity.resolve_repo_knot(repo).await,
+            Home::Private(home) => Ok(Some(
+                home[Position::BeforeHost..Position::AfterPort].to_owned(),
+            )),
+        }
+    }
+}
 
 impl Private {
     pub(crate) fn new(reader: PrivateReader) -> Self {
@@ -82,6 +107,29 @@ impl Private {
 
     pub(crate) fn refuses(&self, repo: &Did<DefaultStr>, viewer: Option<&Verified>) -> bool {
         mark_private_if(self.0.refuses(repo, viewer.map(Verified::did)))
+    }
+
+    /// `None` when the repo is private and the viewer isn't one of its members
+    pub(crate) fn admit(
+        &self,
+        repo: &Did<DefaultStr>,
+        viewer: Option<&Verified>,
+    ) -> Option<Admitted> {
+        match self.0.admission(repo, viewer.map(Verified::did)) {
+            Admission::Public => Some(Admitted(Home::Public(repo.clone()))),
+            Admission::Member(home) => {
+                mark_private_if(true);
+                Some(Admitted(Home::Private(home)))
+            }
+            Admission::Refused => {
+                mark_private_if(true);
+                None
+            }
+        }
+    }
+
+    pub(crate) fn contains(&self, repo: &Did<DefaultStr>) -> bool {
+        self.0.contains(repo)
     }
 
     pub(crate) fn resolve(
@@ -124,7 +172,13 @@ impl Private {
         repos
     }
 
-    pub(crate) fn knot(&self, repo: &Did<DefaultStr>) -> Option<String> {
+    /// whether `audience` names the repo's home knot, always true for a repo that isn't private
+    pub(crate) fn aimed_at_home(&self, repo: &Did<DefaultStr>, audience: &str) -> bool {
+        self.home_did(repo)
+            .is_none_or(|home| audience.eq_ignore_ascii_case(&home))
+    }
+
+    fn home_did(&self, repo: &Did<DefaultStr>) -> Option<String> {
         let origin = self.0.origin(repo)?;
         let host = origin.host_str()?;
         Some(match origin.port() {
