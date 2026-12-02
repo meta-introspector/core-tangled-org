@@ -1,0 +1,291 @@
+use std::sync::Arc;
+use std::time::Duration;
+
+use tokio::task::JoinHandle;
+use tokio::time::{Instant, sleep, timeout};
+use tokio_util::sync::CancellationToken;
+use tracing::{info, warn};
+
+use crate::topic::{Subscription, Topic, TopicError, TopicFuture};
+
+const IDLE: Duration = Duration::from_secs(1);
+const CALL_TIMEOUT: Duration = Duration::from_secs(10);
+const DELETE_TIMEOUT: Duration = Duration::from_secs(5);
+const RETRY_FIRST: Duration = Duration::from_secs(1);
+const RETRY_MAX: Duration = Duration::from_secs(8);
+/// a replica that hasn't pulled for this long may be missing messages
+pub const HEALTH: Duration = Duration::from_secs(30);
+
+pub trait Listener: Send + Sync + 'static {
+    /// false leaves the message unacked, so it comes back
+    fn heard(&self, data: &[u8]) -> bool;
+    /// messages may be getting missed from now on
+    fn deaf(&self);
+    /// pulls work again, but what was published while deaf may be lost
+    fn hearing(&self);
+}
+
+/// the listener is deaf when this returns, until a subscription's first pull works.
+/// cancelling deletes the subscription
+pub fn follow(
+    topic: Arc<dyn Topic>,
+    listener: Arc<dyn Listener>,
+    cancel: CancellationToken,
+) -> JoinHandle<()> {
+    listener.deaf();
+    let follower = Follower {
+        topic,
+        listener,
+        cancel,
+        retry: RETRY_FIRST,
+        deaf: true,
+    };
+    tokio::spawn(follower.run())
+}
+
+struct Follower {
+    topic: Arc<dyn Topic>,
+    listener: Arc<dyn Listener>,
+    cancel: CancellationToken,
+    retry: Duration,
+    deaf: bool,
+}
+
+impl Follower {
+    async fn run(mut self) {
+        while let Some(subscription) = self.subscribe().await {
+            if !self.listen(&*subscription).await {
+                match timeout(DELETE_TIMEOUT, subscription.delete()).await {
+                    Ok(Ok(())) => info!("deleted the subscription"),
+                    Ok(Err(error)) => warn!(%error, "couldn't delete the subscription"),
+                    Err(_) => warn!("deleting the subscription timed out"),
+                }
+                return;
+            }
+            self.deafen();
+        }
+    }
+
+    async fn subscribe(&mut self) -> Option<Box<dyn Subscription>> {
+        loop {
+            match self.call(self.topic.subscribe()).await? {
+                Ok(subscription) => return Some(subscription),
+                Err(error) => warn!(%error, "couldn't subscribe, retrying"),
+            }
+            self.back_off().await?;
+        }
+    }
+
+    /// true when the subscription is gone, false when cancelled
+    async fn listen(&mut self, subscription: &dyn Subscription) -> bool {
+        let mut pulled_at = Instant::now();
+        loop {
+            let Some(pulled) = self.call(subscription.pull()).await else {
+                return false;
+            };
+            match pulled {
+                Ok(messages) => {
+                    pulled_at = Instant::now();
+                    self.retry = RETRY_FIRST;
+                    if self.deaf {
+                        self.deaf = false;
+                        info!("hearing the topic");
+                        self.listener.hearing();
+                    }
+                    let acks: Vec<_> = messages
+                        .into_iter()
+                        .filter(|message| self.listener.heard(&message.data))
+                        .map(|message| message.ack_id)
+                        .collect();
+                    if acks.is_empty() {
+                        if self.pause(IDLE).await.is_none() {
+                            return false;
+                        }
+                    } else {
+                        match self.call(subscription.ack(acks)).await {
+                            None => return false,
+                            Some(Err(error)) => {
+                                warn!(%error, "couldn't ack, the messages will come again")
+                            }
+                            Some(Ok(())) => {}
+                        }
+                    }
+                }
+                Err(TopicError::Gone) => {
+                    warn!("the subscription is gone, subscribing again");
+                    return true;
+                }
+                Err(error) => {
+                    warn!(%error, "couldn't pull");
+                    if pulled_at.elapsed() >= HEALTH {
+                        self.deafen();
+                    }
+                    if self.back_off().await.is_none() {
+                        return false;
+                    }
+                }
+            }
+        }
+    }
+
+    fn deafen(&mut self) {
+        if !self.deaf {
+            self.deaf = true;
+            warn!("not hearing the topic");
+            self.listener.deaf();
+        }
+    }
+
+    /// None once cancelled
+    async fn call<T>(&self, call: TopicFuture<'_, T>) -> Option<Result<T, TopicError>> {
+        tokio::select! {
+            _ = self.cancel.cancelled() => None,
+            called = timeout(CALL_TIMEOUT, call) => Some(called.unwrap_or_else(|_| {
+                Err(TopicError::Unavailable("timed out".to_owned()))
+            })),
+        }
+    }
+
+    async fn pause(&self, duration: Duration) -> Option<()> {
+        tokio::select! {
+            _ = self.cancel.cancelled() => None,
+            _ = sleep(duration) => Some(()),
+        }
+    }
+
+    async fn back_off(&mut self) -> Option<()> {
+        let wait = self.retry;
+        self.retry = (wait * 2).min(RETRY_MAX);
+        self.pause(wait).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use parking_lot::Mutex;
+
+    use super::*;
+    use crate::topic::MemoryTopic;
+
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    enum Heard {
+        Deaf,
+        Hearing,
+        Message(Vec<u8>),
+    }
+
+    #[derive(Default)]
+    struct Recorder {
+        heard: Mutex<Vec<Heard>>,
+        refuse_next: Mutex<bool>,
+    }
+
+    impl Recorder {
+        fn take(&self) -> Vec<Heard> {
+            std::mem::take(&mut self.heard.lock())
+        }
+    }
+
+    impl Listener for Recorder {
+        fn heard(&self, data: &[u8]) -> bool {
+            self.heard.lock().push(Heard::Message(data.to_vec()));
+            !std::mem::take(&mut *self.refuse_next.lock())
+        }
+
+        fn deaf(&self) {
+            self.heard.lock().push(Heard::Deaf);
+        }
+
+        fn hearing(&self) {
+            self.heard.lock().push(Heard::Hearing);
+        }
+    }
+
+    fn start(topic: &MemoryTopic) -> (Arc<Recorder>, CancellationToken, JoinHandle<()>) {
+        let recorder = Arc::new(Recorder::default());
+        let cancel = CancellationToken::new();
+        let handle = follow(Arc::new(topic.clone()), recorder.clone(), cancel.clone());
+        (recorder, cancel, handle)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn deaf_until_a_pull_works_then_hears_every_message() {
+        let topic = MemoryTopic::default();
+        let (recorder, _cancel, _handle) = start(&topic);
+        assert_eq!(recorder.take(), [Heard::Deaf]);
+        sleep(Duration::from_secs(2)).await;
+        assert_eq!(recorder.take(), [Heard::Hearing]);
+        topic.publish(b"one".to_vec()).await.unwrap();
+        sleep(Duration::from_secs(2)).await;
+        assert_eq!(recorder.take(), [Heard::Message(b"one".to_vec())]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_refused_subscription_stays_deaf_until_one_is_made() {
+        let topic = MemoryTopic::default();
+        topic.refuse_subscribe(true);
+        let (recorder, _cancel, _handle) = start(&topic);
+        sleep(Duration::from_secs(300)).await;
+        assert_eq!(recorder.take(), [Heard::Deaf]);
+        topic.refuse_subscribe(false);
+        sleep(RETRY_MAX * 2).await;
+        assert_eq!(recorder.take(), [Heard::Hearing]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn pulls_failing_past_the_health_window_go_deaf_until_they_work() {
+        let topic = MemoryTopic::default();
+        let (recorder, _cancel, _handle) = start(&topic);
+        sleep(Duration::from_secs(2)).await;
+        recorder.take();
+        topic.refuse_pull(true);
+        sleep(HEALTH / 2).await;
+        assert_eq!(recorder.take(), Vec::<Heard>::new());
+        sleep(HEALTH).await;
+        assert_eq!(recorder.take(), [Heard::Deaf]);
+        topic.refuse_pull(false);
+        sleep(RETRY_MAX * 2).await;
+        assert_eq!(recorder.take(), [Heard::Hearing]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_lost_subscription_goes_deaf_and_subscribes_again() {
+        let topic = MemoryTopic::default();
+        let (recorder, _cancel, _handle) = start(&topic);
+        sleep(Duration::from_secs(2)).await;
+        recorder.take();
+        topic.drop_subscriptions();
+        sleep(Duration::from_secs(5)).await;
+        assert_eq!(recorder.take(), [Heard::Deaf, Heard::Hearing]);
+        assert_eq!(topic.subscriptions(), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_message_the_listener_refuses_comes_again() {
+        let topic = MemoryTopic::default();
+        let (recorder, _cancel, _handle) = start(&topic);
+        sleep(Duration::from_secs(2)).await;
+        recorder.take();
+        *recorder.refuse_next.lock() = true;
+        topic.publish(b"one".to_vec()).await.unwrap();
+        sleep(Duration::from_secs(5)).await;
+        assert_eq!(
+            recorder.take(),
+            [
+                Heard::Message(b"one".to_vec()),
+                Heard::Message(b"one".to_vec())
+            ]
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn cancelling_deletes_the_subscription() {
+        let topic = MemoryTopic::default();
+        let (_recorder, cancel, handle) = start(&topic);
+        sleep(Duration::from_secs(2)).await;
+        assert_eq!(topic.subscriptions(), 1);
+        cancel.cancel();
+        handle.await.unwrap();
+        assert_eq!(topic.subscriptions(), 0);
+    }
+}

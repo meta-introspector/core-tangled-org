@@ -2,7 +2,7 @@ use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha256;
 
-/// the same on every replica holding `key`, and nothing without the key can make it
+/// the same on every replica with `key`, and unguessable without it
 pub fn shared_token(key: &[u8], label: &str) -> String {
     let mut mac = Hmac::<Sha256>::new_from_slice(key).expect("hmac takes keys of any length");
     mac.update(label.as_bytes());
