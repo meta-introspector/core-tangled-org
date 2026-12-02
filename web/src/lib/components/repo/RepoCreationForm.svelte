@@ -106,12 +106,13 @@
 	const user = $derived(auth.currentUser);
 	let organizations = $state<AuthAccount[]>([]);
 	let selectedOwnerDid = $state("");
-	let ownersLoading = $state(false);
+	let ownersLoading = $state(untrack(() => Boolean(auth.currentUser && delegationDid)));
 	let ownersError = $state<string | null>(null);
 	const owners = $derived([
 		...auth.accounts,
 		...organizations.filter((org) => !auth.accounts.some((account) => account.did === org.did))
 	]);
+	const showOwnerSelector = $derived(owners.length > 1 || ownersLoading);
 	const owner = $derived(owners.find((account) => account.did === selectedOwnerDid) ?? user);
 	const requestedOwnerDid = (accounts: AuthAccount[]) =>
 		ownerHandle ? accounts.find((account) => account.handle === ownerHandle)?.did : undefined;
@@ -359,7 +360,7 @@
 					<div
 						class="flex w-full flex-col gap-xs md:flex-row md:items-center md:gap-none"
 					>
-						{#if owners.length > 1}
+						{#if showOwnerSelector}
 							<AccountSelector
 								accounts={owners}
 								bind:value={
@@ -367,6 +368,7 @@
 								}
 								label="Repository owner"
 								disabled={!user || action.loading}
+								loading={ownersLoading}
 								group="repo-creation"
 								class="min-w-0 md:me-xs md:max-w-[55%]"
 							/>
@@ -386,7 +388,7 @@
 							aria-describedby={nameError ? `${id}-error` : undefined}
 							bind:value={name}
 							required
-							class={owners.length > 1
+							class={showOwnerSelector
 								? "flex-1"
 								: "flex-1 md:rounded-s-none md:rounded-e"}
 						/>
@@ -397,11 +399,6 @@
 							class="typography-paragraph-small text-foreground-danger"
 						>
 							{nameError}
-						</p>
-					{/if}
-					{#if ownersLoading}
-						<p class="typography-paragraph-small text-foreground-muted">
-							Loading organizations…
 						</p>
 					{/if}
 					<ErrorAlert label={ownersError ?? undefined} />

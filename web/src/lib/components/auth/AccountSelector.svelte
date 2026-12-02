@@ -5,6 +5,7 @@
 		slots: {
 			chevron: "ml-auto size-3.5 shrink-0",
 			header: "px-xs py-1.5 font-medium",
+			loading: "px-xs py-1.5 text-foreground-muted",
 			prefixed: "min-w-0 truncate typography-paragraph-regular"
 		}
 	});
@@ -25,6 +26,7 @@
 		value: string;
 		label?: string | false;
 		disabled?: boolean;
+		loading?: boolean;
 		group?: string;
 		class?: string;
 		triggerClass?: string;
@@ -39,6 +41,7 @@
 		value = $bindable(),
 		label = "Post as",
 		disabled = false,
+		loading = false,
 		group,
 		class: className,
 		triggerClass,
@@ -53,7 +56,7 @@
 	const classes = accountSelector();
 </script>
 
-{#if selected && others.length > 0}
+{#if selected && (others.length > 0 || loading)}
 	<Dropdown
 		{group}
 		{disabled}
@@ -86,5 +89,8 @@
 				<User did={account.did} handle={account.handle} />
 			</DropdownItem>
 		{/each}
+		{#if loading}
+			<div class={classes.loading()}>Loading...</div>
+		{/if}
 	</Dropdown>
 {/if}
