@@ -232,13 +232,13 @@
 					id={listId}
 					class={classes.empty({ class: ["text-balance", sheet && "my-auto"] })}
 				>
+					<SearchX
+						class="mx-auto mb-sm size-10 text-foreground-disabled"
+						aria-hidden="true"
+					/>
 					{#if outcome.result.error}
 						{outcome.result.error}
 					{:else}
-						<SearchX
-							class="mx-auto mb-sm size-10 text-foreground-disabled"
-							aria-hidden="true"
-						/>
 						No results for "{outcome.query}"
 					{/if}
 				</p>
