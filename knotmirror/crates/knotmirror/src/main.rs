@@ -174,17 +174,20 @@ fn init_tracing(cfg: &MirrorConfig) -> Result<Option<SdkLoggerProvider>, String>
 }
 
 fn http_client(allow_private: bool) -> reqwest::Result<reqwest::Client> {
+    http_builder(allow_private).build()
+}
+
+fn http_builder(allow_private: bool) -> reqwest::ClientBuilder {
     let builder = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_mins(5))
         .redirect(reqwest::redirect::Policy::none());
     if allow_private {
-        builder.build()
+        builder
     } else {
         builder
             .no_proxy()
             .dns_resolver(std::sync::Arc::new(knot_runtime::GuardedResolver))
-            .build()
     }
 }
 
@@ -265,6 +268,7 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
     }
 
     let http = http_client(cfg.knot.allow_private)?;
+    let probe = knotmirror_sync::probe_client(http_builder(cfg.knot.allow_private))?;
     let ops_http = ops_client()?;
     let directory = directory(&http, &cfg.identity.plc_url, cfg.knot.allow_private)?;
     let service_auth = ServiceAuthConfig::new(cfg.service_auth.did.clone(), directory.clone())
@@ -325,6 +329,7 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
     let upstream = notify.clone().zip(signer.clone()).map(|(notify, signer)| {
         Arc::new(knotmirror_sync::NotifyUpstream {
             http: http.clone(),
+            probe: probe.clone(),
             ops: ops_http.clone(),
             hydrant: hydrant.clone(),
             clock: clock.clone(),
@@ -348,6 +353,7 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
                     clock: clock.clone(),
                     cancel: cancel.clone(),
                     http: http.clone(),
+                    probe,
                     ops: ops_http.clone(),
                     hydrant,
                     directory: directory.clone(),

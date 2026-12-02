@@ -26,7 +26,7 @@ mod private;
 mod runner;
 mod task;
 
-pub use private::{NotifyUpstream, PrivateRuntime, PrivateWorker};
+pub use private::{NotifyUpstream, PrivateRuntime, PrivateWorker, probe_client};
 
 /// The identity resolver, same concrete type the XRPC side uses.
 pub type Directory = jacquard_identity::JacquardResolver<bobbin_runtime::ReqwestHttp>;

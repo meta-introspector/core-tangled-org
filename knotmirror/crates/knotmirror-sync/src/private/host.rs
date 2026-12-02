@@ -32,6 +32,8 @@ pub(super) enum Registration {
 
 pub struct NotifyUpstream {
     pub http: reqwest::Client,
+    /// from `probe_client`, for the did.json probes
+    pub probe: reqwest::Client,
     pub ops: reqwest::Client,
     pub hydrant: Url,
     pub clock: Arc<dyn Clock>,
@@ -43,7 +45,7 @@ pub struct NotifyUpstream {
 
 impl NotifyUpstream {
     pub async fn run(self: Arc<Self>, cancel: CancellationToken) {
-        let mut hosts = Discovery::default();
+        let mut hosts = Discovery::new(self.probe.clone());
         loop {
             let next = self.clock.now_instant() + TICK;
             tokio::select! {
@@ -119,8 +121,14 @@ impl NotifyUpstream {
     }
 }
 
-#[derive(Default)]
+/// each probe reaches its host once, so a pooled connection would only sit idle holding a file
+/// descriptor
+pub fn probe_client(builder: reqwest::ClientBuilder) -> reqwest::Result<reqwest::Client> {
+    builder.pool_max_idle_per_host(0).build()
+}
+
 pub(super) struct Discovery {
+    probe: reqwest::Client,
     hosts: HashMap<KnotHost, HostState>,
 }
 
@@ -131,6 +139,13 @@ enum HostState {
 }
 
 impl Discovery {
+    pub(super) fn new(probe: reqwest::Client) -> Self {
+        Self {
+            probe,
+            hosts: HashMap::new(),
+        }
+    }
+
     pub(super) async fn advertisements<'a>(
         &'a mut self,
         http: &'a reqwest::Client,
@@ -167,19 +182,20 @@ impl Discovery {
             }
         }
         due.sort_unstable_by_key(|(old, at, _)| (*old, *at));
-        let probe = move |host| async move {
-            let result = KnotAdvertisement::read(http, policy, &host).await;
+        let probe = self.probe.clone();
+        let read = move |http: reqwest::Client, host| async move {
+            let result = KnotAdvertisement::read(&http, policy, &host).await;
             (host, result)
         };
         let advertised = stream::iter(advertised)
-            .map(probe)
+            .map(move |host| read(http.clone(), host))
             .buffer_unordered(HOST_CONCURRENCY);
         let unknown = stream::iter(
             due.into_iter()
                 .take(PROBES_PER_ROUND)
                 .map(|(_, _, host)| host),
         )
-        .map(probe)
+        .map(move |host| read(probe.clone(), host))
         .buffer_unordered(PROBE_CONCURRENCY);
         stream::select(advertised, unknown).filter_map(move |(host, result)| {
             let (state, knot) = match result {

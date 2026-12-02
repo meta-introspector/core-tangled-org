@@ -136,3 +136,39 @@ async fn an_advertisement_must_name_the_knot_service_on_its_own_did() {
     *knot.state.document.lock().unwrap() = qualified;
     assert!(read().await.is_ok());
 }
+
+#[tokio::test]
+async fn a_probe_closes_its_connection_once_it_has_an_answer() {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let host =
+        knotmirror_types::KnotHost::parse(&format!("http://{}", listener.local_addr().unwrap()))
+            .unwrap();
+    let server = tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut buf = [0; 4096];
+        assert!(socket.read(&mut buf).await.unwrap() > 0);
+        socket
+            .write_all(b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\n\r\n")
+            .await
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(2), socket.read(&mut buf)).await
+    });
+    let probe = crate::probe_client(reqwest::Client::builder()).unwrap();
+    let policy = knotmirror_types::KnotPolicy {
+        allow_private: true,
+        require_https: false,
+    };
+    assert!(
+        KnotAdvertisement::read(&probe, policy, &host)
+            .await
+            .is_err()
+    );
+    let closed = server.await.unwrap();
+    assert!(
+        matches!(closed, Ok(Ok(0))),
+        "the probe kept its connection open"
+    );
+    drop(probe);
+}
