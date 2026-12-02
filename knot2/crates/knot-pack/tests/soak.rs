@@ -1,3 +1,5 @@
+#![cfg(target_os = "linux")]
+
 use std::net::SocketAddr;
 use std::path::Path;
 use std::process::{Child, Stdio};

@@ -560,6 +560,7 @@ mod tests {
         assert_eq!(read_memory_stat_field(sample, "missing"), None);
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn the_sensor_reads_live_memory_on_this_host() {
         let available = available_bytes()
