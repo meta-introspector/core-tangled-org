@@ -4,6 +4,7 @@
 	import ArrowRight from "$icon/arrow-right";
 	import Search from "$icon/search";
 	import SearchX from "$icon/search-x";
+	import Telescope from "$icon/telescope";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import { repoKey, type RepoCardData } from "#lib/components/profile/types.ts";
@@ -41,8 +42,10 @@
 
 	const query = $derived(value.trim());
 	const items = $derived(outcome?.result.result?.items ?? []);
-	const open = $derived((focused || sheet) && query !== "" && outcome !== null);
-	const searchHref = $derived(resolve(`/search?q=${encodeURIComponent(query)}` as "/"));
+	const open = $derived(focused || sheet);
+	const searchHref = $derived(
+		resolve((query ? `/search?q=${encodeURIComponent(query)}` : "/search") as "/")
+	);
 	const repoHref = (repo: RepoCardData) => resolve(`/${repo.ownerHandle}/${repo.name}` as "/");
 
 	$effect(() => {
@@ -153,7 +156,7 @@
 		aria-activedescendant={open && activeIndex >= 0 ? optionId(activeIndex) : undefined}
 		{onkeydown}
 	/>
-	{#if open && outcome}
+	{#if open}
 		<div
 			role="presentation"
 			class={sheet
@@ -202,24 +205,30 @@
 						</div>
 					{/each}
 				</div>
+			{:else if !query || !outcome}
 				<div
-					class={classes.footer({
-						class: [
-							"flex items-center justify-between typography-paragraph-small text-foreground-muted",
-							sheet ? "pt-sm" : "px-sm py-xs"
-						]
+					id={listId}
+					class={classes.empty({
+						class: ["flex flex-col items-center text-balance", sheet && "my-auto"]
 					})}
 				>
-					<span
-						>Showing {items.length} of {outcome.result.result?.total ??
-							items.length}</span
+					<Telescope class="mb-sm size-10 text-foreground-disabled" aria-hidden="true" />
+					<p>Search repositories by name, description, topic or website.</p>
+					<Button
+						href={searchHref}
+						icon={ArrowRight}
+						iconSide="right"
+						class="mt-sm"
+						onclick={finish}
 					>
-					<Button href={searchHref} icon={ArrowRight} iconSide="right" onclick={finish}>
-						All results
+						Open search page
 					</Button>
 				</div>
 			{:else}
-				<p id={listId} class={classes.empty({ class: sheet && "my-auto" })}>
+				<p
+					id={listId}
+					class={classes.empty({ class: ["text-balance", sheet && "my-auto"] })}
+				>
 					{#if outcome.result.error}
 						{outcome.result.error}
 					{:else}
@@ -230,6 +239,32 @@
 						No results for "{outcome.query}"
 					{/if}
 				</p>
+			{/if}
+			{#if query && outcome}
+				<div
+					class={classes.footer({
+						class: [
+							"flex items-center justify-between typography-paragraph-small text-foreground-muted",
+							sheet ? "pt-sm" : "px-sm py-xs"
+						]
+					})}
+				>
+					{#if items.length > 0}
+						<span
+							>Showing {items.length} of {outcome?.result.result?.total ??
+								items.length}</span
+						>
+					{/if}
+					<Button
+						href={searchHref}
+						icon={ArrowRight}
+						iconSide="right"
+						class="ml-auto"
+						onclick={finish}
+					>
+						{items.length > 0 ? "All results" : "Open search page"}
+					</Button>
+				</div>
 			{/if}
 		</div>
 	{/if}
