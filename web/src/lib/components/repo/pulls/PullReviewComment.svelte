@@ -84,7 +84,8 @@
 						createBobbinClient({ serviceUrl: auth.bobbinUrl }),
 						owner,
 						pending,
-						body
+						body,
+						target
 					)
 				: [];
 		await onedit({ ...comment, body, mentions, reactions: groups }, blobs);

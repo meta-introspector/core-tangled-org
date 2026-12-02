@@ -44,9 +44,10 @@ export const knotFor = (knot: string): KnotOrigin => {
 	return knotOf(hostForKnot(knot));
 };
 
-export const cobTarget = (repo: { knot: string; private: boolean }): CobTarget => ({
+export const cobTarget = (repo: { knot: string; private: boolean; pds?: string }): CobTarget => ({
 	knot: knotFor(repo.knot),
-	private: repo.private
+	private: repo.private,
+	pds: repo.pds
 });
 
 export const resolveRepoKnot = async (

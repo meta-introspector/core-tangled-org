@@ -31,7 +31,7 @@
 
 	interface Props {
 		repoDid: string;
-		repo: Pick<RepoInfo, "knot" | "private">;
+		repo: Pick<RepoInfo, "knot" | "private" | "pds">;
 		markup: MarkupContext;
 		mode?: "create" | "edit";
 		authorDid?: string;
@@ -104,7 +104,8 @@
 				createBobbinClient({ serviceUrl: auth.bobbinUrl }),
 				didOf(repoDid),
 				pending,
-				body
+				body,
+				target
 			);
 		const mentions = await editor.resolveMentions();
 		const saved =

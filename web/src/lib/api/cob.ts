@@ -100,6 +100,7 @@ const changeOf = (saved: KnotWrite) => {
 export interface CobTarget {
 	knot: KnotOrigin;
 	private: boolean;
+	pds?: string;
 }
 
 export const PDS = "pds" as const;

@@ -198,7 +198,8 @@
 										createBobbinClient({ serviceUrl: auth.bobbinUrl }),
 										owner,
 										pending,
-										input.body
+										input.body,
+										target
 									)
 								: [];
 						await onedit({ ...input, blobs });

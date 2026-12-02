@@ -116,7 +116,8 @@
 			createBobbinClient({ serviceUrl: auth.bobbinUrl }),
 			owner,
 			pending,
-			body
+			body,
+			target
 		);
 		const mentions = await editor.resolveMentions();
 		const createdAtValue = datetimeOf(createdAt ?? new Date().toISOString());

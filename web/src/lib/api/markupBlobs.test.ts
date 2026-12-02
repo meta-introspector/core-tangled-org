@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import type { BobbinContext } from "#lib/api/client.ts";
-import { didOf } from "#lib/api/syntax.ts";
+import { didOf, knotOf } from "#lib/api/syntax.ts";
 import type * as MarkupBlobs from "#lib/api/markupBlobs.ts";
 
 const agent = { sub: "did:plc:limpet" } as unknown as OAuthUserAgent;
@@ -20,9 +20,8 @@ const load = async () => {
 			return "token";
 		}
 	}));
-	vi.doMock("#lib/api/identity.ts", () => ({
-		resolveMiniDoc: async () => ({ pds: "https://knot.example.com" })
-	}));
+	const resolveMiniDoc = vi.fn(async () => ({ pds: "https://knot.example.com" }));
+	vi.doMock("#lib/api/identity.ts", () => ({ resolveMiniDoc }));
 	const blobs = (await import("#lib/api/markupBlobs.ts")) as typeof MarkupBlobs;
 	const calls: { url: string; init: RequestInit }[] = [];
 	const answer = (link: string) =>
@@ -31,7 +30,7 @@ const load = async () => {
 			const blob = { $type: "blob", ref: { $link: link }, mimeType: "image/png", size: 3 };
 			return Response.json({ blob });
 		});
-	return { blobs, minted, calls, answer };
+	return { blobs, minted, calls, answer, resolveMiniDoc };
 };
 
 const png = (bytes: number[]) =>
@@ -62,6 +61,26 @@ describe("uploadPending", () => {
 		expect(calls).toHaveLength(1);
 		expect(calls[0].url).toBe("https://knot.example.com/xrpc/com.atproto.repo.uploadBlob");
 		expect(minted).toEqual([{ aud: repo, lxm: "com.atproto.repo.uploadBlob" }]);
+	});
+
+	it.each([
+		["https://space-pds.example", "https://space-pds.example"],
+		[undefined, "https://space-knot.example"]
+	])("uploads a private repo image without looking up its did (pds: %s)", async (pds, origin) => {
+		const { blobs, calls, answer, resolveMiniDoc } = await load();
+		const file = png([1, 2, 3]);
+		const cid = await blobs.blobCidOf(file);
+		const knot = knotOf("space-knot.example");
+		answer(cid);
+
+		await blobs.uploadPending(agent, bobbin, repo, [{ cid, file, url: "blob:x" }], cid, {
+			knot,
+			private: true,
+			pds
+		});
+
+		expect(resolveMiniDoc).not.toHaveBeenCalled();
+		expect(calls.map(({ url }) => url)).toEqual([`${origin}/xrpc/com.atproto.repo.uploadBlob`]);
 	});
 
 	it("refuses a blob stored under another cid than the one linked", async () => {

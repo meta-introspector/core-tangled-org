@@ -735,7 +735,8 @@
 						createBobbinClient({ serviceUrl: auth.bobbinUrl }),
 						didOf(data.repo.repoDid),
 						pending,
-						body
+						body,
+						repoHome
 					)
 				: [];
 		const createdAt = new Date().toISOString();

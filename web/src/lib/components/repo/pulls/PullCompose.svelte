@@ -266,17 +266,19 @@
 			throw new Error(view.commitsError || "Could not compare source and target.");
 		}
 		const agent = await auth.agentFor(acting.did as Did);
+		const target = cobTarget(repo);
 		const blobs = await uploadPending(
 			agent,
 			createBobbinClient({ serviceUrl: auth.bobbinUrl }),
 			didOf(repoDid),
 			pending,
-			body
+			body,
+			target
 		);
 
 		const saved = await openPull(
 			agent,
-			cobTarget(repo),
+			target,
 			didOf(repoDid),
 			{ title, body, blobs, mentions: await editor!.resolveMentions() },
 			view.targetBranch,

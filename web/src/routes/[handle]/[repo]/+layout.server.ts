@@ -14,7 +14,7 @@ import { renderInline } from "#lib/markup/inline.ts";
 import { markdownToText } from "#lib/markup/text.ts";
 import type { LayoutServerLoad } from "./$types";
 
-const toRepoInfo = ({ owner, repo, public: isPublic }: RepoViewData): RepoHeaderInfo => {
+const toRepoInfo = ({ owner, repo, repoPds, public: isPublic }: RepoViewData): RepoHeaderInfo => {
 	const { uri, value, knot, git } = repo;
 	const { declaration, spindle, description, createdAt, website, topics, source } = value;
 	return {
@@ -25,6 +25,7 @@ const toRepoInfo = ({ owner, repo, public: isPublic }: RepoViewData): RepoHeader
 		ownerHandle: profileIdentifier(owner.handle, owner.did),
 		repoDid: didFromUri(uri),
 		knot: knot ?? "",
+		pds: repoPds,
 		spindle: tryHostForKnot(spindle),
 		spindleNamed: spindle,
 		// bobbin can lag the knot, so the record's own visibility counts too

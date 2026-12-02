@@ -154,6 +154,7 @@ describe("repository layout", () => {
 		const fetch = caller({ ...fixture, source, repoPds: `https://${FOSTER_HOST}` });
 		expect(await result(fetch)).toMatchObject({
 			source,
+			repo: { pds: `https://${FOSTER_HOST}` },
 			knotInfo: { needsUpgrade: "foster-knot" }
 		});
 		expect(fetch).toHaveBeenCalledTimes(1);

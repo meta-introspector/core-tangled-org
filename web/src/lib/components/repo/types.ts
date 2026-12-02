@@ -14,6 +14,7 @@ export interface RepoInfo {
 	ownerHandle: ActorIdentifier;
 	repoDid?: string;
 	knot: string;
+	pds?: string;
 	// undefined for a did:plc, since there's no host to fetch from
 	spindle?: string;
 	// raw manifest value, shown when spindle is undefined
