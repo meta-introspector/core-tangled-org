@@ -1947,6 +1947,7 @@ async fn a_change_that_failed_is_tried_again_on_the_next_tick() {
         .await;
     assert!(!fixture.index.contains(&did(REPO)));
 
+    fixture.clock.advance(Duration::from_secs(60));
     fixture.worker.tick().await;
     assert!(fixture.index.contains(&did(REPO)));
 }
@@ -2463,6 +2464,7 @@ async fn a_space_dropped_while_its_knot_was_unreachable_is_taken_back_once_it_an
     fixture.worker.tick().await;
     assert!(!fixture.index.contains(&repo));
 
+    fixture.clock.advance(Duration::from_secs(60));
     fixture.worker.tick().await;
     assert!(
         fixture.index.contains(&repo),

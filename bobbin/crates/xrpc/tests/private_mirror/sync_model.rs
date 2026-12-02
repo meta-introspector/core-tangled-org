@@ -629,6 +629,25 @@ impl Model {
         }
     }
 
+    async fn rate_limit_once(&self, path: &'static str) -> mpsc::UnboundedReceiver<Instant> {
+        let (knot, clock) = (Arc::clone(&self.knot), Arc::clone(&self.clock));
+        let (attempt, attempts) = mpsc::unbounded_channel();
+        let first = AtomicBool::new(true);
+        Mock::given(wiremock::matchers::path(path))
+            .respond_with(move |request: &wiremock::Request| {
+                attempt.send(Instant::now()).unwrap();
+                if first.swap(false, std::sync::atomic::Ordering::Relaxed) {
+                    ResponseTemplate::new(429).insert_header("retry-after", "3")
+                } else {
+                    knot.lock().unwrap().answer(request, clock.secs())
+                }
+            })
+            .with_priority(1)
+            .mount(&self.knot_server)
+            .await;
+        attempts
+    }
+
     async fn boot(
         knot: &MockServer,
         pocket: &MockServer,
@@ -1306,8 +1325,79 @@ fn bobbin_answers_a_private_repo_from_what_the_knot_says_now() {
     }
 }
 
+async fn wait_for_owner(
+    index: &Arc<PrivateIndex>,
+    repo: &Did<DefaultStr>,
+    owner: &Did<DefaultStr>,
+) -> Result<(), tokio::time::error::Elapsed> {
+    let reader = index.reader();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !reader.settles(repo, Some(owner)).await {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+}
+
+#[tokio::test]
+async fn private_repo_view_retries_a_rate_limited_space_listing() {
+    let model = Model::unbootstrapped().await;
+    Mock::given(wiremock::matchers::path(
+        "/xrpc/org.tangled.temp.repo.listPrivateRepos",
+    ))
+    .respond_with(ResponseTemplate::new(200).set_body_json(json!({"spaces": []})))
+    .with_priority(1)
+    .mount(&model.knot_server)
+    .await;
+    let mut attempts = model
+        .rate_limit_once("/xrpc/org.tangled.space.listSpaces")
+        .await;
+
+    let Bobbin {
+        world,
+        worker,
+        index,
+        notices,
+        ..
+    } = model.bobbin;
+    let repo = bobbin_testkit::did(PRIVATE);
+    let owner = bobbin_testkit::did(OWNER);
+    let stop = tokio_util::sync::CancellationToken::new();
+    let _stop_on_panic = stop.clone().drop_guard();
+    let task = worker.spawn(stop.clone());
+    notices
+        .send(SpaceNotice::Changed(vec![repo.clone()]))
+        .unwrap();
+
+    let first = tokio::time::timeout(Duration::from_secs(10), attempts.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    let route = "org.tangled.temp.repo.getRepoView";
+    let query = format!("owner={OWNER}&name=shell-cove");
+    assert_eq!(
+        world.get(route, &query, Some(&world.owner)).await.status(),
+        StatusCode::NOT_FOUND
+    );
+
+    wait_for_owner(&index, &repo, &owner)
+        .await
+        .expect("the listing should retry before the periodic tick");
+    assert!(attempts.try_recv().unwrap() - first >= Duration::from_secs(3));
+    assert_eq!(
+        world.get(route, &query, Some(&world.owner)).await.status(),
+        StatusCode::OK
+    );
+    stop.cancel();
+    task.await.unwrap();
+}
+
 #[tokio::test]
 async fn private_repo_views_wait_for_the_snapshot_and_retry_before_the_tick() {
+    let model = Model::unbootstrapped().await;
+    let mut attempts = model
+        .rate_limit_once("/xrpc/com.atproto.sync.getRepo")
+        .await;
     let Model {
         knot,
         knot_server,
@@ -1315,26 +1405,7 @@ async fn private_repo_views_wait_for_the_snapshot_and_retry_before_the_tick() {
         clock,
         pocket: _pocket,
         ..
-    } = Model::unbootstrapped().await;
-    let (snapshot_knot, snapshot_clock) = (Arc::clone(&knot), Arc::clone(&clock));
-    let path = "/xrpc/com.atproto.sync.getRepo";
-    let (attempt, mut attempts) = mpsc::unbounded_channel();
-    let first_attempt = AtomicBool::new(true);
-    Mock::given(wiremock::matchers::path(path))
-        .respond_with(move |request: &wiremock::Request| {
-            attempt.send(Instant::now()).unwrap();
-            if first_attempt.swap(false, std::sync::atomic::Ordering::Relaxed) {
-                ResponseTemplate::new(429).insert_header("retry-after", "3")
-            } else {
-                snapshot_knot
-                    .lock()
-                    .unwrap()
-                    .answer(request, snapshot_clock.secs())
-            }
-        })
-        .with_priority(1)
-        .mount(&knot_server)
-        .await;
+    } = model;
     let roster_reads = AtomicU64::new(0);
     let (refusal, mut refused) = mpsc::unbounded_channel();
     let roster_knot = Arc::clone(&knot);
@@ -1417,14 +1488,9 @@ async fn private_repo_views_wait_for_the_snapshot_and_retry_before_the_tick() {
     }
     strangers_see_absence().await;
 
-    let reader = index.reader();
-    tokio::time::timeout(Duration::from_secs(10), async {
-        while !reader.settles(&repo, Some(&owner)).await {
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-    })
-    .await
-    .expect("the bootstrap should retry before the periodic tick");
+    wait_for_owner(&index, &repo, &owner)
+        .await
+        .expect("the bootstrap should retry before the periodic tick");
     let second = attempts.try_recv().unwrap();
     assert!(second - roster_retry >= Duration::from_secs(3));
     let completed_views = || async {

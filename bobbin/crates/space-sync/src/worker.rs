@@ -1208,7 +1208,9 @@ impl SyncWorker {
         for (repo, home) in homes {
             match home {
                 Ok(Some(RepoHome { host, doc })) => {
-                    if let Some(retry) = self.dirty.lock().get_mut(&repo) {
+                    if let Some(retry) = self.dirty.lock().get_mut(&repo)
+                        && retry.is_some_and(|retry| matches!(retry.cause, RetryCause::Home))
+                    {
                         *retry = None;
                     }
                     by_knot.entry(host).or_default().insert(repo, doc);
@@ -1230,7 +1232,11 @@ impl SyncWorker {
             let (knot, spaces) = match spaces {
                 Ok(listed) => listed,
                 Err(error) => {
-                    debug!(%error, "no spaces listing, will try again next tick");
+                    let cause = RetryCause::Bootstrap(error.retry_after());
+                    for repo in wanted.keys() {
+                        self.schedule_retry(repo, cause);
+                        info!(%repo, %error, "couldn't list spaces");
+                    }
                     continue;
                 }
             };
@@ -1259,7 +1265,7 @@ impl SyncWorker {
         } else if let Some(retry) = self.dirty.lock().get_mut(repo) {
             *retry = None;
         }
-        debug!(%repo, %error, "space sync incomplete");
+        info!(%repo, %error, "space sync incomplete");
     }
 
     fn schedule_retry(&self, repo: &Did<DefaultStr>, cause: RetryCause) {
