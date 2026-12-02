@@ -8,6 +8,7 @@
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import Meta from "#lib/components/seo/Meta.svelte";
+	import PageTitle from "#lib/components/seo/PageTitle.svelte";
 	import { issueCard } from "#lib/seo/og.ts";
 	import { ifPublic } from "#lib/api/public.ts";
 	import { trackVisit } from "#lib/components/timeline/recents.svelte.ts";
@@ -31,13 +32,14 @@
 
 <Pending key={data.repo}>
 	{@const repo = await data.repo}
-	{#if ifPublic(repo)}
-		<Pending key={data.page}>
-			{@const result = await data.page}
-			{@const issue =
-				result.kind === "ok" && result.issue.moderation === undefined ? result.issue : null}
+	<Pending key={data.page}>
+		{@const result = await data.page}
+		{@const issue =
+			result.kind === "ok" && result.issue.moderation === undefined ? result.issue : null}
+		{@const title = `${issue?.title || "Issue"} · ${repo.name} · Tangled`}
+		{#if ifPublic(repo)}
 			<Meta
-				title="{issue?.title || 'Issue'} · {repo.name} · Tangled"
+				{title}
 				description={(issue && result.kind === "ok" && result.summary) ||
 					`Issue${result.kind === "ok" ? ` #${result.issue.rkey}` : ""} in ${repo.name} on Tangled.`}
 				canonical={`https://tangled.org/${repo.ownerHandle}/${repo.name}/issues/${page.params.rkey}`}
@@ -50,8 +52,10 @@
 						)
 					: undefined}
 			/>
-		</Pending>
-	{/if}
+		{:else}
+			<PageTitle {title} />
+		{/if}
+	</Pending>
 </Pending>
 
 <Pending>

@@ -13,6 +13,7 @@
 	import { blobHref, rawBlobHref } from "#lib/components/repo/urls.ts";
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import Meta from "#lib/components/seo/Meta.svelte";
+	import PageTitle from "#lib/components/seo/PageTitle.svelte";
 	import { ifPublic } from "#lib/api/public.ts";
 	import { fileCard } from "#lib/seo/og.ts";
 
@@ -50,13 +51,16 @@
 	{/snippet}
 	{@const repo = await data.repo}
 	{@const blob = await data.blob}
+	{@const title = `${blob.path} at ${blob.ref} · ${repo.ownerHandle}/${repo.name} · Tangled`}
 	{#if ifPublic(repo)}
 		<Meta
-			title="{blob.path} at {blob.ref} · {repo.ownerHandle}/{repo.name} · Tangled"
+			{title}
 			description={`${blob.path} in ${repo.ownerHandle}/${repo.name} on Tangled.`}
 			image={fileCard(repo, blob, data.publicConfig.ogreUrl)}
 			noindex={FULL_HASH_RE.test(blob.ref)}
 		/>
+	{:else}
+		<PageTitle {title} />
 	{/if}
 	<BlobView
 		ownerHandle={repo.ownerHandle}

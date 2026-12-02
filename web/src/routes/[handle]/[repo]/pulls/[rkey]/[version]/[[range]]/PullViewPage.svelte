@@ -6,6 +6,7 @@
 	import { MediaQuery } from "svelte/reactivity";
 	import { prefersReducedMotion } from "svelte/motion";
 	import Meta from "#lib/components/seo/Meta.svelte";
+	import PageTitle from "#lib/components/seo/PageTitle.svelte";
 	import { pullCard } from "#lib/seo/og.ts";
 	import { afterNavigate, beforeNavigate, goto, type NavigationTarget } from "$app/navigation";
 	import { page } from "$app/state";
@@ -1086,6 +1087,8 @@
 		type="article"
 		image={pullCard(data.repo, pull, data.commentCount, ogStat, data.publicConfig?.ogreUrl)}
 	/>
+{:else}
+	<PageTitle title={pullPageTitle} />
 {/if}
 
 {#snippet labelTrail()}

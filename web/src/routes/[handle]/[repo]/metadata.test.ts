@@ -46,7 +46,7 @@ interface Surface {
 }
 
 const surfaces: Surface[] = [
-	{ route: "", publicTitle: (marker) => `${marker} child title · Tangled` },
+	{ route: "", publicTitle: (marker) => `${marker} by alice.test · Tangled` },
 	{ route: "/tree/[ref]/[...path]", publicTitle: (marker) => `${marker} child title · Tangled` },
 	{
 		route: "/blob/[ref]/[...path]",
@@ -98,7 +98,7 @@ const head = async (surface: Surface, isPrivate: boolean, noindex: boolean, mark
 	page.route.id = `/[handle]/[repo]${surface.route}`;
 	page.data.meta = {
 		noindex,
-		title: `${marker} child title`,
+		...(surface.route && { title: `${marker} child title · Tangled` }),
 		description: `${marker} child summary`,
 		image: `https://ogre.test/${marker}-child-card`
 	};
@@ -166,6 +166,9 @@ it("never writes a private repo's content to sharing, canonical, or indexing tag
 				const { route } = surface;
 				const privateHead = await head(surface, true, noindex, marker);
 				const publicHead = await head(surface, false, noindex, marker);
+				expect(privateHead.match(/<title>[^<]*<\/title>/g), route).toEqual([
+					`<title>${surface.publicTitle(marker)}</title>`
+				]);
 				expect(tags(privateHead, "robots"), route).toEqual(["noindex, nofollow"]);
 				expect(privateHead, route).not.toMatch(/rel="canonical"|application\/ld\+json/);
 				expect(tags(privateHead, "og:url"), route).toEqual([]);

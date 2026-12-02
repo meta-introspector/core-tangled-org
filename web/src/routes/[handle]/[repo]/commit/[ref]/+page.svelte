@@ -9,6 +9,7 @@
 	import CommitView from "#lib/components/repo/CommitView.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import Meta from "#lib/components/seo/Meta.svelte";
+	import PageTitle from "#lib/components/seo/PageTitle.svelte";
 	import { ifPublic } from "#lib/api/public.ts";
 	import { commitCard } from "#lib/seo/og.ts";
 	import { urlDiffStyle } from "#lib/components/repo/diffStyle.svelte.ts";
@@ -70,6 +71,8 @@
 				data.publicConfig.ogreUrl
 			)}
 		/>
+	{:else}
+		<PageTitle title={data.meta.title} />
 	{/if}
 	{#if patchPreload}
 		<!-- In body because svelte:head cannot be placed inside conditional blocks. -->

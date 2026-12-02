@@ -3,6 +3,7 @@
 
 	interface Props {
 		title?: string;
+		shareTitle?: string;
 		description?: string;
 		canonical?: string;
 		type?: "website" | "profile" | "article";
@@ -15,6 +16,7 @@
 
 	let {
 		title,
+		shareTitle,
 		description,
 		canonical,
 		type = "website",
@@ -25,13 +27,14 @@
 		jsonLd
 	}: Props = $props();
 
-	const fullTitle = $derived(
+	const formatTitle = (title: string | undefined) =>
 		title
 			? title.includes("·") || title.includes("&middot;")
 				? title
 				: `${title} · Tangled`
-			: undefined
-	);
+			: undefined;
+	const fullTitle = $derived(formatTitle(title));
+	const fullShareTitle = $derived(formatTitle(shareTitle ?? title));
 
 	const schemas = $derived(jsonLd ? (Array.isArray(jsonLd) ? jsonLd : [jsonLd]) : []);
 </script>
@@ -39,8 +42,10 @@
 <svelte:head>
 	{#if fullTitle}
 		<title>{fullTitle}</title>
-		<meta property="og:title" content={fullTitle} />
-		<meta name="twitter:title" content={fullTitle} />
+	{/if}
+	{#if fullShareTitle}
+		<meta property="og:title" content={fullShareTitle} />
+		<meta name="twitter:title" content={fullShareTitle} />
 	{/if}
 	{#if description}
 		<meta name="description" content={description} />
