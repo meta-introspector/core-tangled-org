@@ -62,6 +62,14 @@ impl MemoryTopic {
         self.0.lock().swallow = swallow;
     }
 
+    /// reaches every subscription even while swallowing, as a stranger's publish would
+    pub fn deliver(&self, data: Vec<u8>) {
+        let id = self.next();
+        self.0.lock().subscriptions.values_mut().for_each(|queue| {
+            queue.insert(id, data.clone());
+        });
+    }
+
     pub fn drop_subscriptions(&self) {
         self.0.lock().subscriptions.clear();
     }

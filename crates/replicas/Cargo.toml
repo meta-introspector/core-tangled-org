@@ -6,6 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+aes-gcm = { version = "0.10", default-features = false, features = ["aes", "alloc"] }
 base64 = { workspace = true }
 bobbin-runtime = { workspace = true }
 futures = { workspace = true }

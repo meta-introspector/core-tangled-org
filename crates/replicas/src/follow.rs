@@ -6,7 +6,8 @@ use tokio::time::{Instant, sleep, timeout};
 use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
 
-use crate::topic::{Subscription, Topic, TopicError, TopicFuture};
+use crate::seal::Sealed;
+use crate::topic::{Subscription, TopicError, TopicFuture};
 
 const IDLE: Duration = Duration::from_secs(1);
 const CALL_TIMEOUT: Duration = Duration::from_secs(10);
@@ -30,7 +31,7 @@ pub trait Listener: Send + Sync + 'static {
 /// the listener starts deaf and hears once its own canary comes back.
 /// cancelling deletes the subscription
 pub fn follow(
-    topic: Arc<dyn Topic>,
+    topic: Sealed,
     listener: Arc<dyn Listener>,
     cancel: CancellationToken,
 ) -> JoinHandle<()> {
@@ -46,7 +47,7 @@ pub fn follow(
 }
 
 struct Follower {
-    topic: Arc<dyn Topic>,
+    topic: Sealed,
     listener: Arc<dyn Listener>,
     cancel: CancellationToken,
     retry: Duration,
@@ -86,7 +87,7 @@ impl Follower {
         loop {
             if Instant::now() >= canary_at {
                 canary_at = Instant::now() + CANARY_EVERY;
-                match self.call(self.topic.publish(canary.clone())).await {
+                match self.call(self.topic.publish(&canary)).await {
                     None => return false,
                     Some(Err(error)) => warn!(%error, "couldn't publish a canary"),
                     Some(Ok(())) => {}
@@ -101,7 +102,16 @@ impl Follower {
             match pulled {
                 Ok(messages) => {
                     self.retry = RETRY_FIRST;
-                    if messages.iter().any(|message| message.data == canary) {
+                    let opened: Vec<_> = messages
+                        .into_iter()
+                        .map(|message| (message.ack_id, self.topic.open(&message.data)))
+                        .collect();
+                    let canary_back = opened.iter().any(|(_, opened)| {
+                        opened
+                            .as_ref()
+                            .is_some_and(|(age, data)| *age < HEALTH && *data == canary)
+                    });
+                    if canary_back {
                         heard_at = Some(Instant::now());
                         if self.deaf {
                             self.deaf = false;
@@ -109,12 +119,18 @@ impl Follower {
                             self.listener.hearing();
                         }
                     }
-                    let acks: Vec<_> = messages
+                    let acks: Vec<_> = opened
                         .into_iter()
-                        .filter(|message| {
-                            message.data.starts_with(CANARY) || self.listener.heard(&message.data)
+                        .filter(|(_, opened)| match opened {
+                            None => {
+                                warn!("dropping a message that doesn't open");
+                                true
+                            }
+                            Some((_, data)) => {
+                                data.starts_with(CANARY) || self.listener.heard(data)
+                            }
                         })
-                        .map(|message| message.ack_id)
+                        .map(|(ack_id, _)| ack_id)
                         .collect();
                     if acks.is_empty() {
                         if self.pause(IDLE).await.is_none() {
@@ -180,8 +196,12 @@ impl Follower {
 mod tests {
     use parking_lot::Mutex;
 
+    use bobbin_runtime::{Clock, OsEntropy, SimClock, SystemClock, UnixMicros};
+
     use super::*;
     use crate::topic::MemoryTopic;
+
+    const SECRET: &[u8] = b"secret";
 
     #[derive(Debug, Clone, PartialEq, Eq)]
     enum Heard {
@@ -217,10 +237,15 @@ mod tests {
         }
     }
 
+    fn sealed(topic: &MemoryTopic, secret: &[u8], clock: Arc<dyn Clock>) -> Sealed {
+        Sealed::new(Arc::new(topic.clone()), secret, clock, Arc::new(OsEntropy))
+    }
+
     fn start(topic: &MemoryTopic) -> (Arc<Recorder>, CancellationToken, JoinHandle<()>) {
         let recorder = Arc::new(Recorder::default());
         let cancel = CancellationToken::new();
-        let handle = follow(Arc::new(topic.clone()), recorder.clone(), cancel.clone());
+        let topic = sealed(topic, SECRET, Arc::new(SystemClock::new()));
+        let handle = follow(topic, recorder.clone(), cancel.clone());
         (recorder, cancel, handle)
     }
 
@@ -231,7 +256,8 @@ mod tests {
         assert_eq!(recorder.take(), [Heard::Deaf]);
         sleep(Duration::from_secs(2)).await;
         assert_eq!(recorder.take(), [Heard::Hearing]);
-        topic.publish(b"one".to_vec()).await.unwrap();
+        let ours = sealed(&topic, SECRET, Arc::new(SystemClock::new()));
+        ours.publish(b"one").await.unwrap();
         sleep(Duration::from_secs(2)).await;
         assert_eq!(recorder.take(), [Heard::Message(b"one".to_vec())]);
     }
@@ -280,6 +306,40 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn a_message_that_doesnt_open_never_reaches_the_listener() {
+        let topic = MemoryTopic::default();
+        let (recorder, _cancel, _handle) = start(&topic);
+        sleep(Duration::from_secs(2)).await;
+        assert_eq!(recorder.take(), [Heard::Deaf, Heard::Hearing]);
+        topic.deliver(b"forged".to_vec());
+        let stranger = sealed(&topic, b"another secret", Arc::new(SystemClock::new()));
+        stranger.publish(b"forged").await.unwrap();
+        sleep(Duration::from_secs(5)).await;
+        assert_eq!(recorder.take(), Vec::<Heard>::new());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_forged_canary_doesnt_make_it_hear() {
+        let topic = MemoryTopic::default();
+        topic.swallow(true);
+        let (recorder, _cancel, _handle) = start(&topic);
+        sleep(Duration::from_secs(1)).await;
+        let clock = SystemClock::new();
+        let then = clock.now_unix_micros().raw() - HEALTH.as_micros() as u64;
+        let stale = sealed(
+            &topic,
+            SECRET,
+            Arc::new(SimClock::at(UnixMicros::new(then))),
+        );
+        for _ in 0..6 {
+            topic.deliver(b"replicas canary\0memory-1".to_vec());
+            topic.deliver(stale.seal(b"replicas canary\0memory-1"));
+            sleep(Duration::from_secs(10)).await;
+        }
+        assert_eq!(recorder.take(), [Heard::Deaf]);
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn a_lost_subscription_goes_deaf_and_subscribes_again() {
         let topic = MemoryTopic::default();
         let (recorder, _cancel, _handle) = start(&topic);
@@ -298,7 +358,8 @@ mod tests {
         sleep(Duration::from_secs(2)).await;
         recorder.take();
         *recorder.refuse_next.lock() = true;
-        topic.publish(b"one".to_vec()).await.unwrap();
+        let ours = sealed(&topic, SECRET, Arc::new(SystemClock::new()));
+        ours.publish(b"one").await.unwrap();
         sleep(Duration::from_secs(5)).await;
         assert_eq!(
             recorder.take(),

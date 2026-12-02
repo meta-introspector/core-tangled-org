@@ -30,7 +30,7 @@ use jacquard_common::types::string::Cid;
 use jacquard_common::types::tid::Tid;
 use jacquard_common::{DefaultStr, IntoStatic};
 use parking_lot::Mutex;
-use replicas::{Listener, Topic, TopicError};
+use replicas::{Listener, Sealed, TopicError};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::mpsc;
@@ -490,7 +490,7 @@ pub enum RelayError {
 pub struct Notices {
     inbox: mpsc::Sender<SpaceNotice>,
     index: Arc<PrivateIndex>,
-    topic: Option<Arc<dyn Topic>>,
+    topic: Option<Sealed>,
 }
 
 impl Notices {
@@ -502,7 +502,7 @@ impl Notices {
         }
     }
 
-    pub fn with_topic(mut self, topic: Arc<dyn Topic>) -> Self {
+    pub fn with_topic(mut self, topic: Sealed) -> Self {
         self.topic = Some(topic);
         self
     }
@@ -512,7 +512,7 @@ impl Notices {
         match &self.topic {
             Some(topic) => {
                 let data = serde_json::to_vec(&notice).expect("a notice is json");
-                Ok(topic.publish(data).await?)
+                Ok(topic.publish(&data).await?)
             }
             None => self.send(notice.decode()).map_err(|_| RelayError::Full),
         }
