@@ -5,7 +5,7 @@ use anyhow::{Context as _, anyhow, bail};
 use serde_json::json;
 
 use crate::cli::{
-    BackoffArg, CreateArgs, EditArgs, ExhaustedArg, FlushArgs, Global, MergeArgs, PrCreateArgs,
+    BackoffArg, CreateArgs, EditArgs, ExhaustedArg, FlushArgs, Global, MergeArgs, PullCreateArgs,
     RepoCreateArgs, RepoDeleteArgs, RepoEditArgs, StateArgs, WriteArgs,
 };
 use crate::context::Context;
@@ -218,7 +218,7 @@ pub(super) fn finish_with(
                 "the attestation {} is saved for later",
                 pending.rkey
             )?;
-            writeln!(ui.hint(), "run `tangled attest flush` to write it")?;
+            writeln!(ui.hint(), "run `tangled attestation flush` to write it")?;
             writeln!(out, "attestation: deferred")?;
         }
     }
@@ -249,7 +249,7 @@ fn of_kind<T>(
     match result {
         Err(tangled::Error::WrongKind { .. }) => {
             let (other, wanted, group) = match kind {
-                tangled_render::Kind::Issue => ("a pull request", "an issue", "pr"),
+                tangled_render::Kind::Issue => ("a pull request", "an issue", "pull"),
                 tangled_render::Kind::Pull => ("an issue", "a pull request", "issue"),
             };
             Err(anyhow!("{id} is {other}, not {wanted}")
@@ -262,7 +262,7 @@ fn of_kind<T>(
 pub async fn create_pull(
     context: Context,
     global: &Global,
-    args: PrCreateArgs,
+    args: PullCreateArgs,
 ) -> anyhow::Result<()> {
     let draft = Draft::new(&context.ui, args.body, &args.attach)?;
     let base = crate::detect::commit(&args.base)?;
@@ -435,7 +435,7 @@ pub async fn merge(context: Context, global: &Global, args: MergeArgs) -> anyhow
         Err(error @ tangled::Error::MergedNotMarked { .. }) => {
             writeln!(
                 context.ui.hint(),
-                "the code is on the target branch; to mark the pull request as merged, run `tangled pr merge {} --manual`",
+                "the code is on the target branch; to mark the pull request as merged, run `tangled pull merge {} --manual`",
                 args.id
             )?;
             return Err(error.into());
@@ -639,7 +639,7 @@ fn confirm(repo: &str) -> anyhow::Result<()> {
     let mut answer = String::new();
     stdin.lock().read_line(&mut answer)?;
     if answer.trim() != repo {
-        bail!("the name does not match, so {repo} was not deleted");
+        bail!("the name doesn't match, so {repo} wasn't deleted");
     }
     Ok(())
 }

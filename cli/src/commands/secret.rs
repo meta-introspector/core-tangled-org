@@ -2,18 +2,18 @@ use std::io::{IsTerminal as _, Read as _, Write as _};
 
 use anyhow::{Context as _, anyhow, bail};
 
-use super::pipelines::spindle_error;
-use crate::cli::{Global, SecretAddArgs, SecretDeleteArgs, SecretListArgs, SecretsCommand};
+use super::pipeline::spindle_error;
+use crate::cli::{Global, SecretAddArgs, SecretCommand, SecretDeleteArgs, SecretListArgs};
 use crate::context::Context;
 use crate::session;
 use crate::ui::{self, Hint as _};
 
-pub async fn run(context: Context, global: &Global, command: SecretsCommand) -> anyhow::Result<()> {
+pub async fn run(context: Context, global: &Global, command: SecretCommand) -> anyhow::Result<()> {
     let context = context.with_repo().await?;
     match command {
-        SecretsCommand::List(args) => list(&context, global, args).await,
-        SecretsCommand::Add(args) => add(&context, global, args).await,
-        SecretsCommand::Delete(args) => delete(&context, global, args).await,
+        SecretCommand::List(args) => list(&context, global, args).await,
+        SecretCommand::Add(args) => add(&context, global, args).await,
+        SecretCommand::Delete(args) => delete(&context, global, args).await,
     }
 }
 
@@ -129,9 +129,9 @@ async fn delete(context: &Context, global: &Global, args: SecretDeleteArgs) -> a
 fn explain(error: tangled::Error) -> anyhow::Error {
     let hint = match error.code() {
         Some("SecretAlreadyExists") => {
-            "a secret can not be changed; delete it, then add it again with the new value"
+            "secrets can't be changed; delete it, then add it again with the new value"
         }
-        Some("SecretNotFound") => "`tangled secrets list` shows the secrets of this repository",
+        Some("SecretNotFound") => "`tangled secret list` shows the secrets of this repository",
         Some("AccessControl") => {
             "only the owner and the collaborators of the repository can manage its secrets"
         }

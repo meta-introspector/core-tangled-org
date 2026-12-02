@@ -15,7 +15,7 @@ pub const HELPER: &str = concat!("!", env!("CARGO_BIN_NAME"), " git credential")
 pub enum CredentialError {
     #[error("{0:#}")]
     Session(anyhow::Error),
-    #[error("this session cannot mint push tokens for {knot}; run `tangled auth login` again")]
+    #[error("this session can't mint push tokens for {knot}; run `tangled auth login` again")]
     Refused {
         knot: Knot,
         #[source]

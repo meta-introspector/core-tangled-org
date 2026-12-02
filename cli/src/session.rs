@@ -370,7 +370,7 @@ pub fn lock() -> anyhow::Result<SessionLock> {
 
 pub async fn logout(opened: Opened, ui: &Ui) -> anyhow::Result<()> {
     if let Err(error) = opened.client.logout().await {
-        writeln!(ui.warning(), "the PDS did not end the session: {error:#}")?;
+        writeln!(ui.warning(), "the PDS didn't end the session: {error:#}")?;
     }
     forget_secret(&opened.account)?;
     remove(&state_dir()?.join(ACCOUNT))

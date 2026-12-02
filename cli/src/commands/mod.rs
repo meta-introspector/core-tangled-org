@@ -6,7 +6,7 @@ mod config;
 mod event;
 mod generate;
 mod git;
-mod pipelines;
+mod pipeline;
 mod reaction;
 mod repo;
 mod secret;
@@ -14,8 +14,8 @@ mod ticket;
 mod write;
 
 use crate::cli::{
-    AttestCommand, Cli, Command, EventCommand, GitCommand, Global, IssueCommand, PipelinesCommand,
-    PrCommand, RepoCommand,
+    AttestationCommand, Cli, Command, EventCommand, GitCommand, Global, IssueCommand,
+    PipelineCommand, PullCommand, RepoCommand,
 };
 use std::sync::Arc;
 
@@ -44,8 +44,8 @@ async fn run_with(context: Context, global: &Global, command: Command) -> anyhow
             )
             .await
         }
-        Command::Pr(args) => {
-            run_pr(
+        Command::Pull(args) => {
+            run_pull(
                 context.with_collection(Collection::Pulls),
                 global,
                 args.command,
@@ -64,10 +64,10 @@ async fn run_with(context: Context, global: &Global, command: Command) -> anyhow
         Command::Git(args) => match args.command {
             GitCommand::Credential(args) => git::credential(&context, global, args).await,
         },
-        Command::Attest(args) => run_attest(&context, global, args.command).await,
+        Command::Attestation(args) => run_attestation(&context, global, args.command).await,
         Command::Repo(args) => run_repo(context, global, args.command).await,
-        Command::Pipelines(args) => run_pipelines(context, global, args.command).await,
-        Command::Secrets(args) => secret::run(context, global, args.command).await,
+        Command::Pipeline(args) => run_pipeline(context, global, args.command).await,
+        Command::Secret(args) => secret::run(context, global, args.command).await,
         Command::Artifact(args) => {
             let context = context.with_collection(Collection::Artifacts);
             artifact::run(context, global, args.command).await
@@ -90,27 +90,27 @@ async fn run_issue(context: Context, global: &Global, command: IssueCommand) -> 
     }
 }
 
-async fn run_pr(context: Context, global: &Global, command: PrCommand) -> anyhow::Result<()> {
+async fn run_pull(context: Context, global: &Global, command: PullCommand) -> anyhow::Result<()> {
     match command {
-        PrCommand::List(args) => ticket::list(context, global, args).await,
-        PrCommand::View(args) => ticket::view(context, global, args).await,
-        PrCommand::Edit(args) => write::edit(context, global, args).await,
-        PrCommand::Close(args) => write::set_state(context, global, "closed", args).await,
-        PrCommand::Reopen(args) => write::set_state(context, global, "open", args).await,
-        PrCommand::Merge(args) => write::merge(context, global, args).await,
-        PrCommand::Create(args) => write::create_pull(context, global, args).await,
-        PrCommand::Delete(args) => write::delete(context, global, args).await,
+        PullCommand::List(args) => ticket::list(context, global, args).await,
+        PullCommand::View(args) => ticket::view(context, global, args).await,
+        PullCommand::Edit(args) => write::edit(context, global, args).await,
+        PullCommand::Close(args) => write::set_state(context, global, "closed", args).await,
+        PullCommand::Reopen(args) => write::set_state(context, global, "open", args).await,
+        PullCommand::Merge(args) => write::merge(context, global, args).await,
+        PullCommand::Create(args) => write::create_pull(context, global, args).await,
+        PullCommand::Delete(args) => write::delete(context, global, args).await,
     }
 }
 
-async fn run_attest(
+async fn run_attestation(
     context: &Context,
     global: &Global,
-    command: AttestCommand,
+    command: AttestationCommand,
 ) -> anyhow::Result<()> {
     match command {
-        AttestCommand::Pending => write::pending(context),
-        AttestCommand::Flush(args) => write::flush(context, global, args).await,
+        AttestationCommand::Pending => write::pending(context),
+        AttestationCommand::Flush(args) => write::flush(context, global, args).await,
     }
 }
 
@@ -124,15 +124,15 @@ async fn run_repo(context: Context, global: &Global, command: RepoCommand) -> an
     }
 }
 
-async fn run_pipelines(
+async fn run_pipeline(
     context: Context,
     global: &Global,
-    command: PipelinesCommand,
+    command: PipelineCommand,
 ) -> anyhow::Result<()> {
     match command {
-        PipelinesCommand::List(args) => pipelines::list(context, global, args).await,
-        PipelinesCommand::View(args) => pipelines::view(context, global, args).await,
-        PipelinesCommand::Logs(args) => pipelines::logs(context, global, args).await,
+        PipelineCommand::List(args) => pipeline::list(context, global, args).await,
+        PipelineCommand::View(args) => pipeline::view(context, global, args).await,
+        PipelineCommand::Logs(args) => pipeline::logs(context, global, args).await,
     }
 }
 

@@ -243,7 +243,7 @@ async fn list_pages_until_the_limit() {
     let output = tangled(
         &server,
         true,
-        &["pipelines", "list", "-L", "3", "-t", "push,manual"],
+        &["pipeline", "list", "-L", "3", "-t", "push,manual"],
     )
     .await;
     assert!(output.status.success(), "{}", text(&output.stderr));
@@ -285,7 +285,7 @@ async fn list_prints_json() {
     let output = tangled(
         &server,
         true,
-        &["pipelines", "list", "-L", "1", "-F", "json"],
+        &["pipeline", "list", "-L", "1", "-F", "json"],
     )
     .await;
     assert!(output.status.success(), "{}", text(&output.stderr));
@@ -297,7 +297,7 @@ async fn list_prints_json() {
 #[tokio::test]
 async fn view_shows_the_workflows() {
     let server = server(None).await;
-    let output = tangled(&server, true, &["pipelines", "view", "p1"]).await;
+    let output = tangled(&server, true, &["pipeline", "view", "p1"]).await;
     assert!(output.status.success(), "{}", text(&output.stderr));
     let stdout = text(&output.stdout);
     assert!(stdout.starts_with("pipeline p1 ✗ failed\n"), "{stdout}");
@@ -315,7 +315,7 @@ async fn view_shows_the_workflows() {
 #[tokio::test]
 async fn logs_prefix_each_workflow_and_report_failures() {
     let server = server(None).await;
-    let output = tangled(&server, true, &["pipelines", "logs", "p1", "--exit-status"]).await;
+    let output = tangled(&server, true, &["pipeline", "logs", "p1", "--exit-status"]).await;
     let stdout = text(&output.stdout);
     let stderr = text(&output.stderr);
     assert_eq!(output.status.code(), Some(1), "{stdout}\n{stderr}");
@@ -348,12 +348,7 @@ async fn logs_prefix_each_workflow_and_report_failures() {
 #[tokio::test]
 async fn logs_of_one_workflow_have_no_prefix() {
     let server = server(None).await;
-    let output = tangled(
-        &server,
-        true,
-        &["pipelines", "logs", "p1", "-w", "lint.yml"],
-    )
-    .await;
+    let output = tangled(&server, true, &["pipeline", "logs", "p1", "-w", "lint.yml"]).await;
     assert!(output.status.success(), "{}", text(&output.stderr));
     let stdout = text(&output.stdout);
     assert!(stdout.starts_with("▸ compile\n"), "{stdout}");
@@ -368,12 +363,7 @@ async fn logs_of_one_workflow_have_no_prefix() {
 #[tokio::test]
 async fn logs_name_the_workflows_when_one_is_missing() {
     let server = server(None).await;
-    let output = tangled(
-        &server,
-        true,
-        &["pipelines", "logs", "p1", "-w", "nope.yml"],
-    )
-    .await;
+    let output = tangled(&server, true, &["pipeline", "logs", "p1", "-w", "nope.yml"]).await;
     assert_eq!(output.status.code(), Some(1));
     let stderr = text(&output.stderr);
     assert!(
@@ -389,7 +379,7 @@ async fn logs_name_the_workflows_when_one_is_missing() {
 #[tokio::test]
 async fn a_repo_with_no_spindle_gets_a_hint() {
     let server = server(None).await;
-    let output = tangled(&server, false, &["pipelines", "list"]).await;
+    let output = tangled(&server, false, &["pipeline", "list"]).await;
     assert_eq!(output.status.code(), Some(1));
     let stderr = text(&output.stderr);
     assert!(stderr.contains("has no spindle"), "{stderr}");
@@ -399,7 +389,7 @@ async fn a_repo_with_no_spindle_gets_a_hint() {
 #[tokio::test]
 async fn the_spindle_in_the_manifest_is_used() {
     let server = server(Some("did:web:localhost%3A1")).await;
-    let output = tangled(&server, false, &["pipelines", "list"]).await;
+    let output = tangled(&server, false, &["pipeline", "list"]).await;
     assert_eq!(output.status.code(), Some(1));
     let stderr = text(&output.stderr);
     assert!(
@@ -415,7 +405,7 @@ async fn the_spindle_in_the_manifest_is_used() {
 #[tokio::test]
 async fn a_pull_from_a_fork_names_the_fork() {
     let server = server(None).await;
-    let output = tangled(&server, true, &["pipelines", "view", "pr1"]).await;
+    let output = tangled(&server, true, &["pipeline", "view", "pr1"]).await;
     assert!(output.status.success(), "{}", text(&output.stderr));
     let stdout = text(&output.stdout);
     assert!(stdout.contains("ref      main\n"), "{stdout}");

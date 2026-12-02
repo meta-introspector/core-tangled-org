@@ -63,7 +63,7 @@ impl Ui {
                 Ok(true) => return Ok(()),
                 Ok(false) => writeln!(
                     self.warning(),
-                    "the pager `{program}` failed, so tangled prints straight to the terminal"
+                    "the pager `{program}` failed, so tangled is printing straight to the terminal"
                 )?,
                 Err(error) => writeln!(
                     self.warning(),

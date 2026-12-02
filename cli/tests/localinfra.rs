@@ -214,7 +214,7 @@ impl Ticket {
     fn pull(author: &Actor, title: &str) -> Self {
         let rkey = author
             .ok(&[
-                "pr",
+                "pull",
                 "create",
                 "-t",
                 title,
@@ -229,7 +229,10 @@ impl Ticket {
                 "--json",
             ])
             .rkey();
-        Self { rkey, group: "pr" }
+        Self {
+            rkey,
+            group: "pull",
+        }
     }
 
     fn id(&self) -> &str {
@@ -1021,7 +1024,7 @@ fn issue_commands_refuse_bad_ids_and_pull_requests() {
     ] {
         alice.fails(&args, &["is a pull request, not an issue", "tangled pr"]);
     }
-    let unchanged = ticket_json(alice, "pr", id);
+    let unchanged = ticket_json(alice, "pull", id);
     assert_eq!(
         unchanged["value"]["title"]["text"],
         "e2e pull request, not an issue"
@@ -1060,12 +1063,12 @@ fn a_pull_request_is_opened_edited_closed_and_deleted() {
     let pull = Ticket::pull(charlie, "e2e pull lifecycle");
     let id = pull.id();
 
-    let viewed = ticket_json(david, "pr", id);
+    let viewed = ticket_json(david, "pull", id);
     assert_eq!(viewed["value"]["targetBranch"], "master");
-    let text = david.ok(&["pr", "view", id]).stdout;
+    let text = david.ok(&["pull", "view", id]).stdout;
     assert!(text.contains("target    master"), "{text}");
     assert!(text.contains("source    add-migrations"), "{text}");
-    let listed = david.ok(&["pr", "list", "-F", "json", "-L", "50"]).json();
+    let listed = david.ok(&["pull", "list", "-F", "json", "-L", "50"]).json();
     assert!(
         listed.as_array().unwrap().iter().any(|item| item["uri"]
             .as_str()
@@ -1073,29 +1076,29 @@ fn a_pull_request_is_opened_edited_closed_and_deleted() {
         "{listed}"
     );
 
-    charlie.ok(&["pr", "edit", id, "-b", "edited by the author"]);
-    bob.ok(&["pr", "edit", id, "-t", "edited by a collaborator"]);
-    alice.ok(&["pr", "edit", id, "-t", "edited by the owner"]);
-    david.forbidden(&["pr", "edit", id, "-t", "edited by a stranger"]);
+    charlie.ok(&["pull", "edit", id, "-b", "edited by the author"]);
+    bob.ok(&["pull", "edit", id, "-t", "edited by a collaborator"]);
+    alice.ok(&["pull", "edit", id, "-t", "edited by the owner"]);
+    david.forbidden(&["pull", "edit", id, "-t", "edited by a stranger"]);
 
-    david.forbidden(&["pr", "close", id]);
-    charlie.ok(&["pr", "close", id]);
-    charlie.fails(&["pr", "close", id], &["is already closed"]);
-    let reopened = bob.ok(&["pr", "reopen", id]);
+    david.forbidden(&["pull", "close", id]);
+    charlie.ok(&["pull", "close", id]);
+    charlie.fails(&["pull", "close", id], &["is already closed"]);
+    let reopened = bob.ok(&["pull", "reopen", id]);
     assert!(reopened.stdout.starts_with("reopened at://"));
 
-    david.forbidden(&["pr", "merge", id, "--manual"]);
-    bob.ok(&["pr", "merge", id, "--manual"]);
-    assert_eq!(ticket_json(david, "pr", id)["state"], "completed");
-    alice.fails(&["pr", "merge", id, "--manual"], &["is already merged"]);
-    alice.ok(&["pr", "reopen", id]);
+    david.forbidden(&["pull", "merge", id, "--manual"]);
+    bob.ok(&["pull", "merge", id, "--manual"]);
+    assert_eq!(ticket_json(david, "pull", id)["state"], "completed");
+    alice.fails(&["pull", "merge", id, "--manual"], &["is already merged"]);
+    alice.ok(&["pull", "reopen", id]);
 
     for actor in [charlie, david] {
-        let stderr = actor.forbidden(&["pr", "delete", id]);
+        let stderr = actor.forbidden(&["pull", "delete", id]);
         assert!(stderr.contains("only a collaborator"), "{stderr}");
     }
-    bob.ok(&["pr", "delete", id]);
-    david.fails(&["pr", "view", id], &["was not found"]);
+    bob.ok(&["pull", "delete", id]);
+    david.fails(&["pull", "view", id], &["was not found"]);
 }
 
 #[test]
@@ -1109,7 +1112,7 @@ fn pull_request_commands_refuse_bad_input_and_issues() {
     } = actors();
     let create = |title: &str, target: &str, base: &str, head: &str| {
         vec![
-            "pr".to_owned(),
+            "pull".to_owned(),
             "create".to_owned(),
             "-t".to_owned(),
             title.to_owned(),
@@ -1141,7 +1144,7 @@ fn pull_request_commands_refuse_bad_input_and_issues() {
         &["isn't a commit in this repository"],
     );
     let left: Vec<Value> = alice
-        .ok(&["pr", "list", "-s", "all", "-F", "json", "-L", "100"])
+        .ok(&["pull", "list", "-s", "all", "-F", "json", "-L", "100"])
         .json()
         .as_array()
         .unwrap()
@@ -1155,14 +1158,14 @@ fn pull_request_commands_refuse_bad_input_and_issues() {
             "the failed pull request stays open: {item}"
         );
         let rkey = item["uri"].as_str().unwrap().rsplit('/').next().unwrap();
-        bob.ok(&["pr", "delete", rkey]);
+        bob.ok(&["pull", "delete", rkey]);
     }
 
     let issue = Ticket::issue(charlie, "e2e issue, not a pull request");
     for args in [
-        vec!["pr", "close", issue.id()],
-        vec!["pr", "edit", issue.id(), "-t", "x"],
-        vec!["pr", "delete", issue.id()],
+        vec!["pull", "close", issue.id()],
+        vec!["pull", "edit", issue.id(), "-t", "x"],
+        vec!["pull", "delete", issue.id()],
     ] {
         alice.fails(&args, &["is an issue, not a pull request", "tangled issue"]);
     }
@@ -1231,7 +1234,7 @@ fn comments_are_pinned_unpinned_and_replied_to() {
             .unwrap()
             .ends_with(&top)
     );
-    let on_pull = comments_of(alice, "pr", pull.id());
+    let on_pull = comments_of(alice, "pull", pull.id());
     assert_eq!(find(&on_pull, &pinned)["embed"]["commit"], HEAD);
     let text = alice.ok(&["issue", "view", issue.id(), "-c"]).stdout;
     assert!(
@@ -1239,12 +1242,12 @@ fn comments_are_pinned_unpinned_and_replied_to() {
         "{text}"
     );
     assert!(text.contains(&reply), "{text}");
-    let text = alice.ok(&["pr", "view", pull.id(), "-c"]).stdout;
+    let text = alice.ok(&["pull", "view", pull.id(), "-c"]).stdout;
     assert!(text.contains("pinned to 4a0de78"), "{text}");
 
     david.ok(&["comment", "edit", &pinned, "--commit", BASE]);
     assert_eq!(
-        find(&comments_of(alice, "pr", pull.id()), &pinned)["embed"]["commit"],
+        find(&comments_of(alice, "pull", pull.id()), &pinned)["embed"]["commit"],
         BASE
     );
     david.fails(
@@ -1253,7 +1256,7 @@ fn comments_are_pinned_unpinned_and_replied_to() {
     );
     david.ok(&["comment", "edit", &pinned, "--unpin"]);
     assert!(
-        find(&comments_of(alice, "pr", pull.id()), &pinned)
+        find(&comments_of(alice, "pull", pull.id()), &pinned)
             .get("embed")
             .is_none()
     );
@@ -1549,7 +1552,7 @@ fn the_owner_and_the_collaborators_manage_the_secrets() {
     assert!(!secret_keys(alice).contains(&key));
     alice.fails(
         &["secrets", "delete", &key],
-        &["SecretNotFound", "tangled secrets list"],
+        &["SecretNotFound", "tangled secret list"],
     );
     alice.fails(
         &["secrets", "add", "1_BAD", "--value", "x"],
@@ -1567,7 +1570,7 @@ fn known_issue_the_author_of_a_pull_request_can_not_mark_it_merged() {
     }
     let charlie = &actors().charlie;
     let pull = Ticket::pull(charlie, "e2e author marks merged");
-    charlie.forbidden(&["pr", "merge", pull.id(), "--manual"]);
+    charlie.forbidden(&["pull", "merge", pull.id(), "--manual"]);
 }
 
 #[test]
@@ -1814,7 +1817,7 @@ fn attachments_go_where_the_body_shows_them_and_follow_edits() {
     assert!(listed(&comment_body(alice, &reply)).is_empty());
 
     let opened = david.ok(&[
-        "pr",
+        "pull",
         "create",
         "-t",
         "e2e attachments",
@@ -1836,9 +1839,9 @@ fn attachments_go_where_the_body_shows_them_and_follow_edits() {
     ]);
     let pull = Ticket {
         rkey: opened.rkey(),
-        group: "pr",
+        group: "pull",
     };
-    let shown = &ticket_json(alice, "pr", pull.id())["value"]["body"];
+    let shown = &ticket_json(alice, "pull", pull.id())["value"]["body"];
     assert_eq!(
         shown["text"],
         format!(
@@ -1848,8 +1851,8 @@ fn attachments_go_where_the_body_shows_them_and_follow_edits() {
         )
     );
     let text = shown["text"].as_str().unwrap().replace(&link(&b), "e.png");
-    david.ok(&["pr", "edit", pull.id(), "-b", &text, "-a", "e.png"]);
-    let shown = &ticket_json(alice, "pr", pull.id())["value"]["body"];
+    david.ok(&["pull", "edit", pull.id(), "-b", &text, "-a", "e.png"]);
+    let shown = &ticket_json(alice, "pull", pull.id())["value"]["body"];
     assert_eq!(
         shown["text"],
         format!(

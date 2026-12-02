@@ -2,13 +2,15 @@ use std::path::PathBuf;
 
 use clap::builder::TypedValueParser as _;
 
+const FORMAT_HELP: &str = "Output format: default, json, markdown, a named format from [formats], or a template; see `tangled config templates` [config: ui.format]";
+
 #[derive(Debug, clap::Parser)]
 #[command(
     name = "tangled",
     version,
     propagate_version = true,
     about = "Work with Tangled repositories, issues and pull requests from the terminal",
-    long_about = "Work with Tangled repositories, issues and pull requests from the terminal.\n\nInside a git or jj checkout, tangled finds the repository from your remotes, so most commands need no repository argument. Elsewhere, name one with --repo.\n\nExamples:\n\n    # the open issues of the repository in this checkout\n    tangled issue list\n\n    # the same, for any repository\n    tangled issue list -R tangled.org/core\n\n    # log in before you write anything\n    tangled auth login alice.bsky.social"
+    long_about = "Work with Tangled repositories, issues and pull requests from the terminal.\n\nInside a git or jj checkout, tangled finds the repository from your remotes, so most commands don't need a repository argument. Elsewhere, pass --repo.\n\nExamples:\n\n    # List the open issues of the repository in this checkout\n    tangled issue list\n\n    # The same, for any repository\n    tangled issue list -R tangled.org/core\n\n    # Log in before you write anything\n    tangled auth login alice.bsky.social"
 )]
 pub struct Cli {
     #[command(flatten)]
@@ -25,7 +27,7 @@ pub struct Global {
         global = true,
         env = "TANGLED_REPO",
         value_name = "REPO",
-        help = "Repository to use: OWNER/NAME, its Tangled URL, or its DID"
+        help = "Repository to work with: OWNER/NAME, a Tangled URL or a DID"
     )]
     pub repo: Option<String>,
 
@@ -41,7 +43,7 @@ pub struct Global {
         long,
         global = true,
         value_name = "URL",
-        help = "Web host for the links that tangled prints [config: web.url, env: TANGLED_WEB]"
+        help = "Base URL for the web links that tangled prints [config: web.url, env: TANGLED_WEB]"
     )]
     pub web_url: Option<String>,
 
@@ -49,25 +51,21 @@ pub struct Global {
         long,
         global = true,
         value_enum,
-        help = "When to use colors [config: ui.color]"
+        help = "When to colorize output [config: ui.color]"
     )]
     pub color: Option<ColorChoice>,
 
-    #[arg(
-        long,
-        global = true,
-        help = "Print straight to the terminal instead of a pager [config: ui.pager]"
-    )]
+    #[arg(long, global = true, help = "Disable the pager [config: ui.pager]")]
     pub no_pager: bool,
 
-    #[arg(short, long, global = true, help = "Hide status messages and hints")]
+    #[arg(short, long, global = true, help = "Silence status messages and hints")]
     pub quiet: bool,
 
     #[arg(
         long = "config",
         global = true,
         value_name = "NAME=VALUE",
-        help = "Set a config value for this command, such as ui.color=never"
+        help = "Set a config option for this command, such as ui.color=never (can be repeated)"
     )]
     pub config_items: Vec<String>,
 
@@ -75,7 +73,7 @@ pub struct Global {
         long = "config-file",
         global = true,
         value_name = "PATH",
-        help = "Read more config from a TOML file, after the user config"
+        help = "Read additional config from a TOML file, after the user config (can be repeated)"
     )]
     pub config_files: Vec<PathBuf>,
 
@@ -88,7 +86,7 @@ pub struct Global {
         hide = true,
         env = "TANGLED_KNOT_URL",
         value_name = "URL",
-        help = "Send knot writes here, not to the knot of the repository"
+        help = "Send knot writes here instead of to the repository's knot"
     )]
     pub knot_url: Option<String>,
 
@@ -98,7 +96,7 @@ pub struct Global {
         hide = true,
         env = "TANGLED_SPINDLE_URL",
         value_name = "URL",
-        help = "Send pipeline and secret calls here, not to the spindle of the repository"
+        help = "Send pipeline and secret calls here instead of to the repository's spindle"
     )]
     pub spindle_url: Option<String>,
 
@@ -119,7 +117,7 @@ pub struct Global {
         env = "TANGLED_PLC_URL",
         value_name = "URL",
         default_value = "https://plc.directory",
-        help = "PLC directory that checks the account an OAuth login returns"
+        help = "PLC directory used to verify the account an OAuth login returns"
     )]
     pub plc_url: String,
 
@@ -129,7 +127,7 @@ pub struct Global {
         hide = true,
         env = "TANGLED_PDS_URL",
         value_name = "URL",
-        help = "Send PDS calls here, not to the PDS of the saved session"
+        help = "Send PDS calls here instead of to the saved session's PDS"
     )]
     pub pds_url: Option<String>,
 }
@@ -155,47 +153,56 @@ pub enum ColorChoice {
 
 #[derive(Debug, clap::Subcommand)]
 pub enum Command {
-    #[command(about = "Log in, log out and show who you are")]
+    #[command(about = "Work with authentication")]
     Auth(AuthArgs),
-    #[command(about = "Work with issues")]
+    #[command(about = "Work with issues", alias = "issues")]
     Issue(IssueArgs),
-    #[command(about = "Work with pull requests")]
-    Pr(PrArgs),
     #[command(
-        about = "Comment on issues and pull requests, and reply to, edit, show and delete comments"
+        about = "Work with pull requests",
+        visible_alias = "pr",
+        aliases = ["pulls", "prs"]
     )]
+    Pull(PullArgs),
+    #[command(about = "Work with comments", alias = "comments")]
     Comment(CommentArgs),
-    #[command(about = "React to issues, pull requests and comments with an emoji")]
+    #[command(about = "Work with reactions", alias = "reactions")]
     Reaction(ReactionArgs),
-    #[command(about = "Show and write the attestations that are waiting")]
-    Attest(AttestArgs),
-    #[command(about = "View the repository and choose which remote to use")]
+    #[command(
+        about = "Work with pending attestations",
+        visible_alias = "attest",
+        alias = "attestations"
+    )]
+    Attestation(AttestationArgs),
+    #[command(about = "Work with repositories", aliases = ["repos", "repository"])]
     Repo(RepoArgs),
     #[command(
-        about = "List CI pipelines, show one and stream its logs",
-        long_about = "List CI pipelines, show one and stream its logs.\n\nPipelines run on the spindle that the repository names in its settings. Reading them needs no login.\n\nExamples:\n\n    # the last 30 pipelines\n    tangled pipelines list\n\n    # the pipelines of the commit you have checked out\n    tangled pipelines list --commit HEAD\n\n    # follow a pipeline, and fail if a workflow fails\n    tangled pipelines logs 3mzcmrxt3wqeh --exit-status"
+        about = "Work with CI pipelines",
+        long_about = "Work with CI pipelines.\n\nPipelines run on the spindle set in the repository's settings. Reading them doesn't require logging in.\n\nExamples:\n\n    # List the last 30 pipelines\n    tangled pipeline list\n\n    # List the pipelines of the commit you have checked out\n    tangled pipeline list --commit HEAD\n\n    # Follow a pipeline, and fail if any workflow fails\n    tangled pipeline logs 3mzcmrxt3wqeh --exit-status",
+        alias = "pipelines"
     )]
-    Pipelines(PipelinesArgs),
+    Pipeline(PipelineArgs),
     #[command(
-        about = "Add, delete and list the CI secrets of the repository",
-        long_about = "Add, delete and list the CI secrets of the repository.\n\nSecrets are values that your workflows need but that must not be in the repository, such as the token of a deployment. The spindle of the repository keeps them, and gives each one to every step of a workflow as the environment variable with the same name as its key.\n\nRequires a login as the owner or a collaborator of the repository, also to list the secrets. Nobody can read a value back, not even the account that added it.\n\nExamples:\n\n    # tangled asks for the value, and does not show what you type\n    tangled secrets add DEPLOY_TOKEN\n\n    # or pipe it in\n    cat token.txt | tangled secrets add DEPLOY_TOKEN\n\n    tangled secrets list\n    tangled secrets delete DEPLOY_TOKEN"
+        about = "Work with CI secrets",
+        long_about = "Work with CI secrets.\n\nSecrets are values that your workflows need but that shouldn't live in the repository, such as a deploy token. The repository's spindle stores them, and exposes each one to every workflow step as an environment variable named after its key.\n\nRequires logging in as the owner or a collaborator, even to list secrets. Nobody can read a value back, not even the account that added it.\n\nExamples:\n\n    # Prompt for the value without echoing it\n    tangled secret add DEPLOY_TOKEN\n\n    # Or pipe it in\n    cat token.txt | tangled secret add DEPLOY_TOKEN\n\n    tangled secret list\n    tangled secret delete DEPLOY_TOKEN",
+        alias = "secrets"
     )]
-    Secrets(SecretsArgs),
+    Secret(SecretArgs),
     #[command(
-        about = "Upload, list and delete the artifacts of the tags of the repository",
-        long_about = "Upload, list and delete the artifacts of the tags of the repository.\n\nAn artifact is a file attached to a tag, such as a release build. The knot of the repository stores the file and the record of the artifact. Uploading and deleting require a login as an account that can triage the repository; listing needs no login.\n\nExamples:\n\n    tangled artifact upload --tag v1.2.0 dist/core-1.2.tar.gz dist/core-1.2.zip\n\n    tangled artifact list --tag v1.2.0\n\n    # by its name on the tag, or by its id from `artifact list`\n    tangled artifact delete --tag v1.2.0 core-1.2.zip\n    tangled artifact delete 3mzcmrxt3wqeh"
+        about = "Work with artifacts",
+        long_about = "Work with artifacts.\n\nAn artifact is a file attached to a tag, such as a release build. The repository's knot stores both the file and its record. Uploading and deleting require logging in as an account that can triage the repository; listing doesn't require logging in.\n\nExamples:\n\n    tangled artifact upload --tag v1.2.0 dist/core-1.2.tar.gz dist/core-1.2.zip\n\n    tangled artifact list --tag v1.2.0\n\n    # Delete by name on the tag, or by the ID from `tangled artifact list`\n    tangled artifact delete --tag v1.2.0 core-1.2.zip\n    tangled artifact delete 3mzcmrxt3wqeh",
+        alias = "artifacts"
     )]
     Artifact(ArtifactArgs),
-    #[command(about = "Call an XRPC method on the appview and print the JSON")]
+    #[command(about = "Call an XRPC method on the appview and print the JSON response")]
     Api(ApiArgs),
-    #[command(about = "Listen to repository and ticket record events")]
+    #[command(about = "Work with record events", alias = "events")]
     Event(EventArgs),
     #[command(
-        about = "Show the configuration and where it comes from",
-        long_about = "Show the configuration and where it comes from.\n\ntangled reads the settings in this order, and a later one wins: the built-in defaults, NO_COLOR and PAGER, the user config file, the TANGLED_* variables, then --config-file, --config and flags such as --color.\n\nExamples:\n\n    # every value you set, and where you set it\n    tangled config list --show-origin\n\n    # the template of `issue list`\n    tangled config get formats.default.ticket_list"
+        about = "Work with config options",
+        long_about = "Work with config options.\n\ntangled reads settings in this order, and later ones take precedence: built-in defaults, NO_COLOR and PAGER, the user config file, TANGLED_* environment variables, then --config-file, --config and flags such as --color.\n\nExamples:\n\n    # Show every option you've set, and where you set it\n    tangled config list --show-origin\n\n    # Show the template that `tangled issue list` uses\n    tangled config get formats.default.ticket_list"
     )]
     Config(ConfigArgs),
-    #[command(hide = true, about = "Commands that git runs")]
+    #[command(hide = true, about = "Commands for git to run")]
     Git(GitArgs),
     #[command(
         name = "__generate",
@@ -219,7 +226,7 @@ pub struct EventArgs {
 
 #[derive(Debug, clap::Subcommand)]
 pub enum EventCommand {
-    #[command(about = "Print the live record events of the repository as JSON, one per line")]
+    #[command(about = "Print the repository's live record events as JSON, one per line")]
     Listen(EventListenArgs),
 }
 
@@ -228,17 +235,17 @@ pub struct EventListenArgs {
     #[arg(
         long,
         value_name = "ID",
-        help = "Only the events of this issue or pull request: its id, such as 42 or 3mzakfuhe2222, its Tangled URL, or its AT URI"
+        help = "Only events for this issue or pull request: a number like 42, a record key, a Tangled URL or an AT URI"
     )]
     pub ticket: Option<String>,
     #[arg(
         long,
         value_delimiter = ',',
         value_name = "COLLECTION",
-        help = "Only these collections: refs, ticket, comment, reaction, artifact or patch; repeat or separate with commas"
+        help = "Only events in these collections: refs, ticket, comment, reaction, artifact or patch (can be repeated or comma-separated)"
     )]
     pub collection: Vec<tangled::events::Collection>,
-    #[arg(long, help = "Print each event as indented JSON")]
+    #[arg(long, help = "Pretty-print each event")]
     pub pretty: bool,
     #[arg(
         long,
@@ -247,40 +254,37 @@ pub struct EventListenArgs {
         help = "Jetstream to listen to [default: wss://index.tangled.network/subscribe]"
     )]
     pub jetstream: Option<String>,
-    #[arg(long, value_parser = clap::value_parser!(i64).range(0..), help = "Start from this Jetstream cursor, a time_us of an earlier event")]
+    #[arg(long, value_parser = clap::value_parser!(i64).range(0..), help = "Start from this Jetstream cursor, the time_us of an earlier event")]
     pub cursor: Option<i64>,
     #[arg(
         long,
         conflicts_with = "count",
-        help = "Keep listening until you stop it"
+        help = "Keep listening until interrupted"
     )]
     pub follow: bool,
     #[arg(long, value_parser = clap::value_parser!(u64).range(1..), help = "Exit after this many events [default: 1]")]
     pub count: Option<u64>,
-    #[arg(long, value_name = "SECONDS", value_parser = clap::value_parser!(u64).range(1..), help = "Exit with status 8 if the events do not come in this time")]
+    #[arg(long, value_name = "SECONDS", value_parser = clap::value_parser!(u64).range(1..), help = "Exit with status 8 if the events don't arrive within this many seconds")]
     pub timeout: Option<u64>,
-    #[arg(
-        long,
-        help = "Exit when the connection closes, and do not connect again"
-    )]
+    #[arg(long, help = "Exit when the connection closes instead of reconnecting")]
     pub no_reconnect: bool,
 }
 
 #[derive(Debug, clap::Subcommand)]
 pub enum IssueCommand {
-    #[command(about = "List the issues of the repository")]
+    #[command(about = "List issues", visible_alias = "ls")]
     List(TicketListArgs),
-    #[command(about = "Show one issue")]
+    #[command(about = "Show an issue", alias = "show")]
     View(ViewArgs),
-    #[command(about = "Open an issue")]
+    #[command(about = "Create an issue", alias = "new")]
     Create(CreateArgs),
-    #[command(about = "Change the title or body of an issue")]
+    #[command(about = "Edit the title or body of an issue")]
     Edit(EditArgs),
     #[command(about = "Close an issue")]
     Close(StateArgs),
     #[command(about = "Reopen a closed issue")]
     Reopen(StateArgs),
-    #[command(about = "Delete an issue")]
+    #[command(about = "Delete an issue", visible_alias = "rm")]
     Delete(StateArgs),
 }
 
@@ -312,7 +316,7 @@ pub struct TicketListArgs {
         long,
         value_enum,
         default_value = "open",
-        help = "Only the tickets in this state; closed includes merged pull requests"
+        help = "Only show items in this state; closed includes merged pull requests"
     )]
     pub state: StateFilter,
     #[command(flatten)]
@@ -320,23 +324,24 @@ pub struct TicketListArgs {
 }
 
 #[derive(Debug, clap::Args)]
-pub struct PrArgs {
+pub struct PullArgs {
     #[command(subcommand)]
-    pub command: PrCommand,
+    pub command: PullCommand,
 }
 
 #[derive(Debug, clap::Subcommand)]
-pub enum PrCommand {
-    #[command(about = "List the pull requests of the repository")]
+pub enum PullCommand {
+    #[command(about = "List pull requests", visible_alias = "ls")]
     List(TicketListArgs),
-    #[command(about = "Show one pull request")]
+    #[command(about = "Show a pull request", alias = "show")]
     View(ViewArgs),
     #[command(
-        about = "Open a pull request from two commits",
-        long_about = "Open a pull request from two commits.\n\nPush the commits to the knot of the repository first; tangled does not push them for you. --base and --head take a full commit hash, or a revision that tangled resolves in this checkout.\n\nExamples:\n\n    # the commits of this branch, on top of main\n    tangled pr create -t \"Fix the push\" --target main --base main --head HEAD\n\n    # with a body from a file\n    tangled pr create -t \"Fix the push\" -b - --target main --base main --head HEAD < notes.md"
+        about = "Create a pull request from a range of commits",
+        long_about = "Create a pull request from a range of commits.\n\nPush the commits to the repository's knot first; tangled doesn't push them for you. --base and --head take a full commit hash, or a revision that tangled resolves in this checkout.\n\nExamples:\n\n    # Propose the commits of this branch on top of main\n    tangled pull create -t \"Fix the push\" --target main --base main --head HEAD\n\n    # Read the body from a file\n    tangled pull create -t \"Fix the push\" -b - --target main --base main --head HEAD < notes.md",
+        alias = "new"
     )]
-    Create(PrCreateArgs),
-    #[command(about = "Change the title or body of a pull request")]
+    Create(PullCreateArgs),
+    #[command(about = "Edit the title or body of a pull request")]
     Edit(EditArgs),
     #[command(about = "Close a pull request")]
     Close(StateArgs),
@@ -344,10 +349,10 @@ pub enum PrCommand {
     Reopen(StateArgs),
     #[command(
         about = "Merge a pull request into its target branch",
-        long_about = "Merge a pull request into its target branch.\n\nThe knot merges the commits; your checkout does not change. Requires a login as the owner or a collaborator of the repository.\n\nExamples:\n\n    # rebase the commits on the target branch\n    tangled pr merge 17\n\n    # make a merge commit, with your own message\n    tangled pr merge 17 --style merge -m \"Merge the new push path\""
+        long_about = "Merge a pull request into its target branch.\n\nThe knot performs the merge; your checkout doesn't change. Requires logging in as the owner or a collaborator.\n\nExamples:\n\n    # Rebase the commits onto the target branch\n    tangled pull merge 17\n\n    # Create a merge commit with your own message\n    tangled pull merge 17 --style merge -m \"Merge the new push path\""
     )]
     Merge(MergeArgs),
-    #[command(about = "Delete a pull request")]
+    #[command(about = "Delete a pull request", visible_alias = "rm")]
     Delete(StateArgs),
 }
 
@@ -366,16 +371,16 @@ pub struct ListArgs {
         short = 'L',
         long,
         default_value_t = 30,
-        help = "Show at most this many"
+        help = "Limit the number of results"
     )]
     pub limit: usize,
-    #[arg(long, value_parser = order_parser(), default_value = "newest", help = "Show the newest or the oldest first")]
+    #[arg(long, value_parser = order_parser(), default_value = "newest", help = "Show the newest or oldest first")]
     pub order: tangled::params::Direction,
     #[arg(
         short = 'F',
         long,
         value_name = "FORMAT",
-        help = "Output format: default, json, markdown, a format from [formats] in the config, or a template; see `tangled config templates` [config: ui.format]"
+        help = FORMAT_HELP
     )]
     pub format: Option<String>,
 }
@@ -384,29 +389,29 @@ pub struct ListArgs {
 pub struct ViewArgs {
     #[arg(
         value_name = "ID",
-        help = "Issue or pull request: its id, such as 42 or 3mzakfuhe2222, its Tangled URL, or its AT URI"
+        help = "Issue or pull request: a number like 42, a record key, a Tangled URL or an AT URI"
     )]
     pub id: String,
-    #[arg(short, long, help = "Show the comments too")]
+    #[arg(short, long, help = "Include the comments")]
     pub comments: bool,
     #[arg(
         short = 'F',
         long,
         value_name = "FORMAT",
-        help = "Output format: default, json, markdown, a format from [formats] in the config, or a template; see `tangled config templates` [config: ui.format]"
+        help = FORMAT_HELP
     )]
     pub format: Option<String>,
-    #[arg(short, long, help = "Open it in the browser, and print nothing")]
+    #[arg(short, long, help = "Open it in the browser instead of printing it")]
     pub web: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub enum BackoffArg {
-    #[value(help = "Try again at once")]
+    #[value(help = "Retry immediately")]
     None,
-    #[value(help = "Wait the same time before each attempt")]
+    #[value(help = "Wait the same amount of time between attempts")]
     Constant,
-    #[value(help = "Double the wait before each attempt, with jitter")]
+    #[value(help = "Double the wait between attempts, with jitter")]
     Exponential,
 }
 
@@ -417,7 +422,7 @@ pub enum ExhaustedArg {
     #[value(help = "Keep the write on the knot, without an attestation")]
     Keep,
     #[value(
-        help = "Keep the write on the knot, and save the attestation for `tangled attest flush`"
+        help = "Keep the write on the knot, and queue the attestation for `tangled attestation flush`"
     )]
     Defer,
 }
@@ -427,7 +432,7 @@ pub struct WriteArgs {
     #[arg(
         long,
         value_name = "N",
-        help = "Attempts for each step; 1 does not try again [default: 1, or 4 for `pr merge`]"
+        help = "Number of attempts per step; 1 means no retries [default: 1, or 4 for `pull merge`]"
     )]
     pub retries: Option<usize>,
     #[arg(long, value_enum, default_value_t = BackoffArg::Exponential, help = "How the wait between attempts grows")]
@@ -436,14 +441,14 @@ pub struct WriteArgs {
         long,
         default_value_t = 250,
         value_name = "MS",
-        help = "Wait before the second attempt, in milliseconds"
+        help = "Delay before the first retry, in milliseconds"
     )]
     pub retry_delay: u64,
     #[arg(
         long,
         value_enum,
         default_value_t = ExhaustedArg::Rollback,
-        help = "What to do if tangled can not write the attestation to your PDS"
+        help = "What to do if the attestation can't be written to your PDS"
     )]
     pub on_attest_failure: ExhaustedArg,
     #[arg(long, help = "Print the result as JSON")]
@@ -456,7 +461,7 @@ pub struct AttachArgs {
         short = 'a',
         long = "attach",
         value_name = "FILE",
-        help = "Attach an image or an MP4 video; give it once for each file. Put ![alt](FILE) in the body to show it there, else it goes at the end"
+        help = "Attach an image or MP4 video (can be repeated); put ![alt](FILE) in the body to place it, otherwise it goes at the end"
     )]
     pub files: Vec<std::path::PathBuf>,
 }
@@ -465,11 +470,7 @@ pub struct AttachArgs {
 pub struct CreateArgs {
     #[arg(short, long, help = "Title of the issue")]
     pub title: String,
-    #[arg(
-        short,
-        long,
-        help = "Body of the issue, in Markdown, or - to read it from stdin"
-    )]
+    #[arg(short, long, help = "Body in Markdown, or - to read it from stdin")]
     pub body: Option<crate::stdin::Body>,
     #[command(flatten)]
     pub attach: AttachArgs,
@@ -478,14 +479,10 @@ pub struct CreateArgs {
 }
 
 #[derive(Debug, clap::Args)]
-pub struct PrCreateArgs {
+pub struct PullCreateArgs {
     #[arg(short, long, help = "Title of the pull request")]
     pub title: String,
-    #[arg(
-        short,
-        long,
-        help = "Body of the pull request, in Markdown, or - to read it from stdin"
-    )]
+    #[arg(short, long, help = "Body in Markdown, or - to read it from stdin")]
     pub body: Option<crate::stdin::Body>,
     #[command(flatten)]
     pub attach: AttachArgs,
@@ -494,21 +491,25 @@ pub struct PrCreateArgs {
     #[arg(
         long,
         value_name = "REV",
-        help = "Commit that the change starts from: a full hash, or a revision in this checkout"
+        help = "Commit that the change starts from: a full hash or a revision in this checkout"
     )]
     pub base: String,
     #[arg(
         long,
         value_name = "REV",
-        help = "Last commit of the change: a full hash, or a revision in this checkout"
+        help = "Last commit of the change: a full hash or a revision in this checkout"
     )]
     pub head: String,
-    #[arg(long, value_name = "BRANCH", help = "Branch that has the head commit")]
+    #[arg(
+        long,
+        value_name = "BRANCH",
+        help = "Branch that contains the head commit"
+    )]
     pub source_branch: Option<String>,
     #[arg(
         long = "label",
         value_name = "LABEL",
-        help = "Add a label; give it once for each label"
+        help = "Add a label (can be repeated)"
     )]
     pub labels: Vec<String>,
     #[command(flatten)]
@@ -524,23 +525,24 @@ pub struct CommentArgs {
 #[derive(Debug, clap::Subcommand)]
 pub enum CommentCommand {
     #[command(
-        about = "Comment on an issue or a pull request",
-        long_about = "Comment on an issue or a pull request.\n\nOn a pull request, --commit pins the comment to a commit of the pull request. Comments pinned to the same commit form a thread.\n\nExamples:\n\n    tangled comment create 42 -b \"I see this too\"\n\n    # a screenshot in the body\n    tangled comment create 42 -b \"before: ![the menu](shot.png)\" -a shot.png\n\n    # a comment on the commit you have checked out\n    tangled comment create 17 -b \"this breaks the build\" --commit HEAD"
+        about = "Comment on an issue or pull request",
+        long_about = "Comment on an issue or pull request.\n\nOn a pull request, --commit pins the comment to one of its commits. Comments pinned to the same commit form a thread.\n\nExamples:\n\n    tangled comment create 42 -b \"I see this too\"\n\n    # Include a screenshot in the body\n    tangled comment create 42 -b \"before: ![the menu](shot.png)\" -a shot.png\n\n    # Comment on the commit you have checked out\n    tangled comment create 17 -b \"this breaks the build\" --commit HEAD",
+        alias = "new"
     )]
     Create(CommentCreateArgs),
     #[command(
         about = "Reply to a comment on an issue",
-        long_about = "Reply to a comment on an issue.\n\nReplies are one level deep, so you can not reply to a reply. Comments on a pull request take no replies: to continue a thread there, pin your comment to the same commit with `tangled comment create --commit`.\n\nExamples:\n\n    tangled comment reply 3mzcomment222 -b \"good catch, fixed\"\n\n    # the link that the web gives for a comment works too\n    tangled comment reply 'https://tangled.org/alice/core/issues/42#comment-3mzcomment222' -b thanks"
+        long_about = "Reply to a comment on an issue.\n\nReplies are only one level deep, so you can't reply to a reply. Comments on pull requests don't take replies: to continue a thread there, pin your comment to the same commit with `tangled comment create --commit`.\n\nExamples:\n\n    tangled comment reply 3mzcomment222 -b \"good catch, fixed\"\n\n    # A comment's web link works too\n    tangled comment reply 'https://tangled.org/alice/core/issues/42#comment-3mzcomment222' -b thanks"
     )]
     Reply(CommentReplyArgs),
     #[command(
-        about = "Change the body, the pin or the parent of a comment",
-        long_about = "Change the body, the pin or the parent of a comment.\n\nReplies are one level deep, and only comments on issues take replies. To continue a thread on a pull request, pin the comment to the same commit.\n\nExamples:\n\n    tangled comment edit 3mzcomment222 -b \"the fix is in 4a0de78\"\n\n    # move the pin to the commit you have checked out\n    tangled comment edit 3mzpinned2222 --commit HEAD"
+        about = "Edit the body, pin or parent of a comment",
+        long_about = "Edit the body, pin or parent of a comment.\n\nReplies are only one level deep, and only comments on issues take replies. To continue a thread on a pull request, pin the comment to the same commit.\n\nExamples:\n\n    tangled comment edit 3mzcomment222 -b \"the fix is in 4a0de78\"\n\n    # Move the pin to the commit you have checked out\n    tangled comment edit 3mzpinned2222 --commit HEAD"
     )]
     Edit(CommentEditArgs),
-    #[command(about = "Delete a comment")]
+    #[command(about = "Delete a comment", visible_alias = "rm")]
     Delete(CommentDeleteArgs),
-    #[command(about = "Show a comment")]
+    #[command(about = "Show a comment", alias = "show")]
     View(CommentViewArgs),
 }
 
@@ -549,21 +551,17 @@ pub enum CommentCommand {
 pub struct CommentCreateArgs {
     #[arg(
         value_name = "TICKET",
-        help = "Issue or pull request: its id, such as 42 or 3mzakfuhe2222, its Tangled URL, or its AT URI"
+        help = "Issue or pull request to comment on: a number like 42, a record key, a Tangled URL or an AT URI"
     )]
     pub ticket: String,
-    #[arg(
-        short,
-        long,
-        help = "Text of the comment, in Markdown, or - to read it from stdin"
-    )]
+    #[arg(short, long, help = "Body in Markdown, or - to read it from stdin")]
     pub body: Option<crate::stdin::Body>,
     #[command(flatten)]
     pub attach: AttachArgs,
     #[arg(
         long,
         value_name = "REV",
-        help = "Pin the comment to a commit of the pull request: a full hash, or a revision in this checkout"
+        help = "Pin the comment to a commit of the pull request: a full hash or a revision in this checkout"
     )]
     pub commit: Option<String>,
     #[command(flatten)]
@@ -575,14 +573,10 @@ pub struct CommentCreateArgs {
 pub struct CommentReplyArgs {
     #[arg(
         value_name = "COMMENT",
-        help = "Comment to reply to: its record key, its AT URI, or its Tangled URL, which ends in #comment-RKEY"
+        help = "Comment to reply to: a record key, an AT URI, or a Tangled URL ending in #comment-RKEY"
     )]
     pub comment: String,
-    #[arg(
-        short,
-        long,
-        help = "Text of the reply, in Markdown, or - to read it from stdin"
-    )]
+    #[arg(short, long, help = "Body in Markdown, or - to read it from stdin")]
     pub body: Option<crate::stdin::Body>,
     #[command(flatten)]
     pub attach: AttachArgs,
@@ -595,14 +589,10 @@ pub struct CommentReplyArgs {
 pub struct CommentEditArgs {
     #[arg(
         value_name = "COMMENT",
-        help = "Comment to change: its record key, its AT URI, or its Tangled URL, which ends in #comment-RKEY"
+        help = "Comment to edit: a record key, an AT URI, or a Tangled URL ending in #comment-RKEY"
     )]
     pub comment: String,
-    #[arg(
-        short,
-        long,
-        help = "New body, in Markdown, or - to read it from stdin"
-    )]
+    #[arg(short, long, help = "New body in Markdown, or - to read it from stdin")]
     pub body: Option<crate::stdin::Body>,
     #[command(flatten)]
     pub attach: AttachArgs,
@@ -613,7 +603,7 @@ pub struct CommentEditArgs {
         help = "Pin the comment to a commit of the pull request, or move its pin"
     )]
     pub commit: Option<String>,
-    #[arg(long, help = "Remove the pin of the comment")]
+    #[arg(long, help = "Remove the comment's pin")]
     pub unpin: bool,
     #[arg(
         long,
@@ -622,7 +612,7 @@ pub struct CommentEditArgs {
         help = "Make the comment a reply to another comment on the same issue"
     )]
     pub reply_to: Option<String>,
-    #[arg(long, help = "Make a reply a top-level comment")]
+    #[arg(long, help = "Turn a reply into a top-level comment")]
     pub detach: bool,
     #[command(flatten)]
     pub write: WriteArgs,
@@ -632,7 +622,7 @@ pub struct CommentEditArgs {
 pub struct CommentDeleteArgs {
     #[arg(
         value_name = "COMMENT",
-        help = "Comment to delete: its record key, its AT URI, or its Tangled URL, which ends in #comment-RKEY"
+        help = "Comment to delete: a record key, an AT URI, or a Tangled URL ending in #comment-RKEY"
     )]
     pub comment: String,
     #[command(flatten)]
@@ -643,17 +633,17 @@ pub struct CommentDeleteArgs {
 pub struct CommentViewArgs {
     #[arg(
         value_name = "COMMENT",
-        help = "Comment to show: its record key, its AT URI, or its Tangled URL, which ends in #comment-RKEY"
+        help = "Comment to show: a record key, an AT URI, or a Tangled URL ending in #comment-RKEY"
     )]
     pub comment: String,
     #[arg(
         short = 'F',
         long,
         value_name = "FORMAT",
-        help = "Output format: default, json, markdown, a format from [formats] in the config, or a template; see `tangled config templates` [config: ui.format]"
+        help = FORMAT_HELP
     )]
     pub format: Option<String>,
-    #[arg(short, long, help = "Open it in the browser, and print nothing")]
+    #[arg(short, long, help = "Open it in the browser instead of printing it")]
     pub web: bool,
 }
 
@@ -666,11 +656,12 @@ pub struct ReactionArgs {
 #[derive(Debug, clap::Subcommand)]
 pub enum ReactionCommand {
     #[command(
-        about = "React to an issue, a pull request or a comment",
-        long_about = "React to an issue, a pull request or a comment.\n\nName the subject with --on for an issue or a pull request, or with --on-comment for a comment. The id of a ticket and the id of a comment can look the same, so tangled does not guess.\n\nExamples:\n\n    tangled reaction create rocket --on 42\n    tangled reaction create 👀 --on-comment 3mzcomment222"
+        about = "React to an issue, pull request or comment",
+        long_about = "React to an issue, pull request or comment.\n\nUse --on for an issue or pull request, and --on-comment for a comment. Their IDs can look alike, so tangled doesn't guess.\n\nExamples:\n\n    tangled reaction create rocket --on 42\n    tangled reaction create 👀 --on-comment 3mzcomment222",
+        alias = "new"
     )]
     Create(ReactionCreateArgs),
-    #[command(about = "Remove a reaction")]
+    #[command(about = "Delete a reaction", visible_alias = "rm")]
     Delete(ReactionDeleteArgs),
 }
 
@@ -690,19 +681,19 @@ pub struct ReactionCreateArgs {
     #[arg(
         value_name = "REACTION",
         value_parser = reaction_parser,
-        help = "The emoji or its name: 👍 thumbs_up, 👎 thumbs_down, 😆 laugh, 🎉 hooray, 🫤 confused, ❤️ heart, 🚀 rocket, 👀 eyes"
+        help = "Emoji or its name: 👍 thumbs_up, 👎 thumbs_down, 😆 laugh, 🎉 hooray, 🫤 confused, ❤️ heart, 🚀 rocket, 👀 eyes"
     )]
     pub reaction: tangled::models::ReactionKind,
     #[arg(
         long,
         value_name = "TICKET",
-        help = "Issue or pull request: its id, such as 42 or 3mzakfuhe2222, its Tangled URL, or its AT URI"
+        help = "Issue or pull request to react to: a number like 42, a record key, a Tangled URL or an AT URI"
     )]
     pub on: Option<String>,
     #[arg(
         long,
         value_name = "COMMENT",
-        help = "Comment: its record key, its AT URI, or its Tangled URL, which ends in #comment-RKEY"
+        help = "Comment to react to: a record key, an AT URI, or a Tangled URL ending in #comment-RKEY"
     )]
     pub on_comment: Option<String>,
     #[command(flatten)]
@@ -713,7 +704,7 @@ pub struct ReactionCreateArgs {
 pub struct ReactionDeleteArgs {
     #[arg(
         value_name = "REACTION",
-        help = "Reaction to remove: its record key or its AT URI, which `tangled reaction create` prints"
+        help = "Reaction to delete: a record key or an AT URI, as printed by `tangled reaction create`"
     )]
     pub reaction: String,
     #[command(flatten)]
@@ -725,16 +716,12 @@ pub struct ReactionDeleteArgs {
 pub struct EditArgs {
     #[arg(
         value_name = "ID",
-        help = "Issue or pull request: its id, such as 42 or 3mzakfuhe2222, its Tangled URL, or its AT URI"
+        help = "Issue or pull request: a number like 42, a record key, a Tangled URL or an AT URI"
     )]
     pub id: String,
     #[arg(short, long, help = "New title")]
     pub title: Option<String>,
-    #[arg(
-        short,
-        long,
-        help = "New body, in Markdown, or - to read it from stdin"
-    )]
+    #[arg(short, long, help = "New body in Markdown, or - to read it from stdin")]
     pub body: Option<crate::stdin::Body>,
     #[command(flatten)]
     pub attach: AttachArgs,
@@ -746,7 +733,7 @@ pub struct EditArgs {
 pub struct StateArgs {
     #[arg(
         value_name = "ID",
-        help = "Issue or pull request: its id, such as 42 or 3mzakfuhe2222, its Tangled URL, or its AT URI"
+        help = "Issue or pull request: a number like 42, a record key, a Tangled URL or an AT URI"
     )]
     pub id: String,
     #[command(flatten)]
@@ -757,7 +744,7 @@ pub struct StateArgs {
 pub struct MergeArgs {
     #[arg(
         value_name = "ID",
-        help = "Issue or pull request: its id, such as 42 or 3mzakfuhe2222, its Tangled URL, or its AT URI"
+        help = "Pull request: a number like 17, a record key, a Tangled URL or an AT URI"
     )]
     pub id: String,
     #[arg(
@@ -765,26 +752,26 @@ pub struct MergeArgs {
         long,
         value_parser = merge_style_parser(),
         default_value = "rebase",
-        help = "How to put the commits on the target branch"
+        help = "How to land the commits on the target branch"
     )]
     pub style: tangled::models::MergeStyle,
     #[arg(
         short,
         long,
-        help = "Message of the merge commit, or - to read it from stdin [default: Merge pull request #ID, then the title]"
+        help = "Message for the merge commit, or - to read it from stdin [default: Merge pull request #ID, then the title]"
     )]
     pub message: Option<crate::stdin::Body>,
     #[arg(
         long,
         value_name = "NAME <EMAIL>",
         value_parser = author_parser,
-        help = "Author of the merge commit [default: the committer of the knot]"
+        help = "Author of the merge commit [default: the knot's committer]"
     )]
     pub author: Option<(String, String)>,
     #[arg(
         long,
         conflicts_with_all = ["style", "message", "author"],
-        help = "Only mark the pull request as merged, if its commits are on the target branch already"
+        help = "Only mark the pull request as merged, when its commits are already on the target branch"
     )]
     pub manual: bool,
     #[command(flatten)]
@@ -795,8 +782,8 @@ fn merge_style_parser() -> impl clap::builder::TypedValueParser<Value = tangled:
 {
     let visible = tangled::models::MergeStyle::ALL.map(|style| {
         let help = match style {
-            tangled::models::MergeStyle::Merge => "Make a merge commit",
-            _ => "Put the commits on top of the target branch",
+            tangled::models::MergeStyle::Merge => "Create a merge commit",
+            _ => "Rebase the commits onto the target branch",
         };
         clap::builder::PossibleValue::new(style.as_str()).help(help)
     });
@@ -835,13 +822,13 @@ pub struct GitArgs {
 
 #[derive(Debug, clap::Subcommand)]
 pub enum GitCommand {
-    #[command(about = "Answer git with a push token, as a git credential helper")]
+    #[command(about = "Act as a git credential helper that answers with a push token")]
     Credential(CredentialArgs),
 }
 
 #[derive(Debug, clap::Args)]
 pub struct CredentialArgs {
-    #[arg(value_enum, help = "What git asks the helper to do")]
+    #[arg(value_enum, help = "Operation that git requests")]
     pub operation: CredentialOperation,
 }
 
@@ -862,18 +849,16 @@ pub struct AuthArgs {
 pub enum AuthCommand {
     #[command(
         about = "Log in through your PDS in the browser",
-        long_about = "Log in through your PDS in the browser.\n\ntangled opens an OAuth login on your PDS, and listens on 127.0.0.1 for the answer. The session asks for the same scopes as the Tangled website, and tangled keeps it in the system keyring.\n\nWith --password, or with TANGLED_PASSWORD set, tangled logs in with the password of the account instead. A password session is not scoped, so prefer OAuth.\n\nExamples:\n\n    tangled auth login alice.bsky.social\n\n    # on a machine with no browser, open the link somewhere else\n    tangled auth login alice.bsky.social --no-browser\n\n    # in CI\n    TANGLED_PASSWORD=$PASSWORD tangled auth login alice.bsky.social"
+        long_about = "Log in through your PDS in the browser.\n\ntangled starts an OAuth login on your PDS, and listens on 127.0.0.1 for the response. The session requests the same scopes as the Tangled website, and is stored in the system keyring.\n\nWith --password, or with TANGLED_PASSWORD set, tangled logs in with the account's password instead. Password sessions aren't scoped, so prefer OAuth.\n\nExamples:\n\n    tangled auth login alice.bsky.social\n\n    # On a machine without a browser, open the link elsewhere\n    tangled auth login alice.bsky.social --no-browser\n\n    # In CI\n    TANGLED_PASSWORD=$PASSWORD tangled auth login alice.bsky.social"
     )]
     Login(LoginArgs),
-    #[command(
-        about = "Show the account you are logged in as, and refresh the session if it needs it"
-    )]
+    #[command(about = "Show the account you're logged in as, and refresh the session if needed")]
     Status,
-    #[command(about = "End the session and delete it from this machine")]
+    #[command(about = "Log out and delete the session from this machine")]
     Logout,
     #[command(
-        about = "Let git push this repository over HTTPS with your login",
-        long_about = "Let git push this repository over HTTPS with your login.\n\nA knot accepts a push over HTTPS only with a short-lived token from your PDS. This command sets tangled as the git credential helper for the knot of this repository, in the git config of this repository only. On each push, git asks tangled for a new token, and tangled asks your PDS for one with the session of `tangled auth login`.\n\nRun it in each clone. Run it again if the repository moves to another knot. Pushes over SSH do not use it.\n\nLog in with `tangled auth login` first. In CI, log in with a password: `TANGLED_PASSWORD=<password> tangled auth login <handle>`.\n\nExamples:\n\n    tangled auth setup-git\n    git push origin main"
+        about = "Configure git to push to this repository over HTTPS",
+        long_about = "Configure git to push to this repository over HTTPS.\n\nKnots only accept pushes over HTTPS with a short-lived token from your PDS. This command sets tangled as the git credential helper for the repository's knot, in this repository's git config only. On each push, git asks tangled for a fresh token, which tangled requests from your PDS with the session from `tangled auth login`.\n\nRun it once in each clone, and again if the repository moves to another knot. Pushes over SSH don't need it.\n\nLog in with `tangled auth login` first. In CI, log in with a password: `TANGLED_PASSWORD=<password> tangled auth login <handle>`.\n\nExamples:\n\n    tangled auth setup-git\n    git push origin main"
     )]
     SetupGit,
 }
@@ -898,7 +883,7 @@ pub struct LoginArgs {
     pub no_browser: bool,
     #[arg(
         long,
-        help = "Keep the session in a file in the state directory, not in the system keyring"
+        help = "Store the session in a file in the state directory instead of the system keyring"
     )]
     pub insecure_storage: bool,
     #[arg(
@@ -907,14 +892,14 @@ pub struct LoginArgs {
         env = "TANGLED_PASSWORD",
         hide_env_values = true,
         value_name = "PASSWORD",
-        help = "Log in with the password of the account, not OAuth"
+        help = "Log in with the account's password instead of OAuth"
     )]
     pub password: Option<String>,
     #[arg(
         long,
         value_name = "CODE",
         requires = "password",
-        help = "Code from the two-factor email of your PDS, with --password"
+        help = "Two-factor code that your PDS emailed you, with --password"
     )]
     pub auth_factor: Option<String>,
     #[arg(
@@ -927,18 +912,18 @@ pub struct LoginArgs {
 }
 
 #[derive(Debug, clap::Args)]
-pub struct AttestArgs {
+pub struct AttestationArgs {
     #[command(subcommand)]
-    pub command: AttestCommand,
+    pub command: AttestationCommand,
 }
 
 #[derive(Debug, clap::Subcommand)]
-pub enum AttestCommand {
-    #[command(about = "List the attestations that are waiting to be written")]
+pub enum AttestationCommand {
+    #[command(about = "List attestations that are waiting to be written")]
     Pending,
     #[command(
-        about = "Write the waiting attestations to your PDS",
-        long_about = "Write the waiting attestations to your PDS.\n\nAn attestation is the record on your PDS that says you made a write on a knot. When tangled can not write one, --on-attest-failure defer keeps the write on the knot and saves the attestation here, so that you can try again later."
+        about = "Write pending attestations to your PDS",
+        long_about = "Write pending attestations to your PDS.\n\nAn attestation is a record on your PDS that vouches for a write you made on a knot. When tangled can't write one, `--on-attest-failure defer` keeps the write on the knot and queues the attestation here, so you can retry later."
     )]
     Flush(FlushArgs),
 }
@@ -957,26 +942,28 @@ pub struct RepoArgs {
 
 #[derive(Debug, clap::Subcommand)]
 pub enum RepoCommand {
-    #[command(about = "Show the repository that tangled uses")]
+    #[command(about = "Show the repository", alias = "show")]
     View(RepoViewArgs),
     #[command(
         about = "Choose which remote tangled uses in this checkout",
-        long_about = "Choose which remote tangled uses in this checkout.\n\ntangled keeps the choice as remote.<name>.tangled-resolved in the git config. Without a remote name, it lists the remotes you can choose from."
+        long_about = "Choose which remote tangled uses in this checkout.\n\ntangled stores the choice as remote.<name>.tangled-resolved in the git config. Without a remote name, it lists the remotes you can choose from."
     )]
     SetDefault(SetDefaultArgs),
     #[command(
-        about = "Change the description, website, spindle or topics of the repository",
-        long_about = "Change the description, website, spindle or topics of the repository.\n\nOnly the owner can change them. tangled reads the manifest from the knot, changes it, and writes it back."
+        about = "Edit the description, website, spindle or topics of the repository",
+        long_about = "Edit the description, website, spindle or topics of the repository.\n\nOnly the owner can edit them. tangled reads the manifest from the knot, applies the changes, and writes it back."
     )]
     Edit(RepoEditArgs),
     #[command(
         about = "Create a repository on a knot",
-        long_about = "Create a repository on a knot.\n\nThe knot makes the repository and its did, then tangled declares it on your pds. If the declaration fails, tangled deletes the repository from the knot again."
+        long_about = "Create a repository on a knot.\n\nThe knot creates the repository and its DID, then tangled declares it on your PDS. If the declaration fails, tangled deletes the repository from the knot again.",
+        alias = "new"
     )]
     Create(RepoCreateArgs),
     #[command(
         about = "Delete the repository",
-        long_about = "Delete the repository.\n\nOnly the owner can delete it. tangled deletes the declaration from your PDS, then the repository from its knot. If the knot fails, run `tangled repo delete -R DID` to try again later."
+        long_about = "Delete the repository.\n\nOnly the owner can delete it. tangled deletes the declaration from your PDS, then the repository from its knot. If the knot fails, retry later with `tangled repo delete -R DID`.",
+        visible_alias = "rm"
     )]
     Delete(RepoDeleteArgs),
 }
@@ -985,28 +972,20 @@ pub enum RepoCommand {
 pub struct RepoCreateArgs {
     #[arg(value_name = "NAME", help = "Name of the repository")]
     pub name: String,
-    #[arg(long, value_name = "HOST", help = "Knot that hosts the repository")]
+    #[arg(long, value_name = "HOST", help = "Knot to host the repository")]
     pub knot: String,
-    #[arg(short, long, help = "Description, or - to read from stdin")]
+    #[arg(short, long, help = "Description, or - to read it from stdin")]
     pub description: Option<crate::stdin::Body>,
-    #[arg(long, value_name = "URL", help = "Website")]
+    #[arg(long, value_name = "URL", help = "Website URL")]
     pub website: Option<String>,
-    #[arg(
-        long,
-        value_name = "DID|URL",
-        help = "Spindle, as a did:web or the url of the spindle"
-    )]
+    #[arg(long, value_name = "DID|URL", help = "Spindle: a did:web or a URL")]
     pub spindle: Option<String>,
-    #[arg(
-        long = "topic",
-        value_name = "TOPIC",
-        help = "Topic; give it once for each topic"
-    )]
+    #[arg(long = "topic", value_name = "TOPIC", help = "Topic (can be repeated)")]
     pub topics: Vec<String>,
     #[arg(
         long,
         value_name = "BRANCH",
-        help = "Default branch [default: set by the knot]"
+        help = "Default branch [default: chosen by the knot]"
     )]
     pub default_branch: Option<String>,
     #[command(flatten)]
@@ -1015,7 +994,7 @@ pub struct RepoCreateArgs {
 
 #[derive(Debug, clap::Args)]
 pub struct RepoDeleteArgs {
-    #[arg(long, help = "Delete without asking for the name of the repository")]
+    #[arg(long, help = "Don't ask to confirm the name of the repository")]
     pub yes: bool,
     #[command(flatten)]
     pub write: WriteArgs,
@@ -1039,7 +1018,7 @@ pub struct RepoEditArgs {
         short,
         long,
         conflicts_with = "no_description",
-        help = "New description, or - to read from stdin"
+        help = "New description, or - to read it from stdin"
     )]
     pub description: Option<crate::stdin::Body>,
     #[arg(long, help = "Remove the description")]
@@ -1048,7 +1027,7 @@ pub struct RepoEditArgs {
         long,
         value_name = "URL",
         conflicts_with = "no_website",
-        help = "New website"
+        help = "New website URL"
     )]
     pub website: Option<String>,
     #[arg(long, help = "Remove the website")]
@@ -1057,7 +1036,7 @@ pub struct RepoEditArgs {
         long,
         value_name = "DID|URL",
         conflicts_with = "no_spindle",
-        help = "New spindle: its did:web, or its URL"
+        help = "New spindle: a did:web or a URL"
     )]
     pub spindle: Option<String>,
     #[arg(long, help = "Remove the spindle")]
@@ -1066,17 +1045,25 @@ pub struct RepoEditArgs {
         long = "topic",
         value_name = "TOPIC",
         conflicts_with_all = ["add_topics", "remove_topics", "no_topics"],
-        help = "Set the topics; give it once for each topic"
+        help = "Replace the topics (can be repeated)"
     )]
     pub topics: Vec<String>,
-    #[arg(long = "add-topic", value_name = "TOPIC", help = "Add a topic")]
+    #[arg(
+        long = "add-topic",
+        value_name = "TOPIC",
+        help = "Add a topic (can be repeated)"
+    )]
     pub add_topics: Vec<String>,
-    #[arg(long = "remove-topic", value_name = "TOPIC", help = "Remove a topic")]
+    #[arg(
+        long = "remove-topic",
+        value_name = "TOPIC",
+        help = "Remove a topic (can be repeated)"
+    )]
     pub remove_topics: Vec<String>,
     #[arg(
         long,
         conflicts_with_all = ["add_topics", "remove_topics"],
-        help = "Remove all the topics"
+        help = "Remove all topics"
     )]
     pub no_topics: bool,
     #[command(flatten)]
@@ -1089,7 +1076,7 @@ pub struct RepoViewArgs {
         short = 'F',
         long,
         value_name = "FORMAT",
-        help = "Output format: default, json, markdown, a format from [formats] in the config, or a template; see `tangled config templates` [config: ui.format]"
+        help = FORMAT_HELP
     )]
     pub format: Option<String>,
 }
@@ -1103,20 +1090,23 @@ pub struct SetDefaultArgs {
 }
 
 #[derive(Debug, clap::Args)]
-pub struct PipelinesArgs {
+pub struct PipelineArgs {
     #[command(subcommand)]
-    pub command: PipelinesCommand,
+    pub command: PipelineCommand,
 }
 
 #[derive(Debug, clap::Subcommand)]
-pub enum PipelinesCommand {
-    #[command(about = "List the pipelines of the repository, the newest first")]
+pub enum PipelineCommand {
+    #[command(about = "List pipelines, newest first", visible_alias = "ls")]
     List(PipelineListArgs),
-    #[command(about = "Show one pipeline and the status of its workflows")]
+    #[command(
+        about = "Show a pipeline and the status of its workflows",
+        alias = "show"
+    )]
     View(PipelineViewArgs),
     #[command(
-        about = "Stream the logs of a pipeline until its workflows finish",
-        long_about = "Stream the logs of a pipeline until its workflows finish.\n\nThe spindle sends every line from the start, then follows the workflows while they run. With more than one workflow, each line starts with the name of its workflow."
+        about = "Stream a pipeline's logs until its workflows finish",
+        long_about = "Stream a pipeline's logs until its workflows finish.\n\nThe spindle sends every line from the start, then follows the workflows while they run. With more than one workflow, each line is prefixed with the name of its workflow."
     )]
     Logs(PipelineLogsArgs),
 }
@@ -1147,7 +1137,7 @@ pub struct PipelineListArgs {
         short,
         long,
         value_name = "REV",
-        help = "Only the pipelines of this commit: a hash, a branch or HEAD, resolved in this checkout"
+        help = "Only pipelines for this commit: a hash, branch or HEAD, resolved in this checkout (can be repeated)"
     )]
     pub commit: Vec<String>,
     #[arg(
@@ -1155,21 +1145,21 @@ pub struct PipelineListArgs {
         long,
         value_enum,
         value_delimiter = ',',
-        help = "Only the pipelines that these events started; repeat or separate with commas"
+        help = "Only pipelines started by these events (can be repeated or comma-separated)"
     )]
     pub trigger: Vec<TriggerArg>,
     #[arg(
         short = 'L',
         long,
         default_value_t = 30,
-        help = "Show at most this many pipelines"
+        help = "Limit the number of pipelines"
     )]
     pub limit: usize,
     #[arg(
         short = 'F',
         long,
         value_name = "FORMAT",
-        help = "Output format: default, json, markdown, a format from [formats] in the config, or a template; see `tangled config templates` [config: ui.format]"
+        help = FORMAT_HELP
     )]
     pub format: Option<String>,
 }
@@ -1178,17 +1168,17 @@ pub struct PipelineListArgs {
 pub struct PipelineViewArgs {
     #[arg(
         value_name = "ID",
-        help = "ID of the pipeline, as `tangled pipelines list` shows it"
+        help = "Pipeline ID, as shown by `tangled pipeline list`"
     )]
     pub id: String,
     #[arg(
         short = 'F',
         long,
         value_name = "FORMAT",
-        help = "Output format: default, json, markdown, a format from [formats] in the config, or a template; see `tangled config templates` [config: ui.format]"
+        help = FORMAT_HELP
     )]
     pub format: Option<String>,
-    #[arg(short, long, help = "Open it in the browser, and print nothing")]
+    #[arg(short, long, help = "Open it in the browser instead of printing it")]
     pub web: bool,
 }
 
@@ -1196,38 +1186,39 @@ pub struct PipelineViewArgs {
 pub struct PipelineLogsArgs {
     #[arg(
         value_name = "ID",
-        help = "ID of the pipeline, as `tangled pipelines list` shows it"
+        help = "Pipeline ID, as shown by `tangled pipeline list`"
     )]
     pub id: String,
     #[arg(
         short,
         long,
         value_name = "NAME",
-        help = "Only this workflow, such as build.yml; repeat for more"
+        help = "Only this workflow, such as build.yml (can be repeated)"
     )]
     pub workflow: Vec<String>,
-    #[arg(long, help = "Print each log frame as one line of JSON")]
+    #[arg(long, help = "Print each log frame as a line of JSON")]
     pub json: bool,
-    #[arg(long, help = "Exit with status 1 if a workflow did not succeed")]
+    #[arg(long, help = "Exit with status 1 if any workflow didn't succeed")]
     pub exit_status: bool,
 }
 
 #[derive(Debug, clap::Args)]
-pub struct SecretsArgs {
+pub struct SecretArgs {
     #[command(subcommand)]
-    pub command: SecretsCommand,
+    pub command: SecretCommand,
 }
 
 #[derive(Debug, clap::Subcommand)]
-pub enum SecretsCommand {
-    #[command(about = "List the keys of the secrets, never their values")]
+pub enum SecretCommand {
+    #[command(about = "List secret keys, never their values", visible_alias = "ls")]
     List(SecretListArgs),
     #[command(
         about = "Add a secret",
-        long_about = "Add a secret.\n\ntangled reads the value from --value, else from stdin. On a terminal, it asks for the value and does not show what you type. From a pipe, it removes one line ending at the end, so `echo token | tangled secrets add KEY` stores `token`.\n\nA secret can not be changed. To give it a new value, delete it, then add it again."
+        long_about = "Add a secret.\n\ntangled reads the value from --value, or else from stdin. On a terminal, it prompts for the value without echoing it. From a pipe, it strips one trailing newline, so `echo token | tangled secret add KEY` stores `token`.\n\nSecrets can't be changed. To give one a new value, delete it and add it again.",
+        aliases = ["create", "new"]
     )]
     Add(SecretAddArgs),
-    #[command(about = "Delete a secret")]
+    #[command(about = "Delete a secret", visible_alias = "rm")]
     Delete(SecretDeleteArgs),
 }
 
@@ -1239,7 +1230,7 @@ fn secret_key(raw: &str) -> Result<String, String> {
     if starts && chars.all(|c| c.is_ascii_alphanumeric() || c == '_') && raw.len() <= 50 {
         Ok(raw.to_owned())
     } else {
-        Err("use letters, digits and `_`, not a digit first, at most 50 bytes".to_owned())
+        Err("use up to 50 letters, digits or `_`, not starting with a digit".to_owned())
     }
 }
 
@@ -1251,23 +1242,27 @@ pub struct ArtifactArgs {
 
 #[derive(Debug, clap::Subcommand)]
 pub enum ArtifactCommand {
-    #[command(about = "List the artifacts of the repository, or of one tag")]
+    #[command(
+        about = "List artifacts, of the repository or of one tag",
+        visible_alias = "ls"
+    )]
     List(ArtifactListArgs),
     #[command(
         about = "Upload files and attach them to a tag",
-        long_about = "Upload files and attach them to a tag.\n\nFor each file, tangled uploads the file to the knot, then writes the record of the artifact. The artifact points at the commit of the tag. If a file fails, tangled stops, and the files before it stay attached."
+        long_about = "Upload files and attach them to a tag.\n\nFor each file, tangled uploads it to the knot, then writes an artifact record that points at the tag's commit. If a file fails, tangled stops, and the files before it stay attached."
     )]
     Upload(ArtifactUploadArgs),
     #[command(
         about = "Delete an artifact",
-        long_about = "Delete an artifact, by its id, or by its name on a tag.\n\nWithout --tag, ARTIFACT is the id of the artifact, as `artifact list` shows it, or its AT URI. With --tag, ARTIFACT is the name of the file on that tag."
+        long_about = "Delete an artifact by its ID, or by its name on a tag.\n\nWithout --tag, ARTIFACT is the artifact's ID, as shown by `tangled artifact list`, or its AT URI. With --tag, ARTIFACT is the file name on that tag.",
+        visible_alias = "rm"
     )]
     Delete(ArtifactDeleteArgs),
 }
 
 #[derive(Debug, clap::Args)]
 pub struct ArtifactListArgs {
-    #[arg(long, value_name = "TAG", help = "Only the artifacts of this tag")]
+    #[arg(long, value_name = "TAG", help = "Only artifacts of this tag")]
     pub tag: Option<String>,
     #[command(flatten)]
     pub list: ListArgs,
@@ -1280,13 +1275,13 @@ pub struct ArtifactUploadArgs {
     #[arg(
         value_name = "FILE",
         required = true,
-        help = "Files to upload; each one becomes an artifact"
+        help = "Files to upload; each becomes an artifact"
     )]
     pub files: Vec<std::path::PathBuf>,
     #[arg(
         long,
         value_name = "NAME",
-        help = "Name of the artifact, if it is not the file name; only with one file"
+        help = "Name of the artifact, if not the file name (only with a single file)"
     )]
     pub name: Option<String>,
     #[command(flatten)]
@@ -1297,13 +1292,13 @@ pub struct ArtifactUploadArgs {
 pub struct ArtifactDeleteArgs {
     #[arg(
         value_name = "ARTIFACT",
-        help = "Id or AT URI of the artifact; with --tag, its name on that tag"
+        help = "ID or AT URI of the artifact; with --tag, its name on that tag"
     )]
     pub artifact: String,
     #[arg(
         long,
         value_name = "TAG",
-        help = "Find the artifact by its name on this tag"
+        help = "Look the artifact up by its name on this tag"
     )]
     pub tag: Option<String>,
     #[command(flatten)]
@@ -1316,7 +1311,7 @@ pub struct SecretListArgs {
         short = 'F',
         long,
         value_name = "FORMAT",
-        help = "Output format: default, json, markdown, a format from [formats] in the config, or a template; see `tangled config templates` [config: ui.format]"
+        help = FORMAT_HELP
     )]
     pub format: Option<String>,
 }
@@ -1332,7 +1327,7 @@ pub struct SecretAddArgs {
     #[arg(
         long,
         value_name = "VALUE",
-        help = "The value; other programs on this machine can see the arguments of a command, so prefer stdin"
+        help = "Value of the secret; other programs on this machine can see command arguments, so prefer stdin"
     )]
     pub value: Option<String>,
 }
@@ -1360,7 +1355,7 @@ pub struct ApiArgs {
         short = 'f',
         long = "field",
         value_name = "KEY=VALUE",
-        help = "Query parameter for GET, or JSON field for POST"
+        help = "Query parameter for GET, or JSON field for POST (can be repeated)"
     )]
     pub fields: Vec<String>,
     #[arg(short = 'X', long, value_enum, default_value_t = MethodArg::Get, help = "HTTP method")]
@@ -1402,11 +1397,11 @@ pub struct ConfigArgs {
 
 #[derive(Debug, clap::Subcommand)]
 pub enum ConfigCommand {
-    #[command(about = "List config values as NAME = VALUE")]
+    #[command(about = "List config options as NAME = VALUE", visible_alias = "ls")]
     List(ConfigListArgs),
-    #[command(about = "Print one config value")]
+    #[command(about = "Print the value of a config option")]
     Get(ConfigGetArgs),
-    #[command(about = "Print the path of the user config file")]
+    #[command(about = "Print the path to the user config file")]
     Path,
     #[command(about = "Describe the template types, functions and methods")]
     Templates,
@@ -1416,12 +1411,12 @@ pub enum ConfigCommand {
 pub struct ConfigListArgs {
     #[arg(
         value_name = "NAME",
-        help = "Only the values under this name, such as ui or formats.default"
+        help = "Only options under this name, such as ui or formats.default"
     )]
     pub name: Option<String>,
-    #[arg(long, help = "Show the built-in defaults too")]
+    #[arg(long, help = "Include the built-in defaults")]
     pub include_defaults: bool,
-    #[arg(long, help = "Show where each value was set")]
+    #[arg(long, help = "Show where each option was set")]
     pub show_origin: bool,
 }
 
@@ -1429,7 +1424,7 @@ pub struct ConfigListArgs {
 pub struct ConfigGetArgs {
     #[arg(
         value_name = "NAME",
-        help = "Name of the value, such as ui.color or formats.default.ticket_list"
+        help = "Name of the option, such as ui.color or formats.default.ticket_list"
     )]
     pub name: String,
 }
@@ -1461,6 +1456,30 @@ mod tests {
             "--commit",
             "HEAD"
         ]));
+    }
+
+    #[test]
+    fn nouns_are_singular_and_take_shorthands() {
+        for group in ["pull", "pr", "pulls", "prs"] {
+            assert!(parses(&[group, "ls"]));
+            assert!(parses(&[group, "rm", "17"]));
+        }
+        for group in ["issue", "issues"] {
+            assert!(parses(&[group, "new", "-t", "x"]));
+            assert!(parses(&[group, "show", "42"]));
+        }
+        for group in ["pipeline", "pipelines"] {
+            assert!(parses(&[group, "ls"]));
+        }
+        for group in ["secret", "secrets"] {
+            assert!(parses(&[group, "add", "KEY"]));
+        }
+        for group in ["attestation", "attest"] {
+            assert!(parses(&[group, "pending"]));
+        }
+        assert!(parses(&["comment", "rm", "3mzakfuhe2222"]));
+        assert!(parses(&["reaction", "rm", "3mzakfuhe2222"]));
+        assert!(parses(&["artifact", "rm", "3mzakfuhe2222"]));
     }
 
     #[test]

@@ -12,7 +12,7 @@ pub const TEMPLATE_KEYS: &[(&str, &str, &str)] = &[
     (
         "ticket_list",
         "Ticket",
-        "one row of `issue list` and `pr list`",
+        "one row of `issue list` and `pull list`",
     ),
     (
         "ticket_list_header",
@@ -28,14 +28,14 @@ pub const TEMPLATE_KEYS: &[(&str, &str, &str)] = &[
     ("label", "Label", "how a label prints"),
     ("timestamp", "Timestamp", "how a time prints"),
     ("repo_view", "Repo", "`repo view`"),
-    ("pipeline_list", "Pipeline", "one row of `pipelines list`"),
+    ("pipeline_list", "Pipeline", "one row of `pipeline list`"),
     (
         "pipeline_list_header",
         "Listing",
         "printed once above a pipeline list",
     ),
-    ("pipeline_view", "Pipeline", "`pipelines view`"),
-    ("secret_list", "Secret", "one row of `secrets list`"),
+    ("pipeline_view", "Pipeline", "`pipeline view`"),
+    ("secret_list", "Secret", "one row of `secret list`"),
     (
         "secret_list_header",
         "Listing",
@@ -494,7 +494,7 @@ impl Stack {
         };
         if config.formats.contains_key("json") {
             bail!(
-                "`json` is a built-in format and cannot be defined in [formats]{}",
+                "`json` is a built-in format and can't be defined in [formats]{}",
                 self.setters("formats")
             );
         }

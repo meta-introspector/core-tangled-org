@@ -217,7 +217,7 @@ fn fields(
 fn download_url(web: &str, target: &Target, tag: &str, name: &str) -> anyhow::Result<String> {
     let mut url = url::Url::parse(&target.url(web))?;
     url.path_segments_mut()
-        .map_err(|()| anyhow!("`{web}` can not have a path"))?
+        .map_err(|()| anyhow!("`{web}` can't have a path"))?
         .extend(["tags", tag, "download", name]);
     Ok(url.into())
 }
