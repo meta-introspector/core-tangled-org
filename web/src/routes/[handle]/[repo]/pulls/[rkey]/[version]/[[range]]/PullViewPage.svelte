@@ -77,7 +77,12 @@
 	import { atUriOf, didOf, gitOidOf } from "#lib/api/syntax.ts";
 	import { uploadPending, type PendingImage } from "#lib/api/markupBlobs.ts";
 	import OlderComments from "#lib/components/comment/OlderComments.svelte";
-	import type { CommentPage, CommentView } from "#lib/components/comment/comments.ts";
+	import { anchoredComment } from "#lib/components/comment/anchor.svelte.ts";
+	import {
+		filterComments,
+		type CommentPage,
+		type CommentView
+	} from "#lib/components/comment/comments.ts";
 	import RotateCcw from "$icon/rotate-ccw";
 	import Button, { buttonIcon } from "#lib/components/ui/Button.svelte";
 	import Dropdown from "#lib/components/ui/Dropdown.svelte";
@@ -600,6 +605,22 @@
 		discussionOpen = open;
 		saveDiscussionOpen(open);
 	};
+
+	$effect(() => {
+		if (anchoredComment()) discussionOpen = true;
+	});
+
+	let revealed: typeof page.url | undefined;
+	$effect(() => {
+		const url = page.url;
+		const wanted = anchoredComment();
+		const target = wanted && comments.find((comment) => comment.rkey === wanted);
+		if (!target || url === revealed) return;
+		revealed = url;
+		if (filterComments([target], { selected, hideGeneral, showOtherCommits }).length) return;
+		if (target.embed) showOtherCommits = true;
+		else hideGeneral = false;
+	});
 
 	let stickyBar = $state(untrack(() => data.panels.stickyBar));
 	const setStickyBar = (shown: boolean) => {
@@ -1620,6 +1641,10 @@
 												cursor={olderCursor}
 												bobbinUrl={data.publicConfig?.bobbinUrl}
 												onpage={loadedOlder}
+												loaded={(rkey) =>
+													comments.some(
+														(comment) => comment.rkey === rkey
+													)}
 											/>
 										</div>
 										<PullDiscussion

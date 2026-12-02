@@ -12,7 +12,9 @@ import Star from "$icon/star";
 import UserPlus from "$icon/user-plus";
 import UserRoundMinus from "$icon/user-round-minus";
 import UserRoundArrowForward from "#lib/components/icons/UserRoundArrowForward.svelte";
+import { COMMENT_COLLECTION } from "#lib/api/comment.ts";
 import { profileIdentifier } from "#lib/api/identity.ts";
+import { collectionFromUri, rkeyFromUri } from "#lib/api/uri.ts";
 import type {
 	NotificationCategory,
 	NotificationSummary,
@@ -150,5 +152,11 @@ export const notificationHref = (notification: NotificationSummary): string => {
 	const base = `/${repo.ownerHandle}/${repo.name}`;
 	const subject = notification.subject;
 	if (!subject) return base;
-	return `${base}/${subject.kind === "issue" ? "issues" : "pulls"}/${subject.number}`;
+	const path =
+		subject.kind === "issue"
+			? `${base}/issues/${subject.number}`
+			: `${base}/pulls/${subject.number}/latest`;
+	return collectionFromUri(notification.uri) === COMMENT_COLLECTION
+		? `${path}#comment-${rkeyFromUri(notification.uri)}`
+		: path;
 };

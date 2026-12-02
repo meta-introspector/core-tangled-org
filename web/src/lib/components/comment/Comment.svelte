@@ -52,6 +52,7 @@
 	import User from "#lib/components/ui/User.svelte";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
 	import Link from "#lib/components/ui/Link.svelte";
+	import { scrollToAnchor } from "#lib/components/comment/anchor.svelte.ts";
 	import Reactions from "#lib/components/reaction/Reactions.svelte";
 	import Markup from "#lib/components/ui/Markup.svelte";
 	import type { MarkupContext } from "#lib/markup/paths.ts";
@@ -126,22 +127,36 @@
 </script>
 
 {#if deleted && unloaded}
-	<div id={anchorId} data-testid="unloadedCommentNotice" class={classes.root()}>
+	<div
+		id={anchorId}
+		{@attach scrollToAnchor(anchorId)}
+		data-testid="unloadedCommentNotice"
+		class={classes.root()}
+	>
 		In reply to an earlier comment. Load older comments to see it.
 	</div>
 {:else if deleted}
-	<div id={anchorId} data-testid="deletedCommentNotice" class={classes.root()}>
+	<div
+		id={anchorId}
+		{@attach scrollToAnchor(anchorId)}
+		data-testid="deletedCommentNotice"
+		class={classes.root()}
+	>
 		This comment was deleted.
 	</div>
 {:else if gate.masked}
-	<div id={anchorId} class={comment({ variant, masked: true }).root()}>
+	<div
+		id={anchorId}
+		{@attach scrollToAnchor(anchorId)}
+		class={comment({ variant, masked: true }).root()}
+	>
 		<span class={avatar({ size: "large", class: classes.avatar() })}>
 			<TriangleAlert class="size-1/2" aria-hidden="true" />
 		</span>
 		<ModerationNotice {gate} icon={false} />
 	</div>
 {:else}
-	<div id={anchorId} class={classes.root()}>
+	<div id={anchorId} {@attach scrollToAnchor(anchorId)} class={classes.root()}>
 		<div class={classes.avatar()}>
 			<ProfilePopover identifier={authorDid}>
 				<VouchAvatar did={authorDid} handle={authorHandle} size="large" />

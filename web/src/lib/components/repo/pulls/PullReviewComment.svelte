@@ -28,6 +28,7 @@
 	import ProfilePopover from "#lib/components/profile/ProfilePopover.svelte";
 	import VouchAvatar from "#lib/components/profile/VouchAvatar.svelte";
 	import { getAuth } from "#lib/auth.svelte.ts";
+	import { scrollToAnchor } from "#lib/components/comment/anchor.svelte.ts";
 
 	interface Props {
 		comment: CommentView;
@@ -148,6 +149,7 @@
 			{/if}
 			<a
 				id="comment-{comment.rkey}"
+				{@attach scrollToAnchor(`comment-${comment.rkey}`)}
 				href="#comment-{comment.rkey}"
 				class="shrink-0 no-underline hover:underline {active
 					? 'text-foreground-muted'

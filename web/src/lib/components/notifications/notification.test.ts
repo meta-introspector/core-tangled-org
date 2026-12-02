@@ -39,6 +39,33 @@ describe("notificationHref", () => {
 		).toBe("/did:plc:abc123");
 	});
 
+	it("links an issue comment to its anchor on the issue", () => {
+		expect(
+			notificationHref(
+				summary({
+					type: "issue_commented",
+					uri: "at://did:plc:bob/org.tangled.feed.comment/c1"
+				})
+			)
+		).toBe("/alice.test/core/issues/abc#comment-c1");
+	});
+
+	it("links a pull comment to its anchor on the latest version", () => {
+		expect(
+			notificationHref(
+				summary({
+					type: "pull_commented",
+					uri: "at://did:plc:bob/org.tangled.feed.comment/c1",
+					subject: {
+						kind: "pull",
+						uri: "at://did:plc:owner/org.tangled.track.ticket/7",
+						number: "7"
+					}
+				})
+			)
+		).toBe("/alice.test/core/pulls/7/latest#comment-c1");
+	});
+
 	it("falls back to the actor's page when there is no repo", () => {
 		expect(notificationHref(summary({ repo: undefined }))).toBe("/alice.test");
 	});

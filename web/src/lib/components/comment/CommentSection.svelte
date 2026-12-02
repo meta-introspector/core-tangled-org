@@ -58,6 +58,7 @@
 		cursor={comments.cursor}
 		{bobbinUrl}
 		onpage={(page) => (comments = withOlderPage(comments, page))}
+		loaded={(rkey) => comments.inputs.some(({ comment }) => comment.rkey === rkey)}
 	/>
 	<CommentList
 		{threads}

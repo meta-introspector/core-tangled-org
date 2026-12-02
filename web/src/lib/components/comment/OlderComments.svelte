@@ -3,6 +3,7 @@
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import { loadCommentPage, type CommentPage } from "#lib/components/comment/comments.ts";
+	import { anchoredComment } from "#lib/components/comment/anchor.svelte.ts";
 	import Button from "#lib/components/ui/Button.svelte";
 	import ErrorBox from "#lib/components/ui/Error.svelte";
 
@@ -11,9 +12,10 @@
 		cursor: string | null;
 		bobbinUrl?: string;
 		onpage: (page: CommentPage) => void;
+		loaded: (rkey: string) => boolean;
 	}
 
-	let { subjectUri, cursor, bobbinUrl, onpage }: Props = $props();
+	let { subjectUri, cursor, bobbinUrl, onpage, loaded }: Props = $props();
 
 	const auth = getAuth();
 
@@ -27,6 +29,13 @@
 				cursor
 			)
 		);
+	});
+
+	$effect(() => {
+		const wanted = anchoredComment();
+		if (!wanted || !cursor || !bobbinUrl || load.loading || load.error || loaded(wanted))
+			return;
+		void load.run();
 	});
 </script>
 
