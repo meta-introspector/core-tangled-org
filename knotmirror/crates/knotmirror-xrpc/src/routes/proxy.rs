@@ -1,10 +1,11 @@
-use std::collections::BTreeMap;
-use std::sync::{Arc, OnceLock};
+use std::collections::{BTreeMap, HashMap};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use axum::body::{Body, Bytes};
 use axum::extract::{DefaultBodyLimit, Query, State};
-use axum::http::{HeaderMap, Uri, header};
+use axum::http::{HeaderMap, StatusCode, Uri, header};
 use axum::response::Response;
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -13,7 +14,8 @@ use bobbin_knot_proxy::KnotHost;
 use bobbin_runtime::visibility::Visibility;
 use bobbin_runtime::{Clock, OsEntropy};
 use chrono::{DateTime, SecondsFormat};
-use futures::{StreamExt as _, TryStreamExt as _};
+use futures::future::{BoxFuture, Shared, WeakShared};
+use futures::{FutureExt as _, StreamExt as _, TryStreamExt as _};
 use jacquard_axum::service_auth::ServiceAuthConfig;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::did_doc::DidDocument;
@@ -108,6 +110,101 @@ const MAX_NOTICE_SPACES: usize = 1_000;
 const MAX_NOTICE_BYTES: usize = 256 * 1024;
 // describe (3s), resolving (1.5s) and the forward (5s) fit in the knot's 10s timeout, and a 503 makes it resend
 const RESOLVE_BUDGET: Duration = Duration::from_millis(1_500);
+// bobbin's space sync and deliberi, the services reading through here, both refuse bigger bodies
+const MAX_READ_BYTES: usize = 16 * 1024 * 1024;
+
+#[derive(Clone)]
+struct Answer {
+    status: StatusCode,
+    headers: HeaderMap,
+    body: Bytes,
+}
+
+type Fetch = BoxFuture<'static, Result<Answer, XrpcError>>;
+
+// callers never share a flight, even though the knot answers the mirror and not them
+type FlightKey = (String, String, String);
+
+// identical reads in flight share one call to the knot, which outlives any one waiter
+#[derive(Default)]
+struct Flights {
+    started: AtomicU64,
+    running: Mutex<HashMap<FlightKey, (u64, WeakShared<Fetch>)>>,
+}
+
+impl Flights {
+    fn join<F>(self: &Arc<Self>, key: FlightKey, fetch: impl FnOnce() -> F) -> Shared<Fetch>
+    where
+        F: Future<Output = Result<Answer, XrpcError>> + Send + 'static,
+    {
+        let mut running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(flight) = running.get(&key).and_then(|(_, flight)| flight.upgrade()) {
+            return flight;
+        }
+        let id = self.started.fetch_add(1, Ordering::Relaxed);
+        let landing = Landing {
+            flights: Arc::clone(self),
+            key: key.clone(),
+            id,
+        };
+        let fetch = fetch();
+        let flight = async move {
+            let _landing = landing;
+            fetch.await
+        }
+        .boxed()
+        .shared();
+        if let Some(weak) = flight.downgrade() {
+            running.insert(key, (id, weak));
+        }
+        flight
+    }
+}
+
+// leaves the map before the answer is out, so a later read asks the knot again
+struct Landing {
+    flights: Arc<Flights>,
+    key: FlightKey,
+    id: u64,
+}
+
+impl Drop for Landing {
+    fn drop(&mut self) {
+        let mut running = self
+            .flights
+            .running
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if running.get(&self.key).is_some_and(|(id, _)| *id == self.id) {
+            running.remove(&self.key);
+        }
+    }
+}
+
+async fn fetch(request: reqwest::RequestBuilder, knot: String) -> Result<Answer, XrpcError> {
+    let upstream_error = |e: reqwest::Error| XrpcError::Upstream(format!("{knot}: {e}"));
+    let mut upstream = request.send().await.map_err(upstream_error)?;
+    let mut headers = HeaderMap::new();
+    for name in [header::CONTENT_TYPE, header::RETRY_AFTER] {
+        if let Some(value) = upstream.headers().get(&name) {
+            headers.insert(name, value.clone());
+        }
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = upstream.chunk().await.map_err(upstream_error)? {
+        if body.len() + chunk.len() > MAX_READ_BYTES {
+            return Err(XrpcError::Upstream(format!(
+                "{knot} answered with more than {MAX_READ_BYTES} bytes"
+            )));
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(Answer {
+        status: upstream.status(),
+        headers,
+        body: body.into(),
+    })
+}
 
 pub struct Proxy {
     services: Vec<ProxiedService>,
@@ -120,6 +217,7 @@ pub struct Proxy {
     knot_policy: KnotPolicy,
     clock: Arc<dyn Clock>,
     knot_dids: moka::future::Cache<String, String>,
+    flights: Arc<Flights>,
 }
 
 impl Proxy {
@@ -166,6 +264,7 @@ impl Proxy {
                 .max_capacity(KNOT_DID_CAPACITY)
                 .time_to_live(KNOT_DID_TTL)
                 .build(),
+            flights: Arc::default(),
         })
     }
 
@@ -496,28 +595,32 @@ async fn read(
     {
         Visibility::Private.resolve();
     }
-    let upstream = proxy
-        .knots
-        .get(url)
-        .bearer_auth(
-            proxy
+    let key = (
+        claims.iss.as_str().to_owned(),
+        knot_did.to_string(),
+        url.to_string(),
+    );
+    let answer = proxy
+        .flights
+        .join(key, || {
+            let token = proxy
                 .signer
-                .token(knot_did.as_str(), method, proxy.now_secs()),
-        )
-        .send()
-        .await
-        .map_err(|e| XrpcError::Upstream(format!("{knot_did}: {e}")))?;
+                .token(knot_did.as_str(), method, proxy.now_secs());
+            fetch(
+                proxy.knots.get(url).bearer_auth(token),
+                knot_did.to_string(),
+            )
+        })
+        .await?;
 
     let mut response = Response::builder()
-        .status(upstream.status())
+        .status(answer.status)
         .header(header::CACHE_CONTROL, "no-store");
-    for name in [header::CONTENT_TYPE, header::CONTENT_LENGTH] {
-        if let Some(value) = upstream.headers().get(&name) {
-            response = response.header(name, value);
-        }
+    for (name, value) in &answer.headers {
+        response = response.header(name, value);
     }
     response
-        .body(Body::from_stream(upstream.bytes_stream()))
+        .body(Body::from(answer.body))
         .map_err(|e| XrpcError::Internal(e.to_string()))
 }
 
@@ -944,11 +1047,16 @@ pub(crate) mod tests {
     struct Heard(
         Arc<Mutex<Vec<(String, String, Value)>>>,
         Arc<Mutex<Vec<String>>>,
+        Arc<tokio::sync::RwLock<()>>,
     );
 
     impl Heard {
         fn take(&self) -> Vec<(String, String, Value)> {
             std::mem::take(&mut *self.0.lock().unwrap())
+        }
+
+        fn count(&self) -> usize {
+            self.0.lock().unwrap().len()
         }
     }
 
@@ -957,7 +1065,7 @@ pub(crate) mod tests {
         uri: Uri,
         headers: HeaderMap,
         body: String,
-    ) -> (StatusCode, axum::Json<Value>) {
+    ) -> (StatusCode, HeaderMap, axum::Json<Value>) {
         let token = headers
             .get("authorization")
             .and_then(|value| value.to_str().ok())
@@ -972,10 +1080,20 @@ pub(crate) mod tests {
                 .push(origin.to_str().unwrap().to_owned());
         }
         let body = serde_json::from_str(&body).unwrap_or(Value::Null);
-        heard.0.lock().unwrap().push((uri.to_string(), token, body));
+        let call = {
+            let mut calls = heard.0.lock().unwrap();
+            calls.push((uri.to_string(), token, body));
+            calls.len()
+        };
+        let _open = heard.2.read().await;
+        let mut answer = HeaderMap::new();
+        if status == StatusCode::TOO_MANY_REQUESTS {
+            answer.insert("retry-after", "7".parse().unwrap());
+        }
         (
             status,
-            axum::Json(json!({ "value": { "text": "from the knot" } })),
+            answer,
+            axum::Json(json!({ "value": { "text": "from the knot" }, "call": call })),
         )
     }
 
@@ -1270,12 +1388,21 @@ pub(crate) mod tests {
         }
 
         async fn read_response(&self, token: &str, proxy: Option<&str>) -> reqwest::Response {
+            self.read_rkey(token, proxy, "self").await
+        }
+
+        async fn read_rkey(
+            &self,
+            token: &str,
+            proxy: Option<&str>,
+            rkey: &str,
+        ) -> reqwest::Response {
             let url = reqwest::Url::parse_with_params(
                 &format!("{}/xrpc/{GET_RECORD}", self.url),
                 [
                     ("repo", self.hosted.as_str()),
                     ("collection", "a.b.c"),
-                    ("rkey", "self"),
+                    ("rkey", rkey),
                 ],
             )
             .unwrap();
@@ -1519,6 +1646,179 @@ pub(crate) mod tests {
             BURST,
             "a knot's document is read fresh"
         );
+    }
+
+    async fn eventually(done: impl Fn() -> bool) {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while !done() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+    }
+
+    type Reply = (StatusCode, Option<String>, Value);
+
+    impl World {
+        async fn knot_answering(&self, name: &str, seed: u8, status: StatusCode) -> (Actor, Heard) {
+            let knot = Actor::new(name, seed);
+            let (url, heard) = fake_knot(status, &knot.did).await;
+            let mut document = knot.signer.did_document();
+            document["service"] = knot_service(&url);
+            self.docs.lock().unwrap().insert(knot.did.clone(), document);
+            (knot, heard)
+        }
+
+        // holds the knot's answers until every read has asked for it
+        async fn held_reads(
+            &self,
+            knot: &Actor,
+            heard: &Heard,
+            reads: &[(&Actor, &str)],
+        ) -> Vec<Reply> {
+            let held = heard.2.write().await;
+            let proxy = format!("{}#tangled_knot", knot.did);
+            let answers = futures::future::join_all(reads.iter().map(|(caller, rkey)| {
+                let token = caller.token(&self.mirror.did, GET_RECORD);
+                let proxy = proxy.as_str();
+                async move {
+                    let response = self.read_rkey(&token, Some(proxy), rkey).await;
+                    let retry_after = response
+                        .headers()
+                        .get("retry-after")
+                        .map(|value| value.to_str().unwrap().to_owned());
+                    (
+                        response.status(),
+                        retry_after,
+                        response.json().await.unwrap(),
+                    )
+                }
+            }));
+            let release = async {
+                eventually(|| self.lookups_of(knot) == reads.len()).await;
+                tokio::time::sleep(Duration::from_millis(200)).await;
+                drop(held);
+            };
+            tokio::join!(answers, release).0
+        }
+    }
+
+    #[tokio::test]
+    async fn identical_reads_in_flight_share_one_call_to_the_knot() {
+        let world = world().await;
+        let answers = world
+            .held_reads(
+                &world.knot,
+                &world.knot_heard,
+                &[(&world.bobbin, "self"); BURST],
+            )
+            .await;
+        assert_eq!(world.knot_heard.count(), 1);
+        assert_eq!(answers[0].0, StatusCode::OK);
+        assert_eq!(answers[0].2["value"]["text"], "from the knot");
+        assert!(
+            answers.iter().all(|answer| answer == &answers[0]),
+            "{answers:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_knots_refusal_reaches_every_read_waiting_on_it() {
+        let world = world().await;
+        let (busy, heard) = world
+            .knot_answering("busyknot", 8, StatusCode::TOO_MANY_REQUESTS)
+            .await;
+        let answers = world
+            .held_reads(&busy, &heard, &[(&world.bobbin, "self"); BURST])
+            .await;
+        assert_eq!(heard.count(), 1);
+        assert_eq!(answers[0].0, StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(answers[0].1.as_deref(), Some("7"));
+        assert!(
+            answers.iter().all(|answer| answer == &answers[0]),
+            "{answers:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn reads_from_other_callers_or_for_other_records_ask_the_knot_themselves() {
+        let world = world_on_with_lxm(None, true, &[GET_RECORD]).await;
+        let listed = Actor::new("listed", 6);
+        let answers = world
+            .held_reads(
+                &world.knot,
+                &world.knot_heard,
+                &[
+                    (&world.bobbin, "self"),
+                    (&listed, "self"),
+                    (&world.bobbin, "other"),
+                ],
+            )
+            .await;
+        assert_eq!(world.knot_heard.count(), 3);
+        let calls: HashSet<_> = answers
+            .iter()
+            .map(|answer| answer.2["call"].clone())
+            .collect();
+        assert_eq!(calls.len(), 3, "{answers:?}");
+    }
+
+    #[tokio::test]
+    async fn a_read_after_another_finished_asks_the_knot_again() {
+        let world = world().await;
+        let mut calls = Vec::new();
+        for _ in 0..2 {
+            let token = world.bobbin.token(&world.mirror.did, GET_RECORD);
+            let (status, body) = world.read(&token, Some(&world.proxy_to_knot())).await;
+            assert_eq!(status, StatusCode::OK);
+            calls.push(body["call"].clone());
+        }
+        assert_eq!(world.knot_heard.count(), 2);
+        assert_ne!(calls[0], calls[1]);
+    }
+
+    fn answered(call: u8) -> Result<super::Answer, crate::error::XrpcError> {
+        Ok(super::Answer {
+            status: StatusCode::OK,
+            headers: HeaderMap::new(),
+            body: axum::body::Bytes::from(vec![call]),
+        })
+    }
+
+    fn flight_key() -> super::FlightKey {
+        (
+            plc("bobbin"),
+            plc("knot"),
+            "http://knot.example/xrpc/a.b.c".to_owned(),
+        )
+    }
+
+    #[tokio::test]
+    async fn a_flight_outlives_the_read_that_started_it() {
+        let flights = Arc::new(super::Flights::default());
+        let (land, landed) = tokio::sync::oneshot::channel::<()>();
+        let mut first = flights.join(flight_key(), || async move {
+            landed.await.unwrap();
+            answered(1)
+        });
+        let second = flights.join(flight_key(), || std::future::ready(answered(2)));
+        assert!(futures::poll!(&mut first).is_pending());
+        drop(first);
+        land.send(())
+            .expect("the flight was dropped with the read that started it");
+        assert_eq!(second.await.unwrap().body.as_ref(), [1]);
+        assert!(flights.running.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_finished_flight_is_never_joined() {
+        let flights = Arc::new(super::Flights::default());
+        let first = flights.join(flight_key(), || std::future::ready(answered(1)));
+        assert_eq!(first.clone().await.unwrap().body.as_ref(), [1]);
+        let second = flights.join(flight_key(), || std::future::ready(answered(2)));
+        assert_eq!(second.await.unwrap().body.as_ref(), [2]);
+        drop(first);
     }
 
     #[tokio::test]
