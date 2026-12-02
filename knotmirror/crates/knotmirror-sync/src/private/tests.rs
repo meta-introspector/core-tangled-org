@@ -596,6 +596,7 @@ impl Rig {
                 clock: self.clock.clone(),
                 cancel: CancellationToken::new(),
                 http: self.http.clone(),
+                probe: self.http.clone(),
                 ops: self.http.clone(),
                 hydrant: self.hydrant.clone(),
                 directory: self.directory.clone(),
@@ -749,6 +750,7 @@ async fn world_at_with_notify(
     let upstream = notify.map(|notify| {
         Arc::new(NotifyUpstream {
             http: http.clone(),
+            probe: http.clone(),
             ops: http.clone(),
             hydrant: hydrant.clone(),
             clock: clock.clone(),

@@ -25,10 +25,10 @@ use crate::{Directory, SyncConfig};
 
 mod host;
 
-pub use self::host::NotifyUpstream;
 use self::host::{
     Discovery, KnotAdvertisement, Registration, VouchedKnot, get_json, get_json_within,
 };
+pub use self::host::{NotifyUpstream, probe_client};
 
 const DESCRIBE_KNOT: &str = "org.tangled.knot.describeKnot";
 const LIST_SPACES: &str = "org.tangled.space.listSpaces";
@@ -83,6 +83,8 @@ pub struct PrivateRuntime {
     pub cancel: CancellationToken,
     /// only for knots, this one has the address guard
     pub http: reqwest::Client,
+    /// from `probe_client`, for the did.json probes
+    pub probe: reqwest::Client,
     /// only for hydrant, no address guard because hydrant is on an internal address
     pub ops: reqwest::Client,
     pub hydrant: Url,
@@ -249,7 +251,6 @@ impl Drop for Run {
     }
 }
 
-#[derive(Default)]
 struct HostRound {
     discovery: Discovery,
     synced: HashMap<KnotHost, HostSync>,
@@ -316,7 +317,10 @@ impl PrivateWorker {
             wanted: Mutex::new(HashSet::new()),
             dropping: Mutex::new(HashSet::new()),
             unreached: Mutex::new(HashSet::new()),
-            hosts: tokio::sync::Mutex::default(),
+            hosts: tokio::sync::Mutex::new(HostRound {
+                discovery: Discovery::new(rt.probe),
+                synced: HashMap::new(),
+            }),
             notify: rt.notify,
             index_notify: rt.index_notify,
             listings: Arc::new(Listings::with_patience(REQUEST_TIMEOUT)),
