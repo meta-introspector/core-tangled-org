@@ -106,6 +106,7 @@ struct KnotState {
     did: String,
     document: Mutex<Value>,
     did_reads: AtomicUsize,
+    did_outage: Outage,
     descriptions: AtomicUsize,
     described_as: Mutex<Option<String>>,
     mirror_did: String,
@@ -411,6 +412,7 @@ impl TestKnot {
                 "service": [{ "id": "#tangled_knot", "type": "TangledKnot", "serviceEndpoint": url }],
             })),
             did_reads: AtomicUsize::new(0),
+            did_outage: Outage::default(),
             descriptions: AtomicUsize::new(0),
             described_as: Mutex::default(),
             did,
@@ -436,7 +438,10 @@ impl TestKnot {
                 "/.well-known/did.json",
                 get(|State(knot): State<Arc<KnotState>>| async move {
                     knot.did_reads.fetch_add(1, Ordering::SeqCst);
-                    axum::Json(knot.document.lock().unwrap().clone())
+                    if knot.did_outage.respond_down() {
+                        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+                    }
+                    axum::Json(knot.document.lock().unwrap().clone()).into_response()
                 }),
             )
             .route("/xrpc/org.tangled.knot.describeKnot", get(describe_knot))
@@ -564,6 +569,7 @@ struct World {
     knot: TestKnot,
     other_knot: TestKnot,
     hosts: Arc<Mutex<Vec<String>>>,
+    host_statuses: Arc<Mutex<HashMap<String, &'static str>>>,
     host_outage: Arc<Outage>,
     plc_outage: Arc<Outage>,
     layout: PrivateLayout,
@@ -585,6 +591,7 @@ struct Rig {
     policy: KnotPolicy,
     signer: Arc<ServiceSigner>,
     upstream: Option<Arc<NotifyUpstream>>,
+    host_hints: Arc<HostHints>,
 }
 
 impl Rig {
@@ -597,6 +604,7 @@ impl Rig {
                 cancel: CancellationToken::new(),
                 http: self.http.clone(),
                 probe: self.http.clone(),
+                host_hints: self.host_hints.clone(),
                 ops: self.http.clone(),
                 hydrant: self.hydrant.clone(),
                 directory: self.directory.clone(),
@@ -703,6 +711,7 @@ async fn world_at_with_notify(
     }
     let hosts = Arc::new(Mutex::new(vec![knot.host(), other_knot.host()]));
     let host_outage = Arc::new(Outage::default());
+    let host_statuses = Arc::new(Mutex::new(HashMap::new()));
     let hydrant = serve(
         Router::new()
             .route(
@@ -710,16 +719,19 @@ async fn world_at_with_notify(
                 get({
                     let hosts = hosts.clone();
                     let outage = host_outage.clone();
+                    let statuses = host_statuses.clone();
                     move || {
                         let hosts = hosts.clone();
                         let outage = outage.clone();
+                        let statuses = statuses.clone();
                         async move {
                             if outage.respond_down() {
                                 return StatusCode::SERVICE_UNAVAILABLE.into_response();
                             }
                             let hosts = hosts.lock().unwrap();
+                            let statuses = statuses.lock().unwrap();
                             axum::Json(json!({
-                                "hosts": hosts.iter().map(|host| json!({ "hostname": host })).collect::<Vec<_>>(),
+                                "hosts": hosts.iter().map(|host| json!({ "hostname": host, "status": statuses.get(host) })).collect::<Vec<_>>(),
                             })).into_response()
                         }
                     }
@@ -747,10 +759,12 @@ async fn world_at_with_notify(
     };
     let signer = Arc::new(signer);
     let hydrant = Url::parse(&hydrant).unwrap();
+    let host_hints = Arc::new(HostHints::default());
     let upstream = notify.map(|notify| {
         Arc::new(NotifyUpstream {
             http: http.clone(),
             probe: http.clone(),
+            host_hints: host_hints.clone(),
             ops: http.clone(),
             hydrant: hydrant.clone(),
             clock: clock.clone(),
@@ -769,6 +783,7 @@ async fn world_at_with_notify(
         policy,
         signer,
         upstream,
+        host_hints,
     };
     let (worker, notices) = rig.worker(layout.clone());
     Some(World {
@@ -777,6 +792,7 @@ async fn world_at_with_notify(
         knot,
         other_knot,
         hosts,
+        host_statuses,
         host_outage,
         plc_outage,
         layout,

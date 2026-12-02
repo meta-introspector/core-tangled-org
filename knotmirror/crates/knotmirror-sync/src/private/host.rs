@@ -4,7 +4,9 @@ use std::time::Duration;
 
 use bobbin_runtime::Clock;
 use futures::{Stream, StreamExt as _, stream};
-use knotmirror_types::{KnotHost, KnotPolicy, NotifyClient, REGISTER_NOTIFY, ServiceSigner};
+use knotmirror_types::{
+    HostHints, KnotHost, KnotPolicy, NotifyClient, REGISTER_NOTIFY, ServiceSigner,
+};
 use serde::{Deserialize, de::DeserializeOwned};
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, warn};
@@ -18,9 +20,10 @@ use super::{
 const REGISTER_TIMEOUT: Duration = Duration::from_secs(15);
 const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 const PROBE_BODY_BYTES: usize = 16 * 1024;
-const PROBE_CONCURRENCY: usize = 64;
+const PROBE_CONCURRENCY: usize = 36;
 const PROBES_PER_ROUND: usize = 1024;
 const NEGATIVE_RECHECK_SECS: u64 = 24 * 60 * 60;
+const MAX_FAILED_RECHECK_SECS: u64 = 6 * 60 * 60;
 const FAILED_RECHECK_SECS: u64 = 10 * 60;
 const KNOT_SERVICE: &str = "#tangled_knot";
 
@@ -34,6 +37,7 @@ pub struct NotifyUpstream {
     pub http: reqwest::Client,
     /// from `probe_client`, for the did.json probes
     pub probe: reqwest::Client,
+    pub host_hints: Arc<HostHints>,
     pub ops: reqwest::Client,
     pub hydrant: Url,
     pub clock: Arc<dyn Clock>,
@@ -45,7 +49,7 @@ pub struct NotifyUpstream {
 
 impl NotifyUpstream {
     pub async fn run(self: Arc<Self>, cancel: CancellationToken) {
-        let mut hosts = Discovery::new(self.probe.clone());
+        let mut hosts = Discovery::new(self.probe.clone(), self.host_hints.clone());
         loop {
             let next = self.clock.now_instant() + TICK;
             tokio::select! {
@@ -129,19 +133,75 @@ pub fn probe_client(builder: reqwest::ClientBuilder) -> reqwest::Result<reqwest:
 
 pub(super) struct Discovery {
     probe: reqwest::Client,
+    hints: Arc<HostHints>,
     hosts: HashMap<KnotHost, HostState>,
 }
 
-#[derive(Clone, Copy)]
-enum HostState {
+#[derive(Clone, Copy, Default)]
+enum Schedule {
+    #[default]
+    Ready,
     Advertised,
-    CheckAt(u64),
+    Failed {
+        at: u64,
+        delay: u64,
+    },
+    Negative {
+        at: u64,
+    },
+}
+
+#[derive(Default)]
+struct HostState {
+    schedule: Schedule,
+    known: bool,
+    firehose_live: bool,
+}
+
+impl HostState {
+    fn observe_firehose(&mut self, live: bool) -> bool {
+        let recovered =
+            live && !self.firehose_live && matches!(self.schedule, Schedule::Failed { .. });
+        if recovered {
+            self.schedule = Schedule::Ready;
+        }
+        self.firehose_live = live;
+        recovered
+    }
+
+    fn failed(&mut self, now: u64, error: &PrivateError) {
+        let definite = match error {
+            PrivateError::Status { status, .. } => matches!(
+                *status,
+                reqwest::StatusCode::NOT_FOUND | reqwest::StatusCode::GONE
+            ),
+            PrivateError::Decode { .. } => true,
+            _ => false,
+        };
+        if !self.known && definite {
+            self.schedule = Schedule::Negative {
+                at: now + NEGATIVE_RECHECK_SECS,
+            };
+            return;
+        }
+        let delay = match self.schedule {
+            Schedule::Failed { delay, .. } if !self.known => {
+                (delay * 2).min(MAX_FAILED_RECHECK_SECS)
+            }
+            _ => FAILED_RECHECK_SECS,
+        };
+        self.schedule = Schedule::Failed {
+            at: now + delay,
+            delay,
+        };
+    }
 }
 
 impl Discovery {
-    pub(super) fn new(probe: reqwest::Client) -> Self {
+    pub(super) fn new(probe: reqwest::Client, hints: Arc<HostHints>) -> Self {
         Self {
             probe,
+            hints,
             hosts: HashMap::new(),
         }
     }
@@ -155,33 +215,54 @@ impl Discovery {
         policy: KnotPolicy,
         scheme: &str,
     ) -> impl Stream<Item = KnotAdvertisement> + 'a {
-        let mut fresh = HashSet::new();
+        let window = TICK - PROBE_TIMEOUT;
+        let last_start = tokio::time::Instant::now() + window;
+        let mut priority = HashSet::new();
         match list_hosts(ops, hydrant, policy, scheme).await {
             Ok(hosts) => {
-                self.hosts.retain(|host, _| hosts.contains(host));
-                for host in hosts {
-                    if let Entry::Vacant(entry) = self.hosts.entry(host) {
-                        fresh.insert(entry.key().clone());
-                        entry.insert(HostState::CheckAt(0));
+                self.hosts.retain(|host, _| hosts.contains_key(host));
+                for (host, live) in hosts {
+                    match self.hosts.entry(host) {
+                        Entry::Vacant(entry) => {
+                            priority.insert(entry.key().clone());
+                            entry.insert(HostState {
+                                firehose_live: live,
+                                ..Default::default()
+                            });
+                        }
+                        Entry::Occupied(mut entry) => {
+                            if entry.get_mut().observe_firehose(live) {
+                                priority.insert(entry.key().clone());
+                            }
+                        }
                     }
                 }
             }
             Err(error) => warn!(%error, "host discovery failed"),
+        }
+        for host in self.hints.take() {
+            if let Some(state) = self.hosts.get_mut(&host)
+                && !matches!(state.schedule, Schedule::Advertised)
+            {
+                state.schedule = Schedule::Ready;
+                priority.insert(host);
+            }
         }
 
         let now = clock.now_unix_micros().raw() / 1_000_000;
         let mut advertised = Vec::new();
         let mut due = Vec::new();
         for (host, state) in &self.hosts {
-            match *state {
-                HostState::Advertised => advertised.push(host.clone()),
-                HostState::CheckAt(at) if at <= now => {
-                    due.push((!fresh.contains(host), at, host.clone()));
+            match state.schedule {
+                Schedule::Ready => due.push((0, host.clone())),
+                Schedule::Advertised => advertised.push(host.clone()),
+                Schedule::Failed { at, .. } | Schedule::Negative { at } if at <= now => {
+                    due.push((at, host.clone()));
                 }
-                HostState::CheckAt(_) => {}
+                _ => {}
             }
         }
-        due.sort_unstable_by_key(|(old, at, _)| (*old, *at));
+        due.sort_unstable_by_key(|(at, host)| (!priority.contains(host), *at));
         let probe = self.probe.clone();
         let read = move |http: reqwest::Client, host| async move {
             let result = KnotAdvertisement::read(&http, policy, &host).await;
@@ -190,35 +271,38 @@ impl Discovery {
         let advertised = stream::iter(advertised)
             .map(move |host| read(http.clone(), host))
             .buffer_unordered(HOST_CONCURRENCY);
-        let unknown = stream::iter(
-            due.into_iter()
-                .take(PROBES_PER_ROUND)
-                .map(|(_, _, host)| host),
+        let mut cadence = tokio::time::interval(window / PROBES_PER_ROUND as u32);
+        cadence.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let unknown = stream::unfold(
+            (due.into_iter().take(PROBES_PER_ROUND), cadence),
+            move |(mut due, mut cadence)| async move {
+                let (_, host) = due.next()?;
+                tokio::select! {
+                    biased;
+                    () = tokio::time::sleep_until(last_start) => None,
+                    _ = cadence.tick() => Some((host, (due, cadence))),
+                }
+            },
         )
         .map(move |host| read(probe.clone(), host))
         .buffer_unordered(PROBE_CONCURRENCY);
         stream::select(advertised, unknown).filter_map(move |(host, result)| {
-            let (state, knot) = match result {
-                Ok(knot) => (HostState::Advertised, Some(knot)),
+            let state = self
+                .hosts
+                .get_mut(&host)
+                .expect("round hosts are still tracked");
+            let advertisement = match result {
+                Ok(knot) => {
+                    state.known = true;
+                    state.schedule = Schedule::Advertised;
+                    Some(knot)
+                }
                 Err(error) => {
-                    let definite = match &error {
-                        PrivateError::Status { status, .. } => matches!(
-                            *status,
-                            reqwest::StatusCode::NOT_FOUND | reqwest::StatusCode::GONE
-                        ),
-                        PrivateError::Decode { .. } => true,
-                        _ => false,
-                    };
-                    let delay = if definite {
-                        NEGATIVE_RECHECK_SECS
-                    } else {
-                        FAILED_RECHECK_SECS
-                    };
-                    (HostState::CheckAt(now + delay), None)
+                    state.failed(now, &error);
+                    None
                 }
             };
-            self.hosts.insert(host, state);
-            futures::future::ready(knot)
+            futures::future::ready(advertisement)
         })
     }
 }
@@ -327,7 +411,7 @@ async fn list_hosts(
     hydrant: &Url,
     policy: KnotPolicy,
     scheme: &str,
-) -> Result<HashSet<KnotHost>, PrivateError> {
+) -> Result<HashMap<KnotHost, bool>, PrivateError> {
     #[derive(serde::Deserialize)]
     struct Page {
         #[serde(default)]
@@ -339,7 +423,7 @@ async fn list_hosts(
         hostname: String,
         status: Option<String>,
     }
-    let mut hosts = HashSet::new();
+    let mut hosts = HashMap::new();
     let mut cursor: Option<String> = None;
     for _ in 0..PAGE_LIMIT {
         let mut url = hydrant.clone();
@@ -358,9 +442,11 @@ async fn list_hosts(
                 .into_iter()
                 .filter(|host| host.status.as_deref() != Some("banned"))
                 .filter_map(|host| {
-                    policy
+                    let knot = policy
                         .safe_knot_host(&format!("{scheme}://{}", host.hostname))
-                        .ok()
+                        .ok()?;
+                    let live = matches!(host.status.as_deref(), Some("active" | "throttled"));
+                    Some((knot, live))
                 }),
         );
         cursor = page.cursor;

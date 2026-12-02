@@ -10,7 +10,7 @@ async fn a_host_round_only_syncs_hosts_with_a_knot_service() {
     let mut hosts = Vec::new();
     let reads = Arc::new(Mutex::new(Vec::new()));
     let slow = tokio::sync::watch::channel(false).0;
-    for i in 0..40 {
+    for i in 0..12 {
         let reads = reads.clone();
         let slow = slow.clone();
         let pds = serve(
@@ -22,6 +22,7 @@ async fn a_host_round_only_syncs_hosts_with_a_knot_service() {
                         i,
                         uri.path().to_owned(),
                         headers.contains_key(header::AUTHORIZATION),
+                        tokio::time::Instant::now(),
                     ));
                     if i < 8 {
                         slow.wait_for(|ready| *ready).await.unwrap();
@@ -44,8 +45,8 @@ async fn a_host_round_only_syncs_hosts_with_a_knot_service() {
     round.await.unwrap();
 
     let reads = reads.lock().unwrap();
-    let mut counts = [0; 40];
-    for (host, path, auth) in reads.iter() {
+    let mut counts = [0; 12];
+    for (host, path, auth, _) in reads.iter() {
         assert_eq!(
             path, "/.well-known/did.json",
             "non-knot received an xrpc request"
@@ -53,7 +54,8 @@ async fn a_host_round_only_syncs_hosts_with_a_knot_service() {
         assert!(!auth, "non-knot received credentials");
         counts[*host] += 1;
     }
-    assert_eq!(counts, [1; 40]);
+    assert_eq!(counts, [1; 12]);
+    assert!(reads.last().unwrap().3 - reads[0].3 >= Duration::from_millis(400));
     reached.expect("the knot waited for hung PDSes").unwrap();
     let methods: Vec<_> = world.knot.heard().into_iter().map(|req| req.path).collect();
     assert_eq!(methods, ["registerNotify", "listSpaces"]);
@@ -171,4 +173,130 @@ async fn a_probe_closes_its_connection_once_it_has_an_answer() {
         "the probe kept its connection open"
     );
     drop(probe);
+}
+
+#[tokio::test]
+async fn a_failed_probe_backs_off_up_to_six_hours_then_resets_after_success() {
+    let clock = Arc::new(recovery::TestClock::default());
+    let Some(world) = world_at(clock.clone()).await else {
+        return;
+    };
+    let state = &world.knot.state;
+    let shared = &world.worker.shared;
+    for (sec, fail, calls) in [
+        (0, true, 1),
+        (599, true, 1),
+        (600, true, 2),
+        (1200, true, 2),
+        (1800, true, 3),
+        (4200, true, 4),
+        (9000, true, 5),
+        (18_600, true, 6),
+        (37_800, true, 7),
+        (59_399, false, 7),
+        (59_400, false, 8),
+        (59_401, true, 9),
+        (60_000, true, 9),
+        (60_001, true, 10),
+    ] {
+        clock.set(sec);
+        state.did_outage.set(fail);
+        shared.sync_hosts().await;
+        assert_eq!(state.did_reads.load(Ordering::SeqCst), calls, "at {sec}s");
+    }
+}
+
+#[tokio::test]
+async fn a_known_knot_never_waits_more_than_ten_minutes_after_a_failed_probe() {
+    let clock = Arc::new(recovery::TestClock::default());
+    let Some(world) = world_at(clock.clone()).await else {
+        return;
+    };
+    let state = &world.knot.state;
+    let valid = state.document.lock().unwrap().clone();
+    let shared = &world.worker.shared;
+    shared.sync_hosts().await;
+    assert_eq!(world.knot.listings(), 1);
+    for sec in [60, 660] {
+        clock.set(sec);
+        state.did_outage.set(true);
+        shared.sync_hosts().await;
+    }
+    clock.set(1260);
+    state.did_outage.set(false);
+    *state.document.lock().unwrap() = json!({});
+    shared.sync_hosts().await;
+    assert_eq!(state.did_reads.load(Ordering::SeqCst), 4);
+    *state.document.lock().unwrap() = valid;
+    clock.set(1859);
+    shared.sync_hosts().await;
+    assert_eq!(state.did_reads.load(Ordering::SeqCst), 4);
+    clock.set(1860);
+    shared.sync_hosts().await;
+    assert_eq!(state.did_reads.load(Ordering::SeqCst), 5);
+    assert_eq!(world.knot.listings(), 2);
+}
+
+#[tokio::test]
+async fn firehose_recovery_only_shortens_a_transient_retry() {
+    let clock = Arc::new(recovery::TestClock::default());
+    let Some(world) = world_at(clock.clone()).await else {
+        return;
+    };
+    let state = &world.knot.state;
+    state.did_outage.set(true);
+    let other = &world.other_knot.state;
+    *other.document.lock().unwrap() = json!({});
+    let statuses = |status| {
+        *world.host_statuses.lock().unwrap() = HashMap::from([
+            (world.knot.host(), status),
+            (world.other_knot.host(), status),
+        ]);
+    };
+    let shared = &world.worker.shared;
+    for (sec, status, transient_reads) in [
+        (0, "offline", 1),
+        (60, "idle", 1),
+        (120, "throttled", 2),
+        (180, "active", 2),
+        (240, "offline", 2),
+        (300, "active", 3),
+    ] {
+        clock.set(sec);
+        statuses(status);
+        shared.sync_hosts().await;
+        assert_eq!(state.did_reads.load(Ordering::SeqCst), transient_reads);
+        assert_eq!(other.did_reads.load(Ordering::SeqCst), 1);
+    }
+    state.did_outage.set(false);
+    clock.set(900);
+    shared.sync_hosts().await;
+    assert_eq!(world.knot.listings(), 1);
+}
+
+#[tokio::test]
+async fn a_verified_host_hint_can_retry_a_previous_negative() {
+    let clock = Arc::new(recovery::TestClock::default());
+    let Some(world) = world_at(clock.clone()).await else {
+        return;
+    };
+    let state = &world.knot.state;
+    let valid = std::mem::replace(&mut *state.document.lock().unwrap(), json!({}));
+    let shared = &world.worker.shared;
+    shared.sync_hosts().await;
+    assert_eq!(state.did_reads.load(Ordering::SeqCst), 1);
+    assert_eq!(world.knot.listings(), 0);
+    *state.document.lock().unwrap() = valid;
+
+    clock.set(60);
+    shared.sync_hosts().await;
+    assert_eq!(state.did_reads.load(Ordering::SeqCst), 1);
+    world
+        .rig
+        .host_hints
+        .note(KnotHost::parse(&world.knot.url).unwrap());
+    clock.set(120);
+    shared.sync_hosts().await;
+    assert_eq!(state.did_reads.load(Ordering::SeqCst), 2);
+    assert_eq!(world.knot.listings(), 1);
 }

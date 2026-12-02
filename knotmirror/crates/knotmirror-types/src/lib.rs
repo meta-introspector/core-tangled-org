@@ -6,6 +6,9 @@ pub use bobbin_knot_proxy::KnotHost;
 pub use notify::{CONFIRM_NOTIFY, NotifyClient, REGISTER_NOTIFY, random_notify_value};
 pub use signer::ServiceSigner;
 
+use std::collections::HashSet;
+use std::sync::{Mutex, PoisonError};
+
 use bobbin_runtime::Clock;
 
 /// Ceiling on the exponential retry backoff.
@@ -52,6 +55,22 @@ impl KnotPolicy {
             return Err("is a private address");
         }
         Ok(host)
+    }
+}
+
+#[derive(Default)]
+pub struct HostHints(Mutex<HashSet<KnotHost>>);
+
+impl HostHints {
+    pub fn note(&self, host: KnotHost) {
+        let mut hosts = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if hosts.len() < 1024 {
+            hosts.insert(host);
+        }
+    }
+
+    pub fn take(&self) -> HashSet<KnotHost> {
+        std::mem::take(&mut *self.0.lock().unwrap_or_else(PoisonError::into_inner))
     }
 }
 

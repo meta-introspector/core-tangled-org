@@ -10,7 +10,9 @@ use gix::refs::FullName;
 use jacquard_common::types::did::Did;
 use knotmirror_db::{Db, DbError, PrivateRepoRow};
 use knotmirror_git::layout::PrivateLayout;
-use knotmirror_types::{KnotHost, KnotPolicy, KnotRepoUrl as _, PrivateNotice, ServiceSigner};
+use knotmirror_types::{
+    HostHints, KnotHost, KnotPolicy, KnotRepoUrl as _, PrivateNotice, ServiceSigner,
+};
 use thiserror::Error;
 use tokio::sync::{Notify, OnceCell, OwnedSemaphorePermit, mpsc};
 use tokio_util::sync::CancellationToken;
@@ -85,6 +87,7 @@ pub struct PrivateRuntime {
     pub http: reqwest::Client,
     /// from `probe_client`, for the did.json probes
     pub probe: reqwest::Client,
+    pub host_hints: Arc<HostHints>,
     /// only for hydrant, no address guard because hydrant is on an internal address
     pub ops: reqwest::Client,
     pub hydrant: Url,
@@ -318,7 +321,7 @@ impl PrivateWorker {
             dropping: Mutex::new(HashSet::new()),
             unreached: Mutex::new(HashSet::new()),
             hosts: tokio::sync::Mutex::new(HostRound {
-                discovery: Discovery::new(rt.probe),
+                discovery: Discovery::new(rt.probe, rt.host_hints),
                 synced: HashMap::new(),
             }),
             notify: rt.notify,

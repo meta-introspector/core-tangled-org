@@ -326,10 +326,12 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
         _ => None,
     };
     let hydrant = http_base(&cfg.ingest.hydrant_url)?;
+    let host_hints = Arc::new(knotmirror_types::HostHints::default());
     let upstream = notify.clone().zip(signer.clone()).map(|(notify, signer)| {
         Arc::new(knotmirror_sync::NotifyUpstream {
             http: http.clone(),
             probe: probe.clone(),
+            host_hints: host_hints.clone(),
             ops: ops_http.clone(),
             hydrant: hydrant.clone(),
             clock: clock.clone(),
@@ -354,6 +356,7 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
                     cancel: cancel.clone(),
                     http: http.clone(),
                     probe,
+                    host_hints: host_hints.clone(),
                     ops: ops_http.clone(),
                     hydrant,
                     directory: directory.clone(),
@@ -505,6 +508,7 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
     }
     if proxies_private {
         state = state
+            .with_host_hints(host_hints)
             .with_proxy(cfg.proxy.services, cfg.proxy.endpoint, notify)
             .map_err(|e| anyhow!(e))?;
     }

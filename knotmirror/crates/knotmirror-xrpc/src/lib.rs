@@ -42,7 +42,7 @@ pub use crate::committers::Deliberi;
 use crate::error::XrpcError;
 use crate::routes::proxy::Proxy;
 pub use knotmirror_types::ServiceSigner;
-use knotmirror_types::{NotifyClient, PrivateNotice};
+use knotmirror_types::{HostHints, NotifyClient, PrivateNotice};
 
 pub(crate) type Directory = JacquardResolver<ReqwestHttp>;
 
@@ -70,6 +70,7 @@ pub struct AppState {
     pub(crate) commit_signing_key: Option<Arc<ssh_key::PrivateKey>>,
     pub(crate) proxy: Option<Arc<Proxy>>,
     pub(crate) private_notices: Option<mpsc::Sender<PrivateNotice>>,
+    pub(crate) host_hints: Arc<HostHints>,
 }
 
 impl AppState {
@@ -109,6 +110,7 @@ impl AppState {
             commit_signing_key: None,
             proxy: None,
             private_notices: None,
+            host_hints: Arc::default(),
         }
     }
 
@@ -137,6 +139,11 @@ impl AppState {
 
     pub fn with_private_notices(mut self, notices: mpsc::Sender<PrivateNotice>) -> Self {
         self.private_notices = Some(notices);
+        self
+    }
+
+    pub fn with_host_hints(mut self, host_hints: Arc<HostHints>) -> Self {
+        self.host_hints = host_hints;
         self
     }
 

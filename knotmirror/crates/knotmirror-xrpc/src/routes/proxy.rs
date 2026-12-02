@@ -606,10 +606,15 @@ async fn read(
             let token = proxy
                 .signer
                 .token(knot_did.as_str(), method, proxy.now_secs());
-            fetch(
-                proxy.knots.get(url).bearer_auth(token),
-                knot_did.to_string(),
-            )
+            let request = proxy.knots.get(url).bearer_auth(token);
+            let hints = state.host_hints.clone();
+            async move {
+                let answer = fetch(request, knot_did.to_string()).await?;
+                if answer.status.is_success() {
+                    hints.note(knot);
+                }
+                Ok(answer)
+            }
         })
         .await?;
 
@@ -866,6 +871,7 @@ async fn notice(
         Bytes::from(notice.to_string())
     };
 
+    state.host_hints.note(knot.clone());
     if let Some(private) = &state.private_notices {
         private
             .try_send(kind(hosted))
@@ -933,7 +939,9 @@ pub(crate) mod tests {
     use jacquard_identity::JacquardResolver;
     use jacquard_identity::resolver::PlcSource;
     use knotmirror_db::test_support::test_db;
-    use knotmirror_types::{KnotPolicy, NotifyClient, OpsEndpoint, PrivateNotice, ProxiedService};
+    use knotmirror_types::{
+        KnotHost, KnotPolicy, NotifyClient, OpsEndpoint, PrivateNotice, ProxiedService,
+    };
     use serde_json::{Value, json};
     use sha2::Digest as _;
 
@@ -1172,6 +1180,7 @@ pub(crate) mod tests {
         hosted: String,
         elsewhere: String,
         knot_url: String,
+        host_hints: Arc<knotmirror_types::HostHints>,
         _repos: tempfile::TempDir,
     }
 
@@ -1355,6 +1364,7 @@ pub(crate) mod tests {
             state
         };
         World {
+            host_hints: state.host_hints.clone(),
             url: serve(crate::router(state)).await,
             slow,
             limited,
@@ -1509,6 +1519,10 @@ pub(crate) mod tests {
         let (status, body) = world.read(&token, Some(&world.proxy_to_knot())).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(body["value"]["text"], "from the knot");
+        assert_eq!(
+            world.host_hints.take(),
+            [KnotHost::parse(&world.knot_url).unwrap()].into()
+        );
 
         let heard = world.knot_heard.take();
         assert_eq!(heard.len(), 1);
@@ -2062,6 +2076,10 @@ pub(crate) mod tests {
             .notify(&world.knot, &[&world.hosted, &world.elsewhere])
             .await;
         assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            world.host_hints.take(),
+            [KnotHost::parse(&world.knot_url).unwrap()].into()
+        );
 
         let heard = world.bobbin_heard.take();
         assert_eq!(heard.len(), 1);
@@ -2242,6 +2260,7 @@ pub(crate) mod tests {
         );
         assert!(world.bobbin_heard.take().is_empty());
         assert!(world.queued().is_empty());
+        assert!(world.host_hints.take().is_empty());
     }
 
     #[tokio::test]
