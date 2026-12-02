@@ -132,13 +132,15 @@
 			.catch(() => spindleList([]));
 	});
 
+	const attaching = $derived((repo.private && save.loading) || declare.loading);
 	// spindle service auth needs the browser agent, so this cannot load in +page.ts
 	const secrets = createLoad(async (): Promise<Secret[] | null> => {
-		const agent = await agentActingAs(auth.agent, data.actAs);
+		if (attaching) return null;
 		const spindle = repo.spindle ? new URL(serviceUrlFor(repo.spindle)) : null;
 		const target = spindleTargetOf(repo);
-		if (!agent || !spindle || !target) return null;
-		return listSecrets(agent, spindle, target);
+		if (!spindle || !target) return null;
+		const agent = await agentActingAs(auth.agent, data.actAs);
+		return agent ? listSecrets(agent, spindle, target) : null;
 	});
 
 	const drop = createAction(async (key: string) => {
@@ -229,7 +231,7 @@
 
 		{#if !repo.spindle}
 			<SettingsEmpty message="Choose a spindle to store secrets on" />
-		{:else if secrets.loading}
+		{:else if attaching || secrets.loading}
 			<SettingsList>
 				{#each [0, 1] as _, i (i)}
 					<SettingsRow stack>
