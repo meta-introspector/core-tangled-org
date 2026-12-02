@@ -606,7 +606,7 @@ func (p *WorkerPool) handleJobFailure(ctx context.Context, job *db.Job, batch *d
 		p.terminal(ctx, job, batch, db.StatusAuthorizationRequired, &safeErr)
 		return
 	}
-	if errors.Is(err, git.ErrDiskLimitExceeded) || errors.Is(err, git.ErrPackLimitExceeded) {
+	if errors.Is(err, git.ErrDiskLimitExceeded) || errors.Is(err, git.ErrPackLimitExceeded) || errors.Is(err, migratoroauth.ErrPrivateReposUnsupported) {
 		p.terminal(ctx, job, batch, db.StatusFailed, &safeErr)
 		return
 	}

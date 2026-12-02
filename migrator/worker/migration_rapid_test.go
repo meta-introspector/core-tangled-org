@@ -186,6 +186,8 @@ func (n *fakeNet) serve(w http.ResponseWriter, r *http.Request, fromPDS bool) {
 		write(map[string]string{"token": token})
 	case "/xrpc/com.bad-example.pocket.getRecord", "/xrpc/com.bad-example.pocket.putRecord":
 		n.pocketCall(w, r, body)
+	case "/xrpc/" + org_tangled.KnotDescribeKnotNSID:
+		write(org_tangled.KnotDescribeKnot_Output{Did: n.knotDid, Version: "v1", Capabilities: []string{"knot-private-repos"}})
 	case "/xrpc/" + org_tangled.RepoCreateRepoNSID:
 		n.create(w, r, body)
 	case "/xrpc/" + org_tangled.RepoGetImportStatusNSID:

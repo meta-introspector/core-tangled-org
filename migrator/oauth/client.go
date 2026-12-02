@@ -27,10 +27,13 @@ import (
 )
 
 var (
-	ErrGrantRequired = errors.New("oauth grant required")
-	ErrRepoExists    = errors.New("repository with this name already exists on the knot")
-	ErrRepoNotFound  = errors.New("the knot has no such repository")
+	ErrGrantRequired           = errors.New("oauth grant required")
+	ErrRepoExists              = errors.New("repository with this name already exists on the knot")
+	ErrRepoNotFound            = errors.New("the knot has no such repository")
+	ErrPrivateReposUnsupported = errors.New("the knot can't host private repositories")
 )
+
+const privateReposCapability = "knot-private-repos"
 
 var baseScopes = []string{
 	"atproto",
@@ -298,11 +301,17 @@ func mintServiceToken(ctx context.Context, session *indigooauth.ClientSession, a
 const maxDescriptionRunes = 140
 
 func (c *Client) CreateRepo(ctx context.Context, ownerDid, knotDid, name, description, sourceURL string, privateTarget bool) (string, error) {
-	token, err := c.userServiceToken(ctx, ownerDid, knotDid, org_tangled.RepoCreateRepoNSID)
+	base, err := knotBase(knotDid)
 	if err != nil {
 		return "", err
 	}
-	base, err := knotBase(knotDid)
+	// an older knot ignores the private flag and creates a public repo
+	if privateTarget {
+		if err := c.requirePrivateRepos(ctx, base); err != nil {
+			return "", err
+		}
+	}
+	token, err := c.userServiceToken(ctx, ownerDid, knotDid, org_tangled.RepoCreateRepoNSID)
 	if err != nil {
 		return "", err
 	}
@@ -346,6 +355,32 @@ func (c *Client) CreateRepo(ctx context.Context, ownerDid, knotDid, name, descri
 		return "", errors.New("knot createRepo response omitted did")
 	}
 	return *out.Did, nil
+}
+
+func (c *Client) requirePrivateRepos(ctx context.Context, base string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/xrpc/"+org_tangled.KnotDescribeKnotNSID, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := c.doWithoutRedirect(req)
+	if err != nil {
+		return fmt.Errorf("calling knot describeKnot: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return fmt.Errorf("%w: it has no describeKnot", ErrPrivateReposUnsupported)
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return responseError("knot describeKnot", resp)
+	}
+	var out org_tangled.KnotDescribeKnot_Output
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&out); err != nil {
+		return fmt.Errorf("decoding knot describeKnot response: %w", err)
+	}
+	if !slices.Contains(out.Capabilities, privateReposCapability) {
+		return ErrPrivateReposUnsupported
+	}
+	return nil
 }
 
 const (

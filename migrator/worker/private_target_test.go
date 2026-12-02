@@ -42,6 +42,7 @@ func TestPrivateDestinationStaysOffThePDS(t *testing.T) {
 		earlier     bool
 		public      bool
 		createCode  int
+		describe    string
 		wantCreates int32
 		wantStatus  db.JobStatus
 		wantWrites  int32
@@ -52,10 +53,13 @@ func TestPrivateDestinationStaysOffThePDS(t *testing.T) {
 		{name: "adopt", earlier: true, wantStatus: db.StatusCompleted, wantWrites: 1},
 		{name: "conflict", earlier: true, createCode: 409, wantCreates: 1, wantStatus: db.StatusCompleted, wantWrites: 1},
 		{name: "cannot adopt a public target", earlier: true, public: true, createCode: 409, wantCreates: 1, wantStatus: db.StatusFailed},
+		{name: "knot without private repos", describe: `{"did":"did:web:knot","version":"v1","capabilities":["tangled1.0","knot-acl"]}`, wantStatus: db.StatusFailed},
+		{name: "knot without describeKnot", describe: "404", wantStatus: db.StatusFailed},
+		{name: "knot that can't describe itself", describe: "500", wantStatus: db.StatusQueued},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			pool, database, cfg := setupTestWorker(t, &fakeRunner{}, nil)
-			network := &privateImportNetwork{t: t, createCode: tc.createCode, declared: tc.declared}
+			network := &privateImportNetwork{t: t, createCode: tc.createCode, declared: tc.declared, describe: tc.describe}
 			pool.knot = network.client(database, cfg)
 
 			ctx := t.Context()
@@ -97,6 +101,7 @@ type privateImportNetwork struct {
 	knotDid    string
 	createCode int
 	declared   string
+	describe   string
 	creates    atomic.Int32
 	polls      atomic.Int32
 	writes     atomic.Int32
@@ -198,6 +203,10 @@ func (n *privateImportNetwork) checkToken(r *http.Request, method string) {
 
 func (n *privateImportNetwork) knot(w http.ResponseWriter, r *http.Request) {
 	method := strings.TrimPrefix(r.URL.Path, "/xrpc/")
+	if method == org_tangled.KnotDescribeKnotNSID {
+		n.describeKnot(w)
+		return
+	}
 	n.checkToken(r, method)
 	switch method {
 	case org_tangled.RepoCreateRepoNSID:
@@ -223,6 +232,18 @@ func (n *privateImportNetwork) knot(w http.ResponseWriter, r *http.Request) {
 	default:
 		n.t.Errorf("unexpected knot request: %s", r.URL)
 		http.NotFound(w, r)
+	}
+}
+
+func (n *privateImportNetwork) describeKnot(w http.ResponseWriter) {
+	switch n.describe {
+	case "":
+		_, _ = w.Write([]byte(`{"did":"did:web:knot","version":"v1","capabilities":["tangled1.0","knot-private-repos"]}`))
+	case "404", "500":
+		code, _ := strconv.Atoi(n.describe)
+		w.WriteHeader(code)
+	default:
+		_, _ = w.Write([]byte(n.describe))
 	}
 }
 
