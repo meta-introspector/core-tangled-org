@@ -17,6 +17,8 @@
 	const searchResponse = (url: URL, init?: RequestInit) => {
 		if (!url.pathname.endsWith("/org.tangled.query.enrichResponse")) return undefined;
 		const { params } = JSON.parse(String(init?.body)) as { params: { q: string } };
+		if (params.q.includes("unreachable"))
+			return Response.json({ error: "InternalServerError" }, { status: 500 });
 		const hits = params.q.includes("zzz") ? [] : names;
 		return Response.json({
 			output: {
@@ -130,6 +132,23 @@
 		await expect(canvas.getByRole("link", { name: "Open search page" })).toHaveAttribute(
 			"href",
 			"/search?q=zzz-nothing"
+		);
+	}}
+/>
+
+<Story
+	name="Search error"
+	args={{ accounts: [accounts[0]] }}
+	parameters={{ auth: true }}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.type(canvas.getByRole("combobox", { name: "Search" }), "unreachable");
+		await expect(
+			await canvas.findByText("Unable to search repositories. Try again in a moment.")
+		).toBeInTheDocument();
+		await expect(canvas.getByRole("link", { name: "Open search page" })).toHaveAttribute(
+			"href",
+			"/search?q=unreachable"
 		);
 	}}
 />

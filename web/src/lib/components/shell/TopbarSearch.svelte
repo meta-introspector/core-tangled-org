@@ -70,7 +70,10 @@
 				q,
 				viewerDid: auth.currentDid ?? undefined,
 				limit: QUICK_SEARCH_LIMIT
-			}).catch((): RepoSearchOutcome => ({ result: null, error: "Could not search." }));
+			}).catch((): RepoSearchOutcome => ({
+				result: null,
+				error: "Unable to search repositories. Try again in a moment."
+			}));
 			if (stale) return;
 			outcome = { query: q, result };
 			activeIndex = -1;
