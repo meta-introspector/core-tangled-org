@@ -37,7 +37,7 @@ use jacquard_common::deps::fluent_uri::Uri;
 use jacquard_common::types::did::Did;
 use jacquard_identity::JacquardResolver;
 use jacquard_identity::resolver::{DidStep, PlcSource, ResolverOptions};
-use replicas::{PubSub, Topic};
+use replicas::PubSub;
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
@@ -373,12 +373,12 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
                         .context("mirror notify http client")?;
                     let notices = match cfg.private_sync.notice_topic.as_deref() {
                         Some(topic) => {
-                            let topic: Arc<dyn Topic> = Arc::new(
-                                PubSub::new(topic, entropy.clone())
-                                    .map_err(anyhow::Error::msg)
-                                    .context("private_sync.notice_topic")?,
-                            );
-                            let notices = worker.notices().with_topic(Arc::clone(&topic));
+                            let topic = PubSub::new(topic, entropy.clone())
+                                .map_err(anyhow::Error::msg)
+                                .context("private_sync.notice_topic")?;
+                            let topic =
+                                signer.seal(Arc::new(topic), clock.clone(), entropy.clone());
+                            let notices = worker.notices().with_topic(topic.clone());
                             let listener = Arc::new(notices.clone());
                             notice_follow = Some(replicas::follow(topic, listener, cancel.clone()));
                             notices

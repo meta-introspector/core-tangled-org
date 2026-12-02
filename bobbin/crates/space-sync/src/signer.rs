@@ -1,9 +1,12 @@
-use bobbin_runtime::Entropy;
+use std::sync::Arc;
+
+use bobbin_runtime::{Clock, Entropy};
 use jacquard_common::DefaultStr;
 use jacquard_common::service_auth::PublicKey;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::nsid::Nsid;
 use k256::ecdsa::SigningKey;
+use replicas::{Sealed, Topic};
 use serde_json::{Value, json};
 use service_jwt::{
     Audience, Bound, Checks, Claims, Expect, Jti, MethodRule, Sign, Token, key_from_multibase, mint,
@@ -43,6 +46,16 @@ impl ServiceSigner {
 
     pub fn shared_token(&self, label: &str) -> String {
         replicas::shared_token(&self.key.to_bytes(), label)
+    }
+
+    /// only instances holding this key can write to or read the topic
+    pub fn seal(
+        &self,
+        topic: Arc<dyn Topic>,
+        clock: Arc<dyn Clock>,
+        entropy: Arc<dyn Entropy>,
+    ) -> Sealed {
+        Sealed::new(topic, &self.key.to_bytes(), clock, entropy)
     }
 
     pub fn token(&self, audience: &Did, lxm: &Nsid<DefaultStr>, now_secs: u64) -> String {

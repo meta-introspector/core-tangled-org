@@ -5,7 +5,7 @@ use axum::body::{Body, to_bytes};
 use bobbin_edge_index::{CoverageWatch, EdgeStore};
 use bobbin_record_lru::{CacheCapacity, LruRecordStore};
 use bobbin_resolver::RepoIdResolver;
-use bobbin_runtime::{RuntimeHasher, SystemClock};
+use bobbin_runtime::{OsEntropy, RuntimeHasher, SystemClock};
 use bobbin_search::{DEFAULT_WRITER_HEAP_BYTES, SearchIndex, SearchReader};
 use bobbin_slingshot_client::SlingshotClient;
 use bobbin_space_sync::{
@@ -16,7 +16,7 @@ use http::{Request, Response, StatusCode};
 use jacquard_common::types::did::Did;
 use jacquard_common::types::nsid::Nsid;
 use jacquard_common::types::tid::Tid;
-use replicas::{MemoryTopic, Topic};
+use replicas::MemoryTopic;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
@@ -68,8 +68,12 @@ async fn world_on(topic: Option<&MemoryTopic>) -> World {
     let notices = Notices::new(notices, index.clone());
     let notices = match topic {
         Some(topic) => {
-            let topic: Arc<dyn Topic> = Arc::new(topic.clone());
-            let notices = notices.with_topic(Arc::clone(&topic));
+            let topic = signer(BOBBIN, 5, None).seal(
+                Arc::new(topic.clone()),
+                Arc::new(SystemClock::new()),
+                Arc::new(OsEntropy),
+            );
+            let notices = notices.with_topic(topic.clone());
             let listener = Arc::new(notices.clone());
             replicas::follow(topic, listener, CancellationToken::new());
             notices

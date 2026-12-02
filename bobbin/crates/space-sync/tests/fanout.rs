@@ -1,13 +1,14 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use bobbin_runtime::{OsEntropy, SystemClock};
 use bobbin_space_sync::{Notices, PrivateIndex, SpaceNotice, track_served};
 use bobbin_testkit::did;
 use bobbin_types::record::RecordBody;
 use bytes::Bytes;
 use jacquard_common::DefaultStr;
 use jacquard_common::types::string::{AtUri, Cid};
-use replicas::{HEALTH, MemoryTopic, Topic};
+use replicas::{HEALTH, MemoryTopic, Sealed};
 use serde_json::json;
 use tokio::sync::mpsc;
 use tokio::time::sleep;
@@ -64,8 +65,13 @@ async fn a_pull_loop_down_past_the_health_window_locks_every_space_until_it_pull
         let index = Arc::new(index());
         let (inbox, mut heard) = mpsc::channel(8);
         let notices = Notices::new(inbox, Arc::clone(&index));
-        let shared: Arc<dyn Topic> = Arc::new(topic.clone());
-        replicas::follow(shared, Arc::new(notices), CancellationToken::new());
+        let sealed = Sealed::new(
+            Arc::new(topic.clone()),
+            b"secret",
+            Arc::new(SystemClock::new()),
+            Arc::new(OsEntropy),
+        );
+        replicas::follow(sealed, Arc::new(notices), CancellationToken::new());
         pull_lands(&index);
         assert!(!reads(&index), "deaf until the first pull");
 
