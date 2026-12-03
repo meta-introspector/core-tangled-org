@@ -58,8 +58,8 @@
 	import AssigneeField, {
 		sameAssignees
 	} from "#lib/components/repo/tickets/AssigneeField.svelte";
-	import User from "#lib/components/ui/User.svelte";
 	import ProfilePopover from "#lib/components/profile/ProfilePopover.svelte";
+	import User from "#lib/components/ui/User.svelte";
 	import EntitySubscribeButton from "#lib/components/repo/EntitySubscribeButton.svelte";
 	import type { RepoInfo } from "#lib/components/repo/types.ts";
 	import Button, { buttonIcon } from "#lib/components/ui/Button.svelte";
@@ -407,14 +407,13 @@
 			{:else if issue.assignees.length > 0}
 				{#each issue.assignees as assignee (assignee.did ?? assignee.handle)}
 					{#if assignee.did}
-						<ProfilePopover identifier={assignee.did}>
-							<User
-								handle={assignee.handle}
-								did={assignee.did}
-								link
-								class="max-w-full"
-							/>
-						</ProfilePopover>
+						<User
+							profilePopover={ProfilePopover}
+							handle={assignee.handle}
+							did={assignee.did}
+							link
+							class="max-w-full"
+						/>
 					{/if}
 				{/each}
 			{:else}

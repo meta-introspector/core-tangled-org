@@ -13,8 +13,8 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
 	import TicketStatePill from "#lib/components/repo/tickets/TicketStatePill.svelte";
-	import User from "#lib/components/ui/User.svelte";
 	import ProfilePopover from "#lib/components/profile/ProfilePopover.svelte";
+	import User from "#lib/components/ui/User.svelte";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
 	import Tag from "#lib/components/ui/Tag.svelte";
 	import Link from "#lib/components/ui/Link.svelte";
@@ -64,15 +64,14 @@
 
 {#snippet person(who: Person)}
 	{#if who.did}
-		<ProfilePopover identifier={who.did} class="min-w-0">
-			<User
-				handle={who.handle}
-				did={who.did}
-				link
-				vouchBadge={who.did === authorDid}
-				class="max-w-full"
-			/>
-		</ProfilePopover>
+		<User
+			profilePopover={ProfilePopover}
+			handle={who.handle}
+			did={who.did}
+			link
+			vouchBadge={who.did === authorDid}
+			class="max-w-full"
+		/>
 	{:else}
 		<User handle={who.handle} link class="max-w-full" />
 	{/if}
@@ -124,9 +123,14 @@
 	<div class="flex min-w-0 flex-col gap-y-sm sm:hidden">
 		<div class="flex min-w-0 items-center gap-xs">
 			<span class="flex shrink-0"><TicketStatePill {isPull} {state} /></span>
-			<ProfilePopover identifier={authorDid} class="min-w-0">
-				<User handle={authorHandle} did={authorDid} link vouchBadge class="max-w-full" />
-			</ProfilePopover>
+			<User
+				profilePopover={ProfilePopover}
+				handle={authorHandle}
+				did={authorDid}
+				link
+				vouchBadge
+				class="max-w-full"
+			/>
 			<TimeAgo value={createdAt} class="shrink-0 whitespace-nowrap text-foreground-subtle" />
 		</div>
 		{#if targetBranch || source}

@@ -6,8 +6,8 @@
 </script>
 
 <Tooltip
-	content="This is a bot account. It runs tasks automatically."
-	class="shrink-0 align-middle"
+	content="This is an automated account."
+	class="-me-1 shrink-0 align-middle"
 	bubbleClass="max-w-[min(24rem,calc(100vw-2rem))] text-balance"
 >
 	<a
@@ -15,7 +15,7 @@
 		target="_blank"
 		rel="noopener noreferrer"
 		aria-label="About bot accounts"
-		class="inline-flex size-6 items-center justify-center rounded-sm text-foreground-muted hover:text-foreground-default"
+		class="inline-flex size-6 items-center justify-center rounded-sm text-foreground-muted transition-colors duration-150 hover:text-foreground-default motion-reduce:transition-none"
 	>
 		<Bot class={compact ? "size-3.5" : "size-4.5"} aria-hidden="true" />
 	</a>

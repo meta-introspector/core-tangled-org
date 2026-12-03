@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import { expect, waitFor, within } from "storybook/test";
+	import { expect, fn, waitFor, within } from "storybook/test";
 	import { installFetch } from "#storybook/installFetch.ts";
 	import type { ProfileRecord } from "#lib/api/records.ts";
 	import ProfileSettingsForm from "#lib/components/settings/ProfileSettingsForm.svelte";
@@ -130,6 +130,27 @@
 		await expect(canvas.queryByRole("textbox", { name: "Link 2" })).not.toBeInTheDocument();
 		await expect(canvas.getByRole("button", { name: "Pin a repository" })).toBeVisible();
 		await expect(canvas.queryAllByTestId("pinnedRepo")).toHaveLength(0);
+	}}
+/>
+
+<Story
+	name="Bot account"
+	args={{ onsave: fn(async () => {}) }}
+	play={async ({ canvas, userEvent, args }) => {
+		const bot = canvas.getByRole("switch", { name: "Bot account" });
+		const layout = canvas.getByRole("switch", { name: "Organization layout" });
+		await expect(bot).not.toBeChecked();
+		await userEvent.click(bot);
+		await userEvent.click(canvas.getAllByRole("button", { name: "Reset" })[0]);
+		await expect(bot).not.toBeChecked();
+		await userEvent.click(bot);
+		await expect(layout).not.toBeChecked();
+		await userEvent.click(canvas.getAllByRole("button", { name: "Save" })[0]);
+		await expect(args.onsave).toHaveBeenCalledWith(
+			expect.objectContaining({
+				labels: { $type: "com.atproto.label.defs#selfLabels", values: [{ val: "bot" }] }
+			})
+		);
 	}}
 />
 

@@ -3,6 +3,7 @@
 	import { prefersReducedMotion } from "svelte/motion";
 	import { resolve } from "$app/paths";
 	import Hovercard from "#lib/components/ui/Hovercard.svelte";
+	import User from "#lib/components/ui/User.svelte";
 	import VouchAvatar from "#lib/components/profile/VouchAvatar.svelte";
 	import FollowButton from "#lib/components/profile/FollowButton.svelte";
 	import VouchButton from "#lib/components/profile/VouchButton.svelte";
@@ -126,13 +127,14 @@
 						<VouchAvatar did={card.did} handle={card.handle} size="full" pixels={48} />
 					</a>
 					<div class="min-w-0">
-						<a
-							href={resolve(`/${cardPath}` as "/")}
-							title={card.handle}
-							class="block truncate font-medium text-foreground-default hover:underline"
-						>
-							{card.handle}
-						</a>
+						<User
+							did={card.did}
+							handle={card.handle}
+							showImage={false}
+							link
+							class="max-w-full"
+							handleClass="font-medium"
+						/>
 						{#if card.pronouns}
 							<p class="typography-paragraph-small text-foreground-muted">
 								{card.pronouns}

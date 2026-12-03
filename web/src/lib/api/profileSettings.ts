@@ -1,4 +1,5 @@
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
+import { invalidateBotLookup, isBotProfile } from "#lib/api/botAccounts.ts";
 import { awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
 import type { BobbinContext } from "#lib/api/client.ts";
 import { httpStatusFor } from "#lib/api/load.ts";
@@ -36,6 +37,7 @@ export interface ProfileForm {
 	links: string[];
 	pinned: PinnedKey[];
 	isOrganization: boolean;
+	isBot: boolean;
 }
 
 export const LINK_SLOTS = 5;
@@ -69,9 +71,28 @@ export const formFromProfile = (profile: ProfileRecord | null): ProfileForm => {
 		location: profile?.location ?? "",
 		links,
 		pinned: [...new Set(profile?.pinnedRepositories)],
-		isOrganization: profile?.isOrganization ?? false
+		isOrganization: profile?.isOrganization ?? false,
+		isBot: isBotProfile(profile)
 	};
 };
+
+function labelsFromForm(isBot: boolean, current: ProfileRecord | null): ProfileRecord["labels"] {
+	if (isBot === isBotProfile(current)) return current?.labels;
+	const values = current?.labels?.values ?? [];
+	if (isBot) {
+		if (values.length >= 10)
+			throw new Error(
+				"Remove a profile label before adding the bot label. Profiles can have up to 10 labels."
+			);
+		return {
+			$type: "com.atproto.label.defs#selfLabels",
+			...current?.labels,
+			values: [...values, { val: "bot" }]
+		};
+	}
+	const remaining = values.filter((label) => label.val !== "bot");
+	return remaining.length ? { ...current?.labels, values: remaining } : undefined;
+}
 
 export const profileFromForm = (
 	form: ProfileForm,
@@ -88,11 +109,14 @@ export const profileFromForm = (
 		links: _links,
 		pinnedRepositories: _pinnedRepositories,
 		isOrganization: _isOrganization,
+		labels: _labels,
 		...rest
 	} = current ?? {};
+	const labels = labelsFromForm(form.isBot, current);
 	return {
 		...rest,
 		$type: PROFILE_COLLECTION,
+		...(labels ? { labels } : {}),
 		...(form.isOrganization ? { isOrganization: true } : {}),
 		...(description ? { description } : {}),
 		...(pronouns ? { pronouns } : {}),
@@ -109,6 +133,7 @@ export const writeProfile = async (
 ): Promise<ProfileRecord> => {
 	const written = await putProfile(agent, record);
 	await awaitIndexedOrSaved(ctx, written);
+	invalidateBotLookup(ctx, agent.sub);
 	return record;
 };
 

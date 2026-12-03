@@ -196,16 +196,15 @@
 				class="sm:absolute sm:top-8.5 sm:right-4 sm:left-43 sm:flex sm:items-center sm:gap-md"
 			>
 				<h1
-					title={identity.handle}
-					class="max-w-full truncate px-xl pt-30.75 typography-heading-4 sm:min-w-0 sm:flex-1 sm:px-none sm:pt-none"
+					class="flex max-w-full items-center px-xl pt-30.75 typography-heading-4 sm:min-w-0 sm:flex-1 sm:px-none sm:pt-none"
 				>
-					{identity.handle}
+					<span class="min-w-0 truncate" title={identity.handle}>{identity.handle}</span>
 					{#if isBotProfile(shown) && !gate.masked}<BotIndicator />{/if}
 					{#if shown?.pronouns && !gate.masked}
 						<span
 							data-testid="profilePronouns"
 							data-pronouns={shown.pronouns}
-							class="ml-xs typography-paragraph-regular font-normal text-foreground-muted"
+							class="ms-xs min-w-0 truncate typography-paragraph-regular font-normal text-foreground-muted"
 						>
 							{shown.pronouns}
 						</span>

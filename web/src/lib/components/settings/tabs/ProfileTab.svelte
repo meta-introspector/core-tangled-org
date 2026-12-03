@@ -31,6 +31,8 @@
 	const save = async (record: ProfileRecord) => {
 		const agent = auth.agent;
 		if (!agent) throw new Error("Your session is still loading. Try again.");
+		if (profile.data === undefined)
+			throw new Error("Reload your profile before saving changes.");
 		await writeProfile(ctx, agent, record);
 		profile.update(() => record);
 	};

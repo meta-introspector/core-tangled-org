@@ -751,11 +751,12 @@
 	parameters={{ auth: true }}
 	play={async ({ canvasElement }) => {
 		const link = within(canvasElement).getByRole("link", { name: "About bot accounts" });
+		await expect(link.closest("[title]")).toBeNull();
 		await expect(link).toHaveAttribute("href", "https://docs.tangled.org/guides/bot-accounts/");
 		link.focus();
 		await waitFor(() =>
 			expect(within(canvasElement).getByRole("tooltip")).toHaveTextContent(
-				"This is a bot account. It runs tasks automatically."
+				"This is an automated account."
 			)
 		);
 	}}

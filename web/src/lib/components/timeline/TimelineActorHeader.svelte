@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
-	import User from "#lib/components/ui/User.svelte";
 	import ProfilePopover from "#lib/components/profile/ProfilePopover.svelte";
+	import User from "#lib/components/ui/User.svelte";
 	import type * as OrgTangledActorDefs from "#lib/api/lexicons/types/org/tangled/actor/defs.ts";
 
 	let {
@@ -19,15 +19,14 @@
 	} = $props();
 </script>
 
-<ProfilePopover identifier={actor.did}>
-	<User
-		handle={actor.handle}
-		did={actor.did}
-		avatarCid={actor.avatarCid ?? null}
-		link
-		class="gap-[calc(var(--spacing-word)+1px)]"
-	/>
-</ProfilePopover>
+<User
+	profilePopover={ProfilePopover}
+	handle={actor.handle}
+	did={actor.did}
+	avatarCid={actor.avatarCid ?? null}
+	link
+	class="gap-[calc(var(--spacing-word)+1px)]"
+/>
 <span>{verb}</span>
 {#if count === 1}
 	{@render children()}

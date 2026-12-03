@@ -94,6 +94,7 @@ describe("formFromProfile", () => {
 			location: "Helsinki",
 			links: ["https://tangled.org/", "", "", "", ""],
 			pinned: ["did:plc:repo"],
+			isBot: false,
 			isOrganization: true
 		});
 	});
@@ -113,6 +114,7 @@ describe("formFromProfile", () => {
 			location: "",
 			links: ["", "", "", "", ""],
 			pinned: [],
+			isBot: false,
 			isOrganization: false
 		});
 	});
@@ -127,6 +129,7 @@ describe("profileFromForm", () => {
 				location: "   ",
 				links: ["tangled.org", "", " "],
 				pinned: ["did:plc:repo"],
+				isBot: false,
 				isOrganization: true
 			},
 			stored
@@ -140,6 +143,34 @@ describe("profileFromForm", () => {
 			pinnedRepositories: ["did:plc:repo"],
 			avatar
 		});
+	});
+
+	it("adds and removes the bot self-label independently of other labels and organization layout", () => {
+		const profile = {
+			...stored,
+			labels: {
+				$type: "com.atproto.label.defs#selfLabels" as const,
+				values: [{ val: "other" }]
+			}
+		};
+		const enabled = profileFromForm({ ...formFromProfile(profile), isBot: true }, profile);
+		expect(formFromProfile(enabled).isBot).toBe(true);
+		expect(enabled.labels?.values).toEqual([{ val: "other" }, { val: "bot" }]);
+		expect(profileFromForm(formFromProfile(enabled), enabled)).toEqual(enabled);
+		expect(profileFromForm({ ...formFromProfile(enabled), isBot: false }, enabled)).toEqual(
+			profile
+		);
+	});
+
+	it("handles the first and last label on a new profile", () => {
+		const bot = profileFromForm({ ...formFromProfile(null), isBot: true }, null);
+		expect(bot.labels).toEqual({
+			$type: "com.atproto.label.defs#selfLabels",
+			values: [{ val: "bot" }]
+		});
+		expect(profileFromForm({ ...formFromProfile(bot), isBot: false }, bot)).not.toHaveProperty(
+			"labels"
+		);
 	});
 
 	it("writes the pinned repositories in the order the form has them", () => {

@@ -141,14 +141,16 @@
 				class="flex flex-col items-center gap-md px-md pt-14 pb-2xl text-center max-sm:gap-2xl max-sm:pt-20.75 max-sm:pb-xl"
 			>
 				<div class="flex flex-col items-center gap-md">
-					<h1 class="typography-heading-4 wrap-anywhere">
-						<span class="whitespace-nowrap"
-							><Building2
-								class="mr-xs inline-block size-5 align-[-0.125em] text-foreground-subtle"
-								aria-hidden="true"
-							/>{identity.handle.slice(0, 1)}</span
-						>{#each handleLabels as label, index (index)}{#if index > 0}.<wbr
-								/>{/if}{label}{/each}
+					<h1 class="flex items-center justify-center typography-heading-4 wrap-anywhere">
+						<span class="min-w-0">
+							<span class="whitespace-nowrap"
+								><Building2
+									class="mr-xs inline-block size-5 align-[-0.125em] text-foreground-subtle"
+									aria-hidden="true"
+								/>{identity.handle.slice(0, 1)}</span
+							>{#each handleLabels as label, index (index)}{#if index > 0}.<wbr
+									/>{/if}{label}{/each}</span
+						>
 						{#if isBotProfile(profile) && !gate.masked}<BotIndicator />{/if}
 					</h1>
 

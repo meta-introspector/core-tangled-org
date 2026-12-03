@@ -56,6 +56,7 @@
 <script lang="ts">
 	import { getContext } from "svelte";
 	import { BOT_LOOKUP, type createBotLookup } from "#lib/api/botAccounts.ts";
+	import type ProfilePopover from "#lib/components/profile/ProfilePopover.svelte";
 	import BotIndicator from "#lib/components/profile/BotIndicator.svelte";
 	import { isDid, isHandle } from "@atcute/lexicons/syntax";
 	import { profileIdentifier } from "#lib/api/identity.ts";
@@ -74,6 +75,7 @@
 		avatarClass?: string;
 		handleClass?: string;
 		link?: boolean;
+		profilePopover?: typeof ProfilePopover;
 		email?: string;
 		vouchBadge?: boolean;
 		loading?: "lazy" | "eager";
@@ -90,6 +92,7 @@
 		avatarClass,
 		handleClass,
 		link = false,
+		profilePopover: ProfileCard,
 		email,
 		vouchBadge = false,
 		loading
@@ -145,22 +148,31 @@
 	{/if}
 {/snippet}
 
+{#snippet accountLink(linkClass?: string)}
+	{#snippet anchor()}
+		<a href={resolve(`/${actor}` as "/")} class={slots.root({ class: linkClass })}>
+			{@render body()}
+		</a>
+	{/snippet}
+	{#if ProfileCard && did}
+		<ProfileCard identifier={did}>{@render anchor()}</ProfileCard>
+	{:else}
+		{@render anchor()}
+	{/if}
+{/snippet}
+
 {#if linked}
 	{#if email}
 		<a href="mailto:{email}" class={slots.root({ class: className })}>
 			{@render body()}
 		</a>
 	{:else if identified && botDid === identified && handle && showText}
-		<span class={user({ size }).root({ class: className })}>
-			<a href={resolve(`/${actor}` as "/")} class={slots.root()}>
-				{@render body()}
-			</a>
+		<span class={user({ size }).root({ class: [className, "gap-0"] })}>
+			{@render accountLink()}
 			<BotIndicator compact={size !== "header"} />
 		</span>
 	{:else}
-		<a href={resolve(`/${actor}` as "/")} class={slots.root({ class: className })}>
-			{@render body()}
-		</a>
+		{@render accountLink(className)}
 	{/if}
 {:else}
 	<span class={slots.root({ class: className })}>

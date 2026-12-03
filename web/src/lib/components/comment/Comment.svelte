@@ -149,15 +149,14 @@
 		</div>
 		<div class={classes.meta()}>
 			<div class={classes.byline()}>
-				<ProfilePopover identifier={authorDid}>
-					<User
-						handle={authorHandle}
-						did={authorDid}
-						showImage={false}
-						link
-						handleClass="font-semibold"
-					/>
-				</ProfilePopover>
+				<User
+					profilePopover={ProfilePopover}
+					handle={authorHandle}
+					did={authorDid}
+					showImage={false}
+					link
+					handleClass="font-semibold"
+				/>
 				{#if anchorId}
 					<Link fragment={anchorId} variant="inherit"><TimeAgo value={createdAt} /></Link>
 				{:else}

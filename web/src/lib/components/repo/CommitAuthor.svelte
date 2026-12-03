@@ -14,12 +14,15 @@
 	let { name, email, did, handle, size = "regular", class: className }: Props = $props();
 </script>
 
-{#if handle && did}
-	<ProfilePopover identifier={did} class={className}>
-		<User {did} {handle} {size} class="min-w-0" link />
-	</ProfilePopover>
-{:else if handle}
-	<User {did} {handle} {size} class="min-w-0 {className}" link />
+{#if handle}
+	<User
+		{did}
+		{handle}
+		{size}
+		class="min-w-0 {className ?? ''}"
+		link
+		profilePopover={ProfilePopover}
+	/>
 {:else if name && email && !did}
 	<User handle={name} {email} {size} class="min-w-0 {className}" link />
 {:else}

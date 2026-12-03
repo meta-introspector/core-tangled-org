@@ -207,6 +207,13 @@
 			>
 				<Toggle bind:checked={form.isOrganization} aria-label="Organization layout" />
 			</SettingsRow>
+			<SettingsRow
+				title="Bot account"
+				description="Show a robot icon beside your handle to identify this account as a bot."
+				stack
+			>
+				<Toggle bind:checked={form.isBot} aria-label="Bot account" />
+			</SettingsRow>
 		{/if}
 	</SettingsSection>
 
