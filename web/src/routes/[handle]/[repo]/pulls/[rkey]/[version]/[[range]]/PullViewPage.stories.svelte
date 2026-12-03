@@ -464,18 +464,18 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 	args={{ data: pageData({ viewerCanPush: true }) }}
 	parameters={{ auth: asAuthor, pullFetch: { conflicted: true } }}
 	play={async ({ canvas }) => {
-		const manual = await waitFor(() =>
-			visible(canvas.getAllByRole("button", { name: "Manually mark as merged" }))
-		);
-		await expect(manual).toBeEnabled();
 		await userEvent.click(
-			visible(within(manual.parentElement!).getAllByRole("button", { name: "More options" }))
+			await waitFor(() => visible(canvas.getAllByRole("button", { name: "Merge" })))
 		);
 		const page = within(document.body);
-		const rebase = await page.findByRole("menuitem", { name: /^rebase & merge/i });
-		await expect(rebase).toBeDisabled();
-		await expect(rebase).toHaveTextContent("Conflicts with the target branch");
-		await userEvent.keyboard("{Escape}");
+		const dialog = within(await page.findByRole("dialog", { name: "Merge pull request" }));
+		await waitFor(() => expect(dialog.getByRole("button", { name: /^Rebase/ })).toBeDisabled());
+		await expect(dialog.getByRole("button", { name: /^Manual/, pressed: true })).toBeEnabled();
+		await expect(dialog.getByRole("button", { name: "Mark as merged" })).toBeEnabled();
+		await waitFor(() =>
+			expect(dialog.getByText(/resolve the conflicts locally/i)).toBeVisible()
+		);
+		await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
 		// a conflicted file is a link into the diff, and the diff virtualizes its
 		// cards: the click has to hand the scroller the file instead of leaving
 		// the browser hunting for an element id that never exists
@@ -495,6 +495,48 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 		await waitFor(() => expect(window.scrollY).toBeGreaterThan(0), {
 			timeout: 5000
 		});
+	}}
+/>
+
+<Story
+	name="Merge dialog"
+	args={{ data: pageData({ viewerCanPush: true }) }}
+	parameters={{ auth: asReviewer }}
+	play={async ({ canvas }) => {
+		const merge = await waitFor(() =>
+			visible(canvas.getAllByRole("button", { name: "Merge" }))
+		);
+		merge.focus();
+		await userEvent.keyboard("{Enter}");
+		const page = within(document.body);
+		const panel = await page.findByRole("dialog", { name: "Merge pull request" });
+		const dialog = within(panel);
+		await userEvent.tab();
+		const mergeCommit = dialog.getByRole("button", { name: /^Merge commit/ });
+		await expect(mergeCommit).toHaveFocus();
+		await userEvent.keyboard("[Space]");
+		await waitFor(() => expect(mergeCommit).toHaveAttribute("aria-pressed", "true"));
+		const message = dialog.getByLabelText("Commit message");
+		await userEvent.clear(message);
+		await userEvent.type(message, "Keep this merge message");
+		await userEvent.click(dialog.getByRole("button", { name: /^Squash Add/ }));
+		await expect(dialog.getByLabelText("Commit message")).not.toHaveValue(
+			"Keep this merge message"
+		);
+		await userEvent.click(mergeCommit);
+		await expect(dialog.getByLabelText("Commit message")).toHaveValue(
+			"Keep this merge message"
+		);
+		await userEvent.click(dialog.getByRole("button", { name: /^Manual/ }));
+		await expect(dialog.queryByLabelText("Commit message")).toBeNull();
+		await expect(dialog.getByRole("button", { name: "Mark as merged" })).toBeEnabled();
+		dialog.getByRole("button", { name: "Cancel" }).focus();
+		await userEvent.keyboard("{Enter}");
+		await waitFor(() => expect(panel).not.toHaveAttribute("open"));
+		await expect(merge).toHaveFocus();
+		await userEvent.keyboard("{Enter}");
+		await userEvent.click(await dialog.findByRole("button", { name: /^Rebase Apply/ }));
+		await expect(dialog.getByRole("button", { name: "Rebase and merge" })).toBeEnabled();
 	}}
 />
 

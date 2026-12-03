@@ -1,5 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import { expect, userEvent } from "storybook/test";
 	import PullActions from "#lib/components/repo/pulls/PullActions.svelte";
 	import type { TicketState } from "#lib/api/records.ts";
 	import { didOf } from "#lib/api/syntax.ts";
@@ -33,7 +34,26 @@
 	{/snippet}
 </Story>
 
-<Story name="Open, can merge (rebase armed)" />
+<Story
+	name="Open, can merge (rebase armed)"
+	play={async ({ canvas }) => {
+		const user = userEvent.setup();
+		const merge = canvas.getByRole("button", { name: "Merge" });
+		canvas.getByRole("button", { name: "Close" }).focus();
+		await user.keyboard("{Shift>}");
+		try {
+			await expect(merge).toHaveAccessibleName("Rebase and merge");
+		} finally {
+			await user.keyboard("{/Shift}");
+		}
+		await expect(merge).toHaveAccessibleName("Merge");
+		merge.focus();
+		await expect(await canvas.findByRole("tooltip")).toHaveTextContent(
+			"Hold Shift to skip the dialog"
+		);
+		merge.blur();
+	}}
+/>
 
 <!-- the mirror hasn't fetched the fork's head yet, so the rebase waits and the check retries -->
 <Story name="Waiting for the mirror" args={{ waitingForMirror: "waiting" }} />
