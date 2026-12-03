@@ -1,4 +1,4 @@
-use knot_atproto::{Authenticated, KnotProof, RepoProof};
+use knot_atproto::{KnotProof, RepoProof};
 use knot_index::{Index, Resolved};
 use knot_types::{AccountDid, Indexers, Nsid, OfferedKey, RepoDid, ServiceDid, UnixSeconds};
 
@@ -54,21 +54,20 @@ impl Viewer {
     }
 
     pub fn member(member: Member) -> Self {
-        let verified_at = member.0.verified_at();
-        Self(Who::Account(member.0.into_did(), verified_at, member.1))
+        Self(Who::Account(member.0, member.1, member.2))
     }
 
     pub fn listed_indexer(indexer: ListedIndexer) -> Self {
         Self(Who::Indexer {
-            did: ServiceDid::from(indexer.proof.did()),
+            did: indexer.did,
             repo: indexer.repo,
-            now: indexer.proof.verified_at(),
+            now: indexer.verified_at,
             method_allowed: indexer.method_allowed,
         })
     }
 
     pub fn repo_spindle(spindle: NamedSpindle) -> Self {
-        Self(Who::Spindle(ServiceDid::from(spindle.0.did()), spindle.1))
+        Self(Who::Spindle(spindle.0, spindle.1))
     }
 
     pub fn account(&self) -> Option<&AccountDid> {
@@ -106,7 +105,7 @@ impl Viewer {
     }
 }
 
-pub struct NamedSpindle(Authenticated, RepoDid);
+pub struct NamedSpindle(ServiceDid, RepoDid);
 
 impl NamedSpindle {
     pub fn admit(index: &Index, proof: RepoProof) -> Resolved<Result<Self, RepoProof>> {
@@ -118,8 +117,7 @@ impl NamedSpindle {
         match index.spindle_of(repo) {
             Resolved::Warming if named(&index.registry_spindle_of(repo)) => Resolved::Warming,
             spindle if named(&spindle) => {
-                let repo = repo.clone();
-                Resolved::Ready(Ok(Self(proof.into_proof(), repo)))
+                Resolved::Ready(Ok(Self(ServiceDid::from(proof.did()), repo.clone())))
             }
             _ => Resolved::Ready(Err(proof)),
         }
@@ -130,15 +128,14 @@ pub fn knot_indexer(did: &AccountDid, listens: bool, defaults: &Indexers) -> boo
     listens || defaults.get(did).is_some()
 }
 
-pub struct Member(Authenticated, Reach);
+pub struct Member(AccountDid, UnixSeconds, Reach);
 
 impl Member {
     pub fn admit(proof: KnotProof, defaults: &Indexers) -> Result<Self, IndexerRefused> {
-        let proof = proof.into_proof();
         if knot_indexer(proof.did(), proof.listens_as_indexer(), defaults) {
             Err(IndexerRefused::Listed)
         } else {
-            Ok(Self(proof, Reach::Knot))
+            Ok(Self(proof.did().clone(), proof.verified_at(), Reach::Knot))
         }
     }
 
@@ -148,7 +145,6 @@ impl Member {
         defaults: &Indexers,
     ) -> Result<Self, IndexerRefused> {
         let repo = proof.repo().clone();
-        let proof = proof.into_proof();
         match index.indexer_on(&repo, proof.did()) {
             Resolved::Ready(Some(_)) => {
                 let indexer = ServiceDid::from(proof.did());
@@ -167,25 +163,30 @@ impl Member {
             {
                 Err(IndexerRefused::Unleased)
             }
-            Resolved::Ready(None) | Resolved::Warming => Ok(Self(proof, Reach::Repo(repo))),
+            Resolved::Ready(None) | Resolved::Warming => Ok(Self(
+                proof.did().clone(),
+                proof.verified_at(),
+                Reach::Repo(repo),
+            )),
         }
     }
 
     pub fn did(&self) -> &AccountDid {
-        self.0.did()
+        &self.0
     }
 
     pub fn into_did(self) -> AccountDid {
-        self.0.into_did()
+        self.0
     }
 
     pub fn verified_at(&self) -> UnixSeconds {
-        self.0.verified_at()
+        self.1
     }
 }
 
 pub struct ListedIndexer {
-    proof: Authenticated,
+    did: ServiceDid,
+    verified_at: UnixSeconds,
     repo: Option<RepoDid>,
     method_allowed: bool,
 }
@@ -210,7 +211,6 @@ impl Admitted {
         method: &Nsid,
     ) -> Result<Self, IndexerRefused> {
         let repo = proof.repo().clone();
-        let proof = proof.into_proof();
         let listed = match index.indexer_on(&repo, proof.did()) {
             Resolved::Ready(Some(indexer)) => Some(indexer),
             Resolved::Ready(None) | Resolved::Warming => None,
@@ -218,12 +218,17 @@ impl Admitted {
         match listed {
             None if knot_indexer(proof.did(), proof.listens_as_indexer(), defaults) => {
                 Ok(Self::Indexer(ListedIndexer {
-                    proof,
+                    did: ServiceDid::from(proof.did()),
+                    verified_at: proof.verified_at(),
                     repo: None,
                     method_allowed: false,
                 }))
             }
-            None => Ok(Self::Member(Member(proof, Reach::Repo(repo)))),
+            None => Ok(Self::Member(Member(
+                proof.did().clone(),
+                proof.verified_at(),
+                Reach::Repo(repo),
+            ))),
             Some(indexer) => {
                 let method_allowed = defaults.allows(&indexer, method);
                 if !method_allowed
@@ -234,7 +239,8 @@ impl Admitted {
                     return Err(IndexerRefused::Listed);
                 }
                 Ok(Self::Indexer(ListedIndexer {
-                    proof,
+                    did: ServiceDid::from(proof.did()),
+                    verified_at: proof.verified_at(),
                     repo: Some(repo),
                     method_allowed,
                 }))

@@ -58,10 +58,10 @@ pub enum RecordPresence {
     Absent,
 }
 
-// the fields are private so only a verified service jwt can make one, and nothing admits it
-// until it's bound to the knot or to a repo
+// never leaves this crate, so nothing elsewhere can admit a proof that isn't bound to the
+// knot or to a repo
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Authenticated(AccountDid, UnixSeconds, bool);
+pub(crate) struct Authenticated(AccountDid, UnixSeconds, bool);
 
 // a token addressed to the knot, good for every repo on it
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -79,8 +79,12 @@ impl KnotProof {
         self.0.did()
     }
 
-    pub fn into_proof(self) -> Authenticated {
-        self.0
+    pub const fn verified_at(&self) -> UnixSeconds {
+        self.0.verified_at()
+    }
+
+    pub const fn listens_as_indexer(&self) -> bool {
+        self.0.listens_as_indexer()
     }
 
     pub fn bind(self, repo: &RepoDid) -> RepoProof {
@@ -93,8 +97,12 @@ impl RepoProof {
         self.0.did()
     }
 
-    pub fn into_proof(self) -> Authenticated {
-        self.0
+    pub const fn verified_at(&self) -> UnixSeconds {
+        self.0.verified_at()
+    }
+
+    pub const fn listens_as_indexer(&self) -> bool {
+        self.0.listens_as_indexer()
     }
 
     pub fn repo(&self) -> &RepoDid {
@@ -111,10 +119,6 @@ impl Verified {
 impl Authenticated {
     pub fn did(&self) -> &AccountDid {
         &self.0
-    }
-
-    pub fn into_did(self) -> AccountDid {
-        self.0
     }
 
     pub const fn verified_at(&self) -> UnixSeconds {
@@ -2125,7 +2129,7 @@ mod tests {
         });
         let token = mint(&signing, &claims);
         let authed = atproto.verify_service_jwt(&token, &method).await.unwrap();
-        assert_eq!(authed.into_proof().into_did(), did(SQUID));
+        assert_eq!(authed.did(), &did(SQUID));
     }
 
     #[tokio::test]
@@ -2166,8 +2170,8 @@ mod tests {
                 .verify_service_jwt(&token, &method)
                 .await
                 .unwrap()
-                .into_proof()
-                .into_did(),
+                .did()
+                .clone(),
             did(SQUID)
         );
         let replay = atproto
@@ -2214,8 +2218,8 @@ mod tests {
                 .verify_service_jwt(&mint(&squid_key, &squid), &method)
                 .await
                 .unwrap()
-                .into_proof()
-                .into_did(),
+                .did()
+                .clone(),
             did(SQUID)
         );
         assert_eq!(
@@ -2223,8 +2227,8 @@ mod tests {
                 .verify_service_jwt(&mint(&limpet_key, &limpet), &method)
                 .await
                 .unwrap()
-                .into_proof()
-                .into_did(),
+                .did()
+                .clone(),
             did(LIMPET)
         );
     }
