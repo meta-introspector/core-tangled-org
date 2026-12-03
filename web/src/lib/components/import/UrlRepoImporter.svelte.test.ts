@@ -2,6 +2,7 @@ import { mount, unmount } from "svelte";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { AUTH_KEY } from "#lib/auth.svelte.ts";
+import { PRIVATE_REPOS_CAPABILITY } from "#lib/api/knot.ts";
 import UrlRepoImporter, { URL_IMPORT_DRAFT } from "#lib/components/import/UrlRepoImporter.svelte";
 import { NO_PRIVATE_KNOTS } from "#lib/components/repo/ServicePicker.svelte";
 
@@ -18,7 +19,7 @@ beforeEach(() => {
 			const probed = String(input).match(/\/_internal\/knot\/(.+)$/)?.[1];
 			if (probed === undefined) return realFetch(input, init);
 			return Response.json({
-				capabilities: probed === "able.test" ? ["knot-private-repos"] : ["knot-acl"]
+				capabilities: probed === "able.test" ? [PRIVATE_REPOS_CAPABILITY] : ["knot-acl"]
 			});
 		})
 	);

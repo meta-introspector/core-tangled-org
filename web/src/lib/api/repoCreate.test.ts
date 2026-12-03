@@ -3,6 +3,7 @@ import { ClientResponseError } from "@atcute/client";
 import type { Did } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import type { BobbinContext } from "#lib/api/client.ts";
+import { PRIVATE_REPOS_CAPABILITY } from "#lib/api/knot.ts";
 import type { RepoCreationInput } from "#lib/api/repoCreate.ts";
 
 const agent = {
@@ -45,7 +46,7 @@ const load = async ({
 	pocketDeleteError,
 	shownMisses = 0,
 	spindleError,
-	capabilities = ["knot-private-repos"]
+	capabilities = [PRIVATE_REPOS_CAPABILITY]
 }: HarnessOptions = {}) => {
 	vi.resetModules();
 	const probes: string[] = [];

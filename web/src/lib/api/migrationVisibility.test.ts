@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { importFromUrl, importGitHubRepos } from "#lib/api/githubImport.ts";
+import { PRIVATE_REPOS_CAPABILITY } from "#lib/api/knot.ts";
 import { getMigrationTask, listMigrationTasks, retryMigrationJob } from "#lib/api/migrator.ts";
 import { didOf } from "#lib/api/syntax.ts";
 import { loginScopeFor } from "#lib/oauth-client-metadata.ts";
@@ -27,7 +28,7 @@ const repo: GitHubRepo = {
 };
 
 const knotCapabilities: Record<string, string[]> = {
-	"knot.test": ["tangled1.0", "knot-private-repos"],
+	"knot.test": ["tangled1.0", PRIVATE_REPOS_CAPABILITY],
 	"old.test": ["tangled1.0", "knot-acl"]
 };
 

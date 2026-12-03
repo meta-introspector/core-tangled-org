@@ -49,7 +49,7 @@ export const GET: RequestHandler = async (event) => {
 		const target = URL.parse(response?.headers.get("location") ?? "");
 		if (
 			response?.status !== 302 ||
-			response.headers.get("cache-control") !== "no-store" ||
+			!/\bno-store\b/i.test(response.headers.get("cache-control") ?? "") ||
 			!target ||
 			(target.protocol !== "https:" && target.protocol !== "http:") ||
 			!target.searchParams.get("token") ||

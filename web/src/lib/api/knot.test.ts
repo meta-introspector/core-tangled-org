@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { BobbinContext } from "#lib/api/client.ts";
+import { PRIVATE_REPOS_CAPABILITY } from "#lib/api/knot.ts";
 import { didOf, knotOf } from "#lib/api/syntax.ts";
 
 const ctx = { xrpc: {}, serviceUrl: "https://bobbin.test" } as unknown as BobbinContext;
@@ -80,11 +81,11 @@ describe("mentionsSupported", () => {
 
 describe("private repo hosting", () => {
 	const answers: Record<string, () => Response> = {
-		"able.test": () => knotPage(["knot-acl", "knot-private-repos"]),
+		"able.test": () => knotPage(["knot-acl", PRIVATE_REPOS_CAPABILITY]),
 		"older.test": () => knotPage(["knot-acl", "tfm"]),
 		"legacy.test": () => new Response(null, { status: 404 }),
 		"broken.test": () => new Response(null, { status: 500 }),
-		"garbled.test": () => Response.json({ capabilities: "knot-private-repos" })
+		"garbled.test": () => Response.json({ capabilities: PRIVATE_REPOS_CAPABILITY })
 	};
 	const serve = () =>
 		vi.stubGlobal(

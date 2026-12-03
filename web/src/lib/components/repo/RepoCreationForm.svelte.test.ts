@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 import { page as appPage } from "$app/state";
 import { editSavedServices } from "#lib/api/preferences.ts";
+import { PRIVATE_REPOS_CAPABILITY } from "#lib/api/knot.ts";
 import { AUTH_KEY } from "#lib/auth.svelte.ts";
 import RepoCreationForm from "#lib/components/repo/RepoCreationForm.svelte";
 import { NO_PRIVATE_KNOTS } from "#lib/components/repo/ServicePicker.svelte";
@@ -59,7 +60,7 @@ beforeEach(() => {
 			const probed = String(input).match(/\/_internal\/knot\/(.+)$/)?.[1];
 			if (probed === undefined) return realFetch(input, init);
 			return Response.json({
-				capabilities: privateKnots.has(probed) ? ["knot-private-repos"] : ["knot-acl"]
+				capabilities: privateKnots.has(probed) ? [PRIVATE_REPOS_CAPABILITY] : ["knot-acl"]
 			});
 		})
 	);
