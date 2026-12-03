@@ -2033,17 +2033,7 @@ mod tests {
         let key = signer(5);
         let nsid = Tag::type_name();
 
-        let root = backend::write_change(
-            &cob_home(),
-            &repo,
-            &nsid,
-            &Tag::Add("nel".into()).encode().unwrap(),
-            &[],
-            None,
-            &key,
-            at(1),
-        )
-        .unwrap();
+        let root = tag_root(&repo, &key, "nel", at(1));
         let object = CobId::new(root.oid());
         let garbage = backend::write_change(
             &cob_home(),
@@ -2075,29 +2065,9 @@ mod tests {
         let nsid = Tag::type_name();
         let resolve = |add_seconds: i64, remove_seconds: i64| -> bool {
             let (_dir, repo) = fixture();
-            let root = backend::write_change(
-                &cob_home(),
-                &repo,
-                &nsid,
-                &Tag::Add("seed".into()).encode().unwrap(),
-                &[],
-                None,
-                &key,
-                at(1),
-            )
-            .unwrap();
+            let root = tag_root(&repo, &key, "seed", at(1));
             let object = CobId::new(root.oid());
-            let add = backend::write_change(
-                &cob_home(),
-                &repo,
-                &nsid,
-                &Tag::Add("nel".into()).encode().unwrap(),
-                &[root],
-                Some(object),
-                &key,
-                at(add_seconds),
-            )
-            .unwrap();
+            let add = tag_child(&repo, &key, "nel", &[root], object, at(add_seconds));
             let remove = backend::write_change(
                 &cob_home(),
                 &repo,
@@ -2109,23 +2079,8 @@ mod tests {
                 at(remove_seconds),
             )
             .unwrap();
-            let merge = backend::write_change(
-                &cob_home(),
-                &repo,
-                &nsid,
-                &Tag::Add("merged".into()).encode().unwrap(),
-                &[add, remove],
-                Some(object),
-                &key,
-                at(100),
-            )
-            .unwrap();
-            let name = backend::cob_ref_name(&nsid, object).unwrap();
-            repo.update_ref(&RefUpdate::Create {
-                name,
-                new: merge.oid(),
-            })
-            .unwrap();
+            let merge = tag_child(&repo, &key, "merged", &[add, remove], object, at(100));
+            publish(&repo, object, merge);
             CobStore::new(&repo)
                 .get::<Tags>(object)
                 .unwrap()
@@ -2142,35 +2097,10 @@ mod tests {
         let (_dir, repo) = fixture();
         let key = signer(22);
         let nsid = Tag::type_name();
-        let root = backend::write_change(
-            &cob_home(),
-            &repo,
-            &nsid,
-            &Tag::Add("nel".into()).encode().unwrap(),
-            &[],
-            None,
-            &key,
-            at(1),
-        )
-        .unwrap();
+        let root = tag_root(&repo, &key, "nel", at(1));
         let object = CobId::new(root.oid());
-        let unrelated = backend::write_change(
-            &cob_home(),
-            &repo,
-            &nsid,
-            &Tag::Add("olaren".into()).encode().unwrap(),
-            &[],
-            None,
-            &key,
-            at(2),
-        )
-        .unwrap();
-        let name = backend::cob_ref_name(&nsid, object).unwrap();
-        repo.update_ref(&RefUpdate::Create {
-            name,
-            new: unrelated.oid(),
-        })
-        .unwrap();
+        let unrelated = tag_root(&repo, &key, "olaren", at(2));
+        publish(&repo, object, unrelated);
 
         assert!(matches!(
             CobStore::new(&repo).get::<Tags>(object),
@@ -2243,57 +2173,12 @@ mod tests {
         let (_dir, repo) = fixture();
         let key = signer(31);
         let nsid = Tag::type_name();
-        let root = backend::write_change(
-            &cob_home(),
-            &repo,
-            &nsid,
-            &Tag::Add("nel".into()).encode().unwrap(),
-            &[],
-            None,
-            &key,
-            at(1),
-        )
-        .unwrap();
+        let root = tag_root(&repo, &key, "nel", at(1));
         let object = CobId::new(root.oid());
-        let child = backend::write_change(
-            &cob_home(),
-            &repo,
-            &nsid,
-            &Tag::Add("olaren".into()).encode().unwrap(),
-            &[root],
-            Some(object),
-            &key,
-            at(2),
-        )
-        .unwrap();
-        let foreign = backend::write_change(
-            &cob_home(),
-            &repo,
-            &nsid,
-            &Tag::Add("evil".into()).encode().unwrap(),
-            &[],
-            None,
-            &key,
-            at(3),
-        )
-        .unwrap();
-        let merge = backend::write_change(
-            &cob_home(),
-            &repo,
-            &nsid,
-            &Tag::Add("merge".into()).encode().unwrap(),
-            &[child, foreign],
-            Some(object),
-            &key,
-            at(4),
-        )
-        .unwrap();
-        let name = backend::cob_ref_name(&nsid, object).unwrap();
-        repo.update_ref(&RefUpdate::Create {
-            name,
-            new: merge.oid(),
-        })
-        .unwrap();
+        let child = tag_child(&repo, &key, "olaren", &[root], object, at(2));
+        let foreign = tag_root(&repo, &key, "evil", at(3));
+        let merge = tag_child(&repo, &key, "merge", &[child, foreign], object, at(4));
+        publish(&repo, object, merge);
 
         assert!(matches!(
             CobStore::new(&repo).get::<Tags>(object),
