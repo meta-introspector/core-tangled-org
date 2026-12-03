@@ -111,5 +111,5 @@ func (h host) endJob(keep bool) nsapi.Command {
 	if keep {
 		code = "0"
 	}
-	return h.command("mkdir -p "+path.Dir(exitFile)+" && echo "+code+" > "+exitFile, nil, "/", true)
+	return h.command(h.stepFlag, "mkdir -p "+path.Dir(exitFile)+" && echo "+code+" > "+exitFile, nil, "/", true)
 }

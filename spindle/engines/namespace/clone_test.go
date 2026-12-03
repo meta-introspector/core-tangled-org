@@ -2,6 +2,7 @@ package namespace
 
 import (
 	"context"
+	"path"
 	"strings"
 	"testing"
 
@@ -56,6 +57,16 @@ func TestTheCloneRunsWithOnlyItsOwnEnvironment(t *testing.T) {
 	}
 	if args[0] != "chroot" {
 		t.Errorf("the clone ran as %q, want the step user", args)
+	}
+}
+
+func TestTheCloneSkipsTheLoginShellOnEveryHost(t *testing.T) {
+	for name, raw := range map[string]string{"linux": manifest, "macos": macosManifest} {
+		_, run := runCloneStep(t, raw)
+		args := run.GetCommand().GetCommand()
+		if n := len(args); n < 3 || path.Base(args[n-3]) != "bash" || args[n-2] != "-c" {
+			t.Errorf("the %s clone ran %q, want bash -c so no startup file runs before it", name, args[:len(args)-1])
+		}
 	}
 }
 
