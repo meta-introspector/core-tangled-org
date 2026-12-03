@@ -11,6 +11,7 @@ pub enum Capability {
     Foster,
     Tfm,
     PrivateRepos,
+    RepoWriteTokens,
 }
 
 impl Capability {
@@ -26,6 +27,7 @@ impl Capability {
         Capability::Foster,
         Capability::Tfm,
         Capability::PrivateRepos,
+        Capability::RepoWriteTokens,
     ];
 
     pub const SERVED: &'static [Capability] = &[
@@ -38,6 +40,7 @@ impl Capability {
         Capability::SocialWrites,
         Capability::Tfm,
         Capability::PrivateRepos,
+        Capability::RepoWriteTokens,
     ];
 
     pub const fn token(self) -> &'static str {
@@ -53,6 +56,7 @@ impl Capability {
             Capability::Foster => "knot-foster",
             Capability::Tfm => "tfm",
             Capability::PrivateRepos => "knot-private-repos",
+            Capability::RepoWriteTokens => "knot-repo-write-tokens",
         }
     }
 
