@@ -236,7 +236,7 @@ async fn a_known_knot_never_waits_more_than_ten_minutes_after_a_failed_probe() {
 }
 
 #[tokio::test]
-async fn firehose_recovery_only_shortens_a_transient_retry() {
+async fn a_fresh_live_firehose_host_retries_failed_and_negative_probes() {
     let clock = Arc::new(recovery::TestClock::default());
     let Some(world) = world_at(clock.clone()).await else {
         return;
@@ -252,19 +252,19 @@ async fn firehose_recovery_only_shortens_a_transient_retry() {
         ]);
     };
     let shared = &world.worker.shared;
-    for (sec, status, transient_reads) in [
-        (0, "offline", 1),
-        (60, "idle", 1),
-        (120, "throttled", 2),
-        (180, "active", 2),
-        (240, "offline", 2),
-        (300, "active", 3),
+    for (sec, status, transient_reads, negative_reads) in [
+        (0, "offline", 1, 1),
+        (60, "idle", 1, 1),
+        (120, "throttled", 2, 2),
+        (180, "active", 2, 2),
+        (240, "offline", 2, 2),
+        (300, "active", 3, 3),
     ] {
         clock.set(sec);
         statuses(status);
         shared.sync_hosts().await;
         assert_eq!(state.did_reads.load(Ordering::SeqCst), transient_reads);
-        assert_eq!(other.did_reads.load(Ordering::SeqCst), 1);
+        assert_eq!(other.did_reads.load(Ordering::SeqCst), negative_reads);
     }
     state.did_outage.set(false);
     clock.set(900);

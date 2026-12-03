@@ -160,8 +160,12 @@ struct HostState {
 
 impl HostState {
     fn observe_firehose(&mut self, live: bool) -> bool {
-        let recovered =
-            live && !self.firehose_live && matches!(self.schedule, Schedule::Failed { .. });
+        let recovered = live
+            && !self.firehose_live
+            && matches!(
+                self.schedule,
+                Schedule::Failed { .. } | Schedule::Negative { .. }
+            );
         if recovered {
             self.schedule = Schedule::Ready;
         }
