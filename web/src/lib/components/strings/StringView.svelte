@@ -45,7 +45,7 @@
 	const timeLabel = $derived(`Created ${compactRelativeTime(string.createdAt)}`);
 </script>
 
-<div class="flex flex-col gap-xl">
+<div class="flex flex-col gap-xs sm:gap-xl">
 	<div class="px-md">
 		<StringHeader
 			{ownerHandle}
@@ -53,6 +53,7 @@
 			{rkey}
 			filename={blob.path}
 			description={string.description}
+			{timeLabel}
 			{isOwner}
 			stringUri={uri}
 			stringCid={cid}

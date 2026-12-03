@@ -117,7 +117,7 @@
 						<span>{lines.toLocaleString("en")} {plural(lines, "line", "lines")}</span>
 					{/if}
 					{#if timeLabel}
-						<span>{timeLabel}</span>
+						<span class={!repo ? "max-sm:hidden" : undefined}>{timeLabel}</span>
 					{/if}
 				</span>
 			{/if}

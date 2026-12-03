@@ -9,17 +9,22 @@
 		ownerHandle: string;
 		name: string;
 		href: ResolvedPathname;
+		avatarLinkClass?: string;
 		badge?: Snippet;
 		children?: Snippet;
 	}
 
-	let { ownerDid, ownerHandle, name, href, badge, children }: Props = $props();
+	let { ownerDid, ownerHandle, name, href, avatarLinkClass, badge, children }: Props = $props();
 
 	const profileHref = $derived(resolve(`/${ownerHandle}` as "/"));
 </script>
 
 <div class="flex w-full items-center gap-xs typography-paragraph-large font-normal">
-	<a href={profileHref} aria-label={ownerHandle} class="shrink-0">
+	<a
+		href={profileHref}
+		aria-label={ownerHandle}
+		class={["flex shrink-0 justify-center", avatarLinkClass]}
+	>
 		<Avatar did={ownerDid} handle={ownerHandle} size="large" />
 	</a>
 	<div class="flex h-lh min-w-0 flex-row-reverse flex-wrap justify-end gap-x-xs overflow-hidden">
