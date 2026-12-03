@@ -12,7 +12,7 @@ use knot_git::Layout;
 use knot_pack::{
     EdgeConfig, PackError, ReadAuthenticator, RepoLookup, RepoResolver, RepoTarget, SocketPeer,
 };
-use knot_types::{AccountDid, RepoDid, UnixSeconds};
+use knot_types::{AccountDid, RepoDid};
 use tower::ServiceExt;
 
 mod common;
@@ -45,7 +45,6 @@ impl ReadAuthenticator for Tokens {
             match token {
                 Some(MEMBER) | Some(STRANGER) => Ok(Viewer::ssh_identified(
                     AccountDid::new(token.unwrap()).unwrap(),
-                    UnixSeconds::new(0),
                 )),
                 _ => Err(PackError::Unauthorized),
             }

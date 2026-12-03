@@ -206,9 +206,7 @@ fn reads_private(index: &Index, repo: &RepoDid, viewer: &Viewer) -> bool {
             bound == repo
                 && matches!(index.spindle_of(repo), Resolved::Ready(Some(named)) if named == *did)
         }
-        Who::Account(who, _, reach) => {
-            reach.covers(repo) && account_reads_private(index, repo, who)
-        }
+        Who::Account(who, reach) => reach.covers(repo) && account_reads_private(index, repo, who),
         Who::Key(key, now) => {
             let candidates = index.with_access(repo).ready_or_default();
             index

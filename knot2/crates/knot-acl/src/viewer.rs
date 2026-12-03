@@ -9,7 +9,7 @@ pub struct Viewer(Who);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Who {
     Anonymous,
-    Account(AccountDid, UnixSeconds, Reach),
+    Account(AccountDid, Reach),
     // a key only proves possession and anyone can publish it so each repo decides who it means
     Key(OfferedKey, UnixSeconds),
     // `None` when the repo doesn't list it, and it's never a member anywhere
@@ -45,8 +45,8 @@ impl Viewer {
     }
 
     // `check-no-forged-viewer` fails if anything but knot-ssh's exec calls this
-    pub fn ssh_identified(account: AccountDid, now: UnixSeconds) -> Self {
-        Self(Who::Account(account, now, Reach::Knot))
+    pub fn ssh_identified(account: AccountDid) -> Self {
+        Self(Who::Account(account, Reach::Knot))
     }
 
     pub fn ssh_offered(key: OfferedKey, now: UnixSeconds) -> Self {
@@ -54,7 +54,7 @@ impl Viewer {
     }
 
     pub fn member(member: Member) -> Self {
-        Self(Who::Account(member.0, member.1, member.2))
+        Self(Who::Account(member.0, member.2))
     }
 
     pub fn listed_indexer(indexer: ListedIndexer) -> Self {
@@ -85,7 +85,7 @@ impl Viewer {
 #[cfg(test)]
 impl Viewer {
     pub(crate) fn of(account: AccountDid) -> Self {
-        Self(Who::Account(account, UnixSeconds::new(0), Reach::Knot))
+        Self(Who::Account(account, Reach::Knot))
     }
 
     pub(crate) fn keyed(key: OfferedKey, now: UnixSeconds) -> Self {
@@ -93,11 +93,7 @@ impl Viewer {
     }
 
     pub(crate) fn bound(account: AccountDid, repo: RepoDid) -> Self {
-        Self(Who::Account(
-            account,
-            UnixSeconds::new(0),
-            Reach::Repo(repo),
-        ))
+        Self(Who::Account(account, Reach::Repo(repo)))
     }
 
     pub(crate) fn spindle(did: ServiceDid, repo: RepoDid) -> Self {
