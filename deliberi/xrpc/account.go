@@ -212,11 +212,6 @@ func (x *Xrpc) AccountAddEmail(w http.ResponseWriter, r *http.Request) {
 				writeError(w, xrpcErrorTag("EmailAlreadyRegistered", "this email address is already on your account"), http.StatusConflict)
 				return
 			}
-			if err := db.UpdateVerificationCode(x.DB, did, addr, token); err != nil {
-				l.Error("failed to update verification token", "err", err)
-				writeError(w, errInternal, http.StatusInternalServerError)
-				return
-			}
 		} else {
 			reclaimed, err := x.reclaimDeletedOwner(r.Context(), l, addr)
 			if err != nil {
@@ -231,6 +226,17 @@ func (x *Xrpc) AccountAddEmail(w http.ResponseWriter, r *http.Request) {
 			insert = true
 		}
 	}
+	claimed, err := db.ClaimEmailVerification(x.DB, addr, signupEmailCooldown)
+	if err != nil {
+		l.Error("failed to reserve verification email", "err", err)
+		writeError(w, errInternal, http.StatusInternalServerError)
+		return
+	}
+	if !claimed {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+
 	if insert {
 		// two requests racing for a reclaimed address: the unique index picks the winner
 		if err := db.InsertUnverifiedEmail(x.DB, did, addr, token); err != nil {
@@ -240,6 +246,17 @@ func (x *Xrpc) AccountAddEmail(w http.ResponseWriter, r *http.Request) {
 			}
 			l.Error("failed to insert email", "err", err)
 			writeError(w, errInternal, http.StatusInternalServerError)
+			return
+		}
+	} else {
+		refreshed, err := db.RefreshVerificationCode(x.DB, did, addr, token, signupEmailCooldown)
+		if err != nil {
+			l.Error("failed to update verification token", "err", err)
+			writeError(w, errInternal, http.StatusInternalServerError)
+			return
+		}
+		if !refreshed {
+			w.WriteHeader(http.StatusOK)
 			return
 		}
 	}

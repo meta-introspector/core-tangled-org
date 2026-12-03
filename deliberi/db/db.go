@@ -67,6 +67,12 @@ create table if not exists emails (
 	unique(did, email)
 );
 
+create table if not exists email_verification_cooldowns (
+	address_hash blob primary key,
+	last_sent integer not null
+);
+create index if not exists idx_email_verification_cooldown_age on email_verification_cooldowns(last_sent);
+
 create table if not exists signups_inflight (
 	id integer primary key autoincrement,
 	email text not null unique,

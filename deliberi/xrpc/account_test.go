@@ -220,11 +220,50 @@ func TestAccountAddEmailRejectsVerifiedOwnAddress(t *testing.T) {
 	kvRec.assertIdle(t)
 }
 
+func TestAccountAddEmailKeepsPendingVerificationDuringCooldown(t *testing.T) {
+	router, d, _, sign := newEmailXrpc(t)
+	const nsid = "org.tangled.temp.account.addEmail"
+	send := func(email string) string {
+		t.Helper()
+		return captureStdout(t, func() {
+			rec := postJSON(t, router, nsid, `{"email":"`+email+`"}`, sign)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d, want 200", rec.Code)
+			}
+		})
+	}
+	const address = "retry@example.com"
+	first := send(address)
+	before := emailByAddress(t, d, testActor, address)
+	if !strings.Contains(first, "/verify/email?token="+before.VerificationCode) {
+		t.Fatal("first request did not send its verification link")
+	}
+	if again := send("Retry@Example.com"); again != "" {
+		t.Error("second request sent another message")
+	}
+	after := emailByAddress(t, d, testActor, address)
+	if after.VerificationCode != before.VerificationCode || !after.LastSent.Equal(*before.LastSent) {
+		t.Error("second request changed the pending verification")
+	}
+	if rec := postJSON(t, router, "org.tangled.temp.account.deleteEmail", `{"email":"retry@example.com"}`, sign); rec.Code != http.StatusOK {
+		t.Fatalf("delete status = %d, want 200", rec.Code)
+	}
+	if again := send(address); again != "" {
+		t.Error("deleting the address restarted its cooldown")
+	}
+	if other := send("other@example.com"); !strings.Contains(other, "other@example.com") {
+		t.Error("cooldown suppressed verification for a different address")
+	}
+}
+
 func TestAccountAddEmailResendsForUnverified(t *testing.T) {
 	router, d, kvRec, sign := newEmailXrpc(t)
 
 	if err := db.InsertUnverifiedEmail(d, testActor, "retry@example.com", "000000"); err != nil {
 		t.Fatalf("InsertUnverifiedEmail: %v", err)
+	}
+	if _, err := d.Exec(`update emails set last_sent = '2000-01-01T00:00:00Z' where email = ?`, "retry@example.com"); err != nil {
+		t.Fatal(err)
 	}
 
 	emitted := captureStdout(t, func() {

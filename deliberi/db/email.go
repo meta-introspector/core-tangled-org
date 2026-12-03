@@ -1,6 +1,7 @@
 package db
 
 import (
+	"crypto/sha256"
 	"strings"
 	"time"
 
@@ -339,13 +340,33 @@ func CountVerifiedEmails(e Execer, did string) (int, error) {
 	return count, err
 }
 
-func UpdateVerificationCode(e Execer, did string, email string, code string) error {
+func ClaimEmailVerification(e Execer, email string, cooldown time.Duration) (bool, error) {
+	now := time.Now()
+	if _, err := e.Exec(`delete from email_verification_cooldowns where last_sent <= ?`, now.Add(-cooldown).UnixNano()); err != nil {
+		return false, err
+	}
+	digest := sha256.Sum256([]byte(email))
+	result, err := e.Exec(`insert into email_verification_cooldowns (address_hash, last_sent) values (?, ?)
+		on conflict(address_hash) do nothing`, digest[:], now.UnixNano())
+	if err != nil {
+		return false, err
+	}
+	n, err := result.RowsAffected()
+	return n != 0, err
+}
+
+func RefreshVerificationCode(e Execer, did, email, code string, cooldown time.Duration) (bool, error) {
 	query := `
 		update emails
 		set verification_code = ?,
 			last_sent = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
-		where did = ? and email = ?
+		where did = ? and email = ? and verified = false and last_sent <= ?
 	`
-	_, err := e.Exec(query, code, did, email)
-	return err
+	cutoff := time.Now().UTC().Add(-cooldown).Format(time.RFC3339)
+	result, err := e.Exec(query, code, did, email, cutoff)
+	if err != nil {
+		return false, err
+	}
+	n, err := result.RowsAffected()
+	return n != 0, err
 }
