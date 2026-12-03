@@ -745,17 +745,32 @@ func StartWorkflows(l *slog.Logger, cfg *config.Config, qm *quota.Manager, store
 					} else {
 						w.CacheBindings = bindings
 						trackedStore = newTrackedCacheStore(cacheStore, cacheController, l, bindings)
-						if cachesSupported {
-							wfLogger.ControlWriter(CacheRestoreStepIdx, CacheRestoreStep, models.StepStatusStart).Write([]byte{0})
-							// caches are an optimization, never a reason to fail the workflow
-							if err := cacheRunner.RestoreCache(wfCtx, wid, &w, trackedStore, bindings, wfLogger); err != nil {
-								l.Warn("cache restore failed", "wid", wid, "err", err)
-							}
-							wfLogger.ControlWriter(CacheRestoreStepIdx, CacheRestoreStep, models.StepStatusEnd).Write([]byte{0})
-						} else if !remoteStatus {
+						if !cachesSupported && !remoteStatus {
 							l.Warn("engine does not support caches, skipping restore", "wid", wid)
 						}
 					}
+				}
+
+				// a cache path can be anywhere, so it goes on top of the checkout rather than under it
+				restoreAt := 0
+				for i, step := range w.Steps {
+					if _, ok := step.(models.CloneStep); ok {
+						restoreAt = i + 1
+						break
+					}
+				}
+				restored := false
+				restoreCaches := func() {
+					if restored || trackedStore == nil || !cachesSupported {
+						return
+					}
+					restored = true
+					wfLogger.ControlWriter(CacheRestoreStepIdx, CacheRestoreStep, models.StepStatusStart).Write([]byte{0})
+					// caches are an optimization, never a reason to fail the workflow
+					if err := cacheRunner.RestoreCache(wfCtx, wid, &w, trackedStore, bindings, wfLogger); err != nil {
+						l.Warn("cache restore failed", "wid", wid, "err", err)
+					}
+					wfLogger.ControlWriter(CacheRestoreStepIdx, CacheRestoreStep, models.StepStatusEnd).Write([]byte{0})
 				}
 
 				cleanupCaches := func() {
@@ -764,8 +779,9 @@ func StartWorkflows(l *slog.Logger, cfg *config.Config, qm *quota.Manager, store
 						trackedStore = nil
 					}
 				}
+				// before the restore there's nothing of the cache to save, and saving would replace it
 				saveCaches := func(ctx context.Context, failed bool) {
-					if trackedStore == nil || !cachesSupported || (w.CheckAuthority != nil && w.CheckAuthority(ctx) != nil) {
+					if trackedStore == nil || !restored || (w.CheckAuthority != nil && w.CheckAuthority(ctx) != nil) {
 						return
 					}
 					toSave := make([]models.CacheBinding, 0, len(bindings))
@@ -784,6 +800,9 @@ func StartWorkflows(l *slog.Logger, cfg *config.Config, qm *quota.Manager, store
 					wfLogger.ControlWriter(CacheSaveStepIdx, CacheSaveStep, models.StepStatusEnd).Write([]byte{0})
 				}
 				for stepIdx, step := range w.Steps {
+					if stepIdx == restoreAt {
+						restoreCaches()
+					}
 					if wfLogger != nil {
 						wfLogger.
 							ControlWriter(stepIdx, step, models.StepStatusStart).
@@ -858,6 +877,7 @@ func StartWorkflows(l *slog.Logger, cfg *config.Config, qm *quota.Manager, store
 					}
 				}
 
+				restoreCaches()
 				saveCaches(wfCtx, false)
 				cleanupCaches()
 

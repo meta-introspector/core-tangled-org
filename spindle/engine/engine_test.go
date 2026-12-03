@@ -590,6 +590,8 @@ type cacheMockEngine struct {
 	mu        sync.Mutex
 	saves     []cacheSave
 	events    []string
+	// how many steps had run at each restore
+	restores []int
 }
 
 func (e *cacheMockEngine) record(event string) {
@@ -599,6 +601,12 @@ func (e *cacheMockEngine) record(event string) {
 }
 
 func (e *cacheMockEngine) RestoreCache(context.Context, models.WorkflowId, *models.Workflow, storage.Storage, []models.CacheBinding, models.WorkflowLogger) error {
+	e.mockEngine.mu.Lock()
+	ran := len(e.runStepCalls)
+	e.mockEngine.mu.Unlock()
+	e.mu.Lock()
+	e.restores = append(e.restores, ran)
+	e.mu.Unlock()
 	return nil
 }
 
@@ -619,19 +627,27 @@ func (e *cacheMockEngine) SaveCache(ctx context.Context, _ models.WorkflowId, _ 
 }
 
 type cachedRun struct {
-	status models.StatusKind
-	saves  []cacheSave
-	events []string
-	log    string
+	status   models.StatusKind
+	saves    []cacheSave
+	events   []string
+	restores []int
+	log      string
 }
 
 func runCachedWorkflow(t *testing.T, pipelineID models.PipelineId, blockSave bool, runStep func(ctx context.Context, wid models.WorkflowId) error) cachedRun {
 	t.Helper()
+	return runCachedSteps(t, pipelineID, blockSave, []models.Step{mockStep{name: "build"}}, func(ctx context.Context, wid models.WorkflowId, _ int) error {
+		return runStep(ctx, wid)
+	})
+}
+
+func runCachedSteps(t *testing.T, pipelineID models.PipelineId, blockSave bool, steps []models.Step, runStep func(ctx context.Context, wid models.WorkflowId, idx int) error) cachedRun {
+	t.Helper()
 	eng := &cacheMockEngine{blockSave: blockSave}
 	eng.mockEngine = &mockEngine{
 		timeout: 100 * time.Millisecond,
-		runStepFunc: func(ctx context.Context, wid models.WorkflowId, _ int, _ models.WorkflowLogger) error {
-			return runStep(ctx, wid)
+		runStepFunc: func(ctx context.Context, wid models.WorkflowId, idx int, _ models.WorkflowLogger) error {
+			return runStep(ctx, wid, idx)
 		},
 		destroyFunc: func(context.Context, models.WorkflowId) error {
 			eng.record("destroy")
@@ -645,7 +661,7 @@ func runCachedWorkflow(t *testing.T, pipelineID models.PipelineId, blockSave boo
 		Workflows: map[models.Engine][]models.Workflow{
 			eng: {{
 				Name:  wid.Name,
-				Steps: []models.Step{mockStep{name: "build"}},
+				Steps: steps,
 				Caches: []models.CacheEntry{
 					{Key: "always", Paths: []string{"a"}, When: "always"},
 					{Key: "on-success", Paths: []string{"b"}},
@@ -671,7 +687,52 @@ func runCachedWorkflow(t *testing.T, pipelineID models.PipelineId, blockSave boo
 	}
 	eng.mu.Lock()
 	defer eng.mu.Unlock()
-	return cachedRun{status: status, saves: eng.saves, events: eng.events, log: string(log)}
+	return cachedRun{status: status, saves: eng.saves, events: eng.events, restores: eng.restores, log: string(log)}
+}
+
+func cloneThenBuild() []models.Step {
+	clone := models.BuildCloneStep(workflow.WorkflowSpec{}, workflow.TriggerMetadata{
+		Kind: string(workflow.TriggerKindPush),
+		Push: &workflow.PushTriggerData{NewSha: strings.Repeat("a", 40)},
+		Repo: &workflow.TriggerRepo{Knot: "knot.example", Did: "did:plc:cached", RepoDid: new("did:plc:cached")},
+	}, false)
+	return []models.Step{clone, mockStep{name: "build"}}
+}
+
+// a cache path can be anywhere, so the clone must not land on top of what it restored
+func TestStartWorkflowsRestoresCachesAfterTheClone(t *testing.T) {
+	t.Parallel()
+	run := runCachedSteps(t, "restore-after-clone", false, cloneThenBuild(), func(context.Context, models.WorkflowId, int) error { return nil })
+	if run.status != models.StatusKindSuccess {
+		t.Fatalf("status = %s, want success", run.status)
+	}
+	if !slices.Equal(run.restores, []int{1}) {
+		t.Fatalf("restored after %v steps, want once right after the clone", run.restores)
+	}
+}
+
+func TestStartWorkflowsRestoresCachesFirstWithoutAClone(t *testing.T) {
+	t.Parallel()
+	run := runCachedWorkflow(t, "restore-without-clone", false, func(context.Context, models.WorkflowId) error { return nil })
+	if !slices.Equal(run.restores, []int{0}) {
+		t.Fatalf("restored after %v steps, want once before the first", run.restores)
+	}
+}
+
+func TestStartWorkflowsKeepsCachesWhenTheCloneFails(t *testing.T) {
+	t.Parallel()
+	run := runCachedSteps(t, "failed-clone", false, cloneThenBuild(), func(_ context.Context, _ models.WorkflowId, idx int) error {
+		if idx == 0 {
+			return errors.New("exited with code 128")
+		}
+		return nil
+	})
+	if run.status != models.StatusKindFailed {
+		t.Fatalf("status = %s, want failed", run.status)
+	}
+	if len(run.restores) != 0 || len(run.saves) != 0 {
+		t.Fatalf("restores %v, saves %+v, want none before a checkout exists", run.restores, run.saves)
+	}
 }
 
 var timeoutSteps = map[string]func(context.Context, models.WorkflowId) error{
