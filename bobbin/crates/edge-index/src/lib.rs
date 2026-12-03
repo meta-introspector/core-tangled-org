@@ -2311,69 +2311,41 @@ mod tests {
         });
     }
 
-    #[test]
-    fn offset_page_cursor_continues_sequentially() {
-        let n = 1000usize;
+    fn assert_offset_cursor_walk(n: usize, offset: usize, page_size: u32, dir: SortDir) {
         let store = store();
         let key = fill_subject(&store, n);
-        let asc = reference(0..n);
-
+        let mut expected = reference(0..n);
+        if dir == SortDir::Desc {
+            expected.reverse();
+        }
         let first = store.list(
             &key,
-            PageStart::Offset(PageOffset::new(600)),
-            limit(7),
-            SortDir::Asc,
+            PageStart::Offset(PageOffset::from(offset)),
+            limit(page_size),
+            dir,
         );
         let got: Vec<String> = std::iter::successors(Some(first), |prev| {
             prev.next
-                .map(|tok| store.list(&key, PageCursor::After(tok), limit(7), SortDir::Asc))
+                .map(|token| store.list(&key, PageCursor::After(token), limit(page_size), dir))
         })
-        .flat_map(|p| p.items.into_iter().map(|u| u.as_ref().to_owned()))
+        .flat_map(|page| page.items.into_iter().map(|uri| uri.as_ref().to_owned()))
         .collect();
-        assert_eq!(got, asc.into_iter().skip(600).collect::<Vec<_>>());
+        assert_eq!(got, expected.into_iter().skip(offset).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn offset_page_cursor_continues_sequentially() {
+        assert_offset_cursor_walk(1000, 600, 7, SortDir::Asc);
     }
 
     #[test]
     fn offset_desc_matches_cursor_desc_small_bucket() {
-        let store = store();
-        let key = fill_subject(&store, 5);
-        let desc: Vec<String> = reference(0..5).into_iter().rev().collect();
-
-        let first = store.list(
-            &key,
-            PageStart::Offset(PageOffset::new(2)),
-            limit(3),
-            SortDir::Desc,
-        );
-        let got: Vec<String> = std::iter::successors(Some(first), |prev| {
-            prev.next
-                .map(|tok| store.list(&key, PageCursor::After(tok), limit(3), SortDir::Desc))
-        })
-        .flat_map(|p| p.items.into_iter().map(|u| u.as_ref().to_owned()))
-        .collect();
-        assert_eq!(got, desc.into_iter().skip(2).collect::<Vec<_>>());
+        assert_offset_cursor_walk(5, 2, 3, SortDir::Desc);
     }
 
     #[test]
     fn offset_desc_matches_cursor_desc_large_bucket() {
-        let n = 1000usize;
-        let store = store();
-        let key = fill_subject(&store, n);
-        let desc: Vec<String> = reference(0..n).into_iter().rev().collect();
-
-        let first = store.list(
-            &key,
-            PageStart::Offset(PageOffset::new(600)),
-            limit(7),
-            SortDir::Desc,
-        );
-        let got: Vec<String> = std::iter::successors(Some(first), |prev| {
-            prev.next
-                .map(|tok| store.list(&key, PageCursor::After(tok), limit(7), SortDir::Desc))
-        })
-        .flat_map(|p| p.items.into_iter().map(|u| u.as_ref().to_owned()))
-        .collect();
-        assert_eq!(got, desc.into_iter().skip(600).collect::<Vec<_>>());
+        assert_offset_cursor_walk(1000, 600, 7, SortDir::Desc);
     }
 
     #[test]

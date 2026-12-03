@@ -179,28 +179,6 @@ impl LabelIndex {
             .unwrap_or_default()
     }
 
-    pub fn account_labels(
-        &self,
-        did: &Did<DefaultStr>,
-        now: UnixMicros,
-    ) -> SmallVec<[LabelEntry; 1]> {
-        self.edges
-            .lookup_did(did)
-            .map(|author| self.active(LabelSubject::Account(author), now))
-            .unwrap_or_default()
-    }
-
-    pub fn record_labels(
-        &self,
-        uri: &AtUri<DefaultStr>,
-        now: UnixMicros,
-    ) -> SmallVec<[LabelEntry; 1]> {
-        self.edges
-            .lookup_source(uri)
-            .map(|source| self.active(LabelSubject::Record(source), now))
-            .unwrap_or_default()
-    }
-
     pub fn val_str(&self, val: LabelVal) -> &str {
         match val {
             LabelVal::Moderation(label) => label.as_str(),
@@ -295,7 +273,7 @@ mod tests {
         index.apply(label(LabelTarget::Account(&bob), "!warn"));
         index.apply(label(LabelTarget::Account(&bob), "spam"));
         assert_eq!(
-            vals(&index, &index.account_labels(&bob, now)),
+            vals(&index, &index.labels(LabelTarget::Account(&bob), now)),
             ["!warn", "spam"]
         );
 
@@ -303,13 +281,16 @@ mod tests {
             neg: true,
             ..label(LabelTarget::Account(&bob), "!warn")
         });
-        assert_eq!(vals(&index, &index.account_labels(&bob, now)), ["spam"]);
+        assert_eq!(
+            vals(&index, &index.labels(LabelTarget::Account(&bob), now)),
+            ["spam"]
+        );
 
         index.apply(IncomingLabel {
             neg: true,
             ..label(LabelTarget::Account(&bob), "spam")
         });
-        assert!(index.account_labels(&bob, now).is_empty());
+        assert!(index.labels(LabelTarget::Account(&bob), now).is_empty());
         assert!(index.is_empty());
     }
 
@@ -322,7 +303,7 @@ mod tests {
             seq: 7,
             ..label(LabelTarget::Account(&bob), "!takedown")
         });
-        let entries = index.account_labels(&bob, UnixMicros::new(10));
+        let entries = index.labels(LabelTarget::Account(&bob), UnixMicros::new(10));
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].seq, 7);
         assert_eq!(
@@ -346,14 +327,14 @@ mod tests {
             cid: Some(b),
             ..label(LabelTarget::Record(&repo), "!takedown")
         });
-        assert_eq!(index.record_labels(&repo, now).len(), 2);
+        assert_eq!(index.labels(LabelTarget::Record(&repo), now).len(), 2);
 
         index.apply(IncomingLabel {
             cid: Some(a),
             neg: true,
             ..label(LabelTarget::Record(&repo), "!takedown")
         });
-        let left = index.record_labels(&repo, now);
+        let left = index.labels(LabelTarget::Record(&repo), now);
         assert_eq!(left.len(), 1);
         assert_eq!(left[0].cid, Some(b));
     }
@@ -376,8 +357,17 @@ mod tests {
             exp: Some(UnixMicros::new(100)),
             ..label(LabelTarget::Account(&bob), "!suspend")
         });
-        assert_eq!(index.account_labels(&bob, UnixMicros::new(99)).len(), 1);
-        assert!(index.account_labels(&bob, UnixMicros::new(100)).is_empty());
+        assert_eq!(
+            index
+                .labels(LabelTarget::Account(&bob), UnixMicros::new(99))
+                .len(),
+            1
+        );
+        assert!(
+            index
+                .labels(LabelTarget::Account(&bob), UnixMicros::new(100))
+                .is_empty()
+        );
     }
 
     #[test]
