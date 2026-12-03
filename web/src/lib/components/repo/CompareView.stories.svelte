@@ -7,12 +7,11 @@
 	import {
 		base,
 		bobbinUrl,
-		mockPullFetch,
+		installPullFetchMock,
 		pullCommits,
 		sourceBranch,
 		targetBranch,
-		targetHead,
-		type PullFetchOptions
+		targetHead
 	} from "#fixtures/pull.ts";
 
 	const compare: CompareData = {
@@ -30,20 +29,12 @@
 		error: ""
 	};
 
-	const installFetchMock = ({ parameters }: { parameters: Record<string, unknown> }) => {
-		const original = window.fetch;
-		window.fetch = mockPullFetch((parameters.pullFetch ?? {}) as PullFetchOptions);
-		return () => {
-			window.fetch = original;
-		};
-	};
-
 	const { Story } = defineMeta({
 		title: "Repo/CompareView",
 		component: CompareView,
 		tags: ["autodocs"],
 		args: { repo, bobbinUrl, compare },
-		beforeEach: installFetchMock
+		beforeEach: installPullFetchMock
 	});
 </script>
 

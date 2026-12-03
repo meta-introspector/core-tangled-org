@@ -427,3 +427,11 @@ export const mockPullFetch = (options: PullFetchOptions = {}): typeof fetch => {
 		return notFound();
 	}) as typeof fetch;
 };
+
+export const installPullFetchMock = ({ parameters }: { parameters: Record<string, unknown> }) => {
+	const original = window.fetch;
+	window.fetch = mockPullFetch((parameters.pullFetch ?? {}) as PullFetchOptions);
+	return () => {
+		window.fetch = original;
+	};
+};

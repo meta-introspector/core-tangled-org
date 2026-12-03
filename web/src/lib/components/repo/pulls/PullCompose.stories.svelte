@@ -9,12 +9,11 @@
 	import {
 		base,
 		bobbinUrl,
-		mockPullFetch,
+		installPullFetchMock,
 		pullCommits,
 		sourceBranch,
 		sourceRepoDid,
-		targetBranch,
-		type PullFetchOptions
+		targetBranch
 	} from "#fixtures/pull.ts";
 	import type { Fetch } from "#lib/fetch.ts";
 
@@ -66,14 +65,6 @@
 		git: { defaultBranch: "main", isEmpty: false }
 	};
 
-	const installFetchMock = ({ parameters }: { parameters: Record<string, unknown> }) => {
-		const original = window.fetch;
-		window.fetch = mockPullFetch((parameters.pullFetch ?? {}) as PullFetchOptions);
-		return () => {
-			window.fetch = original;
-		};
-	};
-
 	const { Story } = defineMeta({
 		title: "Repo/Pulls/PullCompose",
 		component: PullCompose,
@@ -87,7 +78,7 @@
 			markup: { repo: "tangled.org/core", ref: "main", host: "tangled.org" },
 			compose
 		},
-		beforeEach: installFetchMock
+		beforeEach: installPullFetchMock
 	});
 
 	const pendingRouteData = {

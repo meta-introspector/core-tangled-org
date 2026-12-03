@@ -21,7 +21,7 @@
 		sourceBranch,
 		sourceRepoDid,
 		targetBranch,
-		type PullFetchOptions
+		installPullFetchMock
 	} from "#fixtures/pull.ts";
 	import { pullDatasets, type PullDatasetName } from "#fixtures/pullWorstCase.ts";
 	import DatasetToggle from "#storybook/DatasetToggle.svelte";
@@ -144,17 +144,6 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 
 	const asAuthor = { accounts: [pullAuthor] };
 	const asReviewer = { accounts: [pullCollaborator] };
-
-	// the page builds its bobbin and mirror clients off `globalThis.fetch` when it
-	// mounts, so the mock has to be in place before the story renders
-	const installFetchMock = ({ parameters }: { parameters: Record<string, unknown> }) => {
-		const original = window.fetch;
-		window.fetch = mockPullFetch((parameters.pullFetch ?? {}) as PullFetchOptions);
-		return () => {
-			window.fetch = original;
-		};
-	};
-
 	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
 
 	const diffRendered = async ({ canvas }: PlayContext) => {
@@ -355,7 +344,7 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 		tags: ["autodocs"],
 		args: { data },
 		parameters: { layout: "fullscreen", notifications: true, auth: false },
-		beforeEach: installFetchMock
+		beforeEach: installPullFetchMock
 	});
 </script>
 
