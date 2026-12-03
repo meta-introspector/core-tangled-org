@@ -69,20 +69,26 @@
 <Story name="Pull Discussion" asChild>
 	<div class="flex flex-wrap items-start gap-lg">
 		{#each [336, 448, 560, 800] as width (width)}
-			<div class="flex flex-col border border-border-default" style:width="{width}px">
+			<div class="border border-border-default bg-background-default" style:width="{width}px">
 				<span class="px-xs typography-paragraph-mini text-foreground-subtle">{width}px</span
 				>
-				{#each events as event (event.id)}
-					<TicketEvent {event} subject="pull" variant="discussion" />
+				{#each events as event, index (event.id)}
+					<TicketEvent {event} subject="pull" variant="discussion" first={index === 0} />
 				{/each}
 			</div>
 		{/each}
 	</div>
 </Story>
 <Story name="Pull Discussion Inactive Version" asChild>
-	<div class="flex w-84 flex-col">
-		{#each events as event (event.id)}
-			<TicketEvent {event} subject="pull" variant="discussion" active={false} />
+	<div class="w-84 bg-background-default">
+		{#each events as event, index (event.id)}
+			<TicketEvent
+				{event}
+				subject="pull"
+				variant="discussion"
+				first={index === 0}
+				active={false}
+			/>
 		{/each}
 	</div>
 </Story>

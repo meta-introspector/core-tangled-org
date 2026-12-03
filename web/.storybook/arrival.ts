@@ -26,7 +26,7 @@ export const expectSmoothArrival = async (
 	{ button, item, edge }: Arrival
 ) => {
 	const canvas = within(canvasElement);
-	const neighbour = canvas.getAllByTestId(edge)[0]!;
+	const neighbour = canvas.getAllByTestId(edge).at(-1)!;
 	await Promise.allSettled([...document.fonts].map((font) => font.load()));
 	await waitFor(() =>
 		expect(canvas.queryAllByTestId("commentBody").every((body) => body.firstElementChild)).toBe(

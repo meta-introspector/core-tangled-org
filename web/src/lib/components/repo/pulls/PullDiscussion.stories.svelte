@@ -1,6 +1,7 @@
 <script module lang="ts">
 	import type { ResolvedPathname } from "$app/types";
 	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import { expect, within } from "storybook/test";
 	import type { ComponentProps } from "svelte";
 	import PullDiscussion from "#lib/components/repo/pulls/PullDiscussion.svelte";
 	import PullDiscussionArrivalFixture from "#lib/components/repo/pulls/PullDiscussionArrivalFixture.svelte";
@@ -204,7 +205,7 @@
 		expectSmoothArrival(canvasElement, {
 			button: "Add comment",
 			item: '[data-testid="roundGroup"] > div',
-			edge: "roundGroup"
+			edge: "discussionComment"
 		})}
 >
 	{#snippet template(args)}
@@ -213,5 +214,60 @@
 			onDeleteComment={async () => {}}
 			create={freshComment}
 		/>
+	{/snippet}
+</Story>
+
+<Story
+	name="Pull request events"
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await expect(canvas.getByRole("link", { name: "View v0" })).toHaveAttribute(
+			"href",
+			"/tangled.org/core/pulls/1/0"
+		);
+		const selected = within(
+			canvas.getByText("v1").closest('[data-testid="roundGroup"]')! as HTMLElement
+		);
+		await expect(selected.getByText("web", { exact: true })).toBeVisible();
+		await expect(selected.getByText(/merged this pull request/)).toBeVisible();
+	}}
+	args={{
+		comments: [
+			{
+				...sampleComments.bob,
+				createdAt: "2024-10-03T12:00:00Z",
+				body: "Could we also cover empty repositories here?"
+			}
+		],
+		events: [
+			{
+				kind: "labeled",
+				id: "labels",
+				actor: { did: "did:plc:mara", handle: "mara.dev" },
+				added: ["bug", "web"],
+				removed: [],
+				createdAt: "2024-10-04T14:00:00Z"
+			},
+			{
+				kind: "assigned",
+				id: "assignment",
+				actor: { did: "did:plc:mara", handle: "mara.dev" },
+				assignee: { did: "did:plc:ayush", handle: "naikaayush.com" },
+				createdAt: "2024-10-04T14:30:00Z"
+			},
+			{
+				kind: "completed",
+				id: "merge",
+				actor: { did: "did:plc:mara", handle: "mara.dev" },
+				createdAt: "2024-10-04T15:00:00Z"
+			}
+		],
+		pipelineStatuses: pipelinesByCommitHash(versions.map((version) => version.head))
+	}}
+>
+	{#snippet template(args)}
+		<div data-testid="event-preview" class="w-140 max-w-full bg-background-default">
+			<PullDiscussion {...args} />
+		</div>
 	{/snippet}
 </Story>

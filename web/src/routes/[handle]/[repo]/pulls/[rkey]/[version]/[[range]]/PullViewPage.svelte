@@ -327,7 +327,10 @@
 	);
 	let commits = $derived(data.commits);
 	const pipelineStatuses = liveCommitStatuses(() => {
-		const shas = commits.map((commit) => commit.hash);
+		const shas = [
+			...commits.map((commit) => commit.hash),
+			...pull.versions.map((version) => version.head)
+		];
 		return Promise.resolve(data.repo).then((repo) => ({ repo, shas }));
 	});
 
@@ -1617,6 +1620,7 @@
 											markup={data.markup}
 											currentVersion={view.version}
 											versions={pull.versions}
+											{pipelineStatuses}
 											versionHref={(version) => href(version)}
 											{comments}
 											{events}

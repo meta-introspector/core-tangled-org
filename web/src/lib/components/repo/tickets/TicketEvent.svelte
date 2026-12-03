@@ -22,6 +22,7 @@
 		subject?: "issue" | "pull";
 		variant?: "thread" | "discussion";
 		active?: boolean;
+		first?: boolean;
 		last?: boolean;
 	}
 
@@ -30,6 +31,7 @@
 		subject = "issue",
 		variant = "thread",
 		active = true,
+		first = false,
 		last = false
 	}: Props = $props();
 
@@ -52,12 +54,13 @@
 	);
 </script>
 
-{#snippet person(who: EventPerson)}
+{#snippet person(who: EventPerson, showImage = true)}
 	<ProfilePopover identifier={who.did} class="align-top">
 		<User
 			handle={who.handle}
 			did={who.did}
 			size="regular"
+			{showImage}
 			link
 			avatarClass="hidden @sm:flex"
 			class={active ? undefined : "text-foreground-subtle"}
@@ -73,23 +76,26 @@
 
 <div
 	class={[
-		"group/event @container relative my-md flex items-center gap-xs",
-		variant === "thread" ? "px-sm" : "px-xs first:mt-0"
+		"group/event @container relative my-md flex items-center",
+		variant === "discussion" ? "gap-1.5 px-xs" : "gap-xs px-sm"
 	]}
 >
-	{#if variant === "thread"}
-		<div
-			aria-hidden="true"
-			class={[
-				"absolute -inset-y-md left-6 w-px group-last/event:bottom-0",
-				last
-					? "bg-linear-to-b from-border-default from-50% to-transparent"
-					: "bg-border-default"
-			]}
-		></div>
-	{/if}
 	<div
-		class="relative flex size-6.5 shrink-0 items-center justify-center rounded-full bg-background-canvas"
+		aria-hidden="true"
+		class={[
+			"absolute -bottom-md w-px group-last/event:bottom-0",
+			first ? "top-1/2" : "-top-md",
+			variant === "discussion" ? "left-5.25 -translate-x-1/2" : "left-6",
+			last
+				? "bg-linear-to-b from-border-default from-50% to-transparent"
+				: "bg-border-default"
+		]}
+	></div>
+	<div
+		class={[
+			"relative flex size-6.5 shrink-0 items-center justify-center rounded-full",
+			variant === "thread" ? "bg-background-canvas" : "bg-background-default"
+		]}
 	>
 		<Icon class="size-3.5 text-foreground-subtle" aria-hidden="true" />
 	</div>
@@ -99,7 +105,7 @@
 			active ? "text-foreground-muted" : "text-foreground-subtle"
 		]}
 	>
-		{@render person(event.actor)}
+		{@render person(event.actor, variant === "thread" || !event.actor.handle)}
 		{#if event.kind === "labeled"}
 			{#if event.added.length}
 				added {@render tags(event.added)}
@@ -140,8 +146,6 @@
 				<Tag color="inset">{event.commit.sha}</Tag>
 			</Link>
 		{/if}
-		<span class="whitespace-nowrap text-foreground-subtle"
-			>· <TimeAgo value={event.createdAt} /></span
-		>
+		<TimeAgo class="ms-2xs whitespace-nowrap text-foreground-subtle" value={event.createdAt} />
 	</div>
 </div>

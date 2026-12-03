@@ -106,21 +106,18 @@
 			{#if group.version && group.version > 0}
 				<Separator />
 			{/if}
-			<div
-				data-testid="roundGroup"
-				data-version={group.version}
-				class="group/version space-y-xs"
-			>
+			<div data-testid="roundGroup" data-version={group.version} class="group/version">
 				{#if group.version !== undefined}
 					{@const isActive = group.version === currentVersion}
 					{@const version = versions[group.version]}
 					<div
 						class="flex h-6 items-center justify-between gap-xs px-xs typography-paragraph-small"
 					>
-						<div class="flex items-center gap-xs">
+						<div class="flex items-center gap-1.5">
 							<span
 								data-testid="roundLabel"
 								data-version={group.version}
+								class="flex w-6.5 shrink-0 justify-center"
 								class:text-foreground-muted={!isActive}>v{group.version}</span
 							>
 							<TimeAgo class="text-foreground-subtle" value={version.createdAt} />
@@ -149,25 +146,33 @@
 						</div>
 					</div>
 				{/if}
-				{#each group.items as item (item.id)}
+				{#each group.items as item, index (item.id)}
 					{#if item.kind === "event"}
 						<TicketEvent
 							event={item.event}
 							subject="pull"
 							variant="discussion"
+							first={index === 0}
+							last={index === group.items.length - 1}
 							active={group.version === currentVersion}
 						/>
 					{:else}
-						<div in:revealComment={item.comment}>
-							<PullReviewComment
-								comment={item.comment}
-								{markup}
-								{knot}
-								onedit={onUpdateComment}
-								ondelete={onDeleteComment}
-								active={group.version === currentVersion}
-								{preferChangeId}
-							/>
+						<div
+							data-testid="discussionComment"
+							class="my-xs"
+							in:revealComment|global={item.comment}
+						>
+							<div class="min-h-0">
+								<PullReviewComment
+									comment={item.comment}
+									{markup}
+									{knot}
+									onedit={onUpdateComment}
+									ondelete={onDeleteComment}
+									active={group.version === currentVersion}
+									{preferChangeId}
+								/>
+							</div>
 						</div>
 					{/if}
 				{/each}
