@@ -1419,13 +1419,11 @@ impl SyncWorker {
         let backoff = retry.map_or(RETRY_FIRST, |last| {
             (last.backoff * 2).clamp(RETRY_FIRST, RETRY_MAX)
         });
-        let (retry_after, jitter) = match cause {
-            RetryCause::Home => (Duration::ZERO, Duration::ZERO),
-            RetryCause::Bootstrap(after) => (
-                after.unwrap_or_default(),
-                Duration::from_millis(self.entropy.next_u64() % 1000),
-            ),
+        let retry_after = match cause {
+            RetryCause::Home => Duration::ZERO,
+            RetryCause::Bootstrap(after) => after.unwrap_or_default(),
         };
+        let jitter = Duration::from_millis(self.entropy.next_u64() % 1000);
         let now = self.clock.now_instant();
         let delay = backoff.max(retry_after).saturating_add(jitter);
         let at = now

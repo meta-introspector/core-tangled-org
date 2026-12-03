@@ -8,7 +8,8 @@ use bobbin_edge_index::ClaimIndex;
 use bobbin_knot_proxy::{KnotHttpConfig, KnotProxy, KnotProxyConfig, MirrorProxy, Scheme};
 use bobbin_resolver::HydrantClient;
 use bobbin_runtime::{
-    Clock, OsEntropy, ReqwestHttp, RuntimeHasher, SleepFuture, SystemClock, UnixMicros,
+    Clock, OsEntropy, ReqwestHttp, RuntimeHasher, SeededEntropy, SleepFuture, SystemClock,
+    UnixMicros,
 };
 use bobbin_space_sync::{
     Admission, MirrorNotice, NotifyRegistration, PrivateHit, PrivateIndex, ServiceSigner,
@@ -1993,7 +1994,10 @@ async fn a_lease_notice_recovers_from_a_home_miss_before_the_next_tick() {
         .mount(&plc)
         .await;
 
-    let worker = through(&mirror, worker);
+    let worker = through(
+        &mirror,
+        worker.with_entropy(Arc::new(SeededEntropy::new(1))),
+    );
     let notices = worker.notices();
     let stop = CancellationToken::new();
     let _stop_on_panic = stop.clone().drop_guard();
@@ -2005,6 +2009,7 @@ async fn a_lease_notice_recovers_from_a_home_miss_before_the_next_tick() {
         .unwrap();
     let after_miss = next_sleep(&mut sleeps).await;
     assert_eq!(hits(&plc, &format!("/{REPO}")).await, 1);
+    assert!(after_miss > clock.now_instant() + Duration::from_secs(1));
     assert!(!index.contains(&repo), "the first home lookup missed");
 
     let within = clock.now_instant() + Duration::from_secs(3);
