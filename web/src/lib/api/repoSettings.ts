@@ -1,10 +1,10 @@
-import { ClientResponseError } from "@atcute/client";
+import { ClientResponseError, ok } from "@atcute/client";
 import type { ResourceUri } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { awaitDeletedRecord, awaitIndexedRecord } from "#lib/api/awaitRecord.ts";
 import { clear } from "#lib/api/cache.ts";
 import { DECLARATION_COLLECTION, declarationsIn, nameTaken } from "#lib/api/declaration.ts";
-import { spindleHostFor } from "#lib/api/_request.ts";
+import { serviceClient, spindleHostFor } from "#lib/api/_request.ts";
 import {
 	createAuthenticatedBobbinClient,
 	createBobbinClient,
@@ -14,6 +14,7 @@ import { getBrowserAuth } from "#lib/auth.svelte.ts";
 import { MissingGrant } from "#lib/auth/agent.ts";
 import { createGrant, eraseGrant, knotProcedure, updateCob, type CobRef } from "#lib/api/cob.ts";
 import { pingIndexNow } from "#lib/api/indexnow.ts";
+import { mainSchema as deleteRepoSchema } from "#lib/api/lexicons/types/org/tangled/repo/deleteRepo.ts";
 import type { $output as SetDefaultBranchOutput } from "#lib/api/lexicons/types/org/tangled/git/setDefaultBranch.ts";
 import { getRepoByRepoDid, type RepoRecord } from "#lib/api/records.ts";
 import { cobTarget, knotFor } from "#lib/api/repo.ts";
@@ -23,7 +24,6 @@ import { pollUntil } from "#lib/sleep.ts";
 
 const COLLABORATOR_COLLECTION = nsidOf("org.tangled.graph.collaborator");
 const SET_DEFAULT_BRANCH_NSID = nsidOf("org.tangled.git.setDefaultBranch");
-const DELETE_REPO_NSID = nsidOf("org.tangled.repo.deleteRepo");
 const PRIVATE_DELETE_WAIT_MS = 30_000;
 
 export interface ManifestEdit {
@@ -188,7 +188,11 @@ export const deleteRepo = async (
 		}
 	}
 	try {
-		await knotProcedure(agent, knotFor(repo.knot), didOf(repoDid), DELETE_REPO_NSID, {});
+		await ok(
+			serviceClient(agent, repo.knot).xrpc.call(deleteRepoSchema, {
+				input: { repo: didOf(repoDid) }
+			})
+		);
 	} catch (cause) {
 		const detail = cause instanceof Error ? cause.message : String(cause);
 		const lead = repo.private ? "" : "The declaration is gone, but ";
