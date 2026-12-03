@@ -126,7 +126,15 @@ hour (`[keyfill] ttl_secs`). If your agent offers many keys, add
 
 HTTPS push takes an atproto service-auth token bound to
 `org.tangled.git.receivePack`, as a Bearer token or as the Basic-auth password,
-usually from a git credential helper.
+usually from a git credential helper. Reading a private repo over HTTPS works
+the same way with a token bound to `org.tangled.git.uploadPack`, or with a git
+link minted by the web.
+
+A token addressed to the repo's DID (aud = repo DID) only works on the DID
+form, like `https://knot.oyster.cafe/did:plc:barnacle`. The name forms take a
+token addressed to the knot, or a git link. `org.tangled.repo.deleteRepo` and
+`org.tangled.git.deleteBranch` take a token addressed to the repo they name or
+to the knot.
 
 After a push, git prints **push messages**: an acknowledgement, an "Open
 pull request" link for new branches, and whatever the repository's spindle

@@ -139,7 +139,9 @@ SSH push authenticates with a key published in your PDS. If your agent
 offers several keys and the knot rejects them, add `IdentitiesOnly yes`
 for that host. HTTPS push takes a service-auth token bound to
 `org.tangled.git.receivePack` as the Bearer token or Basic password, supplied
-by a credential helper.
+by a credential helper, and reading a private repo takes one bound to
+`org.tangled.git.uploadPack` the same way. A token addressed to the repo's DID
+only works on the DID form, the name forms need one addressed to the knot.
 
 ## Reserved refs
 
