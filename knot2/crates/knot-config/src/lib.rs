@@ -748,70 +748,25 @@ impl KnotConfig {
                 is_env_var_name(&self.secrets.master_key_env),
                 "secrets.master_key_env must be valid environment variable name",
             ),
-            check(
-                self.server.ssh_max_pack_bytes > 0,
-                "server.ssh_max_pack_bytes must be greater than zero",
-            ),
-            check(
-                self.server.ssh_max_inflight_per_peer > 0,
-                "server.ssh_max_inflight_per_peer must be greater than zero",
-            ),
-            check(
-                self.server.listen_header_timeout_ms > 0,
-                "server.listen_header_timeout_ms must be greater than zero",
-            ),
-            check(
-                self.server.listen_idle_timeout_ms > 0,
-                "server.listen_idle_timeout_ms must be greater than zero",
-            ),
+            positive("server.ssh_max_pack_bytes", self.server.ssh_max_pack_bytes),
+            positive("server.ssh_max_inflight_per_peer", self.server.ssh_max_inflight_per_peer),
+            positive("server.listen_header_timeout_ms", self.server.listen_header_timeout_ms),
+            positive("server.listen_idle_timeout_ms", self.server.listen_idle_timeout_ms),
             check(
                 self.server.listen_idle_timeout_ms >= self.server.listen_header_timeout_ms,
                 "server.listen_idle_timeout_ms must be at least server.listen_header_timeout_ms",
             ),
-            check(
-                self.server.listen_max_connections > 0,
-                "server.listen_max_connections must be greater than zero",
-            ),
-            check(
-                self.server.listen_rate_limit_per_second > 0,
-                "server.listen_rate_limit_per_second must be greater than zero",
-            ),
-            check(
-                self.server.listen_rate_limit_burst > 0,
-                "server.listen_rate_limit_burst must be greater than zero",
-            ),
-            check(
-                self.server.listen_max_inflight_requests > 0,
-                "server.listen_max_inflight_requests must be greater than zero",
-            ),
-            check(
-                self.server.listen_request_timeout_ms > 0,
-                "server.listen_request_timeout_ms must be greater than zero",
-            ),
-            check(
-                self.server.listen_body_timeout_ms > 0,
-                "server.listen_body_timeout_ms must be greater than zero",
-            ),
-            check(
-                self.server.listen_write_request_timeout_ms > 0,
-                "server.listen_write_request_timeout_ms must be greater than zero",
-            ),
-            check(
-                self.http.connect_timeout_ms > 0,
-                "http.connect_timeout_ms must be greater than zero",
-            ),
-            check(
-                self.http.read_timeout_ms > 0,
-                "http.read_timeout_ms must be greater than zero",
-            ),
-            check(
-                self.http.request_timeout_ms > 0,
-                "http.request_timeout_ms must be greater than zero",
-            ),
-            check(
-                self.http.max_response_bytes > 0,
-                "http.max_response_bytes must be greater than zero",
-            ),
+            positive("server.listen_max_connections", self.server.listen_max_connections),
+            positive("server.listen_rate_limit_per_second", self.server.listen_rate_limit_per_second),
+            positive("server.listen_rate_limit_burst", self.server.listen_rate_limit_burst),
+            positive("server.listen_max_inflight_requests", self.server.listen_max_inflight_requests),
+            positive("server.listen_request_timeout_ms", self.server.listen_request_timeout_ms),
+            positive("server.listen_body_timeout_ms", self.server.listen_body_timeout_ms),
+            positive("server.listen_write_request_timeout_ms", self.server.listen_write_request_timeout_ms),
+            positive("http.connect_timeout_ms", self.http.connect_timeout_ms),
+            positive("http.read_timeout_ms", self.http.read_timeout_ms),
+            positive("http.request_timeout_ms", self.http.request_timeout_ms),
+            positive("http.max_response_bytes", self.http.max_response_bytes),
             check(
                 self.atproto.plc_directory.scheme() == "https",
                 "atproto.plc_directory must be https URL",
@@ -831,98 +786,38 @@ impl KnotConfig {
                     .is_none_or(|path| !path.as_os_str().is_empty()),
                 "atproto.repo_signing_keys must name the migration key archive",
             ),
-            check(
-                self.xrpc.max_body_bytes > 0,
-                "xrpc.max_body_bytes must be greater than zero",
-            ),
-            check(
-                self.xrpc.max_response_bytes > 0,
-                "xrpc.max_response_bytes must be greater than zero",
-            ),
-            check(
-                self.xrpc.max_archive_bytes > 0,
-                "xrpc.max_archive_bytes must be greater than zero",
-            ),
-            check(
-                self.xrpc.tree_last_commit_budget_ms > 0,
-                "xrpc.tree_last_commit_budget_ms must be greater than zero",
-            ),
-            check(
-                self.xrpc.blob_last_commit_budget_ms > 0,
-                "xrpc.blob_last_commit_budget_ms must be greater than zero",
-            ),
-            check(
-                self.xrpc.languages_budget_ms > 0,
-                "xrpc.languages_budget_ms must be greater than zero",
-            ),
-            check(
-                self.xrpc.max_patch_bytes > 0,
-                "xrpc.max_patch_bytes must be greater than zero",
-            ),
-            check(
-                self.xrpc.max_patch_decompressed_bytes > 0,
-                "xrpc.max_patch_decompressed_bytes must be greater than zero",
-            ),
-            check(
-                self.xrpc.fork_max_pack_bytes > 0,
-                "xrpc.fork_max_pack_bytes must be greater than zero",
-            ),
-            check(
-                self.xrpc.fork_fetch_timeout_ms > 0,
-                "xrpc.fork_fetch_timeout_ms must be greater than zero",
-            ),
-            check(
-                self.xrpc.preauth_burst > 0,
-                "xrpc.preauth_burst must be greater than zero",
-            ),
-            check(
-                self.xrpc.preauth_refill_ms > 0,
-                "xrpc.preauth_refill_ms must be greater than zero",
-            ),
-            check(
-                self.xrpc.per_peer_inflight > 0,
-                "xrpc.per_peer_inflight must be greater than zero",
-            ),
+            positive("xrpc.max_body_bytes", self.xrpc.max_body_bytes),
+            positive("xrpc.max_response_bytes", self.xrpc.max_response_bytes),
+            positive("xrpc.max_archive_bytes", self.xrpc.max_archive_bytes),
+            positive("xrpc.tree_last_commit_budget_ms", self.xrpc.tree_last_commit_budget_ms),
+            positive("xrpc.blob_last_commit_budget_ms", self.xrpc.blob_last_commit_budget_ms),
+            positive("xrpc.languages_budget_ms", self.xrpc.languages_budget_ms),
+            positive("xrpc.max_patch_bytes", self.xrpc.max_patch_bytes),
+            positive("xrpc.max_patch_decompressed_bytes", self.xrpc.max_patch_decompressed_bytes),
+            positive("xrpc.fork_max_pack_bytes", self.xrpc.fork_max_pack_bytes),
+            positive("xrpc.fork_fetch_timeout_ms", self.xrpc.fork_fetch_timeout_ms),
+            positive("xrpc.preauth_burst", self.xrpc.preauth_burst),
+            positive("xrpc.preauth_refill_ms", self.xrpc.preauth_refill_ms),
+            positive("xrpc.per_peer_inflight", self.xrpc.per_peer_inflight),
             check(
                 self.xrpc.global_inflight >= self.xrpc.per_peer_inflight,
                 "xrpc.global_inflight must be at least xrpc.per_peer_inflight",
             ),
-            check(
-                self.xrpc.per_actor_reservations > 0,
-                "xrpc.per_actor_reservations must be greater than zero",
-            ),
+            positive("xrpc.per_actor_reservations", self.xrpc.per_actor_reservations),
             check(
                 self.xrpc.max_pending_reservations >= self.xrpc.per_actor_reservations,
                 "xrpc.max_pending_reservations must be at least xrpc.per_actor_reservations",
             ),
-            check(
-                self.xrpc.reservation_ttl_secs > 0,
-                "xrpc.reservation_ttl_secs must be greater than zero",
-            ),
-            check(
-                self.xrpc.events_replay_buffer > 0,
-                "xrpc.events_replay_buffer must be greater than zero",
-            ),
-            check(
-                self.xrpc.events_replay_bytes > 0,
-                "xrpc.events_replay_bytes must be greater than zero",
-            ),
-            check(
-                self.xrpc.events_max_subscribers > 0,
-                "xrpc.events_max_subscribers must be greater than zero",
-            ),
-            check(
-                self.xrpc.events_max_per_peer > 0,
-                "xrpc.events_max_per_peer must be greater than zero",
-            ),
+            positive("xrpc.reservation_ttl_secs", self.xrpc.reservation_ttl_secs),
+            positive("xrpc.events_replay_buffer", self.xrpc.events_replay_buffer),
+            positive("xrpc.events_replay_bytes", self.xrpc.events_replay_bytes),
+            positive("xrpc.events_max_subscribers", self.xrpc.events_max_subscribers),
+            positive("xrpc.events_max_per_peer", self.xrpc.events_max_per_peer),
             check(
                 self.xrpc.events_max_subscribers >= self.xrpc.events_max_per_peer,
                 "xrpc.events_max_subscribers must be at least xrpc.events_max_per_peer",
             ),
-            check(
-                self.xrpc.outbox_max_in_flight_per_spindle > 0,
-                "xrpc.outbox_max_in_flight_per_spindle must be greater than zero",
-            ),
+            positive("xrpc.outbox_max_in_flight_per_spindle", self.xrpc.outbox_max_in_flight_per_spindle),
             check(
                 (1..=MAX_KEYFILL_BUDGET_MIB).contains(&self.keyfill.key_budget_mib),
                 "keyfill.key_budget_mib must be between one mebibyte and one tebibyte",
@@ -959,54 +854,24 @@ impl KnotConfig {
                 (self.leases.min_days..=self.leases.max_days).contains(&self.leases.ttl_days),
                 "leases.ttl_days must be between leases.min_days and leases.max_days",
             ),
-            check(
-                self.maintenance.interval_secs > 0,
-                "maintenance.interval_secs must be greater than zero",
-            ),
-            check(
-                self.maintenance.repack_max_objects > 0,
-                "maintenance.repack_max_objects must be greater than zero",
-            ),
+            positive("maintenance.interval_secs", self.maintenance.interval_secs),
+            positive("maintenance.repack_max_objects", self.maintenance.repack_max_objects),
             check(
                 self.maintenance.repack_geometric_factor >= 2,
                 "maintenance.repack_geometric_factor must be at least 2",
             ),
-            check(
-                self.maintenance.large_push_bytes > 0,
-                "maintenance.large_push_bytes must be greater than zero",
-            ),
-            check(
-                self.pack_cache.ttl_secs > 0,
-                "pack_cache.ttl_secs must be greater than zero",
-            ),
-            check(
-                self.pack_cache.max_entry_bytes > 0,
-                "pack_cache.max_entry_bytes must be greater than zero",
-            ),
-            check(
-                self.pack_cache.max_total_bytes > 0,
-                "pack_cache.max_total_bytes must be greater than zero",
-            ),
+            positive("maintenance.large_push_bytes", self.maintenance.large_push_bytes),
+            positive("pack_cache.ttl_secs", self.pack_cache.ttl_secs),
+            positive("pack_cache.max_entry_bytes", self.pack_cache.max_entry_bytes),
+            positive("pack_cache.max_total_bytes", self.pack_cache.max_total_bytes),
             check(
                 self.pack_cache.max_total_bytes >= self.pack_cache.max_entry_bytes,
                 "pack_cache.max_total_bytes must be at least pack_cache.max_entry_bytes",
             ),
-            check(
-                self.pack.max_objects > 0,
-                "pack.max_objects must be greater than zero",
-            ),
-            check(
-                self.pack.max_total_bytes > 0,
-                "pack.max_total_bytes must be greater than zero",
-            ),
-            check(
-                self.pack.selection_max_objects > 0,
-                "pack.selection_max_objects must be greater than zero",
-            ),
-            check(
-                self.pack.selection_time_budget_secs > 0,
-                "pack.selection_time_budget_secs must be greater than zero",
-            ),
+            positive("pack.max_objects", self.pack.max_objects),
+            positive("pack.max_total_bytes", self.pack.max_total_bytes),
+            positive("pack.selection_max_objects", self.pack.selection_max_objects),
+            positive("pack.selection_time_budget_secs", self.pack.selection_time_budget_secs),
             absolute(Field::LfsStorePath, Some(&self.lfs.store_path)),
             disjoint(
                 Field::LfsStorePath,
@@ -1022,22 +887,10 @@ impl KnotConfig {
                 (1..=MAX_FOSTER_BOOT_WIDTH).contains(&self.social.foster_boot_width),
                 "social.foster_boot_width must be between 1 and 256",
             ),
-            check(
-                self.lfs.max_object_bytes > 0,
-                "lfs.max_object_bytes must be greater than zero",
-            ),
-            check(
-                self.lfs.gc_interval_secs > 0,
-                "lfs.gc_interval_secs must be greater than zero",
-            ),
-            check(
-                self.lfs.max_ssh_transfers > 0,
-                "lfs.max_ssh_transfers must be greater than zero",
-            ),
-            check(
-                self.lfs.max_http_downloads > 0,
-                "lfs.max_http_downloads must be greater than zero",
-            ),
+            positive("lfs.max_object_bytes", self.lfs.max_object_bytes),
+            positive("lfs.gc_interval_secs", self.lfs.gc_interval_secs),
+            positive("lfs.max_ssh_transfers", self.lfs.max_ssh_transfers),
+            positive("lfs.max_http_downloads", self.lfs.max_http_downloads),
             self.xrpc
                 .trusted_proxy_header
                 .as_ref()
@@ -1118,6 +971,13 @@ impl KnotConfig {
 
 fn check(ok: bool, message: &str) -> Option<String> {
     (!ok).then(|| message.to_string())
+}
+
+fn positive(field: &str, value: impl Into<u64>) -> Option<String> {
+    check(
+        value.into() > 0,
+        &format!("{field} must be greater than zero"),
+    )
 }
 
 #[derive(Clone, Copy)]
