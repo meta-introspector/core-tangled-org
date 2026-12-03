@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2025-2026 Tangled Labs Oy
+// SPDX-License-Identifier: LicenseRef-Tangled-Brand
+
 import { render } from "svelte/server";
 import { expect, it } from "vitest";
 import Compare from "#routes/compare/+page.svelte";
