@@ -23,7 +23,7 @@ async fn probe(request: Request) -> String {
     let repo = request
         .extensions()
         .get::<knot_atproto::LinkedRead>()
-        .map(|linked| linked.repo.to_string());
+        .and_then(|linked| linked.repo().map(ToString::to_string));
     format!("{}\n{repo:?}", request.uri().query().unwrap_or("<none>"))
 }
 

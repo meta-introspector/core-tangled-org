@@ -85,7 +85,7 @@ use crate::legacy_admin::LegacyAdminSecret;
 use knot_acl::{
     Admitted, IndexerRefused, Member, NamedSpindle, PushGrant, ReadGrant, Repos, Viewer,
 };
-use knot_atproto::{Atproto, AtprotoError, Authenticated, LinkedRead, ServiceJwt};
+use knot_atproto::{Atproto, AtprotoError, KnotProof, LinkedRead, RepoProof, ServiceJwt};
 use knot_events::{EventLog, SubscriberAdmission};
 pub use knot_git::ArchiveLimit;
 use knot_index::{Index, Resolved};
@@ -289,26 +289,21 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
         self.knot_service_url.authority()
     }
 
-    fn viewer_of(
-        &self,
-        proof: Authenticated,
-        method: &Nsid,
-        named: Option<&RepoDid>,
-    ) -> Result<Viewer, XrpcError> {
+    fn viewer_of(&self, proof: RepoProof, method: &Nsid) -> Result<Viewer, XrpcError> {
         let proof = match spindle_reads(method) {
-            true => match NamedSpindle::admit(&self.index, named, proof) {
+            true => match NamedSpindle::admit(&self.index, proof) {
                 Resolved::Ready(Ok(spindle)) => return Ok(Viewer::repo_spindle(spindle)),
                 Resolved::Ready(Err(proof)) => proof,
                 Resolved::Warming => return Err(reads::warming_for("spindle")),
             },
             false => proof,
         };
-        Admitted::of(proof, &self.index, &self.indexers, named, method)
+        Admitted::of(proof, &self.index, &self.indexers, method)
             .map(viewer_of_admitted)
             .map_err(|_| indexer_refused(method))
     }
 
-    fn refuse_indexer(&self, proof: Authenticated, method: &Nsid) -> Result<Member, XrpcError> {
+    fn refuse_indexer(&self, proof: KnotProof, method: &Nsid) -> Result<Member, XrpcError> {
         Member::admit(proof, &self.indexers).map_err(|_| indexer_refused(method))
     }
 
@@ -338,12 +333,12 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
             .verify_service_jwt_for_repo(&token, method.nsid(), repo)
             .await
             .map_err(map_verify_error)?;
-        Member::admit_for_repo(proof, &self.index, &self.indexers, repo).map_err(|refused| {
-            match refused {
+        Member::admit_for_repo(proof, &self.index, &self.indexers).map_err(
+            |refused| match refused {
                 IndexerRefused::Listed => indexer_refused(method.nsid()),
                 IndexerRefused::Unleased => reads::repo_not_found(),
-            }
-        })
+            },
+        )
     }
 
     // a bad token errors instead of reading as anonymous so the caller knows it's broken
@@ -356,22 +351,9 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
         if !headers.contains_key(AUTHORIZATION) {
             return Ok(self.linked_viewer(method, repo));
         }
-        let proof = self.reader_proof(headers, method, repo).await?;
-        self.viewer_of(proof, method.nsid(), Some(repo))
-    }
-
-    pub(crate) async fn reader_proof(
-        &self,
-        headers: &HeaderMap,
-        method: &Method,
-        repo: &RepoDid,
-    ) -> Result<Authenticated, XrpcError> {
         let token = bearer(headers)?;
-        let audience = knot_atproto::token_audience(&token)
-            .ok()
-            .filter(|aud| aud == repo);
-        self.verify_reusable(&token, method.nsid(), audience.as_ref())
-            .await
+        let proof = self.verify_reusable(&token, method.nsid(), repo).await?;
+        self.viewer_of(proof, method.nsid())
     }
 
     // rejected links read as anonymous because an error leaks private repos
@@ -379,10 +361,8 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
         method
             .linked
             .as_ref()
-            .filter(|linked| linked.repo == *repo)
-            .and_then(|linked| {
-                Member::admit_for_repo(linked.proof.clone(), &self.index, &self.indexers, repo).ok()
-            })
+            .and_then(|linked| linked.proof.clone().bind(repo))
+            .and_then(|proof| Member::admit_for_repo(proof, &self.index, &self.indexers).ok())
             .map_or_else(Viewer::anonymous, Viewer::member)
     }
 
@@ -402,7 +382,7 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
             .map_err(map_verify_error)?;
         let actor = proof.did().clone();
         admit_write(self, &actor)?;
-        let admitted = Admitted::of(proof, &self.index, &self.indexers, Some(repo), reads)
+        let admitted = Admitted::of(proof, &self.index, &self.indexers, reads)
             .map_err(|_| indexer_refused(reads))?;
         Ok((actor, viewer_of_admitted(admitted)))
     }
@@ -476,7 +456,7 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
     pub(crate) async fn authenticate_push(&self, headers: &HeaderMap) -> Result<Member, XrpcError> {
         let token = git_credential(headers)?;
         let method = Nsid::new_owned(PUSH_NSID).expect("Push NSID is always a valid NSID");
-        let proof = self.verify_reusable(&token, &method, None).await?;
+        let proof = self.verify_reusable_for_knot(&token, &method).await?;
         self.refuse_indexer(proof, &method)
     }
 
@@ -517,11 +497,13 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
                 &self.knot_did,
                 &method,
                 self.now(),
-            )
-            .filter(|link| target.repo() == Some(&link.repo))
-            .ok_or_else(denied)?;
+            );
+            let proof = link
+                .zip(target.repo())
+                .and_then(|(link, repo)| link.proof.bind(repo))
+                .ok_or_else(denied)?;
             guard.refund();
-            return self.viewer_of(link.proof, &method, target.repo());
+            return self.viewer_of(proof, &method);
         }
         // git sends the same token for fetch and push so a push token has to read too
         let method = knot_atproto::token_method(&token)
@@ -530,40 +512,57 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
             .filter(|lxm| [FETCH_NSID, PUSH_NSID].contains(&lxm.as_str()))
             .and_then(|lxm| Nsid::new_owned(lxm).ok())
             .ok_or_else(|| XrpcError::auth_required("a git credential is a fetch or push token"))?;
-        let audience = knot_atproto::token_audience(&token)
-            .ok()
-            .filter(|aud| target.pinned_audience().is_none_or(|repo| aud == repo));
-        let proof = self
-            .verify_reusable(&token, &method, audience.as_ref())
-            .await;
+        let proof = match target {
+            GitTarget::Did(repo) => self.verify_reusable(&token, &method, repo).await.map(Some),
+            GitTarget::Path(resolved) => self
+                .atproto
+                .verify_service_jwt_as_addressed(&token, &method, REUSABLE)
+                .await
+                .map(|verified| resolved.as_ref().and_then(|repo| verified.bind(repo)))
+                .map_err(map_verify_error),
+        };
         if proof.is_ok() {
             guard.refund();
         }
-        proof.and_then(|proof| self.viewer_of(proof, &method, target.repo()))
+        match proof? {
+            Some(proof) => self.viewer_of(proof, &method),
+            None => Ok(Viewer::anonymous()),
+        }
     }
 
     async fn verify_reusable(
         &self,
         token: &ServiceJwt,
         method: &Nsid,
-        audience: Option<&RepoDid>,
-    ) -> Result<Authenticated, XrpcError> {
-        let replay = knot_atproto::ReplayGuard::ReusableUntilExpiry;
-        match audience {
-            Some(repo) => {
-                self.atproto
-                    .verify_service_jwt_for_repo_guarded(token, method, repo, replay)
-                    .await
-            }
-            None => {
-                self.atproto
-                    .verify_service_jwt_guarded(token, method, replay)
-                    .await
-            }
+        repo: &RepoDid,
+    ) -> Result<RepoProof, XrpcError> {
+        match knot_atproto::token_audience(token).is_ok_and(|aud| aud == *repo) {
+            true => self
+                .atproto
+                .verify_service_jwt_for_repo_guarded(token, method, repo, REUSABLE)
+                .await
+                .map_err(map_verify_error),
+            false => self
+                .verify_reusable_for_knot(token, method)
+                .await
+                .map(|proof| proof.bind(repo)),
         }
-        .map_err(map_verify_error)
+    }
+
+    pub(crate) async fn verify_reusable_for_knot(
+        &self,
+        token: &ServiceJwt,
+        method: &Nsid,
+    ) -> Result<KnotProof, XrpcError> {
+        self.atproto
+            .verify_service_jwt_guarded(token, method, REUSABLE)
+            .await
+            .map_err(map_verify_error)
     }
 }
+
+const REUSABLE: knot_atproto::ReplayGuard = knot_atproto::ReplayGuard::ReusableUntilExpiry;
+
 pub(crate) fn read_json_sidecar<T: DeserializeOwned>(
     kv: &dyn RepoKv,
     key: RepoKvKey,
@@ -591,7 +590,8 @@ pub(crate) fn has(kv: &dyn RepoKv, key: RepoKvKey) -> bool {
 
 pub(crate) enum GitTarget {
     Did(RepoDid),
-    // owner/path urls accept any audience because pinning one would let a prober map paths to dids
+    // owner/path urls verify against the token's own audience and bind after, so neither the
+    // answer nor the work done tells a prober which did a path is
     Path(Option<RepoDid>),
 }
 
@@ -600,13 +600,6 @@ impl GitTarget {
         match self {
             GitTarget::Did(did) => Some(did),
             GitTarget::Path(resolved) => resolved.as_ref(),
-        }
-    }
-
-    fn pinned_audience(&self) -> Option<&RepoDid> {
-        match self {
-            GitTarget::Did(did) => Some(did),
-            GitTarget::Path(_) => None,
         }
     }
 }

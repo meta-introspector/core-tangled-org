@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-use crate::Authenticated;
+use crate::{Addressed, Authenticated, Verified};
 use knot_runtime::{Entropy, OsEntropy, PublicKeyBytes, SignatureScheme, Signer};
 use knot_types::crypto::{KeyCodec, PublicKey as CryptoKey};
 use knot_types::service_auth::{PublicKey as VerifyKey, ServiceAuthClaims};
@@ -132,9 +132,17 @@ pub fn sign_jwt<T: Serialize>(signer: &dyn Signer, claims: &T) -> ServiceJwt {
 
 #[derive(Debug, Clone)]
 pub struct LinkedRead {
-    pub proof: Authenticated,
-    pub repo: RepoDid,
+    pub proof: Verified,
     pub download: Option<String>,
+}
+
+impl LinkedRead {
+    pub fn repo(&self) -> Option<&RepoDid> {
+        match &self.proof.1 {
+            Addressed::Repo(repo) => Some(repo),
+            Addressed::Knot => None,
+        }
+    }
 }
 
 pub fn mint_link(signer: &dyn Signer, link: &link::Link<'_>) -> String {
@@ -164,10 +172,11 @@ pub fn verify_link(
         method.as_str(),
         now.get(),
     )?;
+    // `listens_as_indexer` is false because links have no did doc and only read one repo
+    let proof = Authenticated(AccountDid::new(&linked.sub).ok()?, now, false);
+    let repo = RepoDid::new(&linked.repo).ok()?;
     Some(LinkedRead {
-        // `listens_as_indexer` is false because links have no did doc and only read one repo
-        proof: Authenticated(AccountDid::new(&linked.sub).ok()?, now, false),
-        repo: RepoDid::new(&linked.repo).ok()?,
+        proof: Verified(proof, Addressed::Repo(repo)),
         download: linked.download,
     })
 }

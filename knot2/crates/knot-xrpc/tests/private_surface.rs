@@ -40,6 +40,7 @@ const PNG: &[u8] = &[
     0x89,
 ];
 const HANDLE: &str = "olaren.dev";
+const ELSEWHERE: &str = "did:plc:elsewhere";
 
 fn account(did: &str) -> AccountDid {
     AccountDid::new(did).unwrap()
@@ -448,6 +449,7 @@ enum Viewer {
     WrongMethodToken,
     ExpiredToken,
     WrongAudienceToken,
+    AnotherReposAudience,
     Stranger,
     StrangerWithRepoAudience,
     BlockedCollaborator,
@@ -477,6 +479,7 @@ impl Viewer {
             WrongMethodToken,
             ExpiredToken,
             WrongAudienceToken,
+            AnotherReposAudience,
             Stranger,
             StrangerWithRepoAudience,
             UndeclaredService,
@@ -512,6 +515,7 @@ impl Viewer {
             Viewer::WrongAudienceToken => {
                 Some(jwt(lxm, &owner(), "did:web:elsewhere.example", LIVE))
             }
+            Viewer::AnotherReposAudience => Some(jwt(lxm, &owner(), ELSEWHERE, LIVE)),
             Viewer::Stranger => as_account(&common::stranger()),
             Viewer::StrangerWithRepoAudience => Some(jwt(lxm, &common::stranger(), target, LIVE)),
             Viewer::BlockedCollaborator => as_account(&blocked()),
@@ -529,15 +533,24 @@ impl Viewer {
         }
     }
 
-    fn missing_answer(self) -> &'static [StatusCode] {
+    fn missing_answer(self, by_path: bool) -> &'static [StatusCode] {
         match self {
             Viewer::Anonymous => &[StatusCode::UNAUTHORIZED, StatusCode::NOT_FOUND],
+            _ if self.addresses_elsewhere() && by_path => &[StatusCode::NOT_FOUND],
             Viewer::GarbageToken
             | Viewer::WrongMethodToken
             | Viewer::ExpiredToken
-            | Viewer::WrongAudienceToken => &[StatusCode::UNAUTHORIZED],
+            | Viewer::WrongAudienceToken
+            | Viewer::AnotherReposAudience => &[StatusCode::UNAUTHORIZED],
             _ => &[StatusCode::NOT_FOUND],
         }
+    }
+
+    fn addresses_elsewhere(self) -> bool {
+        matches!(
+            self,
+            Viewer::WrongAudienceToken | Viewer::AnotherReposAudience
+        )
     }
 }
 
@@ -894,6 +907,13 @@ fn lfs_probes(route: &RouteSpec, facts: &Facts) -> Vec<Probe> {
     }
 }
 
+// pushes only take knot-addressed tokens, so any other audience fails before a lookup
+fn pushes(route: &RouteSpec, probe: &Probe) -> bool {
+    route.lxm == Some(PUSH)
+        || route.method == "PUT"
+        || ["push advert", "upload"].contains(&probe.label.as_str())
+}
+
 fn probes_of(route: &RouteSpec, facts: &Facts) -> Vec<Probe> {
     match route.kind {
         RouteKind::Read => get_probes(route, facts),
@@ -954,9 +974,6 @@ async fn sweep(rig: &Rig, phase: Phase, mode: Mode, tally: &mut Tally) {
                 let missing = Target::of(&ghost(), "ghost", form.name_suffix);
                 for viewer in Viewer::all(phase, mode) {
                     let by_path = route.path.contains("{name}");
-                    if viewer == Viewer::WrongAudienceToken && by_path {
-                        continue;
-                    }
                     let ask = |target: &Target| viewer.token(lxm, &target.did);
                     let private = send(&rig.router, &probe, &form, &here, ask(&here)).await;
                     let absent = send(&rig.router, &probe, &form, &missing, ask(&missing)).await;
@@ -978,10 +995,15 @@ async fn sweep(rig: &Rig, phase: Phase, mode: Mode, tally: &mut Tally) {
                     } else {
                         assert_eq!(private, absent, "{who} vs a missing repo");
                     }
+                    if viewer.addresses_elsewhere() && by_path && !pushes(route, &probe) {
+                        let stranger = Viewer::Stranger.token(lxm, &here.did);
+                        let plain = send(&rig.router, &probe, &form, &here, stranger).await;
+                        assert_eq!(private, plain, "{who} vs a stranger");
+                    }
                     if probe.label == "valid" || probe.label.starts_with("fetch advert") {
                         if mode == Mode::Full && !form.trailing_slash {
                             assert!(
-                                viewer.missing_answer().contains(&absent.0)
+                                viewer.missing_answer(by_path).contains(&absent.0)
                                     || (route.kind == RouteKind::Read
                                         && absent.0 == StatusCode::BAD_REQUEST)
                                     || (route.lxm == Some(PUSH)
@@ -1005,7 +1027,7 @@ async fn sweep(rig: &Rig, phase: Phase, mode: Mode, tally: &mut Tally) {
 async fn control(
     rig: &Rig,
     who: &AccountDid,
-    anonymous: bool,
+    audience: Option<&str>,
     site: &Site,
 ) -> BTreeSet<(&'static str, &'static str)> {
     let mut answered = BTreeSet::new();
@@ -1021,7 +1043,7 @@ async fn control(
                 !(form.trailing_slash || lfs_by_handle)
             }) {
                 let target = Target::of(&site.did, site.name, form.name_suffix);
-                let auth = (!anonymous).then(|| jwt(lxm, who, &knot_audience(), LIVE));
+                let auth = audience.map(|audience| jwt(lxm, who, audience, LIVE));
                 let answer = send(&rig.router, &probe, &form, &target, auth).await;
                 assert_eq!(
                     answer.0,
@@ -1033,7 +1055,7 @@ async fn control(
                     form.label,
                     answer.2
                 );
-                if !anonymous
+                if audience.is_some()
                     && !answer.1.iter().any(|(name, value)| {
                         name == "cache-control"
                             && value
@@ -1159,19 +1181,26 @@ async fn a_private_repo_reads_like_a_missing_one_on_every_route_to_every_viewer_
 
     let rig = rig(Mode::Full, Depth::Rich).await;
     let now = rig.world.state.now();
-    let public = control(&rig, &owner(), true, &rig.open).await;
+    let public = control(&rig, &owner(), None, &rig.open).await;
     assert_eq!(
         public,
         the_controlled_surface(),
         "the public twin answers every probe anonymously"
     );
-    let owned = control(&rig, &owner(), false, &rig.hidden).await;
+    let knot = knot_audience();
+    let owned = control(&rig, &owner(), Some(&knot), &rig.hidden).await;
     assert_eq!(
         owned,
         the_controlled_surface(),
         "the owner reads every route"
     );
-    let helped = control(&rig, &helper(), false, &rig.hidden).await;
+    let addressed = control(&rig, &owner(), Some(rig.hidden.did.as_str()), &rig.hidden).await;
+    assert_eq!(
+        addressed,
+        the_controlled_surface(),
+        "the owner reads every route with a token for the repo"
+    );
+    let helped = control(&rig, &helper(), Some(&knot), &rig.hidden).await;
     assert_eq!(
         helped,
         the_controlled_surface(),
@@ -1187,7 +1216,7 @@ async fn a_private_repo_reads_like_a_missing_one_on_every_route_to_every_viewer_
     sweep(&rig, Phase::Leased, Mode::Full, &mut tally).await;
 
     assert_eq!(tally.routes, the_swept_surface());
-    assert_eq!(tally.viewers.len(), 17, "every kind of viewer was tried");
+    assert_eq!(tally.viewers.len(), 18, "every kind of viewer was tried");
     assert!(tally.exact > 0 && tally.compared > tally.exact);
 }
 
@@ -1225,10 +1254,90 @@ async fn a_collaborator_gets_the_owners_answer_on_every_route() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_token_for_another_audience_reads_a_public_repo_by_path_like_a_stranger() {
+    let rig = rig(Mode::Full, Depth::Rich).await;
+    let open = &rig.open;
+    let mut compared = BTreeSet::new();
+    for route in ROUTES.iter().filter(is_read_surface) {
+        if !route.path.contains("{name}")
+            || !the_controlled_surface().contains(&(route.method, route.path))
+        {
+            continue;
+        }
+        let lxm = route.lxm.unwrap();
+        for probe in probes_of(route, &open.facts)
+            .into_iter()
+            .filter(|probe| probe.control)
+        {
+            let form = &forms_of(route)[0];
+            let target = Target::of(&open.did, open.name, form.name_suffix);
+            let stranger = Viewer::Stranger.token(lxm, &target.did);
+            send(&rig.router, &probe, form, &target, stranger.clone()).await;
+            let plain = send(&rig.router, &probe, form, &target, stranger).await;
+            assert_eq!(plain.0, StatusCode::OK, "{} {}", route.method, route.path);
+            for viewer in [Viewer::WrongAudienceToken, Viewer::AnotherReposAudience] {
+                let auth = viewer.token(lxm, &target.did);
+                let answer = send(&rig.router, &probe, form, &target, auth).await;
+                assert_eq!(
+                    answer, plain,
+                    "{viewer:?} on {} {} ({}) vs a stranger",
+                    route.method, route.path, probe.label
+                );
+            }
+            compared.insert((route.method, route.path));
+        }
+    }
+    assert!(!compared.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_spindles_clone_token_for_one_repo_opens_no_other_repo_naming_that_spindle() {
+    let rig = rig(Mode::Full, Depth::Rich).await;
+    let hidden = &rig.hidden;
+    name_spindle(&rig.world, &hidden.did, Some(&ci()));
+    let attic = RepoDid::new("did:plc:atticfixture").unwrap();
+    let token = || Some(jwt(FETCH, &ci(), hidden.did.as_str(), LIVE));
+    let mut compared = BTreeSet::new();
+    let fetches = ROUTES
+        .iter()
+        .filter(is_read_surface)
+        .filter(|route| route.lxm == Some(FETCH));
+    for route in fetches {
+        for probe in probes_of(route, &hidden.facts)
+            .into_iter()
+            .filter(|probe| probe.control)
+        {
+            for form in forms_of(route).into_iter().filter(|form| {
+                let lfs_by_handle = route.kind == RouteKind::Lfs && form.label == "owner handle";
+                !(form.trailing_slash || lfs_by_handle)
+            }) {
+                let who = format!(
+                    "{} {} ({}, {})",
+                    route.method, route.path, probe.label, form.label
+                );
+                let own = Target::of(&hidden.did, hidden.name, form.name_suffix);
+                let answer = send(&rig.router, &probe, &form, &own, token()).await;
+                assert_eq!(answer.0, StatusCode::OK, "{who}: {}", answer.2);
+                let other = Target::of(&attic, "attic", form.name_suffix);
+                let answer = send(&rig.router, &probe, &form, &other, token()).await;
+                assert_ne!(answer.0, StatusCode::OK, "{who}");
+                if route.path.contains("{name}") {
+                    let stranger = Viewer::Stranger.token(FETCH, &other.did);
+                    let plain = send(&rig.router, &probe, &form, &other, stranger).await;
+                    assert_eq!(answer, plain, "{who} vs a stranger");
+                }
+                compared.insert((route.method, route.path));
+            }
+        }
+    }
+    assert!(compared.len() >= 2, "{compared:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn an_indexer_with_a_live_lease_is_the_one_outsider_that_reads_the_private_repo() {
     let rig = rig(Mode::Full, Depth::Rich).await;
     assert_eq!(
-        control(&rig, &owner(), false, &rig.hidden).await,
+        control(&rig, &owner(), Some(&knot_audience()), &rig.hidden).await,
         the_controlled_surface()
     );
     lease_every_indexer(&rig);
@@ -1400,7 +1509,7 @@ async fn indexers_and_spindles_change_nothing_through_any_write_route_of_a_priva
     let rig = rig(Mode::Full, Depth::Rich).await;
     let world = &rig.world;
     assert_eq!(
-        control(&rig, &owner(), false, &rig.hidden).await,
+        control(&rig, &owner(), Some(&knot_audience()), &rig.hidden).await,
         the_controlled_surface()
     );
     let now = world.state.now();

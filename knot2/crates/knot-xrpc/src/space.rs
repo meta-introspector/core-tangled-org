@@ -169,9 +169,9 @@ pub(crate) async fn list_spaces<H: HttpTransport, C: Clock>(
     if !headers.contains_key(header::AUTHORIZATION) {
         return Err(XrpcError::auth_required("listing spaces needs a login"));
     }
-    // no repo is given so any audience the knot accepts works
+    let token = crate::bearer(&headers)?;
     let proof = state
-        .reader_proof(&headers, &method, &state.knot_repo)
+        .verify_reusable_for_knot(&token, method.nsid())
         .await?;
     let spaces = match Member::admit(proof.clone(), &state.indexers) {
         Ok(member) => {

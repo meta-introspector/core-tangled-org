@@ -58,9 +58,65 @@ pub enum RecordPresence {
     Absent,
 }
 
-// the fields are private so only a verified service jwt can make one
+// the fields are private so only a verified service jwt can make one, and nothing admits it
+// until it's bound to the knot or to a repo
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Authenticated(AccountDid, UnixSeconds, bool);
+
+// a token addressed to the knot, good for every repo on it
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KnotProof(Authenticated);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RepoProof(Authenticated, RepoDid);
+
+// a token checked against whatever it names, so it has to be bound before it's used
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Verified(Authenticated, Addressed);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Addressed {
+    Knot,
+    Repo(RepoDid),
+}
+
+impl KnotProof {
+    pub fn did(&self) -> &AccountDid {
+        self.0.did()
+    }
+
+    pub fn into_proof(self) -> Authenticated {
+        self.0
+    }
+
+    pub fn bind(self, repo: &RepoDid) -> RepoProof {
+        RepoProof(self.0, repo.clone())
+    }
+}
+
+impl RepoProof {
+    pub fn did(&self) -> &AccountDid {
+        self.0.did()
+    }
+
+    pub fn into_proof(self) -> Authenticated {
+        self.0
+    }
+
+    pub fn repo(&self) -> &RepoDid {
+        &self.1
+    }
+}
+
+impl Verified {
+    pub fn bind(self, repo: &RepoDid) -> Option<RepoProof> {
+        let bound = match &self.1 {
+            Addressed::Knot => true,
+            Addressed::Repo(named) => named == repo,
+        };
+        bound.then(|| RepoProof(self.0, repo.clone()))
+    }
+}
 
 impl Authenticated {
     pub fn did(&self) -> &AccountDid {
@@ -736,7 +792,7 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
         &self,
         token: &ServiceJwt,
         method: &Nsid,
-    ) -> Result<Authenticated, AtprotoError> {
+    ) -> Result<KnotProof, AtprotoError> {
         self.verify_service_jwt_guarded(token, method, ReplayGuard::SingleUse)
             .await
     }
@@ -746,9 +802,10 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
         token: &ServiceJwt,
         method: &Nsid,
         replay: ReplayGuard,
-    ) -> Result<Authenticated, AtprotoError> {
+    ) -> Result<KnotProof, AtprotoError> {
         self.verify_addressed(token, method, &self.knot_did, replay)
             .await
+            .map(KnotProof)
     }
 
     pub async fn verify_service_jwt_for_repo(
@@ -756,7 +813,7 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
         token: &ServiceJwt,
         method: &Nsid,
         repo: &RepoDid,
-    ) -> Result<Authenticated, AtprotoError> {
+    ) -> Result<RepoProof, AtprotoError> {
         self.verify_service_jwt_for_repo_guarded(token, method, repo, ReplayGuard::SingleUse)
             .await
     }
@@ -767,8 +824,32 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
         method: &Nsid,
         repo: &RepoDid,
         replay: ReplayGuard,
-    ) -> Result<Authenticated, AtprotoError> {
-        self.verify_addressed(token, method, repo, replay).await
+    ) -> Result<RepoProof, AtprotoError> {
+        self.verify_addressed(token, method, repo, replay)
+            .await
+            .map(|proof| RepoProof(proof, repo.clone()))
+    }
+
+    // checks the token against the audience it names, so the work doesn't depend on which repo
+    // the caller hoped for
+    pub async fn verify_service_jwt_as_addressed(
+        &self,
+        token: &ServiceJwt,
+        method: &Nsid,
+        replay: ReplayGuard,
+    ) -> Result<Verified, AtprotoError> {
+        match jwt::token_audience(token) {
+            Ok(repo) if repo.as_str() != self.knot_did.as_str() => {
+                let proof = self.verify_addressed(token, method, &repo, replay).await?;
+                Ok(Verified(proof, Addressed::Repo(repo)))
+            }
+            _ => {
+                let proof = self
+                    .verify_addressed(token, method, &self.knot_did, replay)
+                    .await?;
+                Ok(Verified(proof, Addressed::Knot))
+            }
+        }
     }
 
     async fn verify_addressed(
@@ -2076,7 +2157,7 @@ mod tests {
         });
         let token = mint(&signing, &claims);
         let authed = atproto.verify_service_jwt(&token, &method).await.unwrap();
-        assert_eq!(authed.into_did(), did(SQUID));
+        assert_eq!(authed.into_proof().into_did(), did(SQUID));
     }
 
     #[tokio::test]
@@ -2117,6 +2198,7 @@ mod tests {
                 .verify_service_jwt(&token, &method)
                 .await
                 .unwrap()
+                .into_proof()
                 .into_did(),
             did(SQUID)
         );
@@ -2164,6 +2246,7 @@ mod tests {
                 .verify_service_jwt(&mint(&squid_key, &squid), &method)
                 .await
                 .unwrap()
+                .into_proof()
                 .into_did(),
             did(SQUID)
         );
@@ -2172,6 +2255,7 @@ mod tests {
                 .verify_service_jwt(&mint(&limpet_key, &limpet), &method)
                 .await
                 .unwrap()
+                .into_proof()
                 .into_did(),
             did(LIMPET)
         );
@@ -2213,7 +2297,7 @@ mod tests {
         name: &'static str,
         header: &'static [u8],
         mutate: fn(&mut serde_json::Value),
-        expect: fn(&Result<Authenticated, AtprotoError>) -> bool,
+        expect: fn(&Result<KnotProof, AtprotoError>) -> bool,
         zero_network: bool,
     }
 

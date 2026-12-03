@@ -1,4 +1,4 @@
-use knot_atproto::Authenticated;
+use knot_atproto::{Authenticated, KnotProof, RepoProof};
 use knot_index::{Index, Resolved};
 use knot_types::{AccountDid, Indexers, Nsid, OfferedKey, RepoDid, ServiceDid, UnixSeconds};
 
@@ -81,21 +81,15 @@ impl Viewer {
 pub struct NamedSpindle(Authenticated);
 
 impl NamedSpindle {
-    pub fn admit(
-        index: &Index,
-        repo: Option<&RepoDid>,
-        proof: Authenticated,
-    ) -> Resolved<Result<Self, Authenticated>> {
-        let Some(repo) = repo else {
-            return Resolved::Ready(Err(proof));
-        };
+    pub fn admit(index: &Index, proof: RepoProof) -> Resolved<Result<Self, RepoProof>> {
+        let repo = proof.repo();
         let named = |slot: &Resolved<Option<ServiceDid>>| match slot {
             Resolved::Ready(Some(spindle)) => spindle.is(proof.did()),
             _ => false,
         };
         match index.spindle_of(repo) {
             Resolved::Warming if named(&index.registry_spindle_of(repo)) => Resolved::Warming,
-            spindle if named(&spindle) => Resolved::Ready(Ok(Self(proof))),
+            spindle if named(&spindle) => Resolved::Ready(Ok(Self(proof.into_proof()))),
             _ => Resolved::Ready(Err(proof)),
         }
     }
@@ -108,7 +102,8 @@ pub fn knot_indexer(did: &AccountDid, listens: bool, defaults: &Indexers) -> boo
 pub struct Member(Authenticated);
 
 impl Member {
-    pub fn admit(proof: Authenticated, defaults: &Indexers) -> Result<Self, IndexerRefused> {
+    pub fn admit(proof: KnotProof, defaults: &Indexers) -> Result<Self, IndexerRefused> {
+        let proof = proof.into_proof();
         if knot_indexer(proof.did(), proof.listens_as_indexer(), defaults) {
             Err(IndexerRefused::Listed)
         } else {
@@ -117,16 +112,17 @@ impl Member {
     }
 
     pub fn admit_for_repo(
-        proof: Authenticated,
+        proof: RepoProof,
         index: &Index,
         defaults: &Indexers,
-        repo: &RepoDid,
     ) -> Result<Self, IndexerRefused> {
-        match index.indexer_on(repo, proof.did()) {
+        let repo = proof.repo().clone();
+        let proof = proof.into_proof();
+        match index.indexer_on(&repo, proof.did()) {
             Resolved::Ready(Some(_)) => {
                 let indexer = ServiceDid::from(proof.did());
                 if index
-                    .lease_expiry(repo, &indexer, proof.verified_at())
+                    .lease_expiry(&repo, &indexer, proof.verified_at())
                     .is_some()
                 {
                     Err(IndexerRefused::Listed)
@@ -177,16 +173,17 @@ pub enum IndexerRefused {
 impl Admitted {
     // an indexer is never an account: a repo that doesn't list it answers it like a stranger
     pub fn of(
-        proof: Authenticated,
+        proof: RepoProof,
         index: &Index,
         defaults: &Indexers,
-        repo: Option<&RepoDid>,
         method: &Nsid,
     ) -> Result<Self, IndexerRefused> {
-        let listed = repo.and_then(|repo| match index.indexer_on(repo, proof.did()) {
-            Resolved::Ready(Some(indexer)) => Some((repo.clone(), indexer)),
+        let repo = proof.repo().clone();
+        let proof = proof.into_proof();
+        let listed = match index.indexer_on(&repo, proof.did()) {
+            Resolved::Ready(Some(indexer)) => Some((repo, indexer)),
             Resolved::Ready(None) | Resolved::Warming => None,
-        });
+        };
         match listed {
             None if knot_indexer(proof.did(), proof.listens_as_indexer(), defaults) => {
                 Ok(Self::Indexer(ListedIndexer {
