@@ -1012,7 +1012,7 @@ fn mirror_routes() -> Routes {
         proxy_mirror_handler,
     );
     let reads = register_proxied(reads, &[LIST_TAGS], list_tags_with_artifacts);
-    let reads = register_proxied(reads, &[GET_ARCHIVE], redirect_to_mirror);
+    let reads = reads.route(&format!("/xrpc/{GET_ARCHIVE}"), get(redirect_archive));
     register_mirror_writes(reads)
 }
 
@@ -4554,36 +4554,54 @@ fn is_object_id(rev: &str) -> bool {
     matches!(rev.len(), 40 | 64) && rev.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-// archives can run to a gigabyte. the client fetches them from the mirror itself
-async fn redirect_to_mirror(
-    state: AppState,
-    _headers: HeaderMap,
-    _socket: SocketPeer,
-    params: ProxyParams,
-    nsid: Nsid<DefaultStr>,
-    private: bool,
+#[derive(Deserialize)]
+struct ArchiveQuery {
+    repo: Did<DefaultStr>,
+    r#ref: String,
+    format: Option<String>,
+    prefix: String,
+}
+
+async fn redirect_archive(
+    Seen(state): Seen,
+    XrpcQuery(query): XrpcQuery<ArchiveQuery>,
 ) -> Result<Response, XrpcError> {
+    let admitted = match repo::admit(&state, &query.repo) {
+        Ok(admitted) if admitted.private() => admitted,
+        Ok(admitted) if state.claims.repo(&query.repo).is_some() => {
+            Visibility::Public.resolve();
+            admitted
+        }
+        _ => {
+            return Ok((
+                StatusCode::NOT_FOUND,
+                Json(ErrorBody {
+                    error: "RepoNotFound",
+                    message: "repository not found".into(),
+                }),
+            )
+                .into_response());
+        }
+    };
+
+    let nsid = nsid_static(GET_ARCHIVE);
     let mut location = configured_mirror(&state)?.public_host().xrpc_url(&nsid);
-    location.query_pairs_mut().extend_pairs(
-        params
-            .iter()
-            .filter(|(k, _)| !private || k != ARCHIVE_TOKEN_PARAM),
-    );
-    let cache = if private {
-        // the token pins the repo and ref because the mirror only sees this url, not the caller
-        let rev = params
-            .iter()
-            .find(|(k, _)| k == "ref")
-            .map(|(_, v)| v.as_str());
-        let (Some(repo), Some(rev)) = (sole_repo(repo_params(&params)), rev) else {
-            return Err(XrpcError::InvalidParams("repo and ref are required".into()));
-        };
-        let token = mirror_token(&state, &nsid, &repo, Some(rev))?;
+    {
+        let mut pairs = location.query_pairs_mut();
+        pairs.append_pair("repo", query.repo.as_str());
+        pairs.append_pair("ref", &query.r#ref);
+        if let Some(format) = query.format.as_deref() {
+            pairs.append_pair("format", format);
+        }
+        pairs.append_pair("prefix", &query.prefix);
+    }
+    let cache = if admitted.private() {
+        let token = mirror_token(&state, &nsid, &query.repo, Some(&query.r#ref))?;
         location
             .query_pairs_mut()
             .append_pair(ARCHIVE_TOKEN_PARAM, &token);
         "no-store"
-    } else if params.iter().any(|(k, v)| k == "ref" && is_object_id(v)) {
+    } else if is_object_id(&query.r#ref) {
         PINNED_REDIRECT_CACHE
     } else {
         "no-cache"

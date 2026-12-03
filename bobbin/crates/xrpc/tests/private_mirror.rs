@@ -902,9 +902,12 @@ async fn actor_resolution_preserves_upstream_errors() {
 #[tokio::test]
 async fn a_private_archive_redirect_names_its_repo_and_ref_and_is_no_store() {
     let w = world().await;
+    let member = w.minted(&w.helper).await;
     for rev in [COMMIT, "main"] {
         let query = format!("repo={PRIVATE}&ref={rev}&format=zip&prefix=src&token=forged");
-        let response = w.get(ARCHIVE, &query, Some(&w.owner)).await;
+        let response = w
+            .viewing(ARCHIVE, &query, &[(VIEWER_HEADER, &member)])
+            .await;
         assert_eq!(response.status(), StatusCode::FOUND, "{rev}");
         assert_eq!(response.headers()["cache-control"], "no-store", "{rev}");
         let location = Url::parse(response.headers()["location"].to_str().unwrap()).unwrap();
@@ -1244,15 +1247,50 @@ async fn reading_a_private_repo_does_not_ask_public_identity_services() {
 }
 
 #[tokio::test]
+async fn a_refused_archive_answers_exactly_like_a_missing_archive() {
+    let w = world().await;
+    common::claim_in(&w.claims, PRIVATE, OWNER, "formerly-public");
+    let stranger = w.minted(&w.stranger).await;
+    for headers in [&[][..], &[(VIEWER_HEADER, stranger.as_str())][..]] {
+        for (hidden, rev) in [(PRIVATE, COMMIT), (PRIVATE, "main"), (HIDDEN, COMMIT)] {
+            let query = |repo| format!("repo={repo}&ref={rev}&format=zip&prefix=src");
+            let refused = w.viewing(ARCHIVE, &query(hidden), headers).await;
+            let missing = w.viewing(ARCHIVE, &query(UNKNOWN), headers).await;
+            assert_eq!(refused.status(), StatusCode::NOT_FOUND);
+            assert!(!refused.headers().contains_key("location"));
+            assert_eq!(refused.status(), missing.status());
+            assert_eq!(refused.headers(), missing.headers());
+            assert_eq!(
+                to_bytes(refused.into_body(), 1024).await.unwrap(),
+                to_bytes(missing.into_body(), 1024).await.unwrap()
+            );
+        }
+    }
+    assert!(w.asked().await.is_empty());
+}
+
+#[tokio::test]
 async fn a_public_archive_redirect_carries_no_token() {
     let w = world().await;
-    let query = format!("repo={PUBLIC}&ref={COMMIT}&prefix=x");
-    let response = w.get(ARCHIVE, &query, None).await;
-    assert_eq!(response.status(), StatusCode::FOUND);
-    assert_eq!(response.headers()["cache-control"], "public, max-age=86400");
-    let location = Url::parse(response.headers()["location"].to_str().unwrap()).unwrap();
-    assert!(location.query_pairs().all(|(k, _)| k != "token"));
-    let _ = to_bytes(response.into_body(), 1024).await;
+    const THIRD_PARTY: &str = "did:web:git.example:repo";
+    common::claim_in(&w.claims, PUBLIC, OWNER, "public-repo");
+    common::claim_in(&w.claims, THIRD_PARTY, OWNER, "old-name");
+    common::claim_in(&w.claims, THIRD_PARTY, OWNER, "new-name");
+    for repo in [PUBLIC, THIRD_PARTY] {
+        for (rev, cache) in [(COMMIT, "public, max-age=86400"), ("main", "no-cache")] {
+            let query = format!("repo={repo}&ref={rev}&prefix=x&token=not-from-bobbin");
+            let response = w.get(ARCHIVE, &query, None).await;
+            assert_eq!(response.status(), StatusCode::FOUND);
+            assert_eq!(response.headers()["cache-control"], cache);
+            let location = Url::parse(response.headers()["location"].to_str().unwrap()).unwrap();
+            assert!(
+                location
+                    .query_pairs()
+                    .any(|(k, v)| k == "repo" && v == repo)
+            );
+            assert!(location.query_pairs().all(|(k, _)| k != "token"));
+        }
+    }
 }
 
 #[tokio::test]
@@ -1715,7 +1753,7 @@ async fn a_private_repo_named_next_to_the_viewers_own_reads_as_a_missing_one() {
 #[tokio::test]
 async fn a_private_archive_link_is_only_made_for_one_repo() {
     let w = world().await;
-    let query = format!("repo={PUBLIC}&repo={PRIVATE}&ref=main");
+    let query = format!("repo={PUBLIC}&repo={PRIVATE}&ref=main&prefix=src");
     let response = w.get(ARCHIVE, &query, Some(&w.owner)).await;
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     assert!(response.headers().get("location").is_none());

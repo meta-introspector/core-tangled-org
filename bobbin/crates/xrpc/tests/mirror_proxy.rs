@@ -1,3 +1,5 @@
+mod common;
+
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 
@@ -75,6 +77,7 @@ impl Harness {
         )
         .with_mirror(Some(mirror_proxy));
 
+        common::claim(&state, REPO_DID, "did:plc:owner", "periwinkle");
         Self { mirror, state }
     }
 }
