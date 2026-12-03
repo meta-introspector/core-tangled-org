@@ -453,11 +453,28 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
             .map_err(map_verify_error)
     }
 
-    pub(crate) async fn authenticate_push(&self, headers: &HeaderMap) -> Result<Member, XrpcError> {
+    // a push token may name the repo only on a did route, where its aud is checked against the did
+    // the caller sent. checked against a resolved path, the answer would say which repo the path is
+    pub(crate) async fn authenticate_push(
+        &self,
+        headers: &HeaderMap,
+        did_route: Option<&RepoDid>,
+    ) -> Result<Member, XrpcError> {
         let token = git_credential(headers)?;
         let method = Nsid::new_owned(PUSH_NSID).expect("Push NSID is always a valid NSID");
-        let proof = self.verify_reusable_for_knot(&token, &method).await?;
-        self.refuse_indexer(proof, &method)
+        let addressed = did_route
+            .filter(|repo| knot_atproto::token_audience(&token).is_ok_and(|aud| aud == **repo));
+        let Some(repo) = addressed else {
+            let proof = self.verify_reusable_for_knot(&token, &method).await?;
+            return self.refuse_indexer(proof, &method);
+        };
+        let proof = self
+            .atproto
+            .verify_service_jwt_for_repo_guarded(&token, &method, repo, REUSABLE)
+            .await
+            .map_err(map_verify_error)?;
+        Member::admit_for_repo(proof, &self.index, &self.indexers)
+            .map_err(|_| indexer_refused(&method))
     }
 
     pub(crate) fn path_target(&self, owner: &OwnerDid, path: &ClonePath) -> GitTarget {
@@ -1551,10 +1568,11 @@ pub(crate) async fn authenticate_pusher<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     socket: SocketPeer,
     headers: &HeaderMap,
+    did_route: Option<&RepoDid>,
 ) -> Result<(AccountDid, Viewer), XrpcError> {
     let peer = state.proxy_trust.client_peer(headers, socket.ip());
     let guard = admit_pre_auth(state, peer)?;
-    let proof = state.authenticate_push(headers).await?;
+    let proof = state.authenticate_push(headers, did_route).await?;
     guard.refund();
     Ok(actor_and_viewer(proof))
 }

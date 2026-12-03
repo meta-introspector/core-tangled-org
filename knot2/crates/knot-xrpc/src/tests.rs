@@ -9488,7 +9488,7 @@ async fn a_git_token_for_one_private_repo_finds_no_other_after_admission() {
     );
 
     let push = mint(&world.member, &nsid("org.tangled.git.receivePack"));
-    let (_, knot_wide) = crate::authenticate_pusher(&*state, peer, &bearer(&push))
+    let (_, knot_wide) = crate::authenticate_pusher(&*state, peer, &bearer(&push), None)
         .await
         .unwrap();
     assert_eq!(finds(&knot_wide, &squid), Ok(squid));

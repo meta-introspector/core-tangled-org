@@ -15,7 +15,7 @@ use knot_messages::{ErrorKey, HttpMessages};
 use knot_pack::{PackError, PackReceiver, ReceivedPack, RepoTarget, SocketPeer};
 use knot_receive::{Landed, Push, land};
 use knot_runtime::{Clock, HttpTransport};
-use knot_types::{ActorId, ObjectFormat};
+use knot_types::{ActorId, ObjectFormat, RepoDid};
 use tokio_util::io::{StreamReader, SyncIoBridge};
 
 use crate::{XrpcError, XrpcState, authenticate_pusher, authorize_push, run_blocking};
@@ -61,8 +61,13 @@ async fn serve_advertisement<H: HttpTransport, C: Clock>(
     peer: SocketPeer,
     headers: &HeaderMap,
 ) -> Response {
+    let did_route = match &target {
+        RepoTarget::Did(did) => Some(did.clone()),
+        RepoTarget::OwnerPath(..) => None,
+    };
     let resolve = |viewer: Viewer| async move { resolve_target(state, &target, &viewer) };
-    let (pushing, _) = match authorized_pusher(state, peer, headers, resolve).await {
+    let pushed = authorized_pusher(state, peer, headers, did_route.as_ref(), resolve).await;
+    let (pushing, _) = match pushed {
         Ok(authorized) => authorized,
         Err(response) => return *response,
     };
@@ -106,7 +111,7 @@ async fn receive_named<H: HttpTransport, C: Clock>(
         let (did, name) = (&did, &name);
         async move { crate::resolve_repo_named(state, did, name, &viewer).await }
     };
-    let authorized = match authorized_pusher(&state, peer, &headers, resolve).await {
+    let authorized = match authorized_pusher(&state, peer, &headers, None, resolve).await {
         Ok(authorized) => authorized,
         Err(response) => return *response,
     };
@@ -124,10 +129,12 @@ async fn receive_did<H: HttpTransport, C: Clock>(
         let (state, did) = (&state, &did);
         async move { crate::resolve_repo_did(state, did, &viewer) }
     };
-    let authorized = match authorized_pusher(&state, peer, &headers, resolve).await {
-        Ok(authorized) => authorized,
-        Err(response) => return *response,
-    };
+    let did_route = did.repo_did();
+    let authorized =
+        match authorized_pusher(&state, peer, &headers, did_route.as_ref(), resolve).await {
+            Ok(authorized) => authorized,
+            Err(response) => return *response,
+        };
     serve_receive(&state, authorized, body).await
 }
 
@@ -278,6 +285,7 @@ async fn authorized_pusher<H, C, F>(
     state: &Arc<XrpcState<H, C>>,
     peer: SocketPeer,
     headers: &HeaderMap,
+    did_route: Option<&RepoDid>,
     resolve: impl FnOnce(Viewer) -> F,
 ) -> Result<(PushGrant, Viewer), Box<Response>>
 where
@@ -285,7 +293,7 @@ where
     C: Clock,
     F: Future<Output = Result<ReadGrant, XrpcError>>,
 {
-    let (actor, viewer) = authenticate_pusher(state, peer, headers)
+    let (actor, viewer) = authenticate_pusher(state, peer, headers, did_route)
         .await
         .map_err(|error| Box::new(challenge(error)))?;
     let read = resolve(viewer.clone())

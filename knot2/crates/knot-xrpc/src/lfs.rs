@@ -174,6 +174,13 @@ impl Target<'_> {
         }
     }
 
+    fn did_route(self) -> Option<RepoDid> {
+        match self {
+            Target::Named(..) => None,
+            Target::Did(did) => did.repo_did(),
+        }
+    }
+
     async fn git_target<H: HttpTransport, C: Clock>(self, state: &XrpcState<H, C>) -> GitTarget {
         match self {
             Target::Named(owner, name) => {
@@ -255,7 +262,8 @@ async fn pushable_grant<H: HttpTransport, C: Clock>(
     peer: SocketPeer,
     headers: &HeaderMap,
 ) -> Result<(PushGrant, Viewer), Box<Response>> {
-    let (actor, viewer) = crate::authenticate_pusher(state, peer, headers)
+    let did_route = target.did_route();
+    let (actor, viewer) = crate::authenticate_pusher(state, peer, headers, did_route.as_ref())
         .await
         .map_err(challenge)?;
     let read = target.resolve(state, &viewer).await.map_err(challenge)?;
