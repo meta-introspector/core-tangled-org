@@ -31,6 +31,7 @@ const WARM_RETRY_AFTER: Duration = Duration::from_secs(300);
 // identity frames are best effort and can miss a did doc change, so cached knots
 // expire on their own too
 const KNOT_TTL: Duration = Duration::from_secs(3600);
+const KEYLESS_DOC_TTL: Duration = Duration::from_secs(15);
 const INVALID_HANDLE: &str = "handle.invalid";
 
 fn is_invalid_handle(handle: &Handle<DefaultStr>) -> bool {
@@ -114,6 +115,7 @@ enum IdentityState {
     Cached {
         doc: Arc<MiniDoc>,
         resolved: bool,
+        expires: Option<Instant>,
     },
     Inactive {
         handle: Option<Handle<DefaultStr>>,
@@ -137,7 +139,15 @@ impl IdentityState {
             Self::Cached {
                 doc,
                 resolved: true,
+                ..
             } => Some(doc.as_ref()),
+            _ => None,
+        }
+    }
+
+    fn expires(&self) -> Option<Instant> {
+        match self {
+            Self::Cached { expires, .. } => *expires,
             _ => None,
         }
     }
@@ -316,19 +326,16 @@ impl IdentityResolver {
         &self,
         did: &Did<DefaultStr>,
     ) -> Result<Option<KnotIdentity>, HydrantError> {
-        let now = self.clock.as_ref().map(|clock| clock.now_instant());
         let cached = self.knots.read_sync(did, |_, entry| entry.clone());
         if let Some(entry) = cached
-            && entry
-                .expires
-                .zip(now)
-                .is_none_or(|(expires, now)| now < expires)
+            && !self.expired(entry.expires)
         {
             return Ok(Some(entry.identity));
         }
         let Some(hydrant) = &self.hydrant else {
             return Ok(None);
         };
+        let now = self.clock.as_ref().map(|clock| clock.now_instant());
         let identity = hydrant
             .knot_identity(did)
             .await
@@ -342,6 +349,14 @@ impl IdentityResolver {
             },
         );
         Ok(Some(identity))
+    }
+
+    fn expired(&self, expires: Option<Instant>) -> bool {
+        expires.is_some_and(|expires| {
+            self.clock
+                .as_ref()
+                .is_some_and(|clock| clock.now_instant() >= expires)
+        })
     }
 
     fn enqueue(&self, did: &Did<DefaultStr>) {
@@ -484,6 +499,13 @@ impl IdentityResolver {
     fn cache_doc_locked(&self, doc: MiniDoc, mut resolved: bool) {
         let (did, handle) = (doc.did.clone(), doc.handle.clone());
         let fetched = resolved;
+        let mut expires = if fetched && doc.signing_key.is_none() {
+            self.clock
+                .as_ref()
+                .map(|clock| clock.now_instant() + KEYLESS_DOC_TTL)
+        } else {
+            None
+        };
         let mut previous_handle = None;
         match self.by_did.entry_sync(did.clone()) {
             MapEntry::Occupied(mut occupied) => {
@@ -492,7 +514,11 @@ impl IdentityResolver {
                     IdentityState::Cached {
                         doc: previous,
                         resolved: was_resolved,
+                        expires: previous_expiry,
                     } => {
+                        if !fetched {
+                            expires = *previous_expiry;
+                        }
                         resolved |= *was_resolved;
                         MiniDoc {
                             pds: doc.pds.or_else(|| previous.pds.clone()),
@@ -505,12 +531,14 @@ impl IdentityResolver {
                 occupied.insert(IdentityState::Cached {
                     doc: Arc::new(doc),
                     resolved,
+                    expires,
                 });
             }
             MapEntry::Vacant(vacant) => {
                 vacant.insert_entry(IdentityState::Cached {
                     doc: Arc::new(doc),
                     resolved,
+                    expires,
                 });
             }
         }
@@ -607,7 +635,7 @@ impl IdentityResolver {
     fn cached(
         &self,
         identifier: &AtIdentifier<DefaultStr>,
-        select_doc: fn(&IdentityState) -> Option<&MiniDoc>,
+        select_doc: impl Fn(&IdentityState) -> Option<&MiniDoc>,
     ) -> Result<Option<MiniDoc>, IdentityResolveError> {
         match identifier {
             AtIdentifier::Did(did) => Ok(self
@@ -637,7 +665,7 @@ impl IdentityResolver {
     fn get_cached(
         &self,
         identifier: &AtIdentifier<DefaultStr>,
-        select_doc: fn(&IdentityState) -> Option<&MiniDoc>,
+        select_doc: impl Fn(&IdentityState) -> Option<&MiniDoc>,
     ) -> Result<Option<MiniDoc>, IdentityResolveError> {
         let result = self.cached(identifier, select_doc);
         match &result {
@@ -694,7 +722,11 @@ impl IdentityResolver {
             return Err(IdentityResolveError::NotFound);
         }
         let mut retrying = None;
-        if let Some(doc) = self.get_cached(identifier, IdentityState::resolved_doc)? {
+        if let Some(doc) = self.get_cached(identifier, |state| {
+            state
+                .resolved_doc()
+                .filter(|_| !self.expired(state.expires()))
+        })? {
             if !is_invalid_handle(&doc.handle) || self.cooling_down(&doc.did) {
                 return Ok(doc);
             }
@@ -821,7 +853,11 @@ impl IdentityResolver {
                 Some(IdentityState::Cached {
                     doc: cached,
                     resolved: true,
-                }) if !overwrite_cached && !is_invalid_handle(&cached.handle) => {
+                    expires,
+                }) if !overwrite_cached
+                    && !is_invalid_handle(&cached.handle)
+                    && !self.expired(expires) =>
+                {
                     return Ok(cached.as_ref().clone());
                 }
                 Some(IdentityState::Cached { .. }) | None => {
@@ -2190,6 +2226,51 @@ mod tests {
             .up_to_n_times(times)
             .mount(server)
             .await;
+    }
+
+    #[tokio::test]
+    async fn a_keyless_doc_expires_without_a_refresh_frame() {
+        let server = MockServer::start().await;
+        let (resolver, clock) = slingshot_with_clock(&server);
+        let identity = did("did:plc:dawn");
+        let identifier = AtIdentifier::Did(identity.clone());
+        let mut liar = mini_doc("ptr.pet");
+        liar["pds"] = serde_json::json!("https://liar.example.com");
+        liar.as_object_mut().unwrap().remove("signing_key");
+        mount_mini_doc(&server, ResponseTemplate::new(200).set_body_json(liar), 1).await;
+        mount_mini_doc(
+            &server,
+            ResponseTemplate::new(200).set_body_json(mini_doc("ptr.pet")),
+            1,
+        )
+        .await;
+
+        let cached = resolver.resolve_minidoc(&identifier).await.unwrap();
+        assert!(cached.signing_key.is_none());
+        let almost_expired = KEYLESS_DOC_TTL - Duration::from_secs(1);
+        clock.advance(almost_expired);
+        resolver.observe(identity.clone(), cached.handle.clone());
+        let by_handle = AtIdentifier::Handle(cached.handle.clone());
+        assert_eq!(resolver.resolve_minidoc(&by_handle).await.unwrap(), cached);
+        assert_eq!(resolver.stats().upstream_requests, 1);
+
+        clock.advance(Duration::from_secs(1));
+        assert_eq!(resolver.get_by_did(&identity).unwrap(), cached);
+        resolver.warm(&identity);
+        assert_eq!(resolver.warm_backlog(), 0);
+
+        let migrated = resolver.resolve_minidoc(&identifier).await.unwrap();
+        assert!(migrated.signing_key.is_some());
+        assert_eq!(
+            migrated.pds.as_ref().unwrap().as_str(),
+            "https://pds.example.com/"
+        );
+        clock.advance(KEYLESS_DOC_TTL);
+        assert_eq!(
+            resolver.resolve_minidoc(&by_handle).await.unwrap(),
+            migrated
+        );
+        assert_eq!(resolver.stats().upstream_requests, 2);
     }
 
     fn handle_owner(resolver: &IdentityResolver, name: &str) -> Option<Did<DefaultStr>> {
