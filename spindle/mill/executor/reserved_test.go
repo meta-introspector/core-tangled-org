@@ -1029,7 +1029,11 @@ func testSessionExecutor(t *testing.T, url string) *Executor {
 }
 
 func testExecutor(t *testing.T) *Executor {
-	d := testDB(t)
+	return testExecutorWithDB(t, testDB(t))
+}
+
+func testExecutorWithDB(t *testing.T, d *db.DB) *Executor {
+	t.Helper()
 	e := &Executor{
 		db:             d,
 		l:              slog.New(slog.NewTextHandler(io.Discard, nil)),
@@ -1093,15 +1097,8 @@ func TestFinishJobReportsCancelledReservationAsCancelled(t *testing.T) {
 		pipeline:  &models.Pipeline{RepoDid: pendingArtifactRepo},
 		cancelled: true,
 	}
-	e := &Executor{
-		db:             d,
-		l:              slog.New(slog.NewTextHandler(io.Discard, nil)),
-		active:         map[string]*reservation{res.leaseID: res},
-		maxOutboxBytes: 10 * 1024 * 1024,
-	}
-	if err := e.initOutbox(); err != nil {
-		t.Fatal(err)
-	}
+	e := testExecutorWithDB(t, d)
+	e.active = map[string]*reservation{res.leaseID: res}
 
 	e.finishJob(res, &db.StatusRow{
 		Pipeline: string(res.wid.PipelineId),
@@ -1138,15 +1135,8 @@ func TestFinishJobWaitsForEngineCleanup(t *testing.T) {
 		pipeline: &models.Pipeline{RepoDid: pendingArtifactRepo},
 		runDone:  make(chan struct{}),
 	}
-	e := &Executor{
-		db:             d,
-		l:              slog.New(slog.NewTextHandler(io.Discard, nil)),
-		active:         map[string]*reservation{res.leaseID: res},
-		maxOutboxBytes: 10 * 1024 * 1024,
-	}
-	if err := e.initOutbox(); err != nil {
-		t.Fatal(err)
-	}
+	e := testExecutorWithDB(t, d)
+	e.active = map[string]*reservation{res.leaseID: res}
 
 	done := make(chan error, 1)
 	go func() {
@@ -1330,17 +1320,9 @@ func TestReplayDropsRowsAlreadyAcknowledgedByResume(t *testing.T) {
 func TestSocketCancellationIndependence(t *testing.T) {
 	d := testDB(t)
 	n := notifier.New()
-	e := &Executor{
-		db:             d,
-		n:              &n,
-		l:              slog.New(slog.NewTextHandler(io.Discard, nil)),
-		active:         make(map[string]*reservation),
-		maxOutboxBytes: 10 * 1024 * 1024,
-		cfg:            &config.Config{Server: config.Server{LogDir: t.TempDir()}},
-	}
-	if err := e.initOutbox(); err != nil {
-		t.Fatal(err)
-	}
+	e := testExecutorWithDB(t, d)
+	e.n = &n
+	e.cfg = &config.Config{Server: config.Server{LogDir: t.TempDir()}}
 
 	lifecycleCtx, cancelLifecycle := context.WithCancel(context.Background())
 	defer cancelLifecycle()
@@ -1717,15 +1699,7 @@ func TestDrainCancellationIncludesUnavailableSnapshot(t *testing.T) {
 
 func TestTimerRace(t *testing.T) {
 	d := testDB(t)
-	e := &Executor{
-		db:             d,
-		l:              slog.New(slog.NewTextHandler(io.Discard, nil)),
-		active:         make(map[string]*reservation),
-		maxOutboxBytes: 10 * 1024 * 1024,
-	}
-	if err := e.initOutbox(); err != nil {
-		t.Fatal(err)
-	}
+	e := testExecutorWithDB(t, d)
 
 	twf, _ := json.Marshal(workflow.WorkflowSpec{Name: "build"})
 	tpl, _ := json.Marshal(workflow.PipelineSpec{TriggerMetadata: &workflow.TriggerMetadata{}})
@@ -1769,17 +1743,9 @@ func TestTimerRace(t *testing.T) {
 func TestStructuredShutdown(t *testing.T) {
 	d := testDB(t)
 	n := notifier.New()
-	e := &Executor{
-		db:             d,
-		n:              &n,
-		l:              slog.New(slog.NewTextHandler(io.Discard, nil)),
-		active:         make(map[string]*reservation),
-		maxOutboxBytes: 10 * 1024 * 1024,
-		cfg:            &config.Config{Server: config.Server{LogDir: t.TempDir()}},
-	}
-	if err := e.initOutbox(); err != nil {
-		t.Fatal(err)
-	}
+	e := testExecutorWithDB(t, d)
+	e.n = &n
+	e.cfg = &config.Config{Server: config.Server{LogDir: t.TempDir()}}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	e.lifecycleCtx = ctx
