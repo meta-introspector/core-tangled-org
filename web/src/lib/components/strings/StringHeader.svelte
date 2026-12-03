@@ -1,7 +1,5 @@
 <script lang="ts">
 	import { stringHref } from "#lib/components/strings/urls.ts";
-	import CalendarDays from "$icon/calendar-days";
-	import SquareText from "$icon/square-text";
 	import Info from "$icon/info";
 	import Pencil from "$icon/pencil";
 	import Trash2 from "$icon/trash-2";
@@ -105,17 +103,9 @@
 			class="flex flex-col gap-xs pt-xs pb-xs typography-paragraph-small text-foreground-muted"
 		>
 			{#if description}
-				<p class="grid grid-cols-[2rem_minmax(0,1fr)] gap-xs wrap-anywhere">
-					<SquareText
-						class="mt-[calc((1lh-0.875rem)/2)] size-3.5 justify-self-center"
-						aria-hidden="true"
-					/>
-					<span>{description}</span>
-				</p>
+				<p class="wrap-anywhere">{description}</p>
 			{/if}
-			<p class="grid grid-cols-[2rem_minmax(0,1fr)] items-center gap-xs">
-				<CalendarDays class="size-3.5 justify-self-center" aria-hidden="true" />{timeLabel}
-			</p>
+			<p>{timeLabel}</p>
 			{#if isOwner}{@render ownerActions()}{/if}
 		</div>
 	</details>
