@@ -58,10 +58,9 @@ var turnstileClient = &http.Client{Timeout: 10 * time.Second}
 var pdsClient = &http.Client{Timeout: 10 * time.Second}
 
 type turnstileResponse struct {
-	Success     bool     `json:"success"`
-	ErrorCodes  []string `json:"error-codes,omitempty"`
-	ChallengeTs string   `json:"challenge_ts,omitempty"`
-	Hostname    string   `json:"hostname,omitempty"`
+	Success    bool     `json:"success"`
+	ErrorCodes []string `json:"error-codes,omitempty"`
+	Hostname   string   `json:"hostname,omitempty"`
 }
 
 func (x *Xrpc) verifyTurnstile(token string, r *http.Request) error {
