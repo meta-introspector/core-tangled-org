@@ -66,30 +66,21 @@ func TestPartialAnswerListsWhatBobbinCouldntRead(t *testing.T) {
 	}
 }
 
-func TestUnreadableCreatedAtFailsListing(t *testing.T) {
-	const body = `{"items":[{"uri":"at://did:plc:scallop/sh.tangled.repo.collaboratorInvite/did:plc:limpet","knot":"did:web:knot.example","repo":"did:plc:scallop","addedBy":"did:plc:akshay","createdAt":"whenever"}]}`
-	c := serving(t, "/xrpc/"+org_tangled.RepoListCollaboratorInvitesByNSID, body)
-
-	if _, err := c.ListCollaboratorInvitesBy(context.Background(), "did:plc:limpet"); err == nil {
-		t.Fatal("we can't stamp rows from timestamps that won't read")
-	}
-}
-
-func TestOfferMissingItsKnotFailsListing(t *testing.T) {
-	const body = `{"items":[{"uri":"at://did:plc:scallop/sh.tangled.repo.collaboratorInvite/did:plc:limpet","repo":"did:plc:scallop","addedBy":"did:plc:akshay","createdAt":"2026-06-01T00:00:00.000000Z"}],"pending":[],"truncated":false}`
-	c := serving(t, "/xrpc/"+org_tangled.RepoListCollaboratorInvitesByNSID, body)
-
-	if _, err := c.ListCollaboratorInvitesBy(context.Background(), "did:plc:limpet"); err == nil {
-		t.Fatal("offers missing their knot can't be checked against pending, so accepting one would make its absence look like withdrawal")
-	}
-}
-
-func TestOfferMissingItsRepoFailsListing(t *testing.T) {
-	const body = `{"items":[{"uri":"at://did:plc:scallop/sh.tangled.repo.collaboratorInvite/did:plc:limpet","knot":"did:web:knot.example","addedBy":"did:plc:akshay","createdAt":"2026-06-01T00:00:00.000000Z"}],"pending":[],"truncated":false}`
-	c := serving(t, "/xrpc/"+org_tangled.RepoListCollaboratorInvitesByNSID, body)
-
-	if _, err := c.ListCollaboratorInvitesBy(context.Background(), "did:plc:limpet"); err == nil {
-		t.Fatal("a repo-less offer has nothing to link or accept against, so the row would be unusable")
+func TestMalformedOfferFailsListing(t *testing.T) {
+	for name, test := range map[string]struct {
+		body string
+		why  string
+	}{
+		"unreadable createdAt": {`{"items":[{"uri":"at://did:plc:scallop/sh.tangled.repo.collaboratorInvite/did:plc:limpet","knot":"did:web:knot.example","repo":"did:plc:scallop","addedBy":"did:plc:akshay","createdAt":"whenever"}]}`, "we can't stamp rows from timestamps that won't read"},
+		"missing knot":         {`{"items":[{"uri":"at://did:plc:scallop/sh.tangled.repo.collaboratorInvite/did:plc:limpet","repo":"did:plc:scallop","addedBy":"did:plc:akshay","createdAt":"2026-06-01T00:00:00.000000Z"}],"pending":[],"truncated":false}`, "offers missing their knot can't be checked against pending, so accepting one would make its absence look like withdrawal"},
+		"missing repo":         {`{"items":[{"uri":"at://did:plc:scallop/sh.tangled.repo.collaboratorInvite/did:plc:limpet","knot":"did:web:knot.example","addedBy":"did:plc:akshay","createdAt":"2026-06-01T00:00:00.000000Z"}],"pending":[],"truncated":false}`, "a repo-less offer has nothing to link or accept against, so the row would be unusable"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := serving(t, "/xrpc/"+org_tangled.RepoListCollaboratorInvitesByNSID, test.body)
+			if _, err := c.ListCollaboratorInvitesBy(context.Background(), "did:plc:limpet"); err == nil {
+				t.Fatal(test.why)
+			}
+		})
 	}
 }
 
