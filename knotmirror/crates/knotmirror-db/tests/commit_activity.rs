@@ -204,6 +204,29 @@ async fn a_synced_repo_is_counted_until_its_next_sync() {
 }
 
 #[tokio::test]
+async fn a_rev_seen_while_inactive_is_pending_when_the_account_returns() {
+    let Some(db) = test_db().await else { return };
+    let inactive = Did::new_owned("did:plc:inactive").unwrap();
+    let active = Did::new_owned("did:plc:active").unwrap();
+    synced_repo(&db, &inactive).await;
+    synced_repo(&db, &active).await;
+
+    assert!(db.set_account_active(&inactive, false).await.unwrap());
+    assert!(db.bump_rev(&inactive, "3lrev").await.unwrap());
+    assert!(db.bump_rev(&active, "3lrev").await.unwrap());
+
+    let pending = db.pending_repos(i64::MAX, 10).await.unwrap();
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].did, active);
+    assert_eq!(pending[0].atproto_rev.as_deref(), Some("3lrev"));
+
+    assert!(db.set_account_active(&inactive, true).await.unwrap());
+    let pending = db.pending_repos(i64::MAX, 10).await.unwrap();
+    let restored = pending.iter().find(|row| row.did == inactive).unwrap();
+    assert_eq!(restored.atproto_rev.as_deref(), Some("3lrev"));
+}
+
+#[tokio::test]
 async fn a_failed_count_waits_out_its_backoff() {
     let Some(db) = test_db().await else { return };
     let did = Did::new_owned("did:plc:repo").unwrap();

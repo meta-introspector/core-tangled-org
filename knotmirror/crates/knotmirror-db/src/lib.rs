@@ -278,7 +278,7 @@ impl Db {
             "update repos
              set atproto_rev = $2, state = 'pending', error_msg = null,
                  retry_count = 0, retry_after_us = null, updated_at = now()
-             where did = $1 and deleted_at is null
+             where did = $1 and (deleted_at is null or (account_inactive and not refs_deleted))
                and (atproto_rev is null or atproto_rev < $2)",
             did.as_str(),
             rev,

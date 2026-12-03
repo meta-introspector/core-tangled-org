@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update repos\n             set atproto_rev = $2, state = 'pending', error_msg = null,\n                 retry_count = 0, retry_after_us = null, updated_at = now()\n             where did = $1 and (deleted_at is null or (account_inactive and not refs_deleted))\n               and (atproto_rev is null or atproto_rev < $2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9d5aaa3dfa24e1804e20ed69a4889c418529e46dfc0d3220ce47306b2ac9722c"
+}
