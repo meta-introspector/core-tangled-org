@@ -13,77 +13,48 @@ pub const MAX_BATCH_OBJECTS: usize = 1000;
 // Unknown adapters parse instead of failing the whole body,
 // so that a client offering something we don't serve
 // will at least get a 422 that shows a mismatch not a serde error!
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum TransferAdapter {
-    Basic,
-    Other(String),
-}
-
-impl TransferAdapter {
-    pub fn is_basic(&self) -> bool {
-        matches!(self, Self::Basic)
-    }
-
-    pub fn as_str(&self) -> &str {
-        match self {
-            Self::Basic => BASIC_TRANSFER,
-            Self::Other(value) => value,
+macro_rules! string_enum {
+    ($name:ident, $known:ident, $predicate:ident, $value:expr) => {
+        #[derive(Debug, Clone, PartialEq, Eq)]
+        pub enum $name {
+            $known,
+            Other(String),
         }
-    }
-}
 
-impl Serialize for TransferAdapter {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(self.as_str())
-    }
-}
+        impl $name {
+            pub fn $predicate(&self) -> bool {
+                matches!(self, Self::$known)
+            }
 
-impl<'de> Deserialize<'de> for TransferAdapter {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let raw = String::deserialize(deserializer)?;
-        Ok(if raw == BASIC_TRANSFER {
-            Self::Basic
-        } else {
-            Self::Other(raw)
-        })
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum HashAlgo {
-    Sha256,
-    Other(String),
-}
-
-impl HashAlgo {
-    pub fn is_sha256(&self) -> bool {
-        matches!(self, Self::Sha256)
-    }
-
-    pub fn as_str(&self) -> &str {
-        match self {
-            Self::Sha256 => HASH_ALGO,
-            Self::Other(value) => value,
+            pub fn as_str(&self) -> &str {
+                match self {
+                    Self::$known => $value,
+                    Self::Other(value) => value,
+                }
+            }
         }
-    }
+
+        impl Serialize for $name {
+            fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                serializer.serialize_str(self.as_str())
+            }
+        }
+
+        impl<'de> Deserialize<'de> for $name {
+            fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+                let raw = String::deserialize(deserializer)?;
+                Ok(if raw == $value {
+                    Self::$known
+                } else {
+                    Self::Other(raw)
+                })
+            }
+        }
+    };
 }
 
-impl Serialize for HashAlgo {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(self.as_str())
-    }
-}
-
-impl<'de> Deserialize<'de> for HashAlgo {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let raw = String::deserialize(deserializer)?;
-        Ok(if raw == HASH_ALGO {
-            Self::Sha256
-        } else {
-            Self::Other(raw)
-        })
-    }
-}
+string_enum!(TransferAdapter, Basic, is_basic, BASIC_TRANSFER);
+string_enum!(HashAlgo, Sha256, is_sha256, HASH_ALGO);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
