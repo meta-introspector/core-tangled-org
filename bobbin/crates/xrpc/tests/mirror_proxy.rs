@@ -39,6 +39,22 @@ async fn paths(server: &MockServer) -> Vec<String> {
         .collect()
 }
 
+async fn send(state: AppState, request: Request<Body>) -> http::Response<Body> {
+    router(state)
+        .oneshot(request)
+        .await
+        .expect("router infallible")
+}
+
+async fn get(state: AppState, uri: &str) -> http::Response<Body> {
+    let request = Request::builder()
+        .uri(uri)
+        .extension(ConnectInfo(SOCKET))
+        .body(Body::empty())
+        .unwrap();
+    send(state, request).await
+}
+
 struct Harness {
     mirror: MockServer,
     state: AppState,
@@ -93,10 +109,7 @@ async fn post_delete_branch(h: &Harness, token: Option<&str>) -> (StatusCode, St
         None => builder,
     };
     let body = json!({ "repo": REPO_DID, "branch": "scratch" }).to_string();
-    let resp = router(h.state.clone())
-        .oneshot(builder.body(Body::from(body)).unwrap())
-        .await
-        .expect("router infallible");
+    let resp = send(h.state.clone(), builder.body(Body::from(body)).unwrap()).await;
     let status = resp.status();
     let body = to_bytes(resp.into_body(), 64 * 1024).await.unwrap();
     (status, String::from_utf8(body.to_vec()).unwrap())
@@ -140,16 +153,7 @@ async fn get_archive(h: &Harness, rev: &str) -> http::Response<Body> {
     let uri = format!(
         "/xrpc/org.tangled.temp.git.getArchive?repo={REPO_DID}&ref={rev}&format=zip&prefix=src%2Fkelp"
     );
-    router(h.state.clone())
-        .oneshot(
-            Request::builder()
-                .uri(uri)
-                .extension(ConnectInfo(SOCKET))
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .expect("router infallible")
+    get(h.state.clone(), &uri).await
 }
 
 #[tokio::test]
@@ -203,16 +207,11 @@ async fn a_cross_repo_mirror_query_forwards_every_repo() {
         .mount(&h.mirror)
         .await;
 
-    let resp = router(h.state.clone())
-        .oneshot(
-            Request::builder()
-                .uri("/xrpc/org.tangled.temp.git.listCommits?repos=did:plc:fork&repos=did:plc:upstream&ranges=a..b")
-                .extension(ConnectInfo(SOCKET))
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .expect("router infallible");
+    let resp = get(
+        h.state.clone(),
+        "/xrpc/org.tangled.temp.git.listCommits?repos=did:plc:fork&repos=did:plc:upstream&ranges=a..b",
+    )
+    .await;
     assert_eq!(resp.status(), StatusCode::OK);
 
     let sent = h.mirror.received_requests().await.unwrap();
@@ -236,18 +235,11 @@ async fn a_busy_mirror_forwards_its_retry_delay() {
         .mount(&h.mirror)
         .await;
 
-    let resp = router(h.state.with_cors(Cors::Any))
-        .oneshot(
-            Request::builder()
-                .uri(format!(
-                    "/xrpc/org.tangled.temp.git.getTree?repo={REPO_DID}"
-                ))
-                .extension(ConnectInfo(SOCKET))
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .expect("router infallible");
+    let resp = get(
+        h.state.with_cors(Cors::Any),
+        &format!("/xrpc/org.tangled.temp.git.getTree?repo={REPO_DID}"),
+    )
+    .await;
     assert_eq!(resp.status(), StatusCode::TOO_MANY_REQUESTS);
     assert_eq!(resp.headers()["retry-after"], "3");
     assert!(
@@ -268,18 +260,13 @@ async fn a_ref_log_forwards_the_path_it_is_filtered_by() {
         .mount(&h.mirror)
         .await;
 
-    let resp = router(h.state.clone())
-        .oneshot(
-            Request::builder()
-                .uri(format!(
-                    "/xrpc/org.tangled.temp.git.listCommitsByRef?repo={REPO_DID}&ranges=main&path=src%2Fa%20b.rs"
-                ))
-                .extension(ConnectInfo(SOCKET))
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .expect("router infallible");
+    let resp = get(
+        h.state.clone(),
+        &format!(
+            "/xrpc/org.tangled.temp.git.listCommitsByRef?repo={REPO_DID}&ranges=main&path=src%2Fa%20b.rs"
+        ),
+    )
+    .await;
     assert_eq!(resp.status(), StatusCode::OK);
 
     let sent = h.mirror.received_requests().await.unwrap();

@@ -63,6 +63,10 @@ async fn text(response: axum::response::Response) -> String {
     String::from_utf8(body.to_vec()).unwrap()
 }
 
+async fn send(pocket: Option<&MockServer>, request: Request<Body>) -> axum::response::Response {
+    app(pocket).await.oneshot(request).await.unwrap()
+}
+
 #[tokio::test]
 async fn get_carries_the_token_and_hands_back_what_pocket_said() {
     let pocket = MockServer::start().await;
@@ -73,11 +77,7 @@ async fn get_carries_the_token_and_hands_back_what_pocket_said() {
         .mount(&pocket)
         .await;
 
-    let response = app(Some(&pocket))
-        .await
-        .oneshot(signed(GET_PREFERENCES, None))
-        .await
-        .unwrap();
+    let response = send(Some(&pocket), signed(GET_PREFERENCES, None)).await;
 
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(text(response).await, PREFS);
@@ -94,11 +94,7 @@ async fn put_carries_the_token_and_the_body() {
         .mount(&pocket)
         .await;
 
-    let response = app(Some(&pocket))
-        .await
-        .oneshot(signed(PUT_PREFERENCES, Some(PREFS)))
-        .await
-        .unwrap();
+    let response = send(Some(&pocket), signed(PUT_PREFERENCES, Some(PREFS))).await;
 
     assert_eq!(response.status(), StatusCode::OK);
 }
@@ -118,11 +114,7 @@ async fn get_record_carries_its_query_and_the_token() {
         .await;
 
     let nsid = format!("{GET_RECORD}?collection=org.tangled.repo.declaration&rkey=shell-cove");
-    let response = app(Some(&pocket))
-        .await
-        .oneshot(signed(&nsid, None))
-        .await
-        .unwrap();
+    let response = send(Some(&pocket), signed(&nsid, None)).await;
 
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(text(response).await, PREFS);
@@ -140,11 +132,7 @@ async fn record_writes_carry_the_token_and_the_body() {
             .mount(&pocket)
             .await;
 
-        let response = app(Some(&pocket))
-            .await
-            .oneshot(signed(nsid, Some(DECLARATION)))
-            .await
-            .unwrap();
+        let response = send(Some(&pocket), signed(nsid, Some(DECLARATION))).await;
 
         assert_eq!(response.status(), StatusCode::OK, "{nsid}");
     }
@@ -162,11 +150,7 @@ async fn pockets_own_refusal_reaches_the_caller_intact() {
         .mount(&pocket)
         .await;
 
-    let response = app(Some(&pocket))
-        .await
-        .oneshot(signed(GET_PREFERENCES, None))
-        .await
-        .unwrap();
+    let response = send(Some(&pocket), signed(GET_PREFERENCES, None)).await;
 
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     assert!(text(response).await.contains("could not find prefs for u"));
@@ -176,16 +160,11 @@ async fn pockets_own_refusal_reaches_the_caller_intact() {
 async fn a_call_with_no_token_never_reaches_pocket() {
     let pocket = MockServer::start().await;
 
-    let response = app(Some(&pocket))
-        .await
-        .oneshot(
-            Request::builder()
-                .uri(format!("/xrpc/{GET_PREFERENCES}"))
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
+    let request = Request::builder()
+        .uri(format!("/xrpc/{GET_PREFERENCES}"))
+        .body(Body::empty())
         .unwrap();
+    let response = send(Some(&pocket), request).await;
 
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     assert!(pocket.received_requests().await.unwrap().is_empty());
@@ -193,11 +172,7 @@ async fn a_call_with_no_token_never_reaches_pocket() {
 
 #[tokio::test]
 async fn an_unconfigured_pocket_answers_not_implemented() {
-    let response = app(None)
-        .await
-        .oneshot(signed(GET_PREFERENCES, None))
-        .await
-        .unwrap();
+    let response = send(None, signed(GET_PREFERENCES, None)).await;
 
     assert_eq!(response.status(), StatusCode::NOT_IMPLEMENTED);
 }
