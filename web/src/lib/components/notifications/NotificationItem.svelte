@@ -1,5 +1,5 @@
 <script module lang="ts">
-	import { tv, type VariantProps } from "tailwind-variants";
+	import { tv } from "tailwind-variants";
 
 	export const notificationItem = tv({
 		slots: {
@@ -45,8 +45,6 @@
 			read: true
 		}
 	});
-
-	export type NotificationItemVariants = VariantProps<typeof notificationItem>;
 </script>
 
 <script lang="ts">

@@ -1,5 +1,5 @@
 <script module lang="ts">
-	import { tv, type VariantProps } from "tailwind-variants";
+	import { tv } from "tailwind-variants";
 
 	export const stepStatusIcon = tv({
 		slots: {
@@ -17,8 +17,6 @@
 			}
 		}
 	});
-
-	export type StepStatusIconVariants = VariantProps<typeof stepStatusIcon>;
 </script>
 
 <script lang="ts">

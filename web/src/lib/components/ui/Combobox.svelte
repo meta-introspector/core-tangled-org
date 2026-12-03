@@ -1,5 +1,5 @@
 <script module lang="ts">
-	import { tv, type VariantProps } from "tailwind-variants";
+	import { tv } from "tailwind-variants";
 
 	export const combobox = tv({
 		slots: {
@@ -31,8 +31,6 @@
 			}
 		}
 	});
-
-	export type ComboboxVariants = VariantProps<typeof combobox>;
 </script>
 
 <script lang="ts">

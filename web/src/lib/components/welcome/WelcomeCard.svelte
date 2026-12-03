@@ -1,5 +1,5 @@
 <script module lang="ts">
-	import { tv, type VariantProps } from "tailwind-variants";
+	import { tv } from "tailwind-variants";
 
 	export const welcomeCard = tv({
 		slots: {
@@ -13,8 +13,6 @@
 			footer: "flex items-center justify-between gap-md border-t border-border-default px-xl py-md max-[24rem]:px-md"
 		}
 	});
-
-	export type WelcomeCardVariants = VariantProps<typeof welcomeCard>;
 </script>
 
 <script lang="ts">

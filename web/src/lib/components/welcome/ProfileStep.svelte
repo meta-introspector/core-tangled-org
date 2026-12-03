@@ -1,5 +1,5 @@
 <script module lang="ts">
-	import { tv, type VariantProps } from "tailwind-variants";
+	import { tv } from "tailwind-variants";
 
 	export const avatarPicker = tv({
 		slots: {
@@ -8,8 +8,6 @@
 			placeholder: "flex flex-col items-center justify-center gap-2xs"
 		}
 	});
-
-	export type AvatarPickerVariants = VariantProps<typeof avatarPicker>;
 
 	export interface ProfileDraft {
 		description: string;

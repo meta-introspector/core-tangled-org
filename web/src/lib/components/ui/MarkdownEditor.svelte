@@ -1,5 +1,5 @@
 <script module lang="ts">
-	import { tv, type VariantProps } from "tailwind-variants";
+	import { tv } from "tailwind-variants";
 	import { layerCard } from "#lib/components/ui/LayerCard.svelte";
 	import { layerCardPrimary } from "#lib/components/ui/LayerCardPrimary.svelte";
 
@@ -58,8 +58,6 @@
 			disabled: false
 		}
 	});
-
-	export type MarkdownEditorVariants = VariantProps<typeof markdownEditor>;
 </script>
 
 <script lang="ts">

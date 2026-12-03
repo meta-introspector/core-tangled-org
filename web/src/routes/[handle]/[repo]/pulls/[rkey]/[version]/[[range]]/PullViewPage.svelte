@@ -353,9 +353,6 @@
 		return repoBranches(gitTarget(data.publicConfig, repo, globalThis.fetch));
 	});
 
-	// the knot edits the target branch, so this stand-in isn't needed
-	// let mockTargetBranch = $state<string | undefined>();
-
 	const targetBranchLives = createLoad(async () => {
 		if (!browser || !targetRef) return false;
 		try {
@@ -851,7 +848,6 @@
 			mentions: saved.value.body?.mentions,
 			targetBranch: targetBranch ?? pull.targetBranch
 		};
-		// mockTargetBranch = targetBranch === pull.targetBranch ? undefined : targetBranch;
 	};
 
 	const assignPull = async (people: Person[]) => {
@@ -1342,7 +1338,6 @@
 				access={data.viewerAccess}
 				active="pulls"
 			/>
-			<!-- PR Body -->
 			<Card>
 				<Ticket
 					ticket={pull}
@@ -1397,7 +1392,6 @@
 				</Card>
 			{/if}
 		{:else if pull.versions.length}
-			<!-- PR Commits -->
 			{#if !narrow.current || tab === "commits"}
 				<Card padding="small" class="space-y-xs {tab === 'commits' ? '' : 'max-sm:hidden'}">
 					<div class="max-sm:hidden">
@@ -1478,7 +1472,6 @@
 				<ErrorAlert label={resubmit.error ?? resubmitNote} />
 			</Card>
 		{/if}
-		<!-- PR Diff -->
 		{#if !data.commitsFailed && pull.versions.length && (!narrow.current || tab === "files")}
 			<div class={[tab !== "files" && "max-sm:hidden"]}>
 				<DiffView
@@ -1516,7 +1509,6 @@
 					/>
 				</div>
 			</div>
-			<!-- discussion sidebar -->
 			{#if !narrow.current || tab === "comments"}
 				<div
 					class={[
@@ -1655,7 +1647,6 @@
 			{/if}
 		</div>
 	{/if}
-	<!-- action form -->
 	<div
 		bind:clientHeight={formHeight}
 		class={[

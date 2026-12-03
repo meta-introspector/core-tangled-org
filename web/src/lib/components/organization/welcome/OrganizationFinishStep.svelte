@@ -1,5 +1,5 @@
 <script module lang="ts">
-	import { tv, type VariantProps } from "tailwind-variants";
+	import { tv } from "tailwind-variants";
 
 	export const finishTile = tv({
 		slots: {
@@ -10,8 +10,6 @@
 			action: "ml-auto flex w-fit items-center gap-2xs typography-paragraph-small text-foreground-default no-underline hover:underline"
 		}
 	});
-
-	export type FinishTileVariants = VariantProps<typeof finishTile>;
 
 	const TILE_STAGGER_MS = 60;
 	const TILE_MAX_DELAY_MS = 140;

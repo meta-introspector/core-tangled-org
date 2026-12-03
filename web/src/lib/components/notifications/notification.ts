@@ -21,8 +21,6 @@ import type {
 
 type IconComponent = Component<SvelteHTMLElements["svg"]>;
 
-export const SOCIAL_TYPES: NotificationType[] = ["repo_starred", "followed"];
-
 const CATEGORIES: Record<NotificationType, NotificationCategory> = {
 	repo_starred: "social",
 	followed: "social",

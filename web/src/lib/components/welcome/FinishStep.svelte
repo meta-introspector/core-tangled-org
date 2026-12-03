@@ -1,5 +1,5 @@
 <script module lang="ts">
-	import { tv, type VariantProps } from "tailwind-variants";
+	import { tv } from "tailwind-variants";
 
 	export const tile = tv({
 		slots: {
@@ -27,8 +27,6 @@
 			link: false
 		}
 	});
-
-	export type TileVariants = VariantProps<typeof tile>;
 
 	const TILE_STAGGER_MS = 60;
 	const TILE_MAX_DELAY_MS = 140;

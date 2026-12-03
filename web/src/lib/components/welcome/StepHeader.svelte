@@ -1,5 +1,5 @@
 <script module lang="ts">
-	import { tv, type VariantProps } from "tailwind-variants";
+	import { tv } from "tailwind-variants";
 
 	export const stepHeader = tv({
 		slots: {
@@ -8,8 +8,6 @@
 			subtitle: "typography-paragraph-regular text-foreground-muted"
 		}
 	});
-
-	export type StepHeaderVariants = VariantProps<typeof stepHeader>;
 </script>
 
 <script lang="ts">

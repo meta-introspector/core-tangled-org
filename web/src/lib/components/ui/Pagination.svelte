@@ -1,5 +1,5 @@
 <script module lang="ts">
-	import { tv, type VariantProps } from "tailwind-variants";
+	import { tv } from "tailwind-variants";
 
 	export const pagination = tv({
 		slots: {
@@ -29,8 +29,6 @@
 			labels: false
 		}
 	});
-
-	export type PaginationVariants = VariantProps<typeof pagination>;
 
 	export type PaginationItem = number | "gap-start" | "gap-end";
 

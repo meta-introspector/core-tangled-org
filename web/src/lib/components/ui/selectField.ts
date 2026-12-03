@@ -1,6 +1,6 @@
 import type { Component } from "svelte";
 import type { SvelteHTMLElements } from "svelte/elements";
-import { tv, type VariantProps } from "tailwind-variants";
+import { tv } from "tailwind-variants";
 
 export interface SelectOption {
 	value: string;
@@ -52,5 +52,3 @@ export const selectField = tv({
 		disabled: false
 	}
 });
-
-export type SelectFieldVariants = VariantProps<typeof selectField>;

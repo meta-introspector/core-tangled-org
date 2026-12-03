@@ -1,5 +1,5 @@
 <script module lang="ts">
-	import { tv, type VariantProps } from "tailwind-variants";
+	import { tv } from "tailwind-variants";
 
 	export const commitHeader = tv({
 		slots: {
@@ -12,8 +12,6 @@
 			commitDetailsTitle: "w-32 text-foreground-muted select-none"
 		}
 	});
-
-	export type CommitHeaderVariants = VariantProps<typeof commitHeader>;
 </script>
 
 <script lang="ts">

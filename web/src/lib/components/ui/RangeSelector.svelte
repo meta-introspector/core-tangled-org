@@ -66,7 +66,7 @@
 	// holding shift over a row shows the span that releasing there would commit
 	let shiftSpan = $derived(
 		shiftHeld && hoveredRow !== null && hovered === null && drag === null
-			? spanFromAnchor(hoveredRow)
+			? spanTo(hoveredRow)
 			: null
 	);
 
@@ -181,13 +181,6 @@
 		dragRows = null;
 	}
 
-	// shift-click grows the span from the row last picked outright, the way a list multi-select
-	// does. `minLength - 1` is what carries a half-open list, where the bottom end names the row
-	// past the last one in the span
-	function spanFromAnchor(at: number): Range | null {
-		return spanTo(at);
-	}
-
 	// the bottom end names the row past the span when the list is half-open, so the rows a
 	// range actually covers stop short of it -- except at the foot of the list, where that row
 	// is the boundary the range runs to rather than a row it excludes
@@ -223,7 +216,7 @@
 			},
 			onclick: (event: MouseEvent) => {
 				const next = event.shiftKey
-					? spanFromAnchor(at)
+					? spanTo(at)
 					: rangeFor(mode, at, {
 							cur: selectedRange,
 							minLength,

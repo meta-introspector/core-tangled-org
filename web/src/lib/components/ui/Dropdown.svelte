@@ -182,10 +182,6 @@
 		place(menuElement);
 	};
 
-	export function showMenu() {
-		show();
-	}
-
 	export function hideMenu() {
 		close();
 	}

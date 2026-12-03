@@ -1,5 +1,5 @@
 <script module lang="ts">
-	import { tv, type VariantProps } from "tailwind-variants";
+	import { tv } from "tailwind-variants";
 
 	export const kbd = tv({
 		base: "inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-sm border px-1 pb-3xs font-sans typography-paragraph-mini not-italic select-none",
@@ -13,8 +13,6 @@
 			inverted: false
 		}
 	});
-
-	export type KbdVariants = VariantProps<typeof kbd>;
 </script>
 
 <script lang="ts">

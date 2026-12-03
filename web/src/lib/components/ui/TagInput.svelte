@@ -1,5 +1,5 @@
 <script module lang="ts">
-	import { tv, type VariantProps } from "tailwind-variants";
+	import { tv } from "tailwind-variants";
 
 	export const tagInput = tv({
 		slots: {
@@ -82,8 +82,6 @@
 			hasTags: false
 		}
 	});
-
-	export type TagInputVariants = VariantProps<typeof tagInput>;
 
 	const CHIP = { stiffness: 0.146, damping: 0.64 };
 	const REFLOW = 220;

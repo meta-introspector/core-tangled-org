@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import type { Component } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
-	import { tv, type VariantProps } from "tailwind-variants";
+	import { tv } from "tailwind-variants";
 	import Check from "$icon/check";
 	import CircleDashed from "$icon/circle-dashed";
 	import CirclePause from "$icon/circle-pause";
@@ -34,8 +34,6 @@
 			}
 		}
 	});
-
-	export type PipelineStatusIconVariants = VariantProps<typeof pipelineStatusIcon>;
 </script>
 
 <script lang="ts">

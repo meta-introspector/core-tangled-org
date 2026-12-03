@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import type { Component } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
-	import { tv, type VariantProps } from "tailwind-variants";
+	import { tv } from "tailwind-variants";
 
 	export interface TabDef {
 		id: string;
@@ -108,8 +108,6 @@
 			layered: false
 		}
 	});
-
-	export type TabsVariants = VariantProps<typeof tabs>;
 </script>
 
 <script lang="ts">
