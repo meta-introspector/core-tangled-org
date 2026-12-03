@@ -34,6 +34,14 @@ async fn advert(router: &Router, prefix: &str, headers: HeaderMap) -> StatusCode
     status_of(router, get, headers, Body::empty()).await
 }
 
+async fn receive(router: &Router, prefix: &str, headers: HeaderMap) -> StatusCode {
+    let post = Request::post(format!("/{prefix}/git-receive-pack")).header(
+        header::CONTENT_TYPE,
+        "application/x-git-receive-pack-request",
+    );
+    status_of(router, post, headers, Body::empty()).await
+}
+
 async fn upload_batch(router: &Router, prefix: &str, headers: HeaderMap) -> StatusCode {
     let body = serde_json::json!({
         "operation": "upload",
@@ -100,6 +108,39 @@ async fn a_push_token_addressed_to_the_repo_pushes_only_by_its_did() {
             advert(&router, prefix, push_token(&knot_service_did())).await,
             StatusCode::OK,
             "a knot push token still pushes at {prefix}"
+        );
+    }
+}
+
+// the docs say a did url takes no .git suffix, so <did>.git names a repo that
+// isn't there, and the advert, the push and lfs all have to agree on that
+#[tokio::test]
+async fn a_did_url_with_a_git_suffix_is_a_missing_repo_on_every_git_route() {
+    let world = common::World::new();
+    let hidden = world.fixture_repo("hidden", Visibility::Private);
+    let router = git_router(&world);
+    let suffixed = format!("{hidden}.git");
+    let missing = ghost();
+
+    for (token, label) in [
+        (push_token(&knot_service_did()), "a knot token"),
+        (addressed_to(&hidden), "a token addressed to the repo"),
+    ] {
+        let answers = |prefix: String| {
+            let router = &router;
+            let token = token.clone();
+            async move {
+                [
+                    advert(router, &prefix, token.clone()).await,
+                    receive(router, &prefix, token.clone()).await,
+                    upload_batch(router, &prefix, token).await,
+                ]
+            }
+        };
+        assert_eq!(
+            answers(suffixed.clone()).await,
+            answers(missing.to_string()).await,
+            "advert, push and lfs batch with {label}"
         );
     }
 }

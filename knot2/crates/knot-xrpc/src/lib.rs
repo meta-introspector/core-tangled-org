@@ -1632,9 +1632,9 @@ impl RepoDidSegment {
         &self.0
     }
 
+    // as is, like knot-pack's did routes, so <did>.git is a missing repo on every route
     pub(crate) fn repo_did(&self) -> Option<RepoDid> {
-        let trimmed = self.0.strip_suffix(".git").unwrap_or(&self.0);
-        RepoDid::new(trimmed).ok()
+        RepoDid::new(self.0.as_str()).ok()
     }
 }
 

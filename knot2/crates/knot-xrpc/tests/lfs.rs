@@ -75,7 +75,6 @@ async fn the_batch_download_surface_answers_every_addressing_form() {
     );
     let paths = [
         format!("/{did}/info/lfs/objects/batch"),
-        format!("/{did}.git/info/lfs/objects/batch"),
         format!("/{}/barnacle/info/lfs/objects/batch", owner()),
         format!("/{}/barnacle.git/info/lfs/objects/batch", owner()),
     ];
