@@ -2878,11 +2878,9 @@ async fn list_repos(
     XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
 ) -> Result<Response, XrpcError> {
     let (mut page, nsid) = record_edge_page::<ManifestRecord, NoFilter>(&state, &q)?;
-    let owner = parse_subject(&q.subject, ManifestRecord::SHAPE)?;
-    if q.first_page()
-        && let Some(owner) = owner.as_did()
-    {
-        let repos = state.private.owned_by(state.edges.viewer().as_ref(), owner);
+    if q.first_page() {
+        let owner = parse_subject(&q.subject, ManifestRecord::SHAPE)?;
+        let repos = state.edges.private_repos_owned_by(&owner);
         ahead_of_public(&mut page, repos.iter().map(view::manifest_uri));
     }
     record_list_response::<Manifest<DefaultStr>>(&state, page, nsid)
@@ -2905,7 +2903,7 @@ fn ahead_of_public(page: &mut EdgePage, uris: impl Iterator<Item = AtUri<Default
 }
 
 async fn count_repos(
-    State(state): State<AppState>,
+    Seen(state): Seen,
     XrpcQuery(q): XrpcQuery<CountQuery>,
 ) -> Result<Json<CountResponse>, XrpcError> {
     count_for::<ManifestRecord>(&state, q).map(Json)

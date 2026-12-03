@@ -8,9 +8,11 @@ use bobbin_edge_index::{
 use bobbin_runtime::RuntimeHasher;
 use bobbin_types::edges::{PATCH_KIND, REACTION_KIND, TICKET_ISSUE_KIND, TICKET_PULL_KIND};
 use bobbin_types::ids::{EdgeKey, SubjectRef, owner_did_from_aturi};
+use bobbin_types::org_tangled::repo::manifest::ManifestRecord;
 use jacquard_common::DefaultStr;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::string::AtUri;
+use jacquard_common::xrpc::XrpcResp;
 
 use crate::auth::{Private, Verified};
 
@@ -107,6 +109,19 @@ impl Edges {
         self.private.repo_by_name(owner, slug, self.viewer.as_ref())
     }
 
+    pub(crate) fn private_repos_owned_by(&self, subject: &SubjectRef) -> Vec<Did<DefaultStr>> {
+        subject.as_did().map_or_else(Vec::new, |owner| {
+            self.private.owned_by(self.viewer.as_ref(), owner)
+        })
+    }
+
+    fn private_repo_count(&self, key: &EdgeKey) -> u64 {
+        if key.kind.as_str() != ManifestRecord::NSID {
+            return 0;
+        }
+        self.private_repos_owned_by(&key.subject).len() as u64
+    }
+
     pub fn unchecked_for_seeding(&self) -> &Arc<EdgeStore> {
         &self.store
     }
@@ -116,11 +131,11 @@ impl Edges {
     }
 
     pub(crate) fn count(&self, key: &EdgeKey) -> u64 {
-        self.store_for(key).count(key)
+        self.store_for(key).count(key) + self.private_repo_count(key)
     }
 
     pub(crate) fn count_distinct_authors(&self, key: &EdgeKey) -> u64 {
-        self.store_for(key).count_distinct_authors(key)
+        self.store_for(key).count_distinct_authors(key) + self.private_repo_count(key)
     }
 
     pub(crate) fn count_ticket_state(&self, key: &EdgeKey, kind: TicketStateKind) -> FilteredCount {

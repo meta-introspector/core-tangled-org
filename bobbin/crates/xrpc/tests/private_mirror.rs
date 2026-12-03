@@ -48,6 +48,7 @@ const HELPER: &str = "did:plc:helper";
 const PUBLIC_TOO: &str = "did:plc:driftwood";
 const PRIVATE_LANGUAGE: &str = "Reefscript";
 const LIST_REPOS: &str = "org.tangled.repo.listRepos";
+const COUNT_REPOS: &str = "org.tangled.repo.countRepos";
 const LIST_COLLABORATORS_BY: &str = "org.tangled.repo.listCollaboratorsBy";
 const BRANCHES: &str = "org.tangled.temp.git.listBranches";
 const MERGE_BASE: &str = "org.tangled.temp.git.getMergeBase";
@@ -383,12 +384,16 @@ impl World {
         headers: &[(&str, &str)],
     ) -> Response<Body> {
         let query = url::form_urlencoded::parse(query.as_bytes()).into_owned();
+        self.enrich_request(enriched(route, query), headers).await
+    }
+
+    async fn enrich_request(&self, input: Value, headers: &[(&str, &str)]) -> Response<Body> {
         let mut request =
             Request::post(format!("/xrpc/{ENRICH}")).header("content-type", "application/json");
         for (name, value) in headers {
             request = request.header(*name, *value);
         }
-        let body = Body::from(enriched(route, query).to_string());
+        let body = Body::from(input.to_string());
         self.app
             .clone()
             .oneshot(request.body(body).unwrap())
@@ -1399,6 +1404,121 @@ async fn publicly_kin(w: &World, repos: &[&str]) {
         "createdAt": "2026-11-10T00:00:00Z",
     });
     public_edge(&w.edges, &w.slingshot, &source, collaborator).await;
+}
+
+#[tokio::test]
+async fn each_viewer_counts_only_the_repos_they_can_list() {
+    let w = world().await;
+    publicly_kin(&w, &[PUBLIC, PUBLIC_TOO]).await;
+    seed_private_fork(&w, PRIVATE_FORK, OWNER, "private-fork", PUBLIC);
+    let subject = format!("subject={OWNER}");
+    let mut without_access = Vec::new();
+    for (viewer, expected) in [
+        (Some(&w.owner), 4),
+        (Some(&w.helper), 3),
+        (Some(&w.stranger), 2),
+        (None, 2),
+    ] {
+        let first = w
+            .get(LIST_REPOS, &format!("{subject}&limit=1"), viewer)
+            .await;
+        let (status, _, first) = snapshot(first, UNKNOWN).await;
+        assert_eq!(status, StatusCode::OK);
+        let cursor = serde_json::from_str::<Value>(&first).unwrap()["cursor"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let next = w
+            .get(
+                LIST_REPOS,
+                &format!("{subject}&limit=1&cursor={cursor}"),
+                viewer,
+            )
+            .await;
+        let (status, _, next) = snapshot(next, UNKNOWN).await;
+        assert_eq!(status, StatusCode::OK);
+        let listed = listed_uris(&first).len() + listed_uris(&next).len();
+        assert_eq!(listed, expected);
+
+        let count = snapshot(w.get(COUNT_REPOS, &subject, viewer).await, UNKNOWN).await;
+        assert_eq!(count.0, StatusCode::OK);
+        assert_eq!(
+            serde_json::from_str::<Value>(&count.2).unwrap(),
+            json!({"count": listed, "distinctAuthors": listed})
+        );
+        assert_eq!(
+            count
+                .1
+                .iter()
+                .any(|(k, v)| k == "cache-control" && v == "no-store"),
+            expected > 2
+        );
+        if expected == 2 {
+            without_access.push((viewer, count));
+        }
+    }
+    for repo in [PRIVATE, PRIVATE_FORK] {
+        w.private.drop_space(&Did::new_owned(repo).unwrap());
+    }
+    for (viewer, before) in without_access {
+        assert_eq!(
+            before,
+            snapshot(w.get(COUNT_REPOS, &subject, viewer).await, UNKNOWN).await
+        );
+    }
+}
+
+#[tokio::test]
+async fn profile_repo_totals_use_the_verified_viewer_without_affecting_other_counts() {
+    use wiremock::matchers::{path, query_param};
+
+    const REPOS: &str = "org.tangled.repo.manifest:subject";
+    const STARRED: &str = "org.tangled.feed.star:.repo";
+    const COUNT: &str = "org.tangled.query.enrichResponse#count";
+    let w = world().await;
+    publicly_kin(&w, &[PUBLIC]).await;
+    seed_private_fork(&w, PRIVATE_FORK, OWNER, "private-fork", PUBLIC);
+    Mock::given(method("GET"))
+        .and(path("/xrpc/blue.microcosm.identity.resolveMiniDoc"))
+        .and(query_param("identifier", OWNER))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "did": OWNER, "handle": "nel.test", "pds": "https://pds.example"
+        })))
+        .mount(&w.slingshot)
+        .await;
+
+    for (viewer, expected) in [
+        (Some(&w.owner), 3),
+        (Some(&w.helper), 2),
+        (Some(&w.stranger), 1),
+        (None, 1),
+    ] {
+        let cookie;
+        let mut headers = vec![("origin", WEB)];
+        if let Some(viewer) = viewer {
+            cookie = format!("{HOST_COOKIE}={}", w.minted(viewer).await);
+            headers.push(("cookie", &cookie));
+        }
+        let response = w
+            .enrich_request(
+                json!({
+                    "xrpc": "org.tangled.temp.identity.resolveActor",
+                    "params": { "identifier": OWNER },
+                    "enrich": [
+                        { "source": REPOS, "type": COUNT, "targets": ["actor.did"] },
+                        { "source": STARRED, "type": COUNT, "targets": ["actor.did"] },
+                    ],
+                    "viewer": OWNER
+                }),
+                &headers,
+            )
+            .await;
+        let (status, _, body) = snapshot(response, UNKNOWN).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let body = serde_json::from_str::<Value>(&body).unwrap();
+        assert_eq!(body["data"][OWNER][STARRED][COUNT], 0);
+        assert_eq!(body["data"][OWNER][REPOS][COUNT], expected);
+    }
 }
 
 #[tokio::test]

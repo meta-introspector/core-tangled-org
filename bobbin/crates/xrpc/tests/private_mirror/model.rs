@@ -4,7 +4,6 @@ use super::*;
 use jacquard_common::types::recordkey::Rkey;
 
 const GET_REPO: &str = "org.tangled.repo.getRepoByRepoDid";
-const COUNT_REPOS: &str = "org.tangled.repo.countRepos";
 const LIST_ISSUES: &str = "org.tangled.repo.listIssues";
 const COUNT_ISSUES: &str = "org.tangled.repo.countIssues";
 const SEARCH: &str = "org.tangled.search.query";
