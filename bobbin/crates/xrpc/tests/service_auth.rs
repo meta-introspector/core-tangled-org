@@ -1,10 +1,12 @@
+mod common;
+
 use std::sync::Arc;
 
 use axum::body::{Body, to_bytes};
 use bobbin_edge_index::{CoverageWatch, EdgeStore};
 use bobbin_record_lru::{CacheCapacity, LruRecordStore};
 use bobbin_resolver::RepoIdResolver;
-use bobbin_runtime::{OsEntropy, ReqwestHttp, RuntimeHasher, SystemClock};
+use bobbin_runtime::{ReqwestHttp, RuntimeHasher, SystemClock};
 use bobbin_search::{DEFAULT_WRITER_HEAP_BYTES, SearchIndex, SearchReader};
 use bobbin_slingshot_client::SlingshotClient;
 use bobbin_space_sync::ServiceSigner;
@@ -14,7 +16,6 @@ use http::{Request, StatusCode};
 use jacquard_common::deps::fluent_uri::Uri;
 use jacquard_identity::JacquardResolver;
 use jacquard_identity::resolver::{DidStep, PlcSource, ResolverOptions};
-use k256::ecdsa::SigningKey;
 use tower::ServiceExt;
 use url::Url;
 use wiremock::matchers::{method, path};
@@ -27,27 +28,7 @@ const GET_REPO: &str = "org.tangled.repo.getRepoByRepoDid";
 const SEARCH_CODE: &str = "org.tangled.temp.search.searchCode";
 
 fn caller() -> ServiceSigner {
-    signer_for(CALLER)
-}
-
-fn signer_for(issuer: &str) -> ServiceSigner {
-    let key = SigningKey::from_slice(&[9u8; 32]).unwrap();
-    let mut bytes = vec![0x81, 0x26];
-    bytes.extend_from_slice(&key.to_bytes());
-    ServiceSigner::new(
-        did(issuer),
-        &format!("z{}", bs58::encode(bytes).into_string()),
-        None,
-        &OsEntropy,
-    )
-    .unwrap()
-}
-
-fn now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs()
+    common::signer(CALLER, 9, None)
 }
 
 /// the caller's did doc is served by `plc`
@@ -120,7 +101,7 @@ async fn resolutions(plc: &MockServer) -> usize {
 async fn a_token_for_the_route_it_calls_is_accepted() {
     let plc = MockServer::start().await;
     let signer = caller();
-    let token = signer.token(&did(BOBBIN), &nsid(GET_REPO), now());
+    let token = signer.token(&did(BOBBIN), &nsid(GET_REPO), common::now());
     let (status, body) = call(app(&plc, &signer).await, GET_REPO, &token).await;
     assert_ne!(status, StatusCode::UNAUTHORIZED, "{body}");
     assert_eq!(resolutions(&plc).await, 1);
@@ -130,7 +111,7 @@ async fn a_token_for_the_route_it_calls_is_accepted() {
 async fn a_token_for_another_audience_never_resolves_its_issuer() {
     let plc = MockServer::start().await;
     let signer = caller();
-    let token = signer.token(&did("did:web:other.test"), &nsid(GET_REPO), now());
+    let token = signer.token(&did("did:web:other.test"), &nsid(GET_REPO), common::now());
     let (status, body) = call(app(&plc, &signer).await, GET_REPO, &token).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
     assert_eq!(resolutions(&plc).await, 0, "{body}");
@@ -140,7 +121,7 @@ async fn a_token_for_another_audience_never_resolves_its_issuer() {
 async fn an_expired_token_never_resolves_its_issuer() {
     let plc = MockServer::start().await;
     let signer = caller();
-    let token = signer.token(&did(BOBBIN), &nsid(GET_REPO), now() - 3600);
+    let token = signer.token(&did(BOBBIN), &nsid(GET_REPO), common::now() - 3600);
     let (status, body) = call(app(&plc, &signer).await, GET_REPO, &token).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
     assert_eq!(resolutions(&plc).await, 0, "{body}");
@@ -151,7 +132,7 @@ async fn a_token_minted_for_another_method_is_refused_on_every_route() {
     for (route, minted_for) in [(GET_REPO, SEARCH_CODE), (SEARCH_CODE, GET_REPO)] {
         let plc = MockServer::start().await;
         let signer = caller();
-        let token = signer.token(&did(BOBBIN), &nsid(minted_for), now());
+        let token = signer.token(&did(BOBBIN), &nsid(minted_for), common::now());
         let (status, body) = call(app(&plc, &signer).await, route, &token).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED, "{route}: {body}");
         assert!(
@@ -166,8 +147,8 @@ async fn a_token_minted_for_another_method_is_refused_on_every_route() {
 #[tokio::test]
 async fn a_percent_encoded_did_web_issuer_is_refused() {
     let plc = MockServer::start().await;
-    let signer = signer_for("did:web:127.0.0.1%3A6060");
-    let token = signer.token(&did(BOBBIN), &nsid(GET_REPO), now());
+    let signer = common::signer("did:web:127.0.0.1%3A6060", 9, None);
+    let token = signer.token(&did(BOBBIN), &nsid(GET_REPO), common::now());
     let (status, body) = call(app(&plc, &caller()).await, GET_REPO, &token).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
 }
