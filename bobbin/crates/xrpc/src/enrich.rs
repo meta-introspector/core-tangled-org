@@ -574,9 +574,9 @@ fn cached_minidocs(
     targets
         .into_iter()
         .filter_map(|(did, sources)| {
-            state
-                .identity
-                .get_by_did(&did)
+            crate::repo::admit(state, &did)
+                .ok()?
+                .cached_minidoc(&state.identity)
                 .ok()
                 .and_then(|doc| serde_json::to_value(doc).ok())
                 .map(|doc| (did, sources, doc))

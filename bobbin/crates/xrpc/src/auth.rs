@@ -136,6 +136,16 @@ impl Admitted {
                     .resolve_minidoc(&AtIdentifier::Did(repo.clone()))
                     .await
             }
+            Home::Private { .. } => self.cached_minidoc(identity),
+        }
+    }
+
+    pub(crate) fn cached_minidoc(
+        &self,
+        identity: &IdentityResolver,
+    ) -> Result<MiniDoc, IdentityResolveError> {
+        match &self.0 {
+            Home::Public(repo) => identity.get_by_did(repo),
             Home::Private { doc, .. } => doc
                 .as_deref()
                 .cloned()

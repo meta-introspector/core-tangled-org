@@ -770,6 +770,91 @@ async fn minidoc_repo_sources_skip_the_author_index() {
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
 }
 
+#[tokio::test]
+async fn repo_minidocs_follow_space_membership() {
+    let mut h = Harness::new().await;
+    let owner = did("did:plc:nel");
+    let private = did("did:plc:reef");
+    let public = did("did:plc:shore");
+    let index = Arc::new(common::private_index(
+        private.as_str(),
+        owner.as_str(),
+        "did:plc:peer",
+    ));
+    index.note_verified_space(
+        Url::parse("https://knot.oyster.cafe").unwrap(),
+        bobbin_resolver::MiniDoc {
+            did: private.clone(),
+            handle: handle("handle.invalid"),
+            pds: Some(Url::parse("https://knot.oyster.cafe").unwrap()),
+            signing_key: None,
+        },
+        None,
+    );
+    let signer = Arc::new(common::signer("did:web:bobbin.example", 5, None));
+    let token = signer.viewer_token(&owner, common::now(), 60);
+    h.state = h
+        .state
+        .with_private(index.reader())
+        .with_signer(Some(signer));
+    for (rkey, repo) in [("3maaaaaaaab22", &private), ("3mccccccccd22", &public)] {
+        h.state
+            .identity
+            .observe(repo.clone(), handle("handle.invalid"));
+        h.add_edge(
+            "org.tangled.feed.star.by",
+            SubjectRef::Did(owner.clone()),
+            &at(&format!("at://{owner}/org.tangled.feed.star/{rkey}")),
+        );
+        h.mount(
+            &owner,
+            "org.tangled.feed.star",
+            rkey,
+            json!({
+                "$type": "org.tangled.feed.star",
+                "subject": { "$type": "org.tangled.feed.star#repo", "identity": repo.as_str() },
+                "createdAt": "2026-05-01T00:00:00Z"
+            }),
+        )
+        .await;
+    }
+
+    let source = "org.tangled.feed.star:.repo";
+    for token in [None, Some(&token)] {
+        let mut request = enrich_request(json!({
+            "xrpc": "org.tangled.feed.listStarsBy",
+            "params": { "subject": [owner.as_str()] },
+            "enrich": [{ "source": source, "type": MINIDOC }]
+        }));
+        if let Some(token) = token {
+            request
+                .headers_mut()
+                .insert("x-tangled-viewer", token.parse().unwrap());
+        }
+        let response = router(h.state.clone()).oneshot(request).await.unwrap();
+        if token.is_some() {
+            assert!(
+                response.headers()[http::header::CACHE_CONTROL]
+                    .to_str()
+                    .unwrap()
+                    .contains("no-store")
+            );
+        }
+        let (status, body) = json_response(response).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(
+            body["data"][public.as_str()][source][MINIDOC]["did"],
+            json!(public)
+        );
+        let doc = &body["data"][private.as_str()][source][MINIDOC];
+        if token.is_some() {
+            assert_eq!(doc["pds"], json!("https://knot.oyster.cafe/"));
+        } else {
+            assert!(doc.is_null(), "{doc}");
+        }
+    }
+}
+
 /// repo_fixture plus the issue counted as open, which views also need
 async fn viewable_repo_fixture(h: &Harness, owner: &Did<DefaultStr>, repo_did: &Did<DefaultStr>) {
     repo_fixture(h, owner, repo_did).await;
