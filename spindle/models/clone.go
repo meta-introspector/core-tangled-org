@@ -107,7 +107,9 @@ func BuildCloneStep(twf workflow.WorkflowSpec, tr workflow.TriggerMetadata, dev 
 		kind: StepKindSystem,
 		name: "Clone repository into workspace",
 		commands: []string{
-			`export HOME="$(mktemp -d)"`,
+			"set -eu",
+			`HOME="$(mktemp -d)"`,
+			"export HOME",
 			`trap 'rm -rf "$HOME"' EXIT`,
 			// a .git already in the workspace would bring its own config and hooks
 			"rm -rf .git",
@@ -120,8 +122,7 @@ func BuildCloneStep(twf workflow.WorkflowSpec, tr workflow.TriggerMetadata, dev 
 			// the clone skips system config, so it sets up lfs itself, from the git-lfs on its own PATH,
 			// and leaves the filters in the repo so later steps see the files clean.
 			// lfs keeps its store in HOME because its error logs dump the env, token included
-			fmt.Sprintf(`if command -v git-lfs >/dev/null 2>&1; then clone_git -c lfs.url=%s/info/lfs -c lfs.storage="$HOME/lfs" -c filter.lfs.process="git-lfs filter-process" -c filter.lfs.smudge="git-lfs smudge -- %%f" -c filter.lfs.required=true checkout FETCH_HEAD && git-lfs install --local --skip-repo >/dev/null; else %s checkout FETCH_HEAD; fi`, repoURL, git),
-			"unset " + CloneTokenEnvVar,
+			fmt.Sprintf(`if command -v git-lfs >/dev/null 2>&1; then clone_git -c lfs.url=%s/info/lfs -c lfs.storage="$HOME/lfs" -c filter.lfs.process="git-lfs filter-process" -c filter.lfs.smudge="git-lfs smudge -- %%f" -c filter.lfs.required=true checkout FETCH_HEAD; git-lfs install --local --skip-repo >/dev/null; else %s checkout FETCH_HEAD; fi`, repoURL, git),
 		},
 	}
 }

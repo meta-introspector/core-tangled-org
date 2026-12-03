@@ -55,8 +55,8 @@ func TestBuildCloneStep_PushTrigger(t *testing.T) {
 	}
 
 	commands := step.Commands()
-	if len(commands) != 9 {
-		t.Errorf("Expected 9 commands, got %d", len(commands))
+	if len(commands) != 10 {
+		t.Errorf("Expected 10 commands, got %d", len(commands))
 	}
 
 	// Verify commands contain expected git operations
@@ -494,14 +494,14 @@ func TestBuildCloneStep_ObjectFormat(t *testing.T) {
 			if step.Name() != "Clone repository into workspace" {
 				t.Errorf("unexpected step name: %q", step.Name())
 			}
-			if len(commands) != 9 {
-				t.Fatalf("expected nine checkout commands, got %q", commands)
+			if len(commands) != 10 {
+				t.Fatalf("expected ten checkout commands, got %q", commands)
 			}
-			if want := "git init --object-format=" + tt.format + " --template="; commands[3] != want {
-				t.Errorf("init command = %q, want %q", commands[3], want)
+			if want := "git init --object-format=" + tt.format + " --template="; commands[5] != want {
+				t.Errorf("init command = %q, want %q", commands[5], want)
 			}
-			if want := "clone_git fetch --depth=1 origin " + tt.sha; commands[6] != want {
-				t.Errorf("fetch = %q, want %q", commands[6], want)
+			if want := "clone_git fetch --depth=1 origin " + tt.sha; commands[8] != want {
+				t.Errorf("fetch = %q, want %q", commands[8], want)
 			}
 		})
 	}
@@ -509,10 +509,11 @@ func TestBuildCloneStep_ObjectFormat(t *testing.T) {
 
 // a knot serving one repo over smart http, to the token only
 type testKnot struct {
-	knot    string
-	sha     string
-	seen    chan string
-	lfsGone *atomic.Bool
+	knot     string
+	sha      string
+	seen     chan string
+	lfsGone  *atomic.Bool
+	lfsAsked *atomic.Bool
 }
 
 func newTestKnot(t *testing.T, token string) testKnot {
@@ -559,7 +560,7 @@ func newTestKnot(t *testing.T, token string) testKnot {
 	git(bare, "config", "uploadpack.allowAnySHA1InWant", "true")
 
 	seen := make(chan string, 64)
-	lfsGone := new(atomic.Bool)
+	lfsGone, lfsAsked := new(atomic.Bool), new(atomic.Bool)
 	cgiHandler := &cgi.Handler{Path: backend, Env: []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1"}}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got := r.Header.Get("Authorization")
@@ -570,6 +571,7 @@ func newTestKnot(t *testing.T, token string) testKnot {
 		}
 		switch r.URL.Path {
 		case "/did:plc:boltless/info/lfs/objects/batch":
+			lfsAsked.Store(true)
 			w.Header().Set("Content-Type", "application/vnd.git-lfs+json")
 			action := fmt.Sprintf(`"actions":{"download":{"href":%q}}`, "http://"+r.Host+"/did:plc:boltless/info/lfs/objects/"+oid)
 			if lfsGone.Load() {
@@ -584,10 +586,11 @@ func newTestKnot(t *testing.T, token string) testKnot {
 	}))
 	t.Cleanup(srv.Close)
 	return testKnot{
-		knot:    strings.Replace(srv.Listener.Addr().String(), "127.0.0.1", "localhost", 1),
-		sha:     sha,
-		seen:    seen,
-		lfsGone: lfsGone,
+		knot:     strings.Replace(srv.Listener.Addr().String(), "127.0.0.1", "localhost", 1),
+		sha:      sha,
+		seen:     seen,
+		lfsGone:  lfsGone,
+		lfsAsked: lfsAsked,
 	}
 }
 
@@ -703,7 +706,7 @@ func TestTheCloneFetchesLfsFilesWithItsToken(t *testing.T) {
 	}
 }
 
-func TestAFailedLfsDownloadLeavesNoTokenBehind(t *testing.T) {
+func TestAFailedLfsDownloadFailsTheCloneAndLeavesNoTokenBehind(t *testing.T) {
 	if _, err := exec.LookPath("git-lfs"); err != nil {
 		t.Skip("git-lfs not available")
 	}
@@ -712,9 +715,37 @@ func TestAFailedLfsDownloadLeavesNoTokenBehind(t *testing.T) {
 	dir := t.TempDir()
 	step := knot.step()
 	// git-lfs leaves the pointer and writes an error log, which carries its whole env
-	clone(step, dir, step.Env(os.Getenv("PATH"), cloneSecrets()))
+	out, err := clone(step, dir, step.Env(os.Getenv("PATH"), cloneSecrets()))
+	if !knot.lfsAsked.Load() {
+		t.Fatalf("the clone never asked the knot for its lfs objects:\n%s", out)
+	}
+	if err == nil {
+		t.Errorf("the clone exited 0 without its lfs objects:\n%s", out)
+	}
 	if found := tokenIn(t, cloneToken, dir); len(found) > 0 {
 		t.Fatalf("the token was left in %v", found)
+	}
+}
+
+func TestACloneThatCannotFetchFails(t *testing.T) {
+	knot := newTestKnot(t, cloneToken)
+	for name, tc := range map[string]struct{ sha, token string }{
+		"an unreachable commit": {strings.Repeat("e", 40), cloneToken},
+		"a refused token":       {knot.sha, "not-the-clone-token"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			k := knot
+			k.sha = tc.sha
+			step := k.step()
+			dir := t.TempDir()
+			env := step.Env(os.Getenv("PATH"), []secrets.UnlockedSecret{{Key: CloneTokenEnvVar, Value: tc.token}})
+			if out, err := clone(step, dir, env); err == nil {
+				t.Errorf("the clone exited 0:\n%s", out)
+			}
+			if _, err := os.Stat(filepath.Join(dir, "README")); err == nil {
+				t.Error("the clone checked out a commit it never fetched")
+			}
+		})
 	}
 }
 
