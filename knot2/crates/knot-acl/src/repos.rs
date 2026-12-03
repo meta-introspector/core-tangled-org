@@ -200,8 +200,12 @@ fn reads_private(index: &Index, repo: &RepoDid, viewer: &Viewer) -> bool {
             did,
             repo: admitted,
             now,
-            ..
-        } => admitted.as_ref() == Some(repo) && index.lease_expiry(repo, did, *now).is_some(),
+            method_allowed,
+        } => {
+            *method_allowed
+                && admitted.as_ref() == Some(repo)
+                && index.lease_expiry(repo, did, *now).is_some()
+        }
         Who::Spindle(did, bound) => {
             bound == repo
                 && matches!(index.spindle_of(repo), Resolved::Ready(Some(named)) if named == *did)

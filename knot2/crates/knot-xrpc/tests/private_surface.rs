@@ -13,6 +13,8 @@ use k256::ecdsa::SigningKey;
 use serde_json::json;
 use tower::ServiceExt;
 
+use knot_acl::{Admitted, Viewer as AclViewer, read_grant};
+use knot_atproto::ServiceJwt;
 use knot_index::Resolved;
 use knot_lfs::{ClaimedSize, LfsOid, LfsStore, Pool};
 use knot_pack::HandleResolver;
@@ -2457,6 +2459,66 @@ async fn a_listed_indexer_without_a_lease_gets_the_missing_repo_answer_everywher
         leased_write.0,
         StatusCode::UNAUTHORIZED,
         "leased listed indexer on createRecord must get 401: {leased_write:?}"
+    );
+}
+
+async fn classified_indexer(rig: &Rig, who: &AccountDid, method: &str) -> AclViewer {
+    let token = jwt(method, who, rig.hidden.did.as_str(), LIVE);
+    let token = token.strip_prefix("Bearer ").unwrap();
+    let proof = rig
+        .world
+        .state
+        .atproto
+        .verify_service_jwt_for_repo(
+            &ServiceJwt::new(token).unwrap(),
+            &nsid(method),
+            &rig.hidden.did,
+        )
+        .await
+        .unwrap();
+    match Admitted::of(
+        proof,
+        &rig.world.state.index,
+        &rig.world.state.indexers,
+        &nsid(method),
+    )
+    .unwrap()
+    {
+        Admitted::Indexer(indexer) => AclViewer::listed_indexer(indexer),
+        Admitted::Member(_) => panic!("expected a listed indexer"),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_disallowed_method_stays_disallowed_when_a_lease_arrives_after_classification() {
+    let rig = rig(Mode::Full, Depth::Bare).await;
+    let viewer = classified_indexer(&rig, &narrow(), FETCH).await;
+    rig.world.state.index.refresh_lease(
+        &rig.hidden.did,
+        &ServiceDid::from(narrow()),
+        rig.world.state.now(),
+    );
+
+    assert_eq!(
+        read_grant(&rig.world.state.index, rig.hidden.did.clone(), &viewer),
+        Resolved::Ready(None)
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lease_ending_after_classification_cannot_leave_a_read_grant() {
+    let rig = rig(Mode::Full, Depth::Bare).await;
+    let indexer = ServiceDid::from(wide());
+    rig.world
+        .state
+        .index
+        .refresh_lease(&rig.hidden.did, &indexer, rig.world.state.now());
+    let viewer = classified_indexer(&rig, &wide(), FETCH).await;
+    rig.world.state.index.drop_lease(&rig.hidden.did, &indexer);
+
+    assert_eq!(
+        read_grant(&rig.world.state.index, rig.hidden.did.clone(), &viewer),
+        Resolved::Ready(None)
     );
 }
 
