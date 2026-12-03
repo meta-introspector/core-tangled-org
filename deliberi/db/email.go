@@ -355,6 +355,12 @@ func ClaimEmailVerification(e Execer, email string, cooldown time.Duration) (boo
 	return n != 0, err
 }
 
+func ReleaseEmailVerification(e Execer, email string) error {
+	digest := sha256.Sum256([]byte(email))
+	_, err := e.Exec(`delete from email_verification_cooldowns where address_hash = ?`, digest[:])
+	return err
+}
+
 func RefreshVerificationCode(e Execer, did, email, code string, cooldown time.Duration) (bool, error) {
 	query := `
 		update emails

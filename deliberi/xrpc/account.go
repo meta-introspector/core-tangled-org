@@ -236,6 +236,12 @@ func (x *Xrpc) AccountAddEmail(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		return
 	}
+	releaseClaim := true
+	defer func() {
+		if releaseClaim {
+			_ = db.ReleaseEmailVerification(x.DB, addr)
+		}
+	}()
 
 	if insert {
 		// two requests racing for a reclaimed address: the unique index picks the winner
@@ -256,10 +262,12 @@ func (x *Xrpc) AccountAddEmail(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !refreshed {
+			releaseClaim = false
 			w.WriteHeader(http.StatusOK)
 			return
 		}
 	}
+	releaseClaim = false
 
 	link := x.verifyLink(token)
 	text := "Verify your email address on Tangled: " + link

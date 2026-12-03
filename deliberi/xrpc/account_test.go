@@ -256,6 +256,60 @@ func TestAccountAddEmailKeepsPendingVerificationDuringCooldown(t *testing.T) {
 	}
 }
 
+func TestAccountAddEmailReleasesCooldownAfterDatabaseFailure(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		address string
+		setup   func(*testing.T, *db.DB, string)
+		trigger string
+	}{
+		{
+			name:    "insert",
+			address: "insert-failure@example.com",
+			setup:   func(*testing.T, *db.DB, string) {},
+			trigger: `create trigger fail_email before insert on emails begin select raise(fail, 'broken'); end`,
+		},
+		{
+			name:    "refresh",
+			address: "refresh-failure@example.com",
+			setup: func(t *testing.T, d *db.DB, address string) {
+				t.Helper()
+				if err := db.InsertUnverifiedEmail(d, testActor, address, "000000"); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := d.Exec(`update emails set last_sent = '2000-01-01T00:00:00Z' where email = ?`, address); err != nil {
+					t.Fatal(err)
+				}
+			},
+			trigger: `create trigger fail_email before update of verification_code on emails begin select raise(fail, 'broken'); end`,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			router, d, _, sign := newEmailXrpc(t)
+			test.setup(t, d, test.address)
+			if _, err := d.Exec(test.trigger); err != nil {
+				t.Fatal(err)
+			}
+			body := `{"email":"` + test.address + `"}`
+			if rec := postJSON(t, router, "org.tangled.temp.account.addEmail", body, sign); rec.Code != http.StatusInternalServerError {
+				t.Fatalf("status = %d, want 500", rec.Code)
+			}
+			if _, err := d.Exec(`drop trigger fail_email`); err != nil {
+				t.Fatal(err)
+			}
+
+			emitted := captureStdout(t, func() {
+				if rec := postJSON(t, router, "org.tangled.temp.account.addEmail", body, sign); rec.Code != http.StatusOK {
+					t.Fatalf("retry status = %d, want 200", rec.Code)
+				}
+			})
+			if !strings.Contains(emitted, test.address) {
+				t.Fatal("retry did not send the verification email")
+			}
+		})
+	}
+}
+
 func TestAccountAddEmailResendsForUnverified(t *testing.T) {
 	router, d, kvRec, sign := newEmailXrpc(t)
 
