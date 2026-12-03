@@ -1409,11 +1409,7 @@ impl SyncWorker {
     }
 
     fn sync_failed(&self, repo: &Did<DefaultStr>, error: &SyncError) {
-        if self.index.contains(repo) && self.index.watermark(repo).is_none() {
-            self.schedule_retry(repo, RetryCause::Bootstrap(error.retry_after()));
-        } else if let Some(entry) = self.dirty.lock().get_mut(repo) {
-            *entry = Dirty::default();
-        }
+        self.schedule_retry(repo, RetryCause::Bootstrap(error.retry_after()));
         info!(%repo, %error, "space sync incomplete");
     }
 

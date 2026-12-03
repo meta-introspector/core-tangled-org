@@ -1074,6 +1074,7 @@ async fn bootstrap_space_w_applied_ops() {
     let mut remove = op("delete", COLLABORATOR, PEER);
     remove["rev"] = json!(later);
     ops_page(&fixture.server, json!({"ops": [remove]}), 1).await;
+    fixture.clock.advance(Duration::from_secs(2));
     fixture.worker.round().await;
     assert!(!viewed(|| fixture.index.permits(&repo, Some(&did(PEER)))).await);
     assert!(viewed(|| fixture.index.permits(&repo, Some(&did(OWNER)))).await);
@@ -1371,6 +1372,7 @@ async fn an_oplog_longer_than_a_sync_is_pulled_on_from_where_it_stopped() {
 
     ops_page(&fixture.server, json!({"ops": []}), 1).await;
     let pulled = hits(&fixture.server, LIST_OPS).await;
+    fixture.clock.advance(Duration::from_secs(2));
     fixture.worker.tick().await;
     assert_eq!(
         hits(&fixture.server, LIST_OPS).await,
@@ -1591,6 +1593,14 @@ async fn a_known_change_denies_members_until_the_pull_succeeds() {
         assert!(!viewed(|| fixture.index.permits(&repo, Some(&did(viewer)))).await);
     }
 
+    let pulls = hits(&fixture.server, LIST_OPS).await;
+    fixture.worker.tick().await;
+    assert_eq!(hits(&fixture.server, LIST_OPS).await, pulls);
+    for viewer in [PEER, OWNER] {
+        assert!(!viewed(|| fixture.index.permits(&repo, Some(&did(viewer)))).await);
+    }
+
+    fixture.clock.advance(Duration::from_secs(2));
     fixture.worker.tick().await;
     assert!(!viewed(|| fixture.index.permits(&repo, Some(&did(PEER)))).await);
     assert!(viewed(|| fixture.index.permits(&repo, Some(&did(OWNER)))).await);
