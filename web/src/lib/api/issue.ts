@@ -3,8 +3,6 @@ import type { BobbinContext, XrpcRequestInit } from "#lib/api/client.ts";
 import { jsonGet } from "#lib/api/_request.ts";
 import type { TicketRecord, TicketState } from "#lib/api/records.ts";
 
-export type IssueState = "open" | "closed";
-
 // a listIssues row: the embedded issue record plus bobbin-derived state/counts.
 export interface IssueListItem {
 	cid?: string;

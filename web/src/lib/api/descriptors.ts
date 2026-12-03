@@ -52,11 +52,6 @@ export const VOUCH_COUNT: CountDescriptor = {
 	source: "org.tangled.graph.vouch:subject",
 	type: TYPE_COUNT
 };
-
-export const STAR_COUNT: CountDescriptor = {
-	source: "org.tangled.feed.star:subject",
-	type: TYPE_COUNT
-};
 export const STAR_VIEWER: ViewerDescriptor = {
 	source: "org.tangled.feed.star:subject",
 	type: TYPE_VIEWER

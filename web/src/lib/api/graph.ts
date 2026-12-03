@@ -9,38 +9,14 @@ import { createRecord, deleteRecord, putRecord, type WrittenRecord } from "#lib/
 import type { VouchRecord } from "#lib/api/records.ts";
 import type { Public } from "#lib/api/public.ts";
 import type * as OrgTangledFeedGetStar from "#lib/api/lexicons/types/org/tangled/feed/getStar.ts";
-import type * as OrgTangledGraphFollow from "#lib/api/lexicons/types/org/tangled/graph/follow.ts";
-import type * as OrgTangledGraphGetFollow from "#lib/api/lexicons/types/org/tangled/graph/getFollow.ts";
 import type * as OrgTangledGraphListNetworkVouches from "#lib/api/lexicons/types/org/tangled/graph/listNetworkVouches.ts";
 
-export type FollowRecord = OrgTangledGraphFollow.Main;
 export type { VouchRecord };
 
 const FOLLOW_COLLECTION = nsidOf("org.tangled.graph.follow");
 const STAR_COLLECTION = nsidOf("org.tangled.feed.star");
 const VOUCH_COLLECTION = nsidOf("org.tangled.graph.vouch");
 const SUBSCRIPTION_COLLECTION = nsidOf("org.tangled.feed.subscription");
-
-export const getFollowRkey = async (
-	ctx: BobbinContext,
-	actor: string,
-	subject: string
-): Promise<string | null> => {
-	try {
-		const { uri } = await jsonGet<OrgTangledGraphGetFollow.$output>(
-			ctx,
-			"org.tangled.graph.getFollow",
-			{
-				actor: actor as Did,
-				subject: subject as Did
-			} satisfies OrgTangledGraphGetFollow.$params
-		);
-		return rkeyFromUri(uri);
-	} catch (cause) {
-		if (cause instanceof ClientResponseError && httpStatusFor(cause) === 404) return null;
-		throw cause;
-	}
-};
 
 export const getStarRkey = async (
 	ctx: BobbinContext,
@@ -193,12 +169,6 @@ export const getEntitySubscription = async (
 		throw cause;
 	}
 };
-
-export const getSubscriptionRkey = async (
-	ctx: BobbinContext,
-	actor: string,
-	subject: string
-): Promise<string | null> => (await getEntitySubscription(ctx, actor, subject))?.rkey ?? null;
 
 // a stale button would stack a second record, so reread the rkey first
 export const setEntitySubscribed = async (

@@ -330,8 +330,6 @@ export const getInterdiff = (
 	init?: XrpcRequestInit
 ) => jsonGet<GetInterdiff.$output>(ctx, GET_INTERDIFF_NSID, params, init);
 
-export type MirrorConflict = MergeCheck.Conflict;
-
 export const mergeCheck = (
 	ctx: BobbinContext,
 	params: MergeCheck.$params,

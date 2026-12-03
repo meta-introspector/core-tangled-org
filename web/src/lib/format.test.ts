@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
 	compactRelativeTime,
 	formatCount,
-	formatDate,
 	formatDateTime,
 	formatDuration,
 	relativeTime,
@@ -102,16 +101,6 @@ describe("compactRelativeTime", () => {
 
 	it("renders nothing for an unparseable string", () => {
 		expect(compactRelativeTime("not a date", now)).toBe("");
-	});
-});
-
-describe("formatDate", () => {
-	it("renders a short month-day-year", () => {
-		expect(formatDate(new Date(2026, 7, 18, 12))).toBe("Aug 18, 2026");
-	});
-
-	it("renders nothing for an unparseable string", () => {
-		expect(formatDate("not a date")).toBe("");
 	});
 });
 

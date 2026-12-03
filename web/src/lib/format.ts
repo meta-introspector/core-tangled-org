@@ -78,11 +78,6 @@ export const formatDuration = (ms: number): string => {
 	return parts.length > 0 ? parts.join(" ") : "0s";
 };
 
-export const formatDate = (input: string | Date): string => {
-	const date = typeof input === "string" ? new Date(input) : input;
-	return Number.isNaN(date.getTime()) ? "" : dtf.format(date);
-};
-
 export const formatShortDate = (input: string | Date, now: Date = new Date()): string => {
 	const date = typeof input === "string" ? new Date(input) : input;
 	if (Number.isNaN(date.getTime())) return "";
