@@ -69,10 +69,8 @@ async fn defaults_to_warming_at_zero() {
 #[tokio::test]
 async fn reflects_warming_state() {
     let h = Harness::new().await;
-    h.coverage.update(|_| Coverage::Warming {
-        events_processed: 7,
-        last_cursor: HydrantCursor::new(21),
-    });
+    h.coverage
+        .update(|_| Coverage::warming(7, HydrantCursor::new(21)));
     let app = router(h.state.clone());
     let (status, body) = json_response(app.oneshot(coverage_request()).await.unwrap()).await;
     assert_eq!(status, StatusCode::OK);
@@ -84,10 +82,8 @@ async fn reflects_warming_state() {
 #[tokio::test]
 async fn reflects_ready_state() {
     let h = Harness::new().await;
-    h.coverage.update(|_| Coverage::Ready {
-        events_processed: 99,
-        last_cursor: HydrantCursor::new(5000),
-    });
+    h.coverage
+        .update(|_| Coverage::ready(99, HydrantCursor::new(5000)));
     let app = router(h.state.clone());
     let (status, body) = json_response(app.oneshot(coverage_request()).await.unwrap()).await;
     assert_eq!(status, StatusCode::OK);
@@ -132,17 +128,13 @@ async fn promotion_flips_ready_field() {
     let h = Harness::new().await;
     let app = router(h.state.clone());
 
-    h.coverage.update(|_| Coverage::Warming {
-        events_processed: 1,
-        last_cursor: HydrantCursor::new(5),
-    });
+    h.coverage
+        .update(|_| Coverage::warming(1, HydrantCursor::new(5)));
     let (_, before) = json_response(app.clone().oneshot(coverage_request()).await.unwrap()).await;
     assert_eq!(before["ready"], json!(false));
 
-    h.coverage.update(|_| Coverage::Ready {
-        events_processed: 2,
-        last_cursor: HydrantCursor::new(9),
-    });
+    h.coverage
+        .update(|_| Coverage::ready(2, HydrantCursor::new(9)));
     let (_, after) = json_response(app.oneshot(coverage_request()).await.unwrap()).await;
     assert_eq!(after["ready"], json!(true));
     assert_eq!(after["lastCursor"], json!(9));
@@ -456,10 +448,8 @@ async fn ready_returns_503_when_warming() {
 #[tokio::test]
 async fn ready_returns_200_when_promoted() {
     let h = Harness::new().await;
-    h.coverage.update(|_| Coverage::Ready {
-        events_processed: 42,
-        last_cursor: HydrantCursor::new(100),
-    });
+    h.coverage
+        .update(|_| Coverage::ready(42, HydrantCursor::new(100)));
     let app = router(h.state.clone());
     let (status, body) = json_response(app.oneshot(ready_request()).await.unwrap()).await;
     assert_eq!(status, StatusCode::OK);

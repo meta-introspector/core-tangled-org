@@ -20,23 +20,15 @@ impl From<u64> for HydrantCursor {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Coverage {
-    Warming {
-        events_processed: u64,
-        last_cursor: HydrantCursor,
-    },
-    Ready {
-        events_processed: u64,
-        last_cursor: HydrantCursor,
-    },
+pub struct Coverage {
+    ready: bool,
+    events_processed: u64,
+    last_cursor: HydrantCursor,
 }
 
 impl Default for Coverage {
     fn default() -> Self {
-        Self::Warming {
-            events_processed: 0,
-            last_cursor: HydrantCursor::default(),
-        }
+        Self::warming(0, HydrantCursor::default())
     }
 }
 
@@ -57,72 +49,56 @@ impl PromotionSignal {
 }
 
 impl Coverage {
+    pub const fn warming(events_processed: u64, last_cursor: HydrantCursor) -> Self {
+        Self {
+            ready: false,
+            events_processed,
+            last_cursor,
+        }
+    }
+
+    pub const fn ready(events_processed: u64, last_cursor: HydrantCursor) -> Self {
+        Self {
+            ready: true,
+            events_processed,
+            last_cursor,
+        }
+    }
+
     pub const fn is_ready(self) -> bool {
-        matches!(self, Self::Ready { .. })
+        self.ready
     }
 
     pub const fn events_processed(self) -> u64 {
-        match self {
-            Self::Warming {
-                events_processed, ..
-            }
-            | Self::Ready {
-                events_processed, ..
-            } => events_processed,
-        }
+        self.events_processed
     }
 
     pub const fn last_cursor(self) -> HydrantCursor {
-        match self {
-            Self::Warming { last_cursor, .. } | Self::Ready { last_cursor, .. } => last_cursor,
-        }
+        self.last_cursor
     }
 
-    pub fn advance(self, cursor: HydrantCursor) -> Self {
+    pub fn advance(mut self, cursor: HydrantCursor) -> Self {
         debug_assert!(
-            cursor.raw() >= self.last_cursor().raw(),
+            cursor.raw() >= self.last_cursor.raw(),
             "hydrant cursor regressed: {} -> {}",
-            self.last_cursor().raw(),
+            self.last_cursor.raw(),
             cursor.raw(),
         );
-        let processed = self.events_processed().saturating_add(1);
-        match self {
-            Self::Warming { .. } => Self::Warming {
-                events_processed: processed,
-                last_cursor: cursor,
-            },
-            Self::Ready { .. } => Self::Ready {
-                events_processed: processed,
-                last_cursor: cursor,
-            },
-        }
+        self.events_processed = self.events_processed.saturating_add(1);
+        self.last_cursor = cursor;
+        self
     }
 
-    pub fn maybe_promote(self, signal: PromotionSignal) -> Self {
-        match self {
-            Self::Ready { .. } => self,
-            Self::Warming {
-                events_processed,
-                last_cursor,
-            } if signal.caught_up() => Self::Ready {
-                events_processed,
-                last_cursor,
-            },
-            warming => warming,
+    pub fn maybe_promote(mut self, signal: PromotionSignal) -> Self {
+        if signal.caught_up() {
+            self.ready = true;
         }
+        self
     }
 
-    pub const fn force_ready(self) -> Self {
-        match self {
-            Self::Ready { .. } => self,
-            Self::Warming {
-                events_processed,
-                last_cursor,
-            } => Self::Ready {
-                events_processed,
-                last_cursor,
-            },
-        }
+    pub const fn force_ready(mut self) -> Self {
+        self.ready = true;
+        self
     }
 }
 

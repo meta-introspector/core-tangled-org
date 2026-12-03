@@ -133,17 +133,13 @@ impl Harness {
     }
 
     fn promote_ready(&self, events: u64, cursor: u64) {
-        self.coverage.update(|_| Coverage::Ready {
-            events_processed: events,
-            last_cursor: HydrantCursor::new(cursor),
-        });
+        self.coverage
+            .update(|_| Coverage::ready(events, HydrantCursor::new(cursor)));
     }
 
     fn warming(&self, events: u64, cursor: u64) {
-        self.coverage.update(|_| Coverage::Warming {
-            events_processed: events,
-            last_cursor: HydrantCursor::new(cursor),
-        });
+        self.coverage
+            .update(|_| Coverage::warming(events, HydrantCursor::new(cursor)));
     }
 }
 

@@ -2634,7 +2634,6 @@ mod tests {
         )
         .await;
         assert!(!cov.snapshot().is_ready());
-        assert!(matches!(cov.snapshot(), Coverage::Warming { .. }));
     }
 
     #[test]
