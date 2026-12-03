@@ -52,12 +52,6 @@ pub struct Lease {
 }
 
 impl Lease {
-    pub fn ended() -> Self {
-        let lease = Self::default();
-        lease.revoked.store(true, Ordering::Release);
-        lease
-    }
-
     pub fn live(&self, now: DateTime<Utc>) -> bool {
         !self.revoked.load(Ordering::Acquire)
             && now.timestamp_micros() < self.until_us.load(Ordering::Acquire)
