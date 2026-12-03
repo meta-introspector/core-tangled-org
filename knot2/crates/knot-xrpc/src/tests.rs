@@ -563,17 +563,6 @@ impl World {
         )
     }
 
-    fn with_pending_limit(limit: usize) -> Self {
-        Self::build(
-            limit,
-            limit,
-            AdmissionPolicy::Closed,
-            None,
-            knot_types::ObjectFormat::SHA1,
-            generous_writes(),
-        )
-    }
-
     fn with_limits(global: usize, per_actor: usize) -> Self {
         Self::build(
             global,
@@ -855,6 +844,12 @@ fn build_state_with_clock(
         },
     );
     (dir, state, clock)
+}
+
+fn member_world() -> World {
+    let world = World::new();
+    world.grandfather(MEMBER_HOST);
+    world
 }
 
 fn no_git_upstream() -> Arc<dyn HttpTransport> {
@@ -1277,8 +1272,7 @@ async fn set_default_branch_as(
 
 #[tokio::test]
 async fn a_repository_takes_the_knots_default_policy_and_its_owner_or_the_operator_moves_it() {
-    let world = World::new();
-    world.grandfather(MEMBER_HOST);
+    let world = member_world();
     let repo = create_registered_repo(&world, "anemone").await;
     let policy_now = || {
         world
@@ -1851,8 +1845,7 @@ fn message_contains(body: &serde_json::Value, fragments: &[&str]) {
 }
 
 async fn ticket_world() -> (World, RepoDid) {
-    let world = World::new();
-    world.grandfather(MEMBER_HOST);
+    let world = member_world();
     let repo = create_registered_repo(&world, "anemone").await;
     (world, repo)
 }
@@ -3485,8 +3478,7 @@ async fn re_adding_a_member_under_warming_appends_no_redundant_change() {
 
 #[tokio::test]
 async fn create_mints_a_did_plc_repo_and_refuses_a_duplicate_name() {
-    let world = World::new();
-    world.grandfather(MEMBER_HOST);
+    let world = member_world();
 
     let repo_did = create_registered_repo(&world, "anemone").await;
     assert!(
@@ -3601,8 +3593,7 @@ async fn write_probes(
 
 #[tokio::test]
 async fn writes_to_a_private_repo_answer_a_stranger_like_a_missing_repo() {
-    let world = World::new();
-    world.grandfather(MEMBER_HOST);
+    let world = member_world();
     let private = create_private_repo_helper(&world, "barnacle").await;
     for actor in [&world.stranger, &world.admin, &world.passerby] {
         let missing = write_probes(&world, actor, &ghost()).await;
@@ -3642,8 +3633,7 @@ async fn writes_to_a_private_repo_answer_a_stranger_like_a_missing_repo() {
 
 #[tokio::test]
 async fn only_the_owner_and_collaborators_contribute_to_a_private_repo() {
-    let world = World::new();
-    world.grandfather(MEMBER_HOST);
+    let world = member_world();
     let private = create_private_repo_helper(&world, "barnacle").await;
     let ticket = Ticket::on(&world, &private);
     assert_eq!(
@@ -3665,8 +3655,7 @@ async fn only_the_owner_and_collaborators_contribute_to_a_private_repo() {
 
 #[tokio::test]
 async fn a_public_repo_still_answers_a_stranger_who_cannot_write_to_it() {
-    let world = World::new();
-    world.grandfather(MEMBER_HOST);
+    let world = member_world();
     let public = create_registered_repo(&world, "anemone").await;
     let (status, _) = write_probes(&world, &world.passerby, &public)
         .await
@@ -3678,8 +3667,7 @@ async fn a_public_repo_still_answers_a_stranger_who_cannot_write_to_it() {
 
 #[tokio::test]
 async fn deleting_a_repo_drops_its_blob_view() {
-    let world = World::new();
-    world.grandfather(MEMBER_HOST);
+    let world = member_world();
     let repo = create_registered_repo(&world, "anemone").await;
     let git = world
         .state
@@ -3704,8 +3692,7 @@ async fn deleting_a_repo_drops_its_blob_view() {
 
 #[tokio::test]
 async fn create_and_reserve_reject_bad_identities() {
-    let world = World::new();
-    world.grandfather(MEMBER_HOST);
+    let world = member_world();
 
     assert_eq!(
         create_status(
@@ -3824,8 +3811,7 @@ async fn create_and_reserve_reject_bad_identities() {
 
 #[tokio::test]
 async fn a_byo_did_web_repo_is_accepted_and_its_key_is_returned() {
-    let world = World::new();
-    world.grandfather(MEMBER_HOST);
+    let world = member_world();
     let did = "did:web:nautilus.olaren.dev";
     let reserved_key = reserve_repo_key(&world, &RepoDid::new(did).unwrap()).await;
 
@@ -3946,8 +3932,7 @@ async fn assert_reuse_refused(world: &World, did: &RepoDid, name: &str) {
 
 #[tokio::test]
 async fn a_deleted_repo_did_is_never_reserved_or_created_again() {
-    let world = World::new();
-    world.grandfather(MEMBER_HOST);
+    let world = member_world();
     for (host, private) in [
         ("nautilus.olaren.dev", false),
         ("argonaut.olaren.dev", true),
@@ -3961,8 +3946,7 @@ async fn a_deleted_repo_did_is_never_reserved_or_created_again() {
 
 #[tokio::test]
 async fn old_public_tombstones_still_prevent_did_reuse() {
-    let world = World::new();
-    world.grandfather(MEMBER_HOST);
+    let world = member_world();
     let did = RepoDid::new("did:web:nautilus.olaren.dev").unwrap();
     let meta = world.state.repos.open_meta(&world.state.knot_did).unwrap();
     crate::plc::record_deletion(&meta, &did, world.state.atproto.now()).unwrap();
@@ -3972,8 +3956,7 @@ async fn old_public_tombstones_still_prevent_did_reuse() {
 
 #[tokio::test]
 async fn a_fresh_did_and_a_minted_one_still_create_after_a_delete() {
-    let world = World::new();
-    world.grandfather(MEMBER_HOST);
+    let world = member_world();
     let gone = RepoDid::new("did:web:nautilus.olaren.dev").unwrap();
     byo_repo(&world, &gone, "shell", true).await;
     delete_as_member(&world, &gone).await;
@@ -4038,8 +4021,7 @@ async fn a_rejected_genesis_stays_queued_and_the_queue_lands_it() {
 }
 #[tokio::test]
 async fn deleting_a_repo_records_the_deactivation_for_get_repo_status() {
-    let world = World::new();
-    world.grandfather(MEMBER_HOST);
+    let world = member_world();
     let repo = create_registered_repo(&world, "reef").await;
 
     let live = repo_status(&world, &repo).await;
@@ -4105,7 +4087,7 @@ async fn resolve_by_name_matches_the_rkey_case_sensitively() {
 
 #[tokio::test]
 async fn reserve_key_refuses_once_the_pending_limit_is_reached() {
-    let world = World::with_pending_limit(2);
+    let world = World::with_limits(2, 2);
     world.grandfather(MEMBER_HOST);
 
     assert_eq!(
@@ -4181,8 +4163,7 @@ async fn one_account_cannot_exhaust_the_global_reservation_budget() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn concurrent_reserve_key_calls_all_succeed() {
-    let world = World::new();
-    world.grandfather(MEMBER_HOST);
+    let world = member_world();
 
     let handles: Vec<_> = (0..24)
         .map(|i| {
@@ -4218,8 +4199,7 @@ async fn concurrent_reserve_key_calls_all_succeed() {
 
 #[tokio::test]
 async fn collaborator_lifecycle() {
-    let world = World::new();
-    world.grandfather(MEMBER_HOST);
+    let world = member_world();
     let repo_did = create_registered_repo(&world, "scallop").await;
     let collaborator = account(STRANGER_HOST);
     let repo = Some(&repo_did);
@@ -4252,8 +4232,7 @@ async fn collaborator_lifecycle() {
 
 #[tokio::test]
 async fn repo_management_is_owner_or_collaborator_gated() {
-    let world = World::new();
-    world.grandfather(MEMBER_HOST);
+    let world = member_world();
     let repo_did = create_registered_repo(&world, "squid").await;
 
     assert_eq!(
@@ -4340,8 +4319,7 @@ async fn repo_management_is_owner_or_collaborator_gated() {
 
 #[tokio::test]
 async fn the_owner_moves_the_default_branch() {
-    let world = World::new();
-    world.grandfather(MEMBER_HOST);
+    let world = member_world();
     let repo_did = create_registered_repo(&world, "mussel").await;
 
     assert_eq!(
@@ -4367,8 +4345,7 @@ async fn the_owner_moves_the_default_branch() {
 
 #[tokio::test]
 async fn the_manifest_moves_a_repos_spindle_in_the_index() {
-    let world = World::new();
-    world.grandfather(MEMBER_HOST);
+    let world = member_world();
     let repo_did = create_registered_repo(&world, "mussel").await;
     let spindle = |name: &str| ServiceDid::new(format!("did:web:{name}.test")).unwrap();
     let named = |world: &World| world.state.index.spindle_of(&repo_did);
@@ -4389,8 +4366,7 @@ async fn the_manifest_moves_a_repos_spindle_in_the_index() {
 
 #[tokio::test]
 async fn a_push_event_claimed_before_a_spindle_switch_never_goes_out() {
-    let world = World::new();
-    world.grandfather(MEMBER_HOST);
+    let world = member_world();
     let repo_did = create_registered_repo(&world, "mussel").await;
     let spindle = |name: &str| ServiceDid::new(format!("did:web:{name}.test")).unwrap();
     let name_spindle = |name: &'static str| {
@@ -4420,8 +4396,7 @@ async fn a_push_event_claimed_before_a_spindle_switch_never_goes_out() {
 
 #[tokio::test]
 async fn a_ban_takes_its_account_off_every_repo_it_can_even_past_one_that_fails() {
-    let world = World::new();
-    world.grandfather(MEMBER_HOST);
+    let world = member_world();
     let mut repos = Vec::new();
     for name in ["kelp", "reef", "tide"] {
         let repo = create_registered_repo(&world, name).await;
@@ -4456,8 +4431,7 @@ async fn a_ban_takes_its_account_off_every_repo_it_can_even_past_one_that_fails(
 
 #[tokio::test]
 async fn a_ban_whose_cascade_never_ran_is_finished_later() {
-    let world = World::new();
-    world.grandfather(MEMBER_HOST);
+    let world = member_world();
     let repo = create_registered_repo(&world, "kelp").await;
     world.grandfather_collaborator(&repo, STRANGER_HOST);
     let banned = account(STRANGER_HOST);
@@ -4481,8 +4455,7 @@ async fn a_ban_whose_cascade_never_ran_is_finished_later() {
 
 #[tokio::test]
 async fn create_repo_registers_the_spindle_it_names() {
-    let world = World::new();
-    world.grandfather(MEMBER_HOST);
+    let world = member_world();
     let spindle = ServiceDid::new("did:web:ci.test").unwrap();
     assert_eq!(
         as_member(
@@ -4511,8 +4484,7 @@ async fn set_default_branch_rejections() {
     use knot_git::RefUpdate;
     use knot_types::RefName;
 
-    let world = World::new();
-    world.grandfather(MEMBER_HOST);
+    let world = member_world();
     let repo_did = create_registered_repo(&world, "mussel").await;
 
     let git = world.layout.open(&repo_did).unwrap();
@@ -4573,8 +4545,7 @@ async fn delete_branch_removes_a_branch_and_refuses_the_default() {
     use knot_git::RefUpdate;
     use knot_types::RefName;
 
-    let world = World::new();
-    world.grandfather(MEMBER_HOST);
+    let world = member_world();
     let repo_did = create_registered_repo(&world, "periwinkle").await;
     let git = world.layout.open(&repo_did).unwrap();
     let now = world.state.now();
@@ -4642,8 +4613,7 @@ async fn a_delete_token_addressed_to_the_repo_works_once_and_for_that_repo_only(
     use knot_git::RefUpdate;
     use knot_types::RefName;
 
-    let world = World::new();
-    world.grandfather(MEMBER_HOST);
+    let world = member_world();
     let repo = create_registered_repo(&world, "cowrie").await;
     let other = create_registered_repo(&world, "conch").await;
     let git = world.layout.open(&repo).unwrap();
@@ -4748,8 +4718,7 @@ async fn a_delete_token_addressed_to_the_repo_works_once_and_for_that_repo_only(
 
 #[tokio::test]
 async fn delete_repo_lifecycle_and_guards() {
-    let world = World::new();
-    world.grandfather(MEMBER_HOST);
+    let world = member_world();
 
     let plain = create_registered_repo(&world, "whelk").await;
     assert_eq!(
@@ -4826,8 +4795,7 @@ async fn delete_repo_lifecycle_and_guards() {
 
 #[tokio::test]
 async fn rename_alias_lifecycle() {
-    let world = World::new();
-    world.grandfather(MEMBER_HOST);
+    let world = member_world();
 
     let repo_a = create_registered_repo(&world, "alpha").await;
     assert_eq!(
@@ -5076,8 +5044,7 @@ async fn the_http_push_surface_sheds_a_bogus_credential_flood_from_one_peer() {
     use std::net::SocketAddr;
     use tower::ServiceExt;
 
-    let world = World::new();
-    world.grandfather(MEMBER_HOST);
+    let world = member_world();
     let repo = create_registered_repo(&world, "kelp").await;
     let app = crate::router(Arc::clone(&world.state));
     let peer = SocketAddr::from(([203, 0, 113, 11], 5555));
@@ -5241,8 +5208,7 @@ mod patch_endpoints {
 
     #[tokio::test]
     async fn patch_keeps_its_source_and_refuses_a_bad_branch() {
-        let world = World::new();
-        world.grandfather(MEMBER_HOST);
+        let world = member_world();
         let repo = create_registered_repo(&world, "scallop").await;
         let base = seed_main(&world, &repo, &[("reef.txt", "old line\n")]);
         let head = advance(&world, &repo, base, "reef.txt", "new line\n");
@@ -5300,8 +5266,7 @@ mod patch_endpoints {
 
     #[tokio::test]
     async fn submit_patch_refuses_a_missing_ticket_base_or_head() {
-        let world = World::new();
-        world.grandfather(MEMBER_HOST);
+        let world = member_world();
         let repo = create_registered_repo(&world, "scallop").await;
         let base = seed_main(&world, &repo, &[("reef.txt", "old line\n")]);
         let head = advance(&world, &repo, base, "reef.txt", "new line\n");
@@ -5343,8 +5308,7 @@ mod patch_endpoints {
 
     #[tokio::test]
     async fn submit_patch_belongs_to_the_ticket_author_or_a_moderator() {
-        let world = World::new();
-        world.grandfather(MEMBER_HOST);
+        let world = member_world();
         let repo = create_registered_repo(&world, "scallop").await;
         let base = seed_main(&world, &repo, &[("reef.txt", "old line\n")]);
         let head = advance(&world, &repo, base, "reef.txt", "new line\n");
@@ -5385,8 +5349,7 @@ mod patch_endpoints {
 
     #[tokio::test]
     async fn a_repo_did_addresses_a_repo_whose_rkey_is_its_lowercased_name() {
-        let world = World::new();
-        world.grandfather(MEMBER_HOST);
+        let world = member_world();
         assert_eq!(
             as_member(
                 &world,
@@ -5587,9 +5550,7 @@ mod fork_endpoints {
     }
 
     fn import_world() -> World {
-        let world = World::new();
-        world.grandfather(MEMBER_HOST);
-        world
+        member_world()
     }
 
     // the kelp source repo every import test fetches from, with the commits on main
@@ -6611,8 +6572,7 @@ mod fork_endpoints {
     }
 
     async fn forked_world() -> ForkWorld {
-        let world = World::new();
-        world.grandfather(MEMBER_HOST);
+        let world = member_world();
         let source_did = create_registered_repo(&world, "kelp").await;
         let source = world.layout.open(&source_did).unwrap();
         advance(&source, &main_ref(), "reef.txt", "kelp forest\n", 1_000);
@@ -6690,8 +6650,7 @@ mod fork_endpoints {
 
     #[tokio::test]
     async fn a_fork_stores_the_empty_tree_its_first_commit_names() {
-        let world = World::new();
-        world.grandfather(MEMBER_HOST);
+        let world = member_world();
         let source_did = create_registered_repo(&world, "kelp").await;
         let source = world.layout.open(&source_did).unwrap();
         let tree =
@@ -6763,8 +6722,7 @@ mod fork_endpoints {
     async fn forking_a_source_this_knot_does_not_host_is_not_found() {
         const GHOST: &str = "did:plc:whelkwhelkwhelkwhelkwhel";
         let ghost = Did::new_owned(GHOST).unwrap();
-        let world = World::new();
-        world.grandfather(MEMBER_HOST);
+        let world = member_world();
         world.publish_plc_doc(
             &ghost,
             &KnotServiceUrl::new(format!("https://{KNOT_HOST}")).unwrap(),
@@ -7710,8 +7668,7 @@ mod grant_lists {
         }
         #[tokio::test]
         async fn a_legacy_repository_with_social_records_gets_its_chain_at_boot() {
-            let world = World::new();
-            world.grandfather(MEMBER_HOST);
+            let world = member_world();
             let repo = create_registered_repo(&world, "anemone").await;
             let ticket = Ticket::on(&world, &repo);
             let (uri, _version) = ticket.opened(&world.member, "kelp").await;
@@ -9543,8 +9500,7 @@ mod pulls {
 
 #[tokio::test]
 async fn a_read_takes_a_good_token_or_none_and_refuses_a_bad_one() {
-    let world = World::new();
-    world.grandfather(MEMBER_HOST);
+    let world = member_world();
     let repo = create_registered_repo(&world, "anemone").await;
     let method = nsid("com.atproto.sync.getRepoStatus");
 
@@ -9575,8 +9531,7 @@ async fn a_read_takes_a_good_token_or_none_and_refuses_a_bad_one() {
 async fn a_git_token_for_one_private_repo_finds_no_other_after_admission() {
     use axum::extract::FromRequestParts;
 
-    let world = World::new();
-    world.grandfather(MEMBER_HOST);
+    let world = member_world();
     let squid = create_private_repo_helper(&world, "squid").await;
     let urchin = create_private_repo_helper(&world, "urchin").await;
     let State(state) = world.state();
