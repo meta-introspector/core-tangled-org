@@ -13,7 +13,6 @@ use knot_edge::{
     RequiresFullHandshake, StaticCertPaths, TlsSetup, WriteRequestTimeout,
 };
 use knot_git::Layout;
-use knot_pack::{RepoLookup, RepoResolver, RepoTarget};
 use knot_types::{ObjectFormat, RepoDid};
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::aws_lc_rs;

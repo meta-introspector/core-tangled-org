@@ -2096,7 +2096,6 @@ mod tests {
     fn tip_not_descending_from_root_is_detached() {
         let (_dir, repo) = fixture();
         let key = signer(22);
-        let nsid = Tag::type_name();
         let root = tag_root(&repo, &key, "nel", at(1));
         let object = CobId::new(root.oid());
         let unrelated = tag_root(&repo, &key, "olaren", at(2));
@@ -2172,7 +2171,6 @@ mod tests {
     fn grafted_foreign_genesis_is_refused() {
         let (_dir, repo) = fixture();
         let key = signer(31);
-        let nsid = Tag::type_name();
         let root = tag_root(&repo, &key, "nel", at(1));
         let object = CobId::new(root.oid());
         let child = tag_child(&repo, &key, "olaren", &[root], object, at(2));

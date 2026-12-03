@@ -8,7 +8,6 @@ use std::time::Duration;
 use axum::Router;
 use knot_bench::{ChurnCount, CommitCount, HistorySpec, PathCount, write_history};
 use knot_git::Layout;
-use knot_pack::{RepoLookup, RepoResolver, RepoTarget};
 use knot_types::RepoDid;
 
 mod common;
