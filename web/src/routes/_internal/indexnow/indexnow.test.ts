@@ -7,17 +7,17 @@ vi.mock("#lib/server/indexnow.ts", async (original) => ({
 	submitToIndexNow: submit
 }));
 
-const call = (status: number, path = "/alice.test/core") => {
+const call = (status: number, path = "/alice.test/core", origin = "https://tangled.org") => {
 	submit.mockClear();
 	const fetch = vi.fn(async () => new Response(null, { status }));
-	const url = new URL("https://tangled.org/_internal/indexnow");
+	const url = new URL("/_internal/indexnow", origin);
 	const request = new Request(url, {
 		method: "POST",
 		headers: {
 			"sec-fetch-site": "same-origin",
 			"content-type": "application/json"
 		},
-		body: JSON.stringify({ urls: [new URL(path, url).href] })
+		body: JSON.stringify({ urls: [new URL(path, "https://tangled.org").href] })
 	});
 	const event = {
 		request,
@@ -36,6 +36,17 @@ describe("indexnow submissions", () => {
 			expect(submit).not.toHaveBeenCalled();
 		}
 	);
+
+	it("uses the public origin even when the request arrived on another host", async () => {
+		const { fetch, response } = call(200, "/alice.test/core", "https://forwarded.test");
+		await response;
+		expect(fetch).toHaveBeenCalledWith(new URL("https://tangled.org/alice.test/core"), {
+			method: "HEAD",
+			credentials: "omit",
+			redirect: "manual"
+		});
+		expect(submit).toHaveBeenCalledWith(["https://tangled.org/alice.test/core"]);
+	});
 
 	it("checks the public route without credentials before submitting its url", async () => {
 		const { fetch, response } = call(200);

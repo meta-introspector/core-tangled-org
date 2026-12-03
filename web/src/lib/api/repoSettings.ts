@@ -13,7 +13,6 @@ import {
 import { getBrowserAuth } from "#lib/auth.svelte.ts";
 import { MissingGrant } from "#lib/auth/agent.ts";
 import { createGrant, eraseGrant, knotProcedure, updateCob, type CobRef } from "#lib/api/cob.ts";
-import { pingIndexNow } from "#lib/api/indexnow.ts";
 import { mainSchema as deleteRepoSchema } from "#lib/api/lexicons/types/org/tangled/repo/deleteRepo.ts";
 import type { $output as SetDefaultBranchOutput } from "#lib/api/lexicons/types/org/tangled/git/setDefaultBranch.ts";
 import { getRepoByRepoDid, type RepoRecord } from "#lib/api/records.ts";
@@ -228,5 +227,4 @@ export const deleteRepo = async (
 	if (!confirmed) {
 		throw new Error("Deleted, but the appview has not caught up yet.");
 	}
-	pingIndexNow(`https://tangled.org/${repo.ownerHandle}/${repo.name}`);
 };

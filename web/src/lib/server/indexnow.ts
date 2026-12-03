@@ -96,26 +96,3 @@ export async function submitToIndexNow(
 			: `IndexNow submission encountered errors (HTTP ${lastStatus ?? "unknown"})`
 	};
 }
-
-/**
- * Convenience helper to ping IndexNow when a new profile is created.
- */
-export async function notifyProfileCreated(
-	handle: string,
-	options?: IndexNowOptions
-): Promise<IndexNowResult> {
-	const host = options?.host || DEFAULT_INDEXNOW_HOST;
-	return submitToIndexNow(`https://${host}/${handle}`, options);
-}
-
-/**
- * Convenience helper to ping IndexNow when a new repository is created.
- */
-export async function notifyRepoCreated(
-	handle: string,
-	repoSlug: string,
-	options?: IndexNowOptions
-): Promise<IndexNowResult> {
-	const host = options?.host || DEFAULT_INDEXNOW_HOST;
-	return submitToIndexNow(`https://${host}/${handle}/${repoSlug}`, options);
-}

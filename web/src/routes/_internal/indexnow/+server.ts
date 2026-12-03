@@ -20,7 +20,7 @@ const readPath = (path: string): string | undefined => {
 	if (kind === "pulls") return `${path}/latest`;
 };
 
-export const POST: RequestHandler = async ({ request, fetch, url }) => {
+export const POST: RequestHandler = async ({ request, fetch }) => {
 	const body: { urls?: unknown } | null = await request.json().catch(() => null);
 	const raw = Array.isArray(body?.urls) ? body.urls : [body?.urls];
 	if (raw.length === 0 || raw.length > 10) return json({ success: false }, { status: 400 });
@@ -35,7 +35,7 @@ export const POST: RequestHandler = async ({ request, fetch, url }) => {
 			const path = readPath(target.pathname);
 			if (!path) return;
 			// some pages stream a placeholder before they know the record exists
-			const response = await fetch(new URL(path, url), {
+			const response = await fetch(new URL(path, allowedOrigin), {
 				method: "HEAD",
 				credentials: "omit",
 				redirect: "manual"

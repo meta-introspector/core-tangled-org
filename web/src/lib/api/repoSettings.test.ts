@@ -65,8 +65,6 @@ vi.mock("./pocket", () => ({ readPocketRecord, putPocketRecord, deletePocketReco
 const awaitIndexedRecord = vi.fn(async () => undefined);
 const awaitDeletedRecord = vi.fn(async () => true);
 vi.mock("./awaitRecord", () => ({ awaitIndexedRecord, awaitDeletedRecord }));
-const pingIndexNow = vi.fn();
-vi.mock("#lib/api/indexnow.ts", () => ({ pingIndexNow }));
 
 vi.mock("$app/env", async (importOriginal) => ({
 	...(await importOriginal<typeof import("$app/env")>()),
@@ -471,12 +469,6 @@ describe("deleteRepo", () => {
 		expect(awaitDeletedRecord).not.toHaveBeenCalled();
 	});
 
-	it("tells indexnow the repo url went away", async () => {
-		await api.deleteRepo(agent, bobbin, location);
-
-		expect(pingIndexNow).toHaveBeenCalledWith("https://tangled.org/alice/core");
-	});
-
 	it("reports a deletion the appview has not observed", async () => {
 		awaitDeletedRecord.mockResolvedValueOnce(false);
 
@@ -538,7 +530,6 @@ describe("deleteRepo", () => {
 			);
 			expect(deleteRecord).not.toHaveBeenCalled();
 			expect(awaitDeletedRecord).not.toHaveBeenCalled();
-			expect(pingIndexNow).not.toHaveBeenCalled();
 		});
 
 		it("reloads the profile repos after bobbin hears the deletion", async () => {
