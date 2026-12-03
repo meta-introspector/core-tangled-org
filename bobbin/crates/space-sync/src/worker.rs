@@ -386,6 +386,12 @@ impl Change {
     }
 }
 
+#[derive(PartialEq, Eq)]
+enum Bootstrap {
+    Snapshot,
+    Paged,
+}
+
 struct Mutation {
     collection: Nsid<DefaultStr>,
     rkey: Rkey<DefaultStr>,
@@ -715,7 +721,7 @@ pub struct SyncWorker {
     pocket: Option<Pocket>,
     undeclared: Mutex<HashMap<Did<DefaultStr>, Undeclared>>,
     proven: Mutex<HashMap<Did<DefaultStr>, Instant>>,
-    prelude_proofs: Mutex<HashMap<Did<DefaultStr>, Manifest>>,
+    bootstrap_proofs: Mutex<HashMap<Did<DefaultStr>, Manifest>>,
     notices: Notices,
     inbox: Option<NoticeInbox>,
     dirty: Mutex<HashMap<Did<DefaultStr>, Dirty>>,
@@ -756,7 +762,7 @@ impl SyncWorker {
             pocket: None,
             undeclared: Mutex::new(HashMap::new()),
             proven: Mutex::new(HashMap::new()),
-            prelude_proofs: Mutex::new(HashMap::new()),
+            bootstrap_proofs: Mutex::new(HashMap::new()),
             notices,
             inbox: Some(inbox),
             dirty: Mutex::new(HashMap::new()),
@@ -935,6 +941,14 @@ impl SyncWorker {
         }
         if self.dirty.lock().contains_key(&repo) || self.backing_off(&repo) {
             return false;
+        }
+        if self.index.origin(&repo).as_ref() == Some(&origin)
+            && self
+                .index
+                .watermark(&repo)
+                .is_some_and(|tip| !tip.older_than(&rev))
+        {
+            return true;
         }
         let Some(noticed) = self.index.notice_base(&repo, &origin, &prev_rev) else {
             return false;
@@ -1426,11 +1440,11 @@ impl SyncWorker {
         self.undeclared
             .lock()
             .retain(|repo, _| unclaimed.contains(repo));
-        let mut prelude = std::mem::take(&mut *self.prelude_proofs.lock());
+        let mut bootstrap = std::mem::take(&mut *self.bootstrap_proofs.lock());
         futures::stream::iter(
             unclaimed
                 .into_iter()
-                .filter(|repo| prelude.remove(repo) != self.index.unclaimed_manifest(repo)),
+                .filter(|repo| bootstrap.remove(repo) != self.index.unclaimed_manifest(repo)),
         )
         .for_each_concurrent(
             LOOKUP_CONCURRENCY,
@@ -1478,17 +1492,17 @@ impl SyncWorker {
     }
 
     fn proof_due(&self, repo: &Did<DefaultStr>) -> bool {
-        self.prelude_proofs.lock().remove(repo) != self.index.unclaimed_manifest(repo)
+        self.bootstrap_proofs.lock().remove(repo) != self.index.unclaimed_manifest(repo)
     }
 
-    async fn prove_prelude(&self, repo: &Did<DefaultStr>) {
+    async fn prove_bootstrap(&self, repo: &Did<DefaultStr>) {
         let Some(manifest) = self.index.unclaimed_manifest(repo) else {
             return;
         };
-        if self.prelude_proofs.lock().get(repo) == Some(&manifest) {
+        if self.bootstrap_proofs.lock().get(repo) == Some(&manifest) {
             return;
         }
-        self.prelude_proofs.lock().insert(repo.clone(), manifest);
+        self.bootstrap_proofs.lock().insert(repo.clone(), manifest);
         self.prove(repo).await;
     }
 
@@ -1779,14 +1793,17 @@ impl SyncWorker {
     // a SinceTooOld whose bootstrap failed leaves a space without a watermark
     async fn fill(&self, knot: &Knot, repo: &Did<DefaultStr>) -> Result<(), SyncError> {
         let noticed = self.index.noticed(repo);
-        if self.index.watermark(repo).is_none() {
-            self.bootstrap_space(knot, repo).await?;
-            if self.index.watermark(repo).is_none() {
-                return Ok(());
+        let needs_ops = if self.index.watermark(repo).is_none() {
+            self.bootstrap_space(knot, repo).await? == Bootstrap::Paged
+        } else {
+            true
+        };
+        if self.index.watermark(repo).is_some() {
+            if needs_ops {
+                self.pull_ops(knot, repo).await?;
             }
+            self.index.caught_up(repo, noticed);
         }
-        self.pull_ops(knot, repo).await?;
-        self.index.caught_up(repo, noticed);
         Ok(())
     }
 
@@ -1825,16 +1842,18 @@ impl SyncWorker {
         SyncError::SpaceTooLarge
     }
 
-    async fn bootstrap_space(&self, knot: &Knot, repo: &Did<DefaultStr>) -> Result<(), SyncError> {
-        self.prelude_proofs.lock().remove(repo);
+    async fn bootstrap_space(
+        &self,
+        knot: &Knot,
+        repo: &Did<DefaultStr>,
+    ) -> Result<Bootstrap, SyncError> {
+        self.bootstrap_proofs.lock().remove(repo);
         self.index.begin_bootstrap(repo);
-        let mut roster = self.bootstrap_roster(knot, repo).await?;
-        self.prove_prelude(repo).await;
-
         let bytes = match self.get_repo(knot, repo, None).await {
             Ok(bytes) => bytes,
             Err(error) if error.repo_size_refused() => {
-                return self.bootstrap_paged(knot, repo).await;
+                self.bootstrap_paged(knot, repo).await?;
+                return Ok(Bootstrap::Paged);
             }
             Err(error) => return Err(error),
         };
@@ -1845,31 +1864,23 @@ impl SyncWorker {
             result => result?,
         };
         let mut records = car.records();
-        let mut mutations = Vec::with_capacity(leaves.len());
+        let mut roster = Vec::new();
+        let mut content = Vec::new();
         for leaf in leaves {
-            let crate::car::Leaf {
-                collection,
-                rkey,
-                cid,
-            } = leaf;
-            if MEMBERSHIP.contains(&collection.as_str()) {
-                roster.remove(&(collection.clone(), rkey.clone()));
+            let body = records.record(repo, &leaf.collection, &leaf.rkey, leaf.cid)?;
+            if MEMBERSHIP.contains(&leaf.collection.as_str()) {
+                roster.push(body);
+            } else {
+                content.push(body);
             }
-            let body = records.record(repo, &collection, &rkey, cid)?;
-            mutations.push(Mutation {
-                collection,
-                rkey,
-                body: Some(body),
-            });
         }
-        mutations.extend(roster.into_iter().map(|(collection, rkey)| Mutation {
-            collection,
-            rkey,
-            body: None,
-        }));
-        self.apply_batch(repo, commit.rev, mutations)?;
-        debug!(%repo, "space is bootstrapped");
-        Ok(())
+        self.replace_roster(repo, roster).await?;
+        self.prove_bootstrap(repo).await;
+        for body in content {
+            self.put_record(repo, body)?;
+        }
+        self.finish_batch(repo, commit.rev)?;
+        Ok(Bootstrap::Snapshot)
     }
 
     async fn bootstrap_paged(&self, knot: &Knot, repo: &Did<DefaultStr>) -> Result<(), SyncError> {
@@ -1890,7 +1901,7 @@ impl SyncWorker {
             )
             .await?;
         self.bootstrap_roster(knot, repo).await?;
-        self.prove_prelude(repo).await;
+        self.prove_bootstrap(repo).await;
         for collection in described.collections {
             if !MEMBERSHIP.contains(&collection.as_str()) {
                 self.list_collection(knot, repo, collection.as_str(), |_, _, body| {
@@ -1902,34 +1913,39 @@ impl SyncWorker {
         self.finish_batch(repo, tip.rev)
     }
 
-    // a proved roster lets members wait without admitting them to a partial snapshot
-    async fn bootstrap_roster(
-        &self,
-        knot: &Knot,
-        repo: &Did<DefaultStr>,
-    ) -> Result<HashSet<(Nsid<DefaultStr>, Rkey<DefaultStr>)>, SyncError> {
-        let mut roster = HashSet::new();
+    async fn bootstrap_roster(&self, knot: &Knot, repo: &Did<DefaultStr>) -> Result<(), SyncError> {
         let mut records = Vec::new();
         let mut remaining = MAX_BODY_BYTES;
         for collection in MEMBERSHIP {
-            self.list_collection(knot, repo, collection, |nsid, rkey, body| {
+            self.list_collection(knot, repo, collection, |_, _, body| {
                 remaining = remaining
                     .checked_sub(body.value.len())
                     .ok_or_else(|| self.over_capacity(repo))?;
                 if records.len() == MAX_RECORDS_PER_SPACE {
                     return Err(self.over_capacity(repo));
                 }
-                roster.insert((nsid, rkey));
                 records.push(body);
                 Ok(())
             })
             .await?;
         }
+        self.replace_roster(repo, records).await
+    }
+
+    async fn replace_roster(
+        &self,
+        repo: &Did<DefaultStr>,
+        records: Vec<RecordBody>,
+    ) -> Result<(), SyncError> {
         // the knot keeps a deleted collaborator's record, so the account gets checked
-        let collaborators: Vec<_> = roster
+        let collaborators: Vec<_> = records
             .iter()
-            .filter(|(collection, _)| collection.as_str() == COLLABORATOR)
-            .filter_map(|(_, rkey)| Did::new_owned(rkey.as_ref()).ok())
+            .filter(|body| {
+                body.uri
+                    .collection()
+                    .is_some_and(|c| c.as_str() == COLLABORATOR)
+            })
+            .filter_map(|body| Did::new_owned(body.uri.rkey()?.as_ref()).ok())
             .collect();
         let deleted: Vec<_> = futures::stream::iter(collaborators)
             .map(|did| async move {
@@ -1946,7 +1962,7 @@ impl SyncWorker {
         for did in deleted {
             self.index.account_deleted(&did);
         }
-        Ok(roster)
+        Ok(())
     }
 
     async fn list_collection(
@@ -2138,7 +2154,7 @@ impl SyncWorker {
 
     async fn rebootstrap(&self, knot: &Knot, repo: &Did<DefaultStr>) -> Result<(), SyncError> {
         warn!(%repo, "oplog further ahead than the knot's window, re-bootstrapping");
-        self.bootstrap_space(knot, repo).await
+        self.bootstrap_space(knot, repo).await.map(|_| ())
     }
 
     async fn list_ops(

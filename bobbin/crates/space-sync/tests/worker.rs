@@ -543,7 +543,7 @@ async fn a_large_gap_uses_one_car_and_no_individual_record_reads() {
 
 #[tokio::test]
 #[allow(clippy::print_stderr)]
-async fn a_large_bootstrap_reads_the_roster_and_one_snapshot() {
+async fn a_large_bootstrap_uses_only_the_space_listing_and_a_snapshot() {
     const N: usize = 5000;
     let fixture = fixture(live_space(), json!({"ops": []})).await;
     seed(&fixture.server).await;
@@ -603,15 +603,20 @@ async fn a_large_bootstrap_reads_the_roster_and_one_snapshot() {
         .mount(&fixture.server)
         .await;
     let started = std::time::Instant::now();
-    fixture.worker.round().await;
+    fixture
+        .worker
+        .handle(SpaceNotice::Changed(vec![did(REPO)]))
+        .await;
     let elapsed = started.elapsed();
-    let (listings, cars, tips) = (
-        hits(&fixture.server, LIST_RECORDS).await,
+    let (spaces, cars, listings, ops, tips) = (
+        hits(&fixture.server, LIST_SPACES).await,
         hits(&fixture.server, GET_REPO).await,
+        hits(&fixture.server, LIST_RECORDS).await,
+        hits(&fixture.server, LIST_OPS).await,
         hits(&fixture.server, LATEST_COMMIT).await,
     );
     eprintln!(
-        "bootstrap {N}: {elapsed:?}, {listings} listRecords, {cars} getRepo, {tips} getLatestCommit"
+        "bootstrap {N}: {elapsed:?}, {spaces} listSpaces, {cars} getRepo, {listings} listRecords, {ops} listRepoOps, {tips} getLatestCommit"
     );
     let records = viewed(|| {
         fixture
@@ -621,7 +626,7 @@ async fn a_large_bootstrap_reads_the_roster_and_one_snapshot() {
     .await
     .unwrap();
     assert_eq!(records.len(), N);
-    assert_eq!((listings, cars, tips), (2, 1, 0));
+    assert_eq!((spaces, cars, listings, ops, tips), (1, 1, 0, 0, 0));
 }
 
 #[tokio::test]
@@ -769,7 +774,8 @@ async fn a_size_refused_snapshot_falls_back_to_paged_records() {
         listing(&fixture.server, TICKET, tickets, 1).await;
         fixture.worker.round().await;
         assert_eq!(hits(&fixture.server, GET_REPO).await, 1);
-        assert_eq!(hits(&fixture.server, LIST_RECORDS).await, 5);
+        assert_eq!(hits(&fixture.server, LIST_RECORDS).await, 3);
+        assert_eq!(hits(&fixture.server, LIST_OPS).await, 1);
         assert_eq!(
             fixture.index.watermark(&did(REPO)),
             Some(Tid::new(TIP).unwrap())
@@ -825,21 +831,88 @@ async fn slow_tickets(server: &MockServer) {
 }
 
 #[tokio::test]
-async fn a_bootstrapping_space_knows_who_to_ask_to_wait() {
+async fn a_bootstrapping_space_has_no_member_information_before_the_car() {
     let fixture = fixture(live_space(), json!({"ops": []})).await;
     seed(&fixture.server).await;
     slow_tickets(&fixture.server).await;
     let repo = did(REPO);
     let syncing = async {
         tokio::time::sleep(Duration::from_millis(250)).await;
-        for (viewer, waits) in [(did(PEER), true), (did("did:plc:stranger"), false)] {
+        for viewer in [did(PEER), did("did:plc:stranger")] {
             let (permitted, updating) =
                 track_updating(viewed(|| fixture.index.permits(&repo, Some(&viewer)))).await;
             assert!(!permitted);
-            assert_eq!(!updating.is_empty(), waits);
+            assert!(updating.is_empty());
         }
     };
     tokio::join!(fixture.worker.round(), syncing);
+}
+
+#[tokio::test]
+async fn a_write_during_the_snapshot_catches_up_without_a_second_read() {
+    let fixture = fixture(live_space(), json!({"ops": []})).await;
+    seed(&fixture.server).await;
+    let mirror = mirror_holding_the_space().await;
+    over(&mirror, LIST_PRIVATE, None, 200, json!({"spaces": []}), 1).await;
+    let pulling = Arc::new(tokio::sync::Notify::new());
+    let started = Arc::clone(&pulling);
+    let car = snapshot(roster(), TIP);
+    Mock::given(method("GET"))
+        .and(path(GET_REPO))
+        .and(query_param_is_missing("since"))
+        .respond_with(move |_: &wiremock::Request| {
+            started.notify_one();
+            ResponseTemplate::new(200)
+                .set_body_bytes(car.clone())
+                .set_delay(Duration::from_millis(500))
+        })
+        .with_priority(1)
+        .mount(&mirror)
+        .await;
+    let worker = through(&mirror, fixture.worker);
+    let notices = worker.notices();
+    let stop = CancellationToken::new();
+    let _stop_on_panic = stop.clone().drop_guard();
+    let task = worker.spawn(stop.clone());
+    let repo = did(REPO);
+    notices
+        .send(SpaceNotice::Changed(vec![repo.clone()]))
+        .unwrap();
+    timeout(Duration::from_secs(5), pulling.notified())
+        .await
+        .unwrap();
+    assert!(fixture.index.watermark(&repo).is_none());
+    let notice = SpaceNotice::write(
+        vec![repo.clone()],
+        &json!({
+            "space": REPO, "prevRev": TIP, "rev": REV,
+            "blocks": {"$bytes": STANDARD_NO_PAD.encode(ticket_diff(REV))},
+            "ops": [op("delete", COLLABORATOR, PEER), op("create", TICKET, REV)]
+        }),
+        Some(&fixture.server.uri()),
+    );
+    notices.send(notice).unwrap();
+    let owner = did(OWNER);
+    timeout(Duration::from_secs(5), async {
+        while !fixture.index.reader().settles(&repo, Some(&owner)).await {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(fixture.index.watermark(&repo), Some(Tid::new(REV).unwrap()));
+    assert!(!viewed(|| fixture.index.permits(&repo, Some(&did(PEER)))).await);
+    assert!(matches!(
+        viewed(|| fixture
+            .index
+            .resolve(&repo, Some(&owner), &nsid(TICKET), &rkey(REV)))
+        .await,
+        Some(PrivateHit::Serve(_))
+    ));
+    assert_eq!(hits(&mirror, GET_REPO).await, 1);
+    assert_eq!(hits(&mirror, LIST_OPS).await, 0);
+    stop.cancel();
+    task.await.unwrap();
 }
 
 #[tokio::test]
@@ -1020,10 +1093,14 @@ async fn bootstrap_space_w_applied_ops() {
 }
 
 #[tokio::test]
-async fn since_starts_at_the_commit_the_listing_was_taken_at() {
+async fn a_gap_starts_at_the_snapshot_commit() {
     let fixture = fixture(live_space(), json!({"ops": []})).await;
     seed(&fixture.server).await;
     fixture.worker.round().await;
+    fixture
+        .worker
+        .handle(SpaceNotice::Changed(vec![did(REPO)]))
+        .await;
 
     let sinces: Vec<String> = fixture
         .server
@@ -1148,7 +1225,7 @@ async fn a_rebuild_that_failed_is_tried_again_instead_of_pulling_without_a_water
 
     for (endpoint, status, error) in [
         (LIST_OPS, 400, "SinceTooOld"),
-        (LIST_RECORDS, 502, "UpstreamFailed"),
+        (GET_REPO, 502, "UpstreamFailed"),
     ] {
         Mock::given(method("GET"))
             .and(path(endpoint))
@@ -1198,17 +1275,30 @@ async fn an_unreachable_knot_loses_its_spaces_at_their_lease_end() {
     assert!(!fixture.index.contains(&repo));
 }
 
-#[tokio::test]
-async fn tarpit_listing_should_disconn_and_back_off() {
-    let fixture = fixture(live_space(), json!({"ops": []})).await;
-    seed(&fixture.server).await;
+async fn mount_paged_tarpit(server: &MockServer) {
+    over(
+        server,
+        GET_REPO,
+        None,
+        413,
+        json!({"error": "RequestTooLarge"}),
+        1,
+    )
+    .await;
     listing(
-        &fixture.server,
+        server,
         MANIFEST,
         json!({"records": [], "cursor": "always-more"}),
         2,
     )
     .await;
+}
+
+#[tokio::test]
+async fn tarpit_listing_should_disconn_and_back_off() {
+    let fixture = fixture(live_space(), json!({"ops": []})).await;
+    seed(&fixture.server).await;
+    mount_paged_tarpit(&fixture.server).await;
     fixture.worker.round().await;
     assert!(!fixture.index.contains(&did(REPO)));
 
@@ -1224,13 +1314,7 @@ async fn tarpit_listing_should_disconn_and_back_off() {
 async fn an_overflowing_space_is_taken_again_once_its_backoff_ends() {
     let fixture = fixture(live_space(), json!({"ops": []})).await;
     seed(&fixture.server).await;
-    listing(
-        &fixture.server,
-        MANIFEST,
-        json!({"records": [], "cursor": "always-more"}),
-        2,
-    )
-    .await;
+    mount_paged_tarpit(&fixture.server).await;
     let repo = did(REPO);
     fixture
         .worker
@@ -2328,6 +2412,30 @@ async fn a_rebuilt_roster_leaves_out_a_deleted_collaborator() {
         let permitted = viewed(|| fixture.index.permits(&repo, Some(&did(viewer)))).await;
         assert_eq!(permitted, readable, "{viewer}");
     }
+}
+
+#[tokio::test]
+async fn a_deleted_collaborator_only_in_the_snapshot_cannot_read_it() {
+    let fixture = fixture(live_space(), json!({"ops": []})).await;
+    seed(&fixture.server).await;
+    let deleted = "did:plc:kelp";
+    let rows =
+        roster()
+            .into_iter()
+            .chain([(COLLABORATOR, deleted, json!({"$type": COLLABORATOR}))]);
+    mount_car(&fixture.server, None, snapshot(rows, TIP), 1).await;
+    let account = json!({"did": deleted, "active": false, "status": "deleted"});
+    mount(
+        &fixture.server,
+        REPO_STATUS,
+        Some(("did", deleted)),
+        account,
+    )
+    .await;
+
+    fixture.worker.round().await;
+    members_get_in(&fixture).await;
+    assert!(!viewed(|| fixture.index.permits(&did(REPO), Some(&did(deleted)))).await);
 }
 
 #[tokio::test]

@@ -102,6 +102,7 @@ pub struct Service {
     pool: Pool,
     owner: Caller,
     members: Vec<Caller>,
+    unclaimed: bool,
     callers: Vec<Caller>,
     values: HashMap<String, Value>,
     slots: HashMap<String, String>,
@@ -183,6 +184,7 @@ impl Service {
             pool,
             owner,
             members: Vec::new(),
+            unclaimed: false,
             callers: Vec::new(),
             values: HashMap::new(),
             slots: HashMap::new(),
@@ -200,6 +202,12 @@ impl Service {
             fallback: |status, body| status == 404 && body.is_empty(),
             probe: None,
         }
+    }
+
+    /// nobody reads a snapshot before its claim is verified
+    pub fn unclaimed(mut self) -> Self {
+        self.unclaimed = true;
+        self
     }
 
     pub fn caller(mut self, caller: Caller) -> Self {
@@ -471,7 +479,7 @@ impl<'a> Run<'a> {
             }
         }
         for canary in &service.canaries {
-            if !self.seen.contains(canary) {
+            if !service.unclaimed && !self.seen.contains(canary) {
                 self.fail(format!(
                     "the canary {canary:?} never reached the owner, so nothing shows the private \
                      repo holds it"
@@ -565,6 +573,9 @@ impl<'a> Run<'a> {
             self.pair(nsid, names, Order::Cold, request, twin_request)
                 .await;
         }
+        if service.unclaimed {
+            return true;
+        }
         let all_private = vec![("P", private); shape.slots];
         let owned = self.build(shape, &all_private).unwrap();
         let twin_request = self.build(shape, &twin(&all_private, stand_in)).unwrap();
@@ -651,7 +662,7 @@ impl<'a> Run<'a> {
         let asks = self.wrapped(nsid, request);
         for ((label, ask), (_, twin_ask)) in asks.into_iter().zip(self.wrapped(nsid, twin_request))
         {
-            for caller in &service.callers {
+            for caller in Self::denied_callers(service) {
                 // an answer may carry the time, which is why a pair has to differ twice to count
                 let mut answers = None;
                 let mut heard = Vec::new();
@@ -685,6 +696,16 @@ impl<'a> Run<'a> {
         }
     }
 
+    fn denied_callers(service: &Service) -> impl Iterator<Item = &Caller> {
+        service.callers.iter().chain(
+            service
+                .unclaimed
+                .then_some(&service.owner)
+                .into_iter()
+                .chain(service.members.iter().filter(|_| service.unclaimed)),
+        )
+    }
+
     /// a route without a repo slot has nothing to swap and is checked for canaries alone
     async fn scanned(&mut self, shape: &Shape) -> bool {
         let service = self.service;
@@ -694,7 +715,10 @@ impl<'a> Run<'a> {
         };
         for (label, ask) in self.wrapped(&shape.nsid, &request) {
             for order in [Order::Cold, Order::AfterOwner] {
-                for caller in &service.callers {
+                if service.unclaimed && matches!(order, Order::AfterOwner) {
+                    continue;
+                }
+                for caller in Self::denied_callers(service) {
                     if matches!(order, Order::AfterOwner) {
                         self.dressed(&service.owner, &request, private).await;
                     }

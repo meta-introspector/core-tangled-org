@@ -151,7 +151,7 @@ fn missing_ticket_lookup(request: &wiremock::Request) -> bool {
             .any(|(k, v)| k == "collection" && v == "org.tangled.track.ticket")
 }
 
-async fn leaky() -> Leaky {
+async fn leaky(claimed: bool) -> Leaky {
     let (owner, stranger, crab, helper, former) = (
         signer(OWNER, 3, None),
         signer(STRANGER, 4, None),
@@ -262,6 +262,14 @@ async fn leaky() -> Leaky {
 
     let private = private_index(PRIVATE, OWNER, HELPER);
     common::seed_activity(&private, PRIVATE, HERMIT);
+    if !claimed {
+        let repo = Did::new_owned(PRIVATE).unwrap();
+        private.unclaim(
+            &repo,
+            &(Did::new_owned(OWNER).unwrap(), "shell-cove".into()),
+        );
+        assert!(private.watermark(&repo).is_some());
+    }
     let collaborator = "org.tangled.graph.collaborator";
     common::put_private(
         &private,
@@ -767,7 +775,16 @@ fn probe_repo_name(did: &str) -> &'static str {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_private_repo_answers_like_a_missing_one_on_every_route() {
-    let w = leaky().await;
+    check_routes(true).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unclaimed_snapshot_answers_like_a_missing_repo_on_every_route() {
+    check_routes(false).await;
+}
+
+async fn check_routes(claimed: bool) {
+    let w = leaky(claimed).await;
     // the routes about a user are only scanned for canaries, which says nothing if they're empty
     for route in ["listRepos", "countRepos"] {
         let url = format!("{}/xrpc/org.tangled.repo.{route}?subject={OWNER}", w.base);
@@ -791,6 +808,9 @@ async fn a_private_repo_answers_like_a_missing_one_on_every_route() {
     let owner = member(&w.keys, "the owner", |k| &k.owner);
     let mut service = Service::new(&w.base, lexicons, pool, owner, w.served.clone())
         .member(member(&w.keys, "a collaborator", |k| &k.helper));
+    if !claimed {
+        service = service.unclaimed();
+    }
     let upstreams = w.upstreams.clone();
     for caller in callers(&w.keys).into_iter().chain(viewers(&w.keys)) {
         service = service.caller(caller);
@@ -800,7 +820,6 @@ async fn a_private_repo_answers_like_a_missing_one_on_every_route() {
         "shell-cove",
         "tide pools",
         "knot.oyster.cafe",
-        HELPER,
         HERMIT,
         PRIVATE_LANGUAGE,
     ]
@@ -808,6 +827,9 @@ async fn a_private_repo_answers_like_a_missing_one_on_every_route() {
     .chain(GIT)
     {
         service = service.canary(canary);
+    }
+    if claimed {
+        service = service.canary(HELPER);
     }
     let published = "the record is public on the author's pds, the web is what keeps people from \
                      writing these for private repos, and it goes away when private repos move \
