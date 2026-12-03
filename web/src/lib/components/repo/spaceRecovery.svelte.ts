@@ -27,24 +27,28 @@ export const provideSpaceRecovery = () => {
 			if (!recovery.waiting) {
 				clear();
 				key = routeKey();
-				stop = retryRepoLoad(async (signal) => {
-					await refreshAll();
-					if (signal.aborted || !recovery.waiting) return;
-					if (isSpaceUpdating(page.error) || page.status === 404) return;
-					const results = await Promise.allSettled(Object.values(page.data));
-					if (
-						results.some(
-							(result) =>
-								result.status === "rejected" &&
-								(isSpaceUpdating(result.reason) || statusOf(result.reason) === 404)
+				stop = retryRepoLoad(
+					async (signal) => {
+						await refreshAll();
+						if (signal.aborted || !recovery.waiting) return;
+						if (isSpaceUpdating(page.error) || page.status === 404) return;
+						const results = await Promise.allSettled(Object.values(page.data));
+						if (
+							results.some(
+								(result) =>
+									result.status === "rejected" &&
+									(isSpaceUpdating(result.reason) ||
+										statusOf(result.reason) === 404)
+							)
 						)
-					)
-						return;
-					if (signal.aborted || !recovery.waiting) return;
-					resetBoundary?.();
-					await tick();
-					clear();
-				});
+							return;
+						if (signal.aborted || !recovery.waiting) return;
+						resetBoundary?.();
+						await tick();
+						clear();
+					},
+					{ onExpired: clear }
+				);
 			}
 			if (reset) resetBoundary = reset;
 			return () => {

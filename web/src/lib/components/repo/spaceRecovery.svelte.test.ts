@@ -31,6 +31,22 @@ let component: ReturnType<typeof mount> | undefined;
 afterEach(async () => {
 	if (component) await unmount(component);
 	vi.resetAllMocks();
+	vi.useRealTimers();
+});
+
+it("shows a lasting 404 after the update retry budget expires", async () => {
+	vi.useFakeTimers();
+	state.replace({ status: 503, code: "SpaceUpdating", message: "updating" });
+	vi.mocked(refreshAll).mockImplementation(async () =>
+		state.replace({ status: 404, message: "not found" })
+	);
+	component = mount(SpaceRecoveryFixture, { target: document.body });
+	const error = page.getByTestId("errorTitle");
+	await expect.element(error).toHaveAttribute("data-status", "503");
+
+	await vi.advanceTimersByTimeAsync(120_000);
+
+	await expect.element(error).toHaveAttribute("data-status", "404");
 });
 
 it("keeps the updating error through a temporary 404 and then shows the repo", async () => {
