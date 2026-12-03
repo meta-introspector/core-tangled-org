@@ -4,6 +4,8 @@ when:
     paths:
       - "**/Cargo.toml"
       - Cargo.lock
+      - flake.nix
+      - flake.lock
       - nix/Cargo.nix
       - nix/crate-hashes.json
       - .tangled/workflows/cargo-nix.yml
