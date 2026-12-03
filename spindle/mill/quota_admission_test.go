@@ -150,6 +150,51 @@ func cacheReservationID(t *testing.T, lease *RemoteLease) string {
 	return ""
 }
 
+type cacheQuotaFixture struct {
+	mill          *Mill
+	candidate     *quotaCandidate
+	lease         *RemoteLease
+	leaseID       string
+	reservationID string
+	release       func()
+}
+
+func newCacheQuotaFixture(t *testing.T, store quota.Store) *cacheQuotaFixture {
+	t.Helper()
+	m, _ := quotaMill(t, store)
+	candidate := addQuotaCandidate(t, m, "node-a", fixedReport(2, 2048))
+	wid := models.WorkflowId{PipelineId: models.PipelineId("rkey1"), Name: "build"}
+	slot, err := m.place(context.Background(), "dummy", wid, testWorkflow("build"))
+	if err != nil {
+		t.Fatalf("place: %v", err)
+	}
+
+	m.mu.Lock()
+	var leaseID string
+	for id := range m.leases {
+		leaseID = id
+	}
+	lease := m.leases[leaseID]
+	m.mu.Unlock()
+
+	m.handleQuotaRequest(candidate.sess, &millv1.QuotaRequest{
+		RequestId: "req-1",
+		Operation: millv1.QuotaOperation_QUOTA_OPERATION_RESERVE,
+		Kind:      string(quota.KindNixCache),
+		Key:       "narhash",
+		LeaseId:   leaseID,
+		Resources: map[string]int64{"cache_storage_bytes": 4096},
+	})
+	return &cacheQuotaFixture{
+		mill:          m,
+		candidate:     candidate,
+		lease:         lease,
+		leaseID:       leaseID,
+		reservationID: cacheReservationID(t, lease),
+		release:       slot.Release,
+	}
+}
+
 func quotaMill(t *testing.T, store quota.Store) (*Mill, *db.DB) {
 	t.Helper()
 	return quotaMillWith(t, store, Config{})
@@ -783,38 +828,15 @@ func TestCacheReservationDuplicateIDRace(t *testing.T) {
 			{ID: "res-cache-1", Allowed: true, Reason: quota.ReasonWithinLimit},
 		},
 	}
-	m, _ := quotaMill(t, store)
-	cand := addQuotaCandidate(t, m, "node-a", fixedReport(2, 2048))
-
-	wid := models.WorkflowId{PipelineId: models.PipelineId("rkey1"), Name: "build"}
-	slot, err := m.place(context.Background(), "dummy", wid, testWorkflow("build"))
-	if err != nil {
-		t.Fatalf("place: %v", err)
-	}
-
-	m.mu.Lock()
-	var leaseID string
-	for id := range m.leases {
-		leaseID = id
-	}
-	lease := m.leases[leaseID]
-	m.mu.Unlock()
+	f := newCacheQuotaFixture(t, store)
+	m, cand := f.mill, f.candidate
+	lease, leaseID, reservationID := f.lease, f.leaseID, f.reservationID
 
 	var replies []*millproto.Message
 	cand.sess.enc = scriptedEncoder(func(msg *millproto.Message) error {
 		replies = append(replies, msg)
 		return nil
 	})
-
-	m.handleQuotaRequest(cand.sess, &millv1.QuotaRequest{
-		RequestId: "req-1",
-		Operation: millv1.QuotaOperation_QUOTA_OPERATION_RESERVE,
-		Kind:      string(quota.KindNixCache),
-		Key:       "narhash",
-		LeaseId:   leaseID,
-		Resources: map[string]int64{"cache_storage_bytes": 4096},
-	})
-	reservationID := cacheReservationID(t, lease)
 
 	m.handleQuotaRequest(cand.sess, &millv1.QuotaRequest{
 		RequestId:     "req-2",
@@ -843,7 +865,7 @@ func TestCacheReservationDuplicateIDRace(t *testing.T) {
 		t.Errorf("publishing ID was not tracked as committing in remoteQuotas")
 	}
 
-	slot.Release()
+	f.release()
 
 	_, released := store.snapshot()
 	for _, rel := range released {
@@ -860,22 +882,9 @@ func TestCacheReservationCommitAfterTeardown(t *testing.T) {
 			{ID: "res-cache-1", Allowed: true, Reason: quota.ReasonWithinLimit},
 		},
 	}
-	m, _ := quotaMill(t, store)
-	cand := addQuotaCandidate(t, m, "node-a", fixedReport(2, 2048))
-
-	wid := models.WorkflowId{PipelineId: models.PipelineId("rkey1"), Name: "build"}
-	slot, err := m.place(context.Background(), "dummy", wid, testWorkflow("build"))
-	if err != nil {
-		t.Fatalf("place: %v", err)
-	}
-
-	m.mu.Lock()
-	var leaseID string
-	for id := range m.leases {
-		leaseID = id
-	}
-	lease := m.leases[leaseID]
-	m.mu.Unlock()
+	f := newCacheQuotaFixture(t, store)
+	m, cand := f.mill, f.candidate
+	leaseID, reservationID := f.leaseID, f.reservationID
 
 	var replies []*millproto.Message
 	cand.sess.enc = scriptedEncoder(func(msg *millproto.Message) error {
@@ -884,23 +893,13 @@ func TestCacheReservationCommitAfterTeardown(t *testing.T) {
 	})
 
 	m.handleQuotaRequest(cand.sess, &millv1.QuotaRequest{
-		RequestId: "req-1",
-		Operation: millv1.QuotaOperation_QUOTA_OPERATION_RESERVE,
-		Kind:      string(quota.KindNixCache),
-		Key:       "narhash",
-		LeaseId:   leaseID,
-		Resources: map[string]int64{"cache_storage_bytes": 4096},
-	})
-	reservationID := cacheReservationID(t, lease)
-
-	m.handleQuotaRequest(cand.sess, &millv1.QuotaRequest{
 		RequestId:     "req-2",
 		Operation:     millv1.QuotaOperation_QUOTA_OPERATION_BEGIN_COMMIT,
 		ReservationId: reservationID,
 		LeaseId:       leaseID,
 	})
 
-	slot.Release()
+	f.release()
 
 	m.mu.Lock()
 	_, inLeases := m.leases[leaseID]
@@ -951,35 +950,11 @@ func TestCacheReservationFailedReleaseRetry(t *testing.T) {
 		releaseErr:       errors.New("db error"),
 		releaseFailCount: 1,
 	}
-	m, _ := quotaMill(t, store)
-	cand := addQuotaCandidate(t, m, "node-a", fixedReport(2, 2048))
+	f := newCacheQuotaFixture(t, store)
+	defer f.release()
+	m, lease, reservationID := f.mill, f.lease, f.reservationID
 
-	wid := models.WorkflowId{PipelineId: models.PipelineId("rkey1"), Name: "build"}
-	slot, err := m.place(context.Background(), "dummy", wid, testWorkflow("build"))
-	if err != nil {
-		t.Fatalf("place: %v", err)
-	}
-	defer slot.Release()
-
-	m.mu.Lock()
-	var leaseID string
-	for id := range m.leases {
-		leaseID = id
-	}
-	lease := m.leases[leaseID]
-	m.mu.Unlock()
-
-	m.handleQuotaRequest(cand.sess, &millv1.QuotaRequest{
-		RequestId: "req-1",
-		Operation: millv1.QuotaOperation_QUOTA_OPERATION_RESERVE,
-		Kind:      string(quota.KindNixCache),
-		Key:       "narhash",
-		LeaseId:   leaseID,
-		Resources: map[string]int64{"cache_storage_bytes": 4096},
-	})
-	reservationID := cacheReservationID(t, lease)
-
-	err = m.cleanupLease(lease)
+	err := m.cleanupLease(lease)
 	if err == nil {
 		t.Errorf("cleanupLease succeeded despite failed release")
 	}
@@ -1017,39 +992,16 @@ func TestCacheReservationStaleEpochRejected(t *testing.T) {
 			{ID: "res-cache-1", Allowed: true, Reason: quota.ReasonWithinLimit},
 		},
 	}
-	m, _ := quotaMill(t, store)
-	cand := addQuotaCandidate(t, m, "node-a", fixedReport(2, 2048))
-
-	wid := models.WorkflowId{PipelineId: models.PipelineId("rkey1"), Name: "build"}
-	slot, err := m.place(context.Background(), "dummy", wid, testWorkflow("build"))
-	if err != nil {
-		t.Fatalf("place: %v", err)
-	}
-	defer slot.Release()
-
-	m.mu.Lock()
-	var leaseID string
-	for id := range m.leases {
-		leaseID = id
-	}
-	lease := m.leases[leaseID]
-	m.mu.Unlock()
+	f := newCacheQuotaFixture(t, store)
+	defer f.release()
+	m, cand := f.mill, f.candidate
+	leaseID, reservationID := f.leaseID, f.reservationID
 
 	var replies []*millproto.Message
 	cand.sess.enc = scriptedEncoder(func(msg *millproto.Message) error {
 		replies = append(replies, msg)
 		return nil
 	})
-
-	m.handleQuotaRequest(cand.sess, &millv1.QuotaRequest{
-		RequestId: "req-1",
-		Operation: millv1.QuotaOperation_QUOTA_OPERATION_RESERVE,
-		Kind:      string(quota.KindNixCache),
-		Key:       "narhash",
-		LeaseId:   leaseID,
-		Resources: map[string]int64{"cache_storage_bytes": 4096},
-	})
-	reservationID := cacheReservationID(t, lease)
 
 	staleSess := newSession(cand.sess.nodeID, "stale-epoch-999", cand.sess.labels, cand.sess.enc, cand.sess.l)
 
@@ -1094,32 +1046,9 @@ func TestCacheReservationTeardownCommitRetry(t *testing.T) {
 		commitErr:       errors.New("db error"),
 		commitFailCount: 1,
 	}
-	m, _ := quotaMill(t, store)
-	cand := addQuotaCandidate(t, m, "node-a", fixedReport(2, 2048))
-
-	wid := models.WorkflowId{PipelineId: models.PipelineId("rkey1"), Name: "build"}
-	slot, err := m.place(context.Background(), "dummy", wid, testWorkflow("build"))
-	if err != nil {
-		t.Fatalf("place: %v", err)
-	}
-
-	m.mu.Lock()
-	var leaseID string
-	for id := range m.leases {
-		leaseID = id
-	}
-	lease := m.leases[leaseID]
-	m.mu.Unlock()
-
-	m.handleQuotaRequest(cand.sess, &millv1.QuotaRequest{
-		RequestId: "req-1",
-		Operation: millv1.QuotaOperation_QUOTA_OPERATION_RESERVE,
-		Kind:      string(quota.KindNixCache),
-		Key:       "narhash",
-		LeaseId:   leaseID,
-		Resources: map[string]int64{"cache_storage_bytes": 4096},
-	})
-	reservationID := cacheReservationID(t, lease)
+	f := newCacheQuotaFixture(t, store)
+	m, cand := f.mill, f.candidate
+	lease, leaseID, reservationID := f.lease, f.leaseID, f.reservationID
 
 	m.handleQuotaRequest(cand.sess, &millv1.QuotaRequest{
 		RequestId:     "req-2",
@@ -1128,7 +1057,7 @@ func TestCacheReservationTeardownCommitRetry(t *testing.T) {
 		LeaseId:       leaseID,
 	})
 
-	slot.Release()
+	f.release()
 
 	lease.mu.Lock()
 	rq, retained := lease.remoteQuotas[reservationID]
@@ -1149,7 +1078,7 @@ func TestCacheReservationTeardownCommitRetry(t *testing.T) {
 	store.commitFailCount = 0
 	store.mu.Unlock()
 
-	err = m.cleanupLease(lease)
+	err := m.cleanupLease(lease)
 	if err != nil {
 		t.Errorf("cleanupLease failed on retry: %v", err)
 	}
