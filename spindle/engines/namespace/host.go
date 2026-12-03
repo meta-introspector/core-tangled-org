@@ -79,6 +79,23 @@ func (h host) prepare() nsapi.Command {
 	}, "/", true)
 }
 
+// a cached /nix outlives the run, so an earlier run's steps could have put a git there
+func (h host) clonePath(nixCached bool) string {
+	system := "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+	if nixCached {
+		return system
+	}
+	return system + ":" + h.extraPath
+}
+
+// unlike step, the profile isn't on PATH and env is all the clone gets
+func (h host) clone(script string, env map[string]string) nsapi.Command {
+	if h.prelude != "" {
+		script = h.prelude + "\n" + script
+	}
+	return h.command(script, env, h.workspace, false)
+}
+
 func (h host) step(script string, env map[string]string, root bool) nsapi.Command {
 	if h.home != "" && !root {
 		env["HOME"] = h.home

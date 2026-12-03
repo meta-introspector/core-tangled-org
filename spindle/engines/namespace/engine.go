@@ -284,21 +284,9 @@ func (e *Engine) RunStep(ctx context.Context, wid models.WorkflowId, w *models.W
 		return err
 	}
 	step := w.Steps[idx]
-	env := maps.Clone(w.Environment)
-	if env == nil {
-		env = map[string]string{}
-	}
-	root := false
-	if s, ok := step.(Step); ok {
-		maps.Copy(env, s.environment)
-		root = s.root
-	}
-	for _, s := range stepSecrets {
-		env[s.Key] = s.Value
-	}
 
 	stdout, stderr := &lossyWriter{w: wfLogger.DataWriter(idx, "stdout")}, &lossyWriter{w: wfLogger.DataWriter(idx, "stderr")}
-	code, err := e.api.Run(ctx, r.token, r.inst, r.plan.host.step(step.Command(), env, root), stdout, stderr)
+	code, err := e.api.Run(ctx, r.token, r.inst, stepCommand(r.plan, w, step, stepSecrets), stdout, stderr)
 	settle(ctx, err)
 	e.runs.finishStep(wid, idx == len(w.Steps)-1, stepOutcome(ctx, err, code))
 	if lost := errors.Join(stdout.err, stderr.err); lost != nil {
@@ -331,6 +319,26 @@ func (l *lossyWriter) Write(p []byte) (int, error) {
 		}
 	}
 	return len(p), nil
+}
+
+func stepCommand(p plan, w *models.Workflow, step models.Step, unlocked []secrets.UnlockedSecret) nsapi.Command {
+	h := p.host
+	if clone, ok := step.(models.CloneStep); ok {
+		return h.clone(step.Command(), clone.Env(h.clonePath(p.cache.nix), unlocked))
+	}
+	env := maps.Clone(w.Environment)
+	if env == nil {
+		env = map[string]string{}
+	}
+	root := false
+	if s, ok := step.(Step); ok {
+		maps.Copy(env, s.environment)
+		root = s.root
+	}
+	for _, s := range unlocked {
+		env[s.Key] = s.Value
+	}
+	return h.step(step.Command(), env, root)
 }
 
 func (e *Engine) DestroyWorkflow(ctx context.Context, wid models.WorkflowId) error {

@@ -486,15 +486,33 @@ func awaitExec(ctx context.Context, stream io.Reader, closeStream func()) error 
 	}
 }
 
-func (e *Engine) RunStep(ctx context.Context, wid models.WorkflowId, w *models.Workflow, idx int, secrets []secrets.UnlockedSecret, wfLogger models.WorkflowLogger) error {
-	addl := w.Data.(addlFields)
-	workflowEnvs := ConstructEnvs(w.Environment)
+// the image's own bin dirs only, ~/.nix-profile is the workflow's
+const clonePath = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+func (e *Engine) stepEnv(w *models.Workflow, step models.Step, unlocked []secrets.UnlockedSecret) EnvVars {
+	if clone, ok := step.(models.CloneStep); ok {
+		return ConstructEnvs(clone.Env(clonePath, unlocked))
+	}
 	// TODO(winter): should SetupWorkflow also have secret access?
 	// IMO yes, but probably worth thinking on.
-	for _, s := range secrets {
-		workflowEnvs.AddEnv(s.Key, s.Value)
+	envs := ConstructEnvs(w.Environment)
+	for _, s := range unlocked {
+		envs.AddEnv(s.Key, s.Value)
 	}
+	if nixStep, ok := step.(Step); ok {
+		for k, v := range nixStep.environment {
+			envs.AddEnv(k, v)
+		}
+	}
+	envs = append(envs, e.baseEnv()...)
+	if sock := e.cfg.Server.DockerSocket; sock != "" {
+		envs.AddEnv("DOCKER_HOST", fmt.Sprintf("unix://%s", sock))
+	}
+	return envs
+}
 
+func (e *Engine) RunStep(ctx context.Context, wid models.WorkflowId, w *models.Workflow, idx int, secrets []secrets.UnlockedSecret, wfLogger models.WorkflowLogger) error {
+	addl := w.Data.(addlFields)
 	step := w.Steps[idx]
 
 	select {
@@ -503,17 +521,7 @@ func (e *Engine) RunStep(ctx context.Context, wid models.WorkflowId, w *models.W
 	default:
 	}
 
-	envs := append(EnvVars(nil), workflowEnvs...)
-	if nixStep, ok := step.(Step); ok {
-		for k, v := range nixStep.environment {
-			envs.AddEnv(k, v)
-		}
-	}
-
-	envs = append(envs, e.baseEnv()...)
-	if sock := e.cfg.Server.DockerSocket; sock != "" {
-		envs.AddEnv("DOCKER_HOST", fmt.Sprintf("unix://%s", sock))
-	}
+	envs := e.stepEnv(w, step, secrets)
 
 	mkExecResp, err := e.docker.ContainerExecCreate(ctx, addl.container, container.ExecOptions{
 		Cmd:          []string{"bash", "-c", step.Command()},

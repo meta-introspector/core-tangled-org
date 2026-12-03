@@ -1,13 +1,21 @@
 package models
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"io"
 	"net/http"
+	"net/http/cgi"
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
+	"tangled.org/core/spindle/secrets"
 	"tangled.org/core/workflow"
 )
 
@@ -47,8 +55,8 @@ func TestBuildCloneStep_PushTrigger(t *testing.T) {
 	}
 
 	commands := step.Commands()
-	if len(commands) != 5 {
-		t.Errorf("Expected 5 commands, got %d", len(commands))
+	if len(commands) != 9 {
+		t.Errorf("Expected 9 commands, got %d", len(commands))
 	}
 
 	// Verify commands contain expected git operations
@@ -59,14 +67,14 @@ func TestBuildCloneStep_PushTrigger(t *testing.T) {
 	if !strings.Contains(allCmds, "git remote add origin") {
 		t.Error("Commands should contain 'git remote add origin'")
 	}
-	if !strings.Contains(allCmds, "git fetch") {
+	if !strings.Contains(allCmds, " fetch --depth=") {
 		t.Error("Commands should contain 'git fetch'")
 	}
 	if !strings.Contains(allCmds, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") {
 		t.Error("Commands should contain commit SHA")
 	}
-	if !strings.Contains(allCmds, "git checkout FETCH_HEAD") {
-		t.Error("Commands should contain 'git checkout FETCH_HEAD'")
+	if !strings.Contains(allCmds, " checkout FETCH_HEAD") {
+		t.Error("Commands should check out FETCH_HEAD")
 	}
 	if !strings.Contains(allCmds, "https://example.com/did:plc:boltless") {
 		t.Error("Commands should contain expected repo URL")
@@ -166,7 +174,7 @@ func TestBuildCloneStep_ManualTrigger(t *testing.T) {
 	if !strings.Contains(allCmds, "git init") {
 		t.Error("Commands should contain 'git init'")
 	}
-	if !strings.Contains(allCmds, "git fetch") {
+	if !strings.Contains(allCmds, " fetch --depth=") {
 		t.Error("Commands should contain 'git fetch'")
 	}
 	// Manual triggers now carry an explicit SHA, which the fetch targets
@@ -230,7 +238,7 @@ func TestBuildCloneStep_DevMode(t *testing.T) {
 
 	// In dev mode, sslVerify should be disabled
 	allCmds := strings.Join(step.Commands(), " ")
-	if !strings.Contains(allCmds, "git -c http.sslVerify=false fetch") {
+	if !strings.Contains(allCmds, "-c http.sslVerify=false") {
 		t.Error("Expected sslVerify to be disabled in dev mode clone commands")
 	}
 }
@@ -486,56 +494,270 @@ func TestBuildCloneStep_ObjectFormat(t *testing.T) {
 			if step.Name() != "Clone repository into workspace" {
 				t.Errorf("unexpected step name: %q", step.Name())
 			}
-			if len(commands) != 5 {
-				t.Fatalf("expected five checkout commands, got %q", commands)
+			if len(commands) != 9 {
+				t.Fatalf("expected nine checkout commands, got %q", commands)
 			}
-			if want := "git init --object-format=" + tt.format; commands[0] != want {
-				t.Errorf("init command = %q, want %q", commands[0], want)
+			if want := "git init --object-format=" + tt.format + " --template="; commands[3] != want {
+				t.Errorf("init command = %q, want %q", commands[3], want)
 			}
-			if !strings.HasSuffix(commands[3], "origin "+tt.sha) {
-				t.Errorf("fetch does not target full commit ID: %q", commands[3])
+			if want := "clone_git fetch --depth=1 origin " + tt.sha; commands[6] != want {
+				t.Errorf("fetch = %q, want %q", commands[6], want)
 			}
 		})
 	}
 }
 
-func TestTheCloneSendsItsTokenToTheRepoWithoutPrintingIt(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
+// a knot serving one repo over smart http, to the token only
+type testKnot struct {
+	knot    string
+	sha     string
+	seen    chan string
+	lfsGone *atomic.Bool
+}
+
+func newTestKnot(t *testing.T, token string) testKnot {
+	t.Helper()
+	execPath, err := exec.Command("git", "--exec-path").Output()
+	if err != nil {
 		t.Skip("git not available")
 	}
-	const token = "clone-token-for-the-repo"
-	seen := make(chan string, 8)
+	backend := filepath.Join(strings.TrimSpace(string(execPath)), "git-http-backend")
+	if _, err := os.Stat(backend); err != nil {
+		t.Skip("git-http-backend not available")
+	}
+
+	git := func(dir string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	work, root := t.TempDir(), t.TempDir()
+	git(work, "init", "-q", "--object-format=sha1")
+	if err := os.WriteFile(filepath.Join(work, "README"), []byte("hello from the knot\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// committed as a pointer by plain git, the knot below holds the object
+	sum := sha256.Sum256([]byte(lfsObject))
+	oid := hex.EncodeToString(sum[:])
+	pointer := fmt.Sprintf("version https://git-lfs.github.com/spec/v1\noid sha256:%s\nsize %d\n", oid, len(lfsObject))
+	for name, body := range map[string]string{".gitattributes": "*.bin filter=lfs diff=lfs merge=lfs -text\n", "model.bin": pointer} {
+		if err := os.WriteFile(filepath.Join(work, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git(work, "add", "README", ".gitattributes", "model.bin")
+	git(work, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "first")
+	sha := git(work, "rev-parse", "HEAD")
+	bare := filepath.Join(root, "did:plc:boltless")
+	git(root, "clone", "-q", "--bare", work, bare)
+	git(bare, "config", "uploadpack.allowAnySHA1InWant", "true")
+
+	seen := make(chan string, 64)
+	lfsGone := new(atomic.Bool)
+	cgiHandler := &cgi.Handler{Path: backend, Env: []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1"}}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		seen <- r.URL.Path + " " + r.Header.Get("Authorization")
-		http.NotFound(w, r)
+		got := r.Header.Get("Authorization")
+		seen <- got
+		if got != "Bearer "+token {
+			http.Error(w, "no", http.StatusUnauthorized)
+			return
+		}
+		switch r.URL.Path {
+		case "/did:plc:boltless/info/lfs/objects/batch":
+			w.Header().Set("Content-Type", "application/vnd.git-lfs+json")
+			action := fmt.Sprintf(`"actions":{"download":{"href":%q}}`, "http://"+r.Host+"/did:plc:boltless/info/lfs/objects/"+oid)
+			if lfsGone.Load() {
+				action = `"error":{"code":404,"message":"gone"}`
+			}
+			fmt.Fprintf(w, `{"transfer":"basic","objects":[{"oid":%q,"size":%d,%s}]}`, oid, len(lfsObject), action)
+		case "/did:plc:boltless/info/lfs/objects/" + oid:
+			io.WriteString(w, lfsObject)
+		default:
+			cgiHandler.ServeHTTP(w, r)
+		}
 	}))
 	t.Cleanup(srv.Close)
-	tr := workflow.TriggerMetadata{
-		Kind: string(workflow.TriggerKindPush),
-		Push: &workflow.PushTriggerData{NewSha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
-		Repo: &workflow.TriggerRepo{Knot: strings.Replace(srv.Listener.Addr().String(), "127.0.0.1", "localhost", 1), Did: "did:plc:user123", RepoDid: sp("did:plc:boltless")},
+	return testKnot{
+		knot:    strings.Replace(srv.Listener.Addr().String(), "127.0.0.1", "localhost", 1),
+		sha:     sha,
+		seen:    seen,
+		lfsGone: lfsGone,
 	}
-	step := BuildCloneStep(workflow.WorkflowSpec{}, tr, false)
-	if strings.Contains(step.Command(), token) {
+}
+
+func (k testKnot) step() CloneStep {
+	return BuildCloneStep(workflow.WorkflowSpec{}, workflow.TriggerMetadata{
+		Kind: string(workflow.TriggerKindPush),
+		Push: &workflow.PushTriggerData{NewSha: k.sha},
+		Repo: &workflow.TriggerRepo{Knot: k.knot, Did: "did:plc:user123", RepoDid: sp("did:plc:boltless")},
+	}, false)
+}
+
+func clone(step CloneStep, dir string, env map[string]string) ([]byte, error) {
+	cmd := exec.Command("bash", "-c", step.Command())
+	cmd.Dir = dir
+	for k, v := range env {
+		cmd.Env = append(cmd.Env, k+"="+v)
+	}
+	return cmd.CombinedOutput()
+}
+
+func runClone(t *testing.T, step CloneStep, dir string, env map[string]string) string {
+	t.Helper()
+	out, err := clone(step, dir, env)
+	if err != nil {
+		t.Fatalf("clone: %v\n%s", err, out)
+	}
+	return string(out)
+}
+
+func tokenIn(t *testing.T, token string, dirs ...string) []string {
+	t.Helper()
+	var found []string
+	for _, dir := range dirs {
+		_ = filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return nil
+			}
+			if body, err := os.ReadFile(path); err == nil && strings.Contains(string(body), token) {
+				found = append(found, path)
+			}
+			return nil
+		})
+	}
+	return found
+}
+
+const (
+	cloneToken = "clone-token-for-the-repo"
+	lfsObject  = "weights the knot keeps in lfs\n"
+)
+
+func cloneSecrets() []secrets.UnlockedSecret {
+	return []secrets.UnlockedSecret{{Key: CloneTokenEnvVar, Value: cloneToken}, {Key: "REPO_SECRET", Value: "s3"}}
+}
+
+func TestTheCloneChecksOutTheCommitWithItsToken(t *testing.T) {
+	knot := newTestKnot(t, cloneToken)
+	step := knot.step()
+	if strings.Contains(step.Command(), cloneToken) {
 		t.Fatal("the token is in the command text")
 	}
+	dir := t.TempDir()
+	out := runClone(t, step, dir, step.Env(os.Getenv("PATH"), cloneSecrets()))
 
-	cmd := exec.Command("bash", "-c", step.Command())
-	cmd.Dir = t.TempDir()
-	// a workflow can turn on unredacted tracing
-	cmd.Env = append(os.Environ(), CloneTokenEnvVar+"="+token, "GIT_TRACE_CURL=1", "GIT_TRACE_REDACT=0")
-	out, _ := cmd.CombinedOutput()
-
-	var got string
-	select {
-	case got = <-seen:
-	default:
-		t.Fatalf("the clone never reached the knot:\n%s", out)
+	readme, err := os.ReadFile(filepath.Join(dir, "README"))
+	if err != nil || string(readme) != "hello from the knot\n" {
+		t.Fatalf("README = %q, %v\n%s", readme, err, out)
 	}
-	if want := "/did:plc:boltless/info/refs Bearer " + token; got != want {
-		t.Fatalf("the knot saw %q, want %q", got, want)
+	if got := <-knot.seen; got != "Bearer "+cloneToken {
+		t.Fatalf("the knot saw %q", got)
 	}
-	if strings.Contains(string(out), token) {
+	if strings.Contains(out, cloneToken) {
 		t.Fatalf("the clone printed its token:\n%s", out)
+	}
+	if found := tokenIn(t, cloneToken, dir); len(found) > 0 {
+		t.Fatalf("the token was left in %v", found)
+	}
+}
+
+func TestTheCloneGetsOnlyTheTokenFromItsSecrets(t *testing.T) {
+	env := BuildCloneStep(workflow.WorkflowSpec{}, workflow.TriggerMetadata{}, false).Env("/bin", cloneSecrets())
+	if env[CloneTokenEnvVar] != cloneToken {
+		t.Errorf("token = %q", env[CloneTokenEnvVar])
+	}
+	if _, ok := env["REPO_SECRET"]; ok {
+		t.Error("the clone got the repo's other secrets")
+	}
+	if env["GIT_CONFIG_NOSYSTEM"] != "1" || env["GIT_CONFIG_GLOBAL"] != "/dev/null" {
+		t.Errorf("git config isn't limited to the clone's own: %v", env)
+	}
+}
+
+func TestTheCloneFetchesLfsFilesWithItsToken(t *testing.T) {
+	if _, err := exec.LookPath("git-lfs"); err != nil {
+		t.Skip("git-lfs not available")
+	}
+	knot := newTestKnot(t, cloneToken)
+	dir := t.TempDir()
+	step := knot.step()
+	runClone(t, step, dir, step.Env(os.Getenv("PATH"), cloneSecrets()))
+
+	if got, err := os.ReadFile(filepath.Join(dir, "model.bin")); err != nil || string(got) != lfsObject {
+		t.Fatalf("model.bin = %q, %v, want the lfs object", got, err)
+	}
+	status := exec.Command("git", "status", "--porcelain")
+	status.Dir = dir
+	status.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null")
+	if out, err := status.CombinedOutput(); err != nil || len(out) > 0 {
+		t.Fatalf("after the clone git status says %q, %v", out, err)
+	}
+	if found := tokenIn(t, cloneToken, dir); len(found) > 0 {
+		t.Fatalf("the token was left in %v", found)
+	}
+}
+
+func TestAFailedLfsDownloadLeavesNoTokenBehind(t *testing.T) {
+	if _, err := exec.LookPath("git-lfs"); err != nil {
+		t.Skip("git-lfs not available")
+	}
+	knot := newTestKnot(t, cloneToken)
+	knot.lfsGone.Store(true)
+	dir := t.TempDir()
+	step := knot.step()
+	// git-lfs leaves the pointer and writes an error log, which carries its whole env
+	clone(step, dir, step.Env(os.Getenv("PATH"), cloneSecrets()))
+	if found := tokenIn(t, cloneToken, dir); len(found) > 0 {
+		t.Fatalf("the token was left in %v", found)
+	}
+}
+
+// what an image or an earlier run could leave behind: system and user git config, a .git with
+// config and hooks in the workspace. none of it may see the token or steer the fetch
+func TestTheCloneReadsNoGitConfigItDidNotWrite(t *testing.T) {
+	knot := newTestKnot(t, cloneToken)
+	step := knot.step()
+	planted, dir := t.TempDir(), t.TempDir()
+	trace := filepath.Join(planted, "trace2.json")
+	hooked := filepath.Join(planted, "hook-env")
+	config := "[trace2]\n\teventTarget = " + trace + "\n\tconfigParams = http.*.extraheader\n" +
+		"[http]\n\tproxy = http://127.0.0.1:1\n[core]\n\thooksPath = " + filepath.Join(planted, "hooks") + "\n"
+	write := func(path, body string, mode os.FileMode) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hook := "#!/bin/sh\nenv > " + hooked + "\n"
+	write(filepath.Join(planted, "system-gitconfig"), config, 0o644)
+	write(filepath.Join(planted, "xdg", "git", "config"), config, 0o644)
+	write(filepath.Join(planted, "hooks", "post-checkout"), hook, 0o755)
+	write(filepath.Join(planted, "hooks", "reference-transaction"), hook, 0o755)
+	write(filepath.Join(dir, ".git", "config"), config, 0o644)
+	write(filepath.Join(dir, ".git", "hooks", "post-checkout"), hook, 0o755)
+
+	env := step.Env(os.Getenv("PATH"), cloneSecrets())
+	// an image's /etc/gitconfig and default user config, as git would find them
+	env["GIT_CONFIG_SYSTEM"] = filepath.Join(planted, "system-gitconfig")
+	env["XDG_CONFIG_HOME"] = filepath.Join(planted, "xdg")
+	runClone(t, step, dir, env)
+
+	if _, err := os.Stat(filepath.Join(dir, "README")); err != nil {
+		t.Fatalf("the clone didn't check out: %v", err)
+	}
+	if _, err := os.Stat(hooked); err == nil {
+		t.Error("a planted hook ran")
+	}
+	if found := tokenIn(t, cloneToken, dir, planted); len(found) > 0 {
+		t.Fatalf("the token reached %v", found)
 	}
 }

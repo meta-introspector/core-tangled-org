@@ -507,7 +507,23 @@ func applyDepsSource(command string) string {
 	return depsSourcePrelude() + command
 }
 
+// the clone runs before anything the workflow installs, and a login shell or the devshell
+// would hand it the workflow's env
+func stepArgv(shell string, step models.Step) []string {
+	if _, ok := step.(models.CloneStep); ok {
+		return []string{shell, "-c", step.Command()}
+	}
+	return []string{shell, "-lc", applyDepsSource(step.Command())}
+}
+
 func stepEnvironment(w *models.Workflow, step models.Step, unlocked []secrets.UnlockedSecret) []string {
+	if clone, ok := step.(models.CloneStep); ok {
+		var env []string
+		for k, v := range clone.Env(guestBasePATH, unlocked) {
+			env = append(env, k+"="+v)
+		}
+		return env
+	}
 	env := guestBaseEnv()
 	for k, v := range w.Environment {
 		env = append(env, k+"="+v)
@@ -567,7 +583,7 @@ func (e *Engine) RunStep(ctx context.Context, wid models.WorkflowId, w *models.W
 
 	stdout := wfLogger.DataWriter(idx, "stdout")
 	execStart := &agentv1.ExecStart{
-		Argv: []string{state.ImageSpec.Shell, "-lc", applyDepsSource(step.Command())},
+		Argv: stepArgv(state.ImageSpec.Shell, step),
 		Env:  env,
 		Cwd:  guestWorkDir,
 		User: guestWorkflowUser,

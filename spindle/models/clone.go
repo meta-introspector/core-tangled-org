@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"tangled.org/core/hostutil"
+	"tangled.org/core/spindle/secrets"
 	"tangled.org/core/workflow"
 )
 
@@ -30,15 +31,33 @@ func (s CloneStep) Kind() StepKind {
 	return s.kind
 }
 
+// Env is all the clone runs with, in place of the workflow's env, secrets and profile, and git
+// skips system and global config, so nothing the workflow or its image sets can see the token
+func (s CloneStep) Env(path string, unlocked []secrets.UnlockedSecret) map[string]string {
+	env := map[string]string{
+		"PATH":                path,
+		"LANG":                "C",
+		"GIT_CONFIG_NOSYSTEM": "1",
+		"GIT_CONFIG_GLOBAL":   "/dev/null",
+		"GIT_TERMINAL_PROMPT": "0",
+	}
+	for _, secret := range unlocked {
+		if secret.Key == CloneTokenEnvVar {
+			env[CloneTokenEnvVar] = secret.Value
+		}
+	}
+	return env
+}
+
 // BuildCloneStep generates git clone commands.
 // The caller must ensure the current working directory is set to the desired
 // workspace directory before executing these commands.
 //
-// The generated commands are:
-// - git init --object-format=sha1|sha256
+// The generated commands are, in a fresh HOME:
+// - git init --object-format=sha1|sha256, over any .git already there
 // - git remote add origin <url>
-// - git fetch --depth=<d> --recurse-submodules=<yes|no> <sha>
-// - git checkout FETCH_HEAD
+// - git fetch --depth=<d> --recurse-submodules=<yes|no> <sha>, with the token
+// - git checkout FETCH_HEAD, with the token and lfs when git-lfs is on PATH
 //
 // Supports all trigger types (push, PR, manual) and clone options.
 func BuildCloneStep(twf workflow.WorkflowSpec, tr workflow.TriggerMetadata, dev bool) CloneStep {
@@ -77,24 +96,32 @@ func BuildCloneStep(twf workflow.WorkflowSpec, tr workflow.TriggerMetadata, dev 
 	}
 	fetchArgs := buildFetchArgs(cloneOpts, commitSHA)
 
+	git := "git -c core.hooksPath=/dev/null"
 	// In dev mode we point at Caddy via host-gateway with a self-signed cert,
 	// so skip the TLS check for the fetch call.
-	fetchCmd := "git fetch"
 	if dev {
-		fetchCmd = "git -c http.sslVerify=false fetch"
+		git += " -c http.sslVerify=false"
 	}
 
 	return CloneStep{
 		kind: StepKindSystem,
 		name: "Clone repository into workspace",
 		commands: []string{
-			fmt.Sprintf("git init --object-format=%s", objectFormat),
+			`export HOME="$(mktemp -d)"`,
+			`trap 'rm -rf "$HOME"' EXIT`,
+			// a .git already in the workspace would bring its own config and hooks
+			"rm -rf .git",
+			fmt.Sprintf("git init --object-format=%s --template=", objectFormat),
 			fmt.Sprintf("git remote add origin %s", repoURL),
-			// scoped to the repo url, submodules on other hosts never see the token
-			// GIT_TRACE_REDACT stops it from reaching traces if the workflow turns tracing on
-			fmt.Sprintf(`if [ -n "${%[1]s:-}" ]; then export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.%[2]s.extraHeader GIT_CONFIG_VALUE_0="Authorization: Bearer $%[1]s" GIT_TRACE_REDACT=1; fi`, CloneTokenEnvVar, repoURL),
-			fmt.Sprintf("%s %s", fetchCmd, strings.Join(fetchArgs, " ")),
-			"git checkout FETCH_HEAD",
+			// only the gits that talk to the knot get the token, through their env and never a config
+			// file, and only for the repo url, so submodules on other hosts never see it
+			fmt.Sprintf(`clone_git() { if [ -n "${%[1]s:-}" ]; then GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.%[2]s.extraHeader GIT_CONFIG_VALUE_0="Authorization: Bearer $%[1]s" %[3]s "$@"; else %[3]s "$@"; fi; }`, CloneTokenEnvVar, repoURL, git),
+			"clone_git fetch " + strings.Join(fetchArgs, " "),
+			// the clone skips system config, so it sets up lfs itself, from the git-lfs on its own PATH,
+			// and leaves the filters in the repo so later steps see the files clean.
+			// lfs keeps its store in HOME because its error logs dump the env, token included
+			fmt.Sprintf(`if command -v git-lfs >/dev/null 2>&1; then clone_git -c lfs.url=%s/info/lfs -c lfs.storage="$HOME/lfs" -c filter.lfs.process="git-lfs filter-process" -c filter.lfs.smudge="git-lfs smudge -- %%f" -c filter.lfs.required=true checkout FETCH_HEAD && git-lfs install --local --skip-repo >/dev/null; else %s checkout FETCH_HEAD; fi`, repoURL, git),
+			"unset " + CloneTokenEnvVar,
 		},
 	}
 }
