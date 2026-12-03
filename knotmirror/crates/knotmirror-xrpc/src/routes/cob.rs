@@ -39,7 +39,6 @@ pub(crate) async fn list_cob_versions(
         return Err(invalid("the URI's authority must be a DID"));
     };
     let did = Did::new_owned(did.as_str()).map_err(|_| invalid("invalid DID"))?;
-    tracing::Span::current().record("repo", did.as_str());
     let (Some(collection), Some(rkey)) = (uri.collection(), uri.rkey()) else {
         return Err(invalid("the URI must name a record"));
     };
@@ -116,7 +115,6 @@ pub(crate) async fn list_record_origins(
 ) -> Result<XrpcResponse<list_record_origins::ListRecordOriginsRequest>, XrpcError> {
     let did = Did::new_owned(args.repo.as_str())
         .map_err(|_| XrpcError::InvalidRequest("invalid DID".to_owned()))?;
-    tracing::Span::current().record("repo", did.as_str());
     let type_name = versioned_type(args.collection.as_str())?;
     let limit = args.limit.unwrap_or(DEFAULT_ORIGINS_LIMIT);
     if !(1..=MAX_ORIGINS_LIMIT).contains(&limit) {

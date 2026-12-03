@@ -33,7 +33,7 @@ use crate::canonical_path::CanonicalPath;
 use crate::did_ext::DidDocumentExt as _;
 use crate::gate::{CheckedCommit, CheckedRange, Reader, Revisions, Source};
 use crate::history::{merge_base_before, range_walk};
-use crate::routes::reads::record_repos;
+use crate::routes::reads::validate_repos;
 use crate::{
     AppState,
     blocking::{BlockingKey, BlockingOp, blocking},
@@ -440,7 +440,6 @@ pub(crate) async fn get_blame(
     reader: Reader,
     ExtractXrpc(args): ExtractXrpc<get_blame::GetBlameRequest>,
 ) -> Result<XrpcResponse<get_blame::GetBlameRequest>, XrpcError> {
-    tracing::Span::current().record("repo", args.repo.as_str());
     if args.path.is_empty() {
         return Err(XrpcError::InvalidRequest(
             "missing path parameter".to_owned(),
@@ -507,9 +506,6 @@ pub(crate) async fn get_diff(
     reader: Reader,
     ExtractXrpc(args): ExtractXrpc<get_diff::GetDiffRequest>,
 ) -> Result<XrpcResponse<get_diff::GetDiffRequest>, XrpcError> {
-    let span = tracing::Span::current();
-    span.record("repo", args.head_repo.as_str());
-    span.record("base_repo", args.base_repo.as_str());
     let source = reader
         .source(&state, &[&args.head_repo, &args.base_repo])
         .await;
@@ -557,9 +553,6 @@ pub(crate) async fn get_interdiff(
     reader: Reader,
     ExtractXrpc(args): ExtractXrpc<get_interdiff::GetInterdiffRequest>,
 ) -> Result<XrpcResponse<get_interdiff::GetInterdiffRequest>, XrpcError> {
-    let span = tracing::Span::current();
-    span.record("repo", args.head_repo.as_str());
-    span.record("base_repo", args.base_repo.as_str());
     let from_base_id = ObjectId::from_hex(args.base_commit1.as_bytes())
         .map_err(|e| XrpcError::InvalidRequest(e.to_string()))?;
     let from_head_id = ObjectId::from_hex(args.base_commit2.as_bytes())
@@ -752,7 +745,7 @@ fn list_commits_inner(
         if page.include_stats {
             let stat = stats.commit(repo, &commit, Deadline(deadline), &mut stat_resources);
             row.stat = stat
-                .inspect_err(|error| warn!(oid = %commit.id, %error, "commit stat failed"))
+                .inspect_err(|_| warn!("commit stat failed"))
                 .ok()
                 .map(Into::into);
         }
@@ -773,7 +766,7 @@ pub(crate) async fn list_commits(
     ExtractXrpc(args): ExtractXrpc<list_commits::ListCommitsRequest>,
 ) -> Result<XrpcResponse<list_commits::ListCommitsRequest>, XrpcError> {
     let page = CommitPage::new(args.limit, args.skip, args.include_stats)?;
-    record_repos(&args.repos)?;
+    validate_repos(&args.repos)?;
     let source = reader
         .source(&state, &args.repos.iter().collect::<Vec<_>>())
         .await;
@@ -846,7 +839,6 @@ pub(crate) async fn list_commits_by_ref(
     ExtractXrpc(args): ExtractXrpc<list_commits_by_ref::ListCommitsByRefRequest>,
 ) -> Result<XrpcResponse<list_commits_by_ref::ListCommitsByRefRequest>, XrpcError> {
     let page = CommitPage::new(args.limit, args.skip, args.include_stats)?;
-    tracing::Span::current().record("repo", args.repo.as_str());
     let source = reader.source(&state, &[&args.repo]).await;
     let stats = state.stats.clone();
     let job = BlockingOp::ListCommitsByRef.on(source.blocking_key(&args.repo));
@@ -877,9 +869,6 @@ pub(crate) async fn merge_check(
     reader: Reader,
     ExtractXrpc(params): ExtractXrpc<merge_check::MergeCheckRequest>,
 ) -> Result<XrpcResponse<merge_check::MergeCheckRequest>, XrpcError> {
-    let span = tracing::Span::current();
-    span.record("repo", params.target_repo.as_str());
-    span.record("base_repo", params.source_repo.as_str());
     let source = reader
         .source(&state, &[&params.target_repo, &params.source_repo])
         .await;
@@ -903,10 +892,6 @@ pub(crate) async fn merge_commit(
     ExtractAnyServiceAuth(auth): ExtractAnyServiceAuth,
     ExtractXrpc(input): ExtractXrpc<merge_commit::MergeCommitRequest>,
 ) -> Result<XrpcResponse<merge_commit::MergeCommitRequest>, XrpcError> {
-    let span = tracing::Span::current();
-    span.record("repo", input.target.repo.as_str());
-    span.record("base_repo", input.source.repo.as_str());
-
     // 1. validate inputs
     let merge_style = MergeStyle::parse(input.style.as_str()).ok_or_else(|| {
         XrpcError::InvalidRequest(format!("unknown merge style: {:?}", input.style.as_str()))
@@ -968,7 +953,7 @@ pub(crate) async fn merge_commit(
     // TODO(boltless): implement `gix_transport::async_io_send` or something like that.
     let runtime = tokio::runtime::Handle::current();
     let job = BlockingOp::MergeCommitPush.on(key);
-    let (merged, statuses) = blocking(&state.blocking, job, move || {
+    let statuses = blocking(&state.blocking, job, move || {
         // 3. merge
         let merged = match merge_style {
             MergeStyle::Rebase => scratch.rebase(
@@ -1022,7 +1007,7 @@ pub(crate) async fn merge_commit(
                 &gix::interrupt::IS_INTERRUPTED,
             ))
             .map_err(|e| XrpcError::Internal(format!("{remote}: {e}")))?;
-        Ok::<_, XrpcError>((merged, statuses))
+        Ok::<_, XrpcError>(statuses)
     })
     .await??;
 
@@ -1030,13 +1015,6 @@ pub(crate) async fn merge_commit(
         return Err(XrpcError::PushRejected(reason.to_string()));
     }
 
-    info!(
-        pusher = %auth.unverified().iss,
-        repo = %input.target.repo.as_str(),
-        branch = %input.target.branch.as_str(),
-        commit = %merged,
-        "merged"
-    );
     Ok(XrpcResponse(()))
 }
 
@@ -1047,7 +1025,6 @@ pub(crate) async fn delete_branch(
     ExtractAnyServiceAuth(auth): ExtractAnyServiceAuth,
     ExtractXrpc(input): ExtractXrpc<delete_branch::DeleteBranchRequest>,
 ) -> Result<XrpcResponse<delete_branch::DeleteBranchRequest>, XrpcError> {
-    tracing::Span::current().record("repo", input.repo.as_str());
     let refname = head_ref(input.branch.as_str())?;
 
     let source = reader.source(&state, &[&input.repo]).await;
@@ -1120,12 +1097,6 @@ pub(crate) async fn delete_branch(
         return Err(XrpcError::PushRejected(reason.to_string()));
     }
 
-    info!(
-        pusher = %auth.unverified().iss,
-        repo = %input.repo.as_str(),
-        branch = %input.branch.as_str(),
-        "deleted branch"
-    );
     Ok(XrpcResponse(()))
 }
 
@@ -1135,9 +1106,6 @@ pub(crate) async fn sync_fork(
     ExtractAnyServiceAuth(auth): ExtractAnyServiceAuth,
     ExtractXrpc(input): ExtractXrpc<sync_fork::SyncForkRequest>,
 ) -> Result<XrpcResponse<sync_fork::SyncForkRequest>, XrpcError> {
-    let span = tracing::Span::current();
-    span.record("repo", input.repo.as_str());
-    span.record("base_repo", input.source.as_str());
     let refname = head_ref(input.branch.as_str())?;
 
     let source = Source::Public(state.layout.clone());
@@ -1220,14 +1188,6 @@ pub(crate) async fn sync_fork(
         return Err(XrpcError::PushRejected(reason.to_string()));
     }
 
-    info!(
-        pusher = %auth.unverified().iss,
-        repo = %input.repo.as_str(),
-        source = %input.source.as_str(),
-        branch = %input.branch.as_str(),
-        commit = %tip,
-        "synced fork"
-    );
     Ok(XrpcResponse(()))
 }
 

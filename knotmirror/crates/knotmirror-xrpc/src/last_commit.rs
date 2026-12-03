@@ -495,7 +495,7 @@ fn walk<'a>(
         let graph = commit_graph(repo);
         let graph = graph.as_ref();
         let head_node = node(repo, graph, head).ok_or_else(|| {
-            warn!(%head, "last-commit walk could not start");
+            warn!("last-commit walk could not start");
             Stopped::Object
         })?;
         let bloom = graph.and_then(|graph| bloom_settings(repo, graph));
@@ -561,7 +561,7 @@ fn walk_paths<'g>(
         for (i, &parent_id) in commit.parents.iter().enumerate() {
             deadline.check()?;
             let parent = node(repo, graph, parent_id).ok_or_else(|| {
-                warn!(%id, parent = %parent_id, "last-commit parent unavailable");
+                warn!("last-commit parent unavailable");
                 Stopped::Object
             })?;
 

@@ -99,22 +99,13 @@ fn cache_header(value: &'static str) -> [(header::HeaderName, &'static str); 1] 
     [(header::CACHE_CONTROL, value)]
 }
 
-pub(super) fn record_repos(repos: &[Did]) -> Result<(), XrpcError> {
-    let (repo, base_repo) = match repos {
-        [repo] => (repo, None),
-        [repo, base_repo] => (repo, Some(base_repo)),
-        _ => return Err(invalid_repos()),
-    };
-    let span = tracing::Span::current();
-    span.record("repo", repo.as_str());
-    if let Some(base_repo) = base_repo {
-        span.record("base_repo", base_repo.as_str());
+pub(super) fn validate_repos(repos: &[Did]) -> Result<(), XrpcError> {
+    match repos {
+        [_] | [_, _] => Ok(()),
+        _ => Err(XrpcError::InvalidRequest(
+            "repos must name one or two repositories".to_owned(),
+        )),
     }
-    Ok(())
-}
-
-fn invalid_repos() -> XrpcError {
-    XrpcError::InvalidRequest("repos must name one or two repositories".to_owned())
 }
 
 struct CappedBlobs {
@@ -196,7 +187,7 @@ fn hydrate_all(repo: &gix::Repository, walk: last_commit::Walk, deadline: Instan
                 Some(commit) => commit.clone(),
                 None => {
                     let commit = hydrate(repo, oid)
-                        .inspect_err(|error| warn!(?error, "could not read last commit"))
+                        .inspect_err(|_| warn!("could not read last commit"))
                         .ok()?;
                     commits.insert(oid, commit.clone());
                     commit
@@ -266,7 +257,7 @@ pub(crate) async fn get_merge_base(
     ),
     XrpcError,
 > {
-    record_repos(&args.repos)?;
+    validate_repos(&args.repos)?;
     let source = reader
         .source(&state, &args.repos.iter().collect::<Vec<_>>())
         .await;
@@ -365,7 +356,6 @@ pub(crate) async fn get_entry(
     ),
     XrpcError,
 > {
-    tracing::Span::current().record("repo", args.repo.as_str());
     let refspec = args.r#ref.as_deref().unwrap_or("HEAD").to_owned();
     let pinned = pinned(&[&refspec]);
     let entry_path = CanonicalPath::new(&args.path)?;
@@ -455,7 +445,6 @@ pub(crate) async fn get_tree(
     ),
     XrpcError,
 > {
-    tracing::Span::current().record("repo", args.repo.as_str());
     let refspec = args.r#ref.as_deref().unwrap_or("HEAD").to_owned();
     let pinned = pinned(&[&refspec]);
     let tree_path = CanonicalPath::new(args.path.as_deref().unwrap_or(""))?;
@@ -587,7 +576,6 @@ pub(crate) async fn get_blob(
     headers: HeaderMap,
     ExtractXrpc(args): ExtractXrpc<get_blob::GetBlobRequest>,
 ) -> Result<Response, XrpcError> {
-    tracing::Span::current().record("repo", args.repo.as_str());
     let limit = state.max_blob_bytes;
     let refspec = args.r#ref.as_deref().unwrap_or("HEAD").to_owned();
     let cache = cache_control(pinned(&[&refspec]));
@@ -720,7 +708,6 @@ pub(crate) async fn list_branches(
     reader: Reader,
     ExtractXrpc(args): ExtractXrpc<list_branches::ListBranchesRequest>,
 ) -> Result<XrpcResponse<list_branches::ListBranchesRequest>, XrpcError> {
-    tracing::Span::current().record("repo", args.repo.as_str());
     let (offset, limit) = page(args.limit, args.cursor.as_deref())?;
 
     let source = reader.source(&state, &[&args.repo]).await;
@@ -867,7 +854,6 @@ pub(crate) async fn list_tags(
     reader: Reader,
     ExtractXrpc(args): ExtractXrpc<list_tags::ListTagsRequest>,
 ) -> Result<XrpcResponse<list_tags::ListTagsRequest>, XrpcError> {
-    tracing::Span::current().record("repo", args.repo.as_str());
     let (offset, limit) = page(args.limit, args.cursor.as_deref())?;
 
     let source = reader.source(&state, &[&args.repo]).await;
@@ -913,7 +899,6 @@ pub(crate) async fn get_ref(
     reader: Reader,
     ExtractXrpc(args): ExtractXrpc<get_ref::GetRefRequest>,
 ) -> Result<XrpcResponse<get_ref::GetRefRequest>, XrpcError> {
-    tracing::Span::current().record("repo", args.repo.as_str());
     let name = args.r#ref.to_string();
 
     let source = reader.source(&state, &[&args.repo]).await;
@@ -1045,7 +1030,6 @@ pub(crate) async fn get_archive(
 ) -> Result<Response, XrpcError> {
     use knot_git::{ArchiveFormat, ArchivePrefix, GitError};
 
-    tracing::Span::current().record("repo", args.repo.as_str());
 
     let ext = args.format.as_deref().unwrap_or("tar.gz").to_owned();
     let (format, content_type) = match ext.as_str() {
@@ -1154,7 +1138,6 @@ pub(crate) async fn format_patch(
     reader: Reader,
     ExtractXrpc(args): ExtractXrpc<format_patch::FormatPatchRequest>,
 ) -> Result<Response, XrpcError> {
-    tracing::Span::current().record("repo", args.repo.as_str());
     let (from, to) = (args.from.to_string(), args.to.to_string());
     let cache = cache_control(pinned(&[&from, &to]));
     let max_blob_bytes = state.max_blob_bytes;
@@ -1226,7 +1209,6 @@ pub(crate) async fn list_languages(
     reader: Reader,
     ExtractXrpc(args): ExtractXrpc<list_languages::ListLanguagesRequest>,
 ) -> Result<XrpcResponse<list_languages::ListLanguagesRequest>, XrpcError> {
-    tracing::Span::current().record("repo", args.repo.as_str());
     let refspec = args.r#ref.as_deref().unwrap_or("HEAD").to_owned();
 
     let spec = refspec.clone();

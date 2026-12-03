@@ -940,6 +940,11 @@ mod tests {
                 .iter()
                 .find(|log| log.record.body() == Some(&AnyValue::from("xrpc served")))
                 .expect("request completion exported");
+            if repo == PRIVATE {
+                assert!(!completed.record.attributes_iter().any(|(key, value)| {
+                    matches!(key.as_str(), "repo" | "base_repo") || *value == AnyValue::from(PRIVATE)
+                }));
+            }
             let tags: Vec<_> = completed
                 .record
                 .attributes_iter()
