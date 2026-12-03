@@ -3,16 +3,11 @@ import { load } from "./+page.server";
 import { TICKET_AUTHOR_DOCS } from "#lib/api/descriptors.ts";
 import { TYPE_MINIDOC } from "#lib/api/enrich.ts";
 import type { Fetch } from "#lib/fetch.ts";
+import { jsonResponse } from "#lib/testing/response.ts";
 
 const REPO_DID = "did:plc:j5hmlfdrwkvtxm7cjmu7j2is";
 const AUTHOR_DID = "did:plc:2zcfjzyocp6kapg6jc4eacok";
 const MERGER_DID = "did:plc:merger5kapg6jc4eacokzzzz";
-
-const jsonResponse = (body: unknown): Response =>
-	new Response(JSON.stringify(body), {
-		status: 200,
-		headers: { "content-type": "application/json" }
-	});
 
 const pullsResponse = () =>
 	jsonResponse({

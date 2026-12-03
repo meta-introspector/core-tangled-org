@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createBobbinClient } from "#lib/api/client.ts";
 import { hydrateNotifications, type NotificationItem } from "#lib/api/notifications.ts";
 import type { Fetch } from "#lib/fetch.ts";
+import { jsonResponse } from "#lib/testing/response.ts";
 
 const REPO = "did:plc:repo";
 const ticket = (rkey: string) => `at://${REPO}/org.tangled.track.ticket/${rkey}`;
@@ -16,9 +17,6 @@ const row = (over: Partial<NotificationItem>): NotificationItem => ({
 	...over
 });
 
-const json = (body: unknown) =>
-	new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
-
 const HANDLES: Record<string, string> = {
 	"did:plc:actor": "alice.test",
 	"did:plc:owner": "bob.test"
@@ -29,10 +27,10 @@ const setup = ({ ticketsStatus = 200 } = {}) => {
 		const url = new URL(String(input));
 		if (url.pathname.endsWith("blue.microcosm.identity.resolveMiniDoc")) {
 			const did = url.searchParams.get("identifier") ?? "";
-			return json({ did, handle: HANDLES[did] });
+			return jsonResponse({ did, handle: HANDLES[did] });
 		}
 		if (url.pathname.endsWith("org.tangled.repo.getReposByRepoDids"))
-			return json({
+			return jsonResponse({
 				items: [
 					{
 						uri: `at://${REPO}/org.tangled.repo.manifest/self`,
@@ -43,7 +41,7 @@ const setup = ({ ticketsStatus = 200 } = {}) => {
 		if (!url.pathname.endsWith("org.tangled.track.getTickets"))
 			return new Response("{}", { status: 404 });
 		if (ticketsStatus !== 200) return new Response("{}", { status: ticketsStatus });
-		return json({
+		return jsonResponse({
 			items: url.searchParams.getAll("uris").map((uri) => ({
 				uri,
 				value: { title: { text: `title of ${uri.split("/").pop()}` } }

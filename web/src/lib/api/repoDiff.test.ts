@@ -12,6 +12,7 @@ import {
 } from "#lib/api/repoDiff.ts";
 import { emptyTreeOid, type MirrorFileDiff } from "#lib/api/knotmirror.ts";
 import type { Fetch } from "#lib/fetch.ts";
+import { jsonResponse } from "#lib/testing/response.ts";
 
 const src = (path: string, extra: Partial<MirrorFileDiff["lhsSrc"]> = {}) => ({
 	path,
@@ -26,12 +27,6 @@ const src = (path: string, extra: Partial<MirrorFileDiff["lhsSrc"]> = {}) => ({
 // side that doesn't exist with a null oid
 const absent = (path: string) => src(path, { oid: "0".repeat(40), size: 0 });
 
-const json = (body: unknown) =>
-	new Response(JSON.stringify(body), {
-		status: 200,
-		headers: { "content-type": "application/json" }
-	});
-
 const REPO = "did:plc:repo" as never;
 
 const diffSpec = { kind: "diff", repo: REPO, version: { base: "base", head: "head" } } as const;
@@ -43,13 +38,13 @@ const harness = (diffs: MirrorFileDiff[], contents: Record<string, string>) => {
 		const url = new URL(String(input));
 		calls.push(url.pathname);
 		if (url.pathname.endsWith("temp2.getDiff") || url.pathname.endsWith("temp2.getInterdiff")) {
-			return json({ diffs });
+			return jsonResponse({ diffs });
 		}
 		const key = `${url.searchParams.get("ref")}:${url.searchParams.get("path")}`;
 		const content = contents[key];
 		if (content === undefined) return new Response("nope", { status: 404 });
 		if (url.pathname.endsWith("getEntry")) {
-			return json({
+			return jsonResponse({
 				name: url.searchParams.get("path"),
 				mode: "100644",
 				size: content.length
@@ -438,7 +433,7 @@ describe("loadDiffStat", () => {
 	];
 
 	it("counts the files and lines of the diff", async () => {
-		const fetch = vi.fn<Fetch>(async () => json({ diffs }));
+		const fetch = vi.fn<Fetch>(async () => jsonResponse({ diffs }));
 		await expect(loadDiffStat(config, REPO, version, fetch, 1000)).resolves.toEqual({
 			insertions: 2,
 			deletions: 1,
@@ -448,7 +443,7 @@ describe("loadDiffStat", () => {
 	});
 
 	it("gives up on a diff over the byte cap", async () => {
-		const fetch = vi.fn<Fetch>(async () => json({ diffs }));
+		const fetch = vi.fn<Fetch>(async () => jsonResponse({ diffs }));
 		await expect(
 			loadDiffStat({ ...config, ssrDiffMaxBytes: 16 }, REPO, version, fetch, 1000)
 		).resolves.toBeUndefined();
@@ -479,7 +474,7 @@ describe("cappedFetch", () => {
 
 	it("passes through bodies under the cap", async () => {
 		const capped = cappedFetch(
-			vi.fn(async () => json({ ok: true })),
+			vi.fn(async () => jsonResponse({ ok: true })),
 			1 << 20
 		);
 		const res = await capped("https://mirror.test/xrpc/nsid");
@@ -519,7 +514,7 @@ describe("cappedFetch", () => {
 
 	it("leaves the body unread for the caller", async () => {
 		const touched: PropertyKey[] = [];
-		const response = json({ ok: true });
+		const response = jsonResponse({ ok: true });
 		const watched = new Proxy(response, {
 			get(target, key) {
 				touched.push(key);

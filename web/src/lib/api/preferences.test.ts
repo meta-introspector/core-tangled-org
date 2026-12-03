@@ -16,6 +16,7 @@ import {
 } from "#lib/api/preferences.ts";
 import type { Fetch } from "#lib/fetch.ts";
 import { loginScopeFor } from "#lib/oauth-client-metadata.ts";
+import { jsonResponse } from "#lib/testing/response.ts";
 
 const serving = (body: unknown) =>
 	vi.fn<Fetch>(
@@ -406,11 +407,6 @@ describe("compare-and-swap writes", () => {
 		$type: "org.tangled.temp.actor.defs#onboardingPref",
 		startedAt: "2026-09-01T00:00:00.000Z"
 	};
-	const json = (body: unknown, status = 200) =>
-		new Response(JSON.stringify(body), {
-			status,
-			headers: { "content-type": "application/json" }
-		});
 	const revOf = (preferences: unknown) => JSON.stringify(preferences);
 
 	// pocket's contract: an absent swapRev writes blind, null only when nothing is stored, a rev only while it is current
@@ -430,7 +426,7 @@ describe("compare-and-swap writes", () => {
 				swapRevs.push(body.swapRev);
 				const current = stored && revOf(stored);
 				if (swaps && "swapRev" in body && body.swapRev !== current)
-					return json(
+					return jsonResponse(
 						{ error: "InvalidSwap", message: "stored prefs do not match swapRev" },
 						400
 					);
@@ -439,8 +435,11 @@ describe("compare-and-swap writes", () => {
 			}
 			requests.push("get");
 			if (!stored)
-				return json({ error: "NotFound", message: "could not find prefs for u" }, 400);
-			return json(
+				return jsonResponse(
+					{ error: "NotFound", message: "could not find prefs for u" },
+					400
+				);
+			return jsonResponse(
 				swaps ? { preferences: stored, rev: revOf(stored) } : { preferences: stored }
 			);
 		});

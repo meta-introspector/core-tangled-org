@@ -4,6 +4,7 @@ import { resolveMiniDoc, type MiniDoc } from "#lib/api/identity.ts";
 import { didTag, handleTag, lookups } from "#lib/api/lookupCache.ts";
 import { resolveActor } from "#lib/api/actorIdentity.ts";
 import type { Fetch } from "#lib/fetch.ts";
+import { jsonResponse } from "#lib/testing/response.ts";
 
 const ALICE: MiniDoc = {
 	did: "did:plc:alice",
@@ -19,9 +20,6 @@ const REPO = {
 	git: { defaultBranch: "main", isEmpty: false }
 };
 
-const json = (body: unknown, status = 200) =>
-	new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-
 const ctxWith = (fetchMock: Fetch): BobbinContext =>
 	createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });
 
@@ -33,7 +31,7 @@ describe("server lookups", () => {
 	});
 
 	it("answers a burst of identical lookups with one upstream call", async () => {
-		const fetchMock = vi.fn<Fetch>(async () => json(ALICE));
+		const fetchMock = vi.fn<Fetch>(async () => jsonResponse(ALICE));
 		const ctx = ctxWith(fetchMock);
 
 		const docs = await Promise.all(
@@ -46,7 +44,7 @@ describe("server lookups", () => {
 
 	it("asks again once the ttl runs out", async () => {
 		vi.useFakeTimers();
-		const fetchMock = vi.fn<Fetch>(async () => json(ALICE));
+		const fetchMock = vi.fn<Fetch>(async () => jsonResponse(ALICE));
 		const ctx = ctxWith(fetchMock);
 
 		await resolveMiniDoc(ctx, "alice.test");
@@ -80,8 +78,8 @@ describe("server lookups", () => {
 	it("never keeps an error", async () => {
 		const fetchMock = vi
 			.fn<Fetch>()
-			.mockResolvedValueOnce(json({ error: "UpstreamFailed" }, 502))
-			.mockImplementation(async () => json(ALICE));
+			.mockResolvedValueOnce(jsonResponse({ error: "UpstreamFailed" }, 502))
+			.mockImplementation(async () => jsonResponse(ALICE));
 		const ctx = ctxWith(fetchMock);
 
 		await expect(resolveMiniDoc(ctx, "alice.test")).rejects.toThrow();
@@ -94,10 +92,12 @@ describe("server lookups", () => {
 		const renamed = { ...ALICE, handle: "alice.example" };
 		const fetchMock = vi
 			.fn<Fetch>()
-			.mockResolvedValueOnce(json(ALICE))
-			.mockResolvedValueOnce(json(ALICE))
-			.mockResolvedValueOnce(json({ error: "InvalidRequest", message: "not found" }, 400))
-			.mockImplementation(async () => json(renamed));
+			.mockResolvedValueOnce(jsonResponse(ALICE))
+			.mockResolvedValueOnce(jsonResponse(ALICE))
+			.mockResolvedValueOnce(
+				jsonResponse({ error: "InvalidRequest", message: "not found" }, 400)
+			)
+			.mockImplementation(async () => jsonResponse(renamed));
 		const ctx = ctxWith(fetchMock);
 
 		await resolveMiniDoc(ctx, "alice.test");
@@ -118,8 +118,8 @@ describe("server lookups", () => {
 	it("keeps a found repo until its repo did changes, and never a missing one", async () => {
 		const fetchMock = vi
 			.fn<Fetch>()
-			.mockResolvedValueOnce(json({ error: "NotFound" }, 404))
-			.mockImplementation(async () => json({ actor: ALICE, repo: REPO }));
+			.mockResolvedValueOnce(jsonResponse({ error: "NotFound" }, 404))
+			.mockImplementation(async () => jsonResponse({ actor: ALICE, repo: REPO }));
 		const ctx = ctxWith(fetchMock);
 
 		await expect(resolveActor(ctx, ALICE.did, "kernel")).rejects.toMatchObject({ status: 404 });

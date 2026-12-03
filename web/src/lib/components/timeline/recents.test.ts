@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createBobbinClient } from "#lib/api/client.ts";
 import type { Fetch } from "#lib/fetch.ts";
+import { jsonResponse } from "#lib/testing/response.ts";
 
 vi.mock("$app/env", () => ({ browser: true }));
 
@@ -55,22 +56,21 @@ const remoteRepo = (name: string, visited: string) => ({
 
 const noPocket: Pocket = () => null;
 
-const json = (body: unknown, status = 200) =>
-	new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-
 // a pocket that keeps one account's list, NotFound until something is saved
 const pocketWith = (preferences?: unknown[]) => {
 	let stored = preferences && { preferences };
 	let failing = false;
 	const puts: { preferences: Record<string, unknown>[] }[] = [];
 	const fetch = vi.fn<Fetch>(async (input, init) => {
-		if (failing) return json({ error: "InternalServerError" }, 500);
+		if (failing) return jsonResponse({ error: "InternalServerError" }, 500);
 		if (String(input).includes("putPreferences")) {
 			stored = JSON.parse(String(init?.body));
 			puts.push(stored as (typeof puts)[number]);
 			return new Response("saved.", { status: 200 });
 		}
-		return stored ? json(stored) : json({ error: "NotFound", message: "no prefs" }, 400);
+		return stored
+			? jsonResponse(stored)
+			: jsonResponse({ error: "NotFound", message: "no prefs" }, 400);
 	});
 	const ctx = createBobbinClient({ serviceUrl: "https://bobbin.example.com", fetch });
 	return {
@@ -337,12 +337,12 @@ describe("syncing with pocket", () => {
 		fetch.mockImplementation(async (input, init) => {
 			if (String(input).includes("putPreferences")) {
 				puts.push(JSON.parse(String(init?.body)));
-				return json(
+				return jsonResponse(
 					{ error: "InvalidSwap", message: "stored prefs do not match swapRev" },
 					400
 				);
 			}
-			return json({ preferences: [KNOTS], rev: "stale" });
+			return jsonResponse({ preferences: [KNOTS], rev: "stale" });
 		});
 
 		rememberVisit(alice, repo("core"), pocket);

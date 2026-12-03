@@ -2,13 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ClientResponseError } from "@atcute/client";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import * as tranquil from "#lib/api/tranquil.ts";
-
-const jsonResponse = (body: unknown, init: ResponseInit = {}): Response =>
-	new Response(JSON.stringify(body), {
-		status: 200,
-		headers: { "content-type": "application/json" },
-		...init
-	});
+import { jsonResponse } from "#lib/testing/response.ts";
 
 const makeAgent = (handle: OAuthUserAgent["handle"]): OAuthUserAgent =>
 	({ handle }) as unknown as OAuthUserAgent;

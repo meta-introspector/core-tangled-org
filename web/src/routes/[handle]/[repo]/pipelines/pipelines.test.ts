@@ -4,6 +4,7 @@ import { spindleReader, SpindleSignIn } from "#lib/api/spindle.ts";
 import type * as CiDefs from "#lib/api/lexicons/types/org/tangled/ci/defs.ts";
 import type { PipelineSummary } from "#lib/components/repo/types.ts";
 import type { Fetch } from "#lib/fetch.ts";
+import { jsonResponse } from "#lib/testing/response.ts";
 
 const REPO_DID = "did:plc:j5hmlfdrwkvtxm7cjmu7j2is";
 
@@ -31,12 +32,6 @@ const pushPipeline = (overrides: Record<string, unknown> = {}): CiDefs.Pipeline 
 		],
 		...overrides
 	}) as unknown as CiDefs.Pipeline;
-
-const jsonResponse = (body: unknown): Response =>
-	new Response(JSON.stringify(body), {
-		status: 200,
-		headers: { "content-type": "application/json" }
-	});
 
 // the load event boiled down to what the loader actually reads
 vi.mock("#lib/api/spindle.ts", async (importOriginal) => {

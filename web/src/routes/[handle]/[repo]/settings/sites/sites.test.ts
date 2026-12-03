@@ -1,14 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { load } from "./+page";
 import type { Fetch } from "#lib/fetch.ts";
+import { jsonResponse } from "#lib/testing/response.ts";
 
 const REPO_DID = "did:plc:j5hmlfdrwkvtxm7cjmu7j2is";
-
-const jsonResponse = (body: unknown, status = 200): Response =>
-	new Response(JSON.stringify(body), {
-		status,
-		headers: { "content-type": "application/json" }
-	});
 
 const branch = (name: string, when = "2026-01-01T00:00:00Z") => {
 	const signature = { name: "Alice", email: "alice@example.com", when };

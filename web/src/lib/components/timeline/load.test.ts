@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createBobbinClient } from "#lib/api/client.ts";
 import type { Auth } from "#lib/auth.svelte.ts";
 import { loadFeed, loadFollowingFeed } from "#lib/components/timeline/load.ts";
+import { jsonResponse } from "#lib/testing/response.ts";
 
 vi.mock("#lib/auth/agent.ts", () => ({
 	mintServiceAuth: vi.fn(async () => "the-jwt"),
@@ -38,9 +39,6 @@ const feed = [
 const starUri = "at://did:plc:viewer/org.tangled.feed.star/3star";
 const followUri = "at://did:plc:viewer/org.tangled.graph.follow/3follow";
 
-const json = (body: unknown) =>
-	new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
-
 describe("loadFeed", () => {
 	it("says so when bobbin wants a viewer, instead of showing nobody you follow", async () => {
 		const fetch = answering(401, {
@@ -65,7 +63,7 @@ describe("loadFeed", () => {
 			expect(url.pathname).toBe("/xrpc/org.tangled.query.enrichResponse");
 			const body = JSON.parse(String(init?.body ?? (await (input as Request).text())));
 			expect(body.viewer).toBe("did:plc:viewer");
-			return json({
+			return jsonResponse({
 				output: { feed },
 				data: {
 					"did:plc:repo": {
@@ -91,7 +89,7 @@ describe("loadFeed", () => {
 		const fetch = vi.fn(async (input: RequestInfo | URL) => {
 			const url = new URL(input instanceof Request ? input.url : String(input));
 			expect(url.pathname).toBe("/xrpc/org.tangled.feed.getTimeline");
-			return json({ feed });
+			return jsonResponse({ feed });
 		});
 		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch });
 		await expect(loadFeed({ ctx, followingOnly: false })).resolves.toHaveLength(2);

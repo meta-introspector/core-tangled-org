@@ -12,6 +12,7 @@ import {
 } from "#lib/api/emails.ts";
 import { createDeliberiClient } from "#lib/api/deliberi.ts";
 import type { Fetch } from "#lib/fetch.ts";
+import { jsonResponse } from "#lib/testing/response.ts";
 
 vi.mock("#lib/auth/agent.ts", () => ({
 	mintServiceAuth: vi.fn(async () => "test-token"),
@@ -34,12 +35,6 @@ const makeCtx = (fetchMock: Fetch) =>
 	});
 
 const calledInit = (mock: Mock<Fetch>) => mock.mock.calls[0][1] as RequestInit;
-
-const jsonResponse = (body: unknown): Response =>
-	new Response(JSON.stringify(body), {
-		status: 200,
-		headers: { "content-type": "application/json" }
-	});
 
 describe("listEmails", () => {
 	it("gets the listEmails nsid and parses the email shape", async () => {

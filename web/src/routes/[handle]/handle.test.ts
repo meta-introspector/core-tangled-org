@@ -3,15 +3,10 @@ import { load as handleLayoutLoad } from "#routes/[handle]/+layout.ts";
 import { ACCOUNT_MODERATION, PROFILE_MODERATION } from "#lib/api/moderationLabels.ts";
 import { labeled } from "#lib/testing/labels.ts";
 import type { Fetch } from "#lib/fetch.ts";
+import { jsonResponse } from "#lib/testing/response.ts";
 
 const REPO_DID = "did:plc:j5hmlfdrwkvtxm7cjmu7j2is";
 const OWNER_DID = "did:plc:wshs7t2adsemcrrd4snkeqli";
-
-const jsonResponse = (body: unknown, status = 200): Response =>
-	new Response(JSON.stringify(body), {
-		status,
-		headers: { "content-type": "application/json" }
-	});
 
 const makeMockFetch = () =>
 	vi.fn<Fetch>().mockImplementation(async (_input, init) => {

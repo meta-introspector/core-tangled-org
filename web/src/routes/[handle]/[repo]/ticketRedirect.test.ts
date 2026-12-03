@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { load as loadIssue } from "#routes/[handle]/[repo]/issues/[rkey]/+page.server.ts";
 import { load as loadPull } from "#routes/[handle]/[repo]/pulls/[rkey]/+layout.server.ts";
 import { load as loadBarePull } from "#routes/[handle]/[repo]/pulls/[rkey]/+page.ts";
+import { jsonResponse } from "#lib/testing/response.ts";
 
 const REPO_DID = "did:plc:j5hmlfdrwkvtxm7cjmu7j2is";
 const root = "/alice.test/core";
@@ -13,12 +14,6 @@ const ticket = (targetBranch?: string) => ({
 	createdAt: "2026-10-01T00:00:00Z",
 	targetBranch
 });
-
-const json = (body: unknown, status = 200) =>
-	new Response(JSON.stringify(body), {
-		status,
-		headers: { "content-type": "application/json" }
-	});
 
 const makeEvent = (
 	path: string,
@@ -32,9 +27,9 @@ const makeEvent = (
 			if (String(init?.body).includes("getTicketView")) {
 				const response = await respond();
 				if (!response.ok) return response;
-				return json({ output: await response.json(), data: {} });
+				return jsonResponse({ output: await response.json(), data: {} });
 			}
-			return json({ items: [], output: { items: [] }, data: {} });
+			return jsonResponse({ items: [], output: { items: [] }, data: {} });
 		}
 	);
 	return {
@@ -79,7 +74,7 @@ describe.each([
 			"redirects a %s ticket of the other type",
 			async (state) => {
 				const { event, fetchMock } = makeEvent(path, isDataRequest, () =>
-					json({ ...wrongTicket, state })
+					jsonResponse({ ...wrongTicket, state })
 				);
 				await expect(load(event as never)).rejects.toMatchObject({
 					status: 307,
@@ -96,7 +91,9 @@ describe.each([
 					path,
 					isDataRequest,
 					() =>
-						new Promise((resolve) => setTimeout(() => resolve(json(wrongTicket)), 300))
+						new Promise((resolve) =>
+							setTimeout(() => resolve(jsonResponse(wrongTicket)), 300)
+						)
 				);
 				const assertion = expect(load(event as never)).rejects.toMatchObject({
 					status: 307,
@@ -110,7 +107,9 @@ describe.each([
 		});
 
 		it("loads a ticket at the correct route without fetching it twice", async () => {
-			const { event, fetchMock } = makeEvent(path, isDataRequest, () => json(rightTicket));
+			const { event, fetchMock } = makeEvent(path, isDataRequest, () =>
+				jsonResponse(rightTicket)
+			);
 			const data = (await load(event as never))!;
 			if ("page" in data) {
 				expect(await data.page).toMatchObject({ kind: "ok" });
@@ -128,7 +127,7 @@ describe.each([
 
 		it.each([404, 500])("keeps a ticket lookup failure as HTTP %s", async (status) => {
 			const { event } = makeEvent(path, isDataRequest, () =>
-				json(
+				jsonResponse(
 					{
 						error: status === 404 ? "RecordNotFound" : "InternalError",
 						message: "failed"
@@ -143,14 +142,14 @@ describe.each([
 
 describe("bare pull URL", () => {
 	it("waits for the parent type check before redirecting to latest", async () => {
-		const { event } = makeEvent("pulls/4000", false, () => json(ticket()));
+		const { event } = makeEvent("pulls/4000", false, () => jsonResponse(ticket()));
 		await expect(
 			loadBarePull({ ...event, parent: () => loadPull(event as never) } as never)
 		).rejects.toMatchObject({ status: 307, location: `${root}/issues/4000?test=value` });
 	});
 
 	it("preserves the query string when selecting the latest PR version", async () => {
-		const { event } = makeEvent("pulls/4000", false, () => json(ticket("main")));
+		const { event } = makeEvent("pulls/4000", false, () => jsonResponse(ticket("main")));
 		await expect(loadBarePull(event as never)).rejects.toMatchObject({
 			status: 307,
 			location: `${root}/pulls/4000/latest?test=value`

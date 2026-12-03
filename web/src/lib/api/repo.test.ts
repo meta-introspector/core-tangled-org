@@ -19,6 +19,7 @@ import { ClientResponseError, createBobbinClient, type BobbinContext } from "#li
 import { didOf } from "#lib/api/syntax.ts";
 import type { Fetch } from "#lib/fetch.ts";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
+import { jsonResponse } from "#lib/testing/response.ts";
 
 const { mintServiceAuth } = vi.hoisted(() => ({
 	mintServiceAuth: vi.fn(async (_agent: unknown, { aud }: { aud: string }) => `token-for-${aud}`)
@@ -27,12 +28,6 @@ vi.mock("#lib/auth/agent.ts", async (original) => ({
 	...(await original<typeof import("#lib/auth/agent.ts")>()),
 	mintServiceAuth
 }));
-
-const jsonResponse = (body: unknown): Response =>
-	new Response(JSON.stringify(body), {
-		status: 200,
-		headers: { "content-type": "application/json" }
-	});
 
 const makeCtx = (fetchMock: Fetch): BobbinContext =>
 	createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });

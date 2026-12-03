@@ -13,12 +13,7 @@ import {
 	type MirrorFileDiff
 } from "#lib/api/knotmirror.ts";
 import type { Fetch } from "#lib/fetch.ts";
-
-const jsonResponse = (body: unknown): Response =>
-	new Response(JSON.stringify(body), {
-		status: 200,
-		headers: { "content-type": "application/json" }
-	});
+import { jsonResponse } from "#lib/testing/response.ts";
 
 describe("knotmirror.tree", () => {
 	it("fetches the readme blob", async () => {

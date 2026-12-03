@@ -5,6 +5,7 @@ import { lookups } from "#lib/api/lookupCache.ts";
 import { resolveActor } from "#lib/api/actorIdentity.ts";
 import { subscribeLookupEvents, subscribeUrl } from "#lib/server/lookupEvents.ts";
 import type { Fetch } from "#lib/fetch.ts";
+import { jsonResponse } from "#lib/testing/response.ts";
 
 const ALICE: MiniDoc = {
 	did: "did:plc:alice",
@@ -18,9 +19,6 @@ const REPO = {
 	value: { declaration: { owner: ALICE.did, name: "kernel" } },
 	git: { defaultBranch: "main", isEmpty: false }
 };
-
-const json = (body: unknown, status = 200) =>
-	new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 class FakeSocket {
 	onopen: (() => void) | null = null;
@@ -53,7 +51,9 @@ const counting = (...docs: MiniDoc[]) => {
 	const fetchMock = vi.fn<Fetch>(async (input) => {
 		const identifier = new URL(String(input)).searchParams.get("identifier");
 		const doc = docs.find((d) => d.did === identifier || d.handle === identifier);
-		return doc ? json(doc) : json({ error: "InvalidRequest", message: "unknown" }, 400);
+		return doc
+			? jsonResponse(doc)
+			: jsonResponse({ error: "InvalidRequest", message: "unknown" }, 400);
 	});
 	return {
 		fetchMock,
@@ -93,7 +93,7 @@ describe("lookup events", () => {
 		expect(fetchMock).toHaveBeenCalledTimes(3);
 
 		const renamed = { ...ALICE, handle: "alice.example" };
-		fetchMock.mockImplementation(async () => json(renamed));
+		fetchMock.mockImplementation(async () => jsonResponse(renamed));
 		sockets[0].send({
 			did: ALICE.did,
 			kind: "identity",
@@ -119,7 +119,7 @@ describe("lookup events", () => {
 
 	it("drops a repo when its manifest or refs change, not on other records", async () => {
 		const { events, sockets } = follow();
-		const fetchMock = vi.fn<Fetch>(async () => json({ actor: ALICE, repo: REPO }));
+		const fetchMock = vi.fn<Fetch>(async () => jsonResponse({ actor: ALICE, repo: REPO }));
 		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });
 		await resolveActor(ctx, ALICE.did, "kernel");
 

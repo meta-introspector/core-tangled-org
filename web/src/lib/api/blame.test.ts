@@ -3,16 +3,11 @@ import { describe, expect, it, vi } from "vitest";
 import { blameFor, hydrateBlameAuthors } from "#lib/api/blame.ts";
 import { createBobbinClient } from "#lib/api/client.ts";
 import type { Fetch } from "#lib/fetch.ts";
+import { jsonResponse } from "#lib/testing/response.ts";
 
 vi.mock("#email-did", () => import("#lib/api/emailDid.ts"));
 
 const REPO_DID = "did:plc:repo" as Did;
-
-const jsonResponse = (body: unknown): Response =>
-	new Response(JSON.stringify(body), {
-		status: 200,
-		headers: { "content-type": "application/json" }
-	});
 
 const errorResponse = (status: number, error: string): Response =>
 	new Response(JSON.stringify({ error }), {

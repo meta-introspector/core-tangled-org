@@ -11,6 +11,7 @@ import {
 	tree
 } from "#lib/api/gitclient.ts";
 import type { Fetch } from "#lib/fetch.ts";
+import { jsonResponse } from "#lib/testing/response.ts";
 
 const config = { bobbinUrl: "https://bobbin.example" };
 const repo = {
@@ -18,12 +19,6 @@ const repo = {
 	repoDid: "did:plc:reporepo",
 	git: { defaultBranch: "main", isEmpty: false }
 };
-
-const jsonResponse = (body: unknown): Response =>
-	new Response(JSON.stringify(body), {
-		status: 200,
-		headers: { "content-type": "application/json" }
-	});
 
 describe("gitTarget", () => {
 	it("routes git ops to the mirror surface on bobbin keyed by repo DID", () => {

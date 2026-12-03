@@ -4,19 +4,17 @@ import { readFileSync } from "node:fs";
 import { errorPage } from "#lib/server/page.ts";
 import { resolveRepoViewFromParams } from "#lib/server/repo.ts";
 import type { Fetch } from "#lib/fetch.ts";
+import { jsonResponse } from "#lib/testing/response.ts";
 
 const errorTemplate = readFileSync(new URL("../../error.html", import.meta.url), "utf8");
 
 const OWNER_DID = "did:plc:kelp";
 
-const json = (body: unknown): Response =>
-	new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
-
 const event = (handle: string) => {
 	const fetchMock = vi.fn<Fetch>().mockImplementation(async (input) => {
 		const target = String(input);
 		if (target.includes("resolveActor")) {
-			return json({
+			return jsonResponse({
 				actor: { did: OWNER_DID, handle: "handle.invalid" },
 				repo: {
 					uri: "at://did:plc:reef/org.tangled.repo.manifest/self",
@@ -28,7 +26,7 @@ const event = (handle: string) => {
 				}
 			});
 		}
-		return json({});
+		return jsonResponse({});
 	});
 	return {
 		url: new URL(`http://web.test/${handle}/reef`),

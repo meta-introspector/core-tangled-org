@@ -8,13 +8,7 @@ import {
 } from "#lib/api/client.ts";
 import { jsonGet, rawGet } from "#lib/api/_request.ts";
 import type { Fetch } from "#lib/fetch.ts";
-
-const jsonResponse = (body: unknown, init: ResponseInit = {}): Response =>
-	new Response(JSON.stringify(body), {
-		status: 200,
-		headers: { "content-type": "application/json" },
-		...init
-	});
+import { jsonResponse } from "#lib/testing/response.ts";
 
 const makeCtx = (fetchMock: Fetch, serviceUrl = "https://bobbin.test"): BobbinContext =>
 	createBobbinClient({ serviceUrl, fetch: fetchMock });

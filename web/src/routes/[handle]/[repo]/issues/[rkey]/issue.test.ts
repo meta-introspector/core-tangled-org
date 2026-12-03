@@ -5,17 +5,12 @@ import { labeled } from "#lib/testing/labels.ts";
 import { ACCOUNT_MODERATION, recordModeration } from "#lib/api/moderationLabels.ts";
 import { TICKET_COLLECTION } from "#lib/api/ticket.ts";
 import type { Fetch } from "#lib/fetch.ts";
+import { jsonResponse } from "#lib/testing/response.ts";
 
 const REPO_DID = "did:plc:j5hmlfdrwkvtxm7cjmu7j2is";
 const AUTHOR_DID = "did:plc:2zcfjzyocp6kapg6jc4eacok";
 const ISSUE_RKEY = "3mgftgdw6ad22";
 const ISSUE_URI = `at://${REPO_DID}/org.tangled.track.ticket/${ISSUE_RKEY}`;
-
-const jsonResponse = (body: unknown, status = 200): Response =>
-	new Response(JSON.stringify(body), {
-		status,
-		headers: { "content-type": "application/json" }
-	});
 
 const issueResponse = (data: Sidecar = {}) =>
 	jsonResponse({

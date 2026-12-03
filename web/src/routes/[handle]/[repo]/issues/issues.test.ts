@@ -3,19 +3,14 @@ import { load } from "./+page.server";
 import { TICKET_AUTHOR_DOCS } from "#lib/api/descriptors.ts";
 import { TYPE_MINIDOC } from "#lib/api/enrich.ts";
 import type { Fetch } from "#lib/fetch.ts";
+import { jsonResponse } from "#lib/testing/response.ts";
 
 const REPO_DID = "did:plc:j5hmlfdrwkvtxm7cjmu7j2is";
 const AUTHOR_DID = "did:plc:2zcfjzyocp6kapg6jc4eacok";
 const CLOSER_DID = "did:plc:closer5kapg6jc4eacokzzzz";
 
-const json = (body: unknown, status = 200): Response =>
-	new Response(JSON.stringify(body), {
-		status,
-		headers: { "content-type": "application/json" }
-	});
-
 const searchResponse = () =>
-	json({
+	jsonResponse({
 		output: {
 			total: 31,
 			stateCounts: { open: 21, closed: 10, completed: 3 },
@@ -47,7 +42,7 @@ const searchResponse = () =>
 	});
 
 const invalidQuery = () =>
-	json(
+	jsonResponse(
 		{
 			error: "InvalidQuery",
 			message: "`is:nope` is not valid, expected open, closed or merged"
@@ -57,12 +52,12 @@ const invalidQuery = () =>
 
 const makeEvent = (search: string, respond: () => Response = searchResponse) => {
 	const fetchMock = vi.fn<Fetch>().mockImplementation(async (input) => {
-		if (String(input).includes("listDefinitions")) return json({ items: [] });
+		if (String(input).includes("listDefinitions")) return jsonResponse({ items: [] });
 		if (String(input).includes("resolveMiniDoc")) {
 			const identifier = new URL(String(input)).searchParams.get("identifier");
 			if (identifier !== "bob.tngl.sh")
-				return json({ error: "NotFound", message: "nope" }, 404);
-			return json({
+				return jsonResponse({ error: "NotFound", message: "nope" }, 404);
+			return jsonResponse({
 				did: AUTHOR_DID,
 				handle: "bob.tngl.sh",
 				pds: "https://pds.test",
@@ -189,7 +184,7 @@ describe("issues load", () => {
 
 	it("still fails loudly when bobbin is down", async () => {
 		const { event } = makeEvent("", () =>
-			json({ error: "InternalError", message: "boom" }, 500)
+			jsonResponse({ error: "InternalError", message: "boom" }, 500)
 		);
 		const data = (await load(event))!;
 		await expect(data.issues).rejects.toThrow();

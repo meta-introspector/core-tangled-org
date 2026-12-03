@@ -6,16 +6,10 @@ import { fileResultSchema } from "#lib/api/lexicons/types/org/tangled/temp/searc
 import { searchCode } from "#lib/api/search.ts";
 import metadata from "#lib/oauth-client-metadata.ts";
 import type { Fetch } from "#lib/fetch.ts";
+import { jsonResponse } from "#lib/testing/response.ts";
 
 const NSID = "org.tangled.temp.search.searchCode";
 const BOBBIN_URL = "http://127.0.0.1:8090";
-
-const jsonResponse = (body: unknown, init: ResponseInit = {}): Response =>
-	new Response(JSON.stringify(body), {
-		status: 200,
-		headers: { "content-type": "application/json" },
-		...init
-	});
 
 // the agent is only ever asked for a service-auth token, so a stub that answers
 // getServiceAuth is enough, and its call args are where the minted claims are.
