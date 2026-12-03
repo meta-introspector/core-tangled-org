@@ -104,15 +104,6 @@
 							<TimeAgo class="text-foreground-subtle" value={version.createdAt} />
 						</div>
 						<div class="flex items-center gap-xs">
-							{#if pipelineStatuses?.[version.head]}
-								<PipelineWorkflows
-									{ownerHandle}
-									{repoName}
-									size="mini"
-									variant="symbol"
-									pipeline={pipelineStatuses[version.head]}
-								/>
-							{/if}
 							{#if !isActive}
 								<Button
 									variant="ghost"
@@ -123,6 +114,15 @@
 									class="opacity-0 transition-[opacity,scale,background-color,color] group-focus-within/version:opacity-100 group-hover/version:opacity-100 max-sm:opacity-100 pointer-coarse:opacity-100"
 									>View v{group.version}</Button
 								>
+							{/if}
+							{#if pipelineStatuses?.[version.head]}
+								<PipelineWorkflows
+									{ownerHandle}
+									{repoName}
+									size="mini"
+									variant="symbol"
+									pipeline={pipelineStatuses[version.head]}
+								/>
 							{/if}
 						</div>
 					</div>

@@ -330,7 +330,10 @@
 	);
 	let commits = $derived(data.commits);
 	const pipelineStatuses = liveCommitStatuses(() => {
-		const shas = commits.map((commit) => commit.hash);
+		const shas = [
+			...pull.versions.map((version) => version.head),
+			...commits.map((commit) => commit.hash)
+		];
 		return Promise.resolve(data.repo).then((repo) => ({ repo, shas }));
 	});
 
@@ -1626,6 +1629,7 @@
 											currentVersion={view.version}
 											versions={pull.versions}
 											versionHref={(version) => href(version)}
+											{pipelineStatuses}
 											{comments}
 											filter={{ selected, hideGeneral, showOtherCommits }}
 											preferChangeId={view.mode === "interdiff"}
