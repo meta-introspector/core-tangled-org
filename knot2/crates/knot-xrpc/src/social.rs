@@ -3073,11 +3073,7 @@ async fn manifest_put<H: HttpTransport, C: Clock>(
                 Resolved::Ready(None) => {
                     return Err(XrpcError::not_found("no such repository on this knot"));
                 }
-                Resolved::Warming => {
-                    return Err(XrpcError::warming(
-                        "registry projection is still warming, please retry shortly",
-                    ));
-                }
+                Resolved::Warming => return Err(crate::reads::warming()),
             };
             if let Some(policy) = policy {
                 crate::repos::set_policy_in_registry(

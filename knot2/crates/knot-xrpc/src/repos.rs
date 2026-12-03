@@ -118,11 +118,7 @@ pub(crate) async fn reserve_key<H: HttpTransport, C: Clock>(
                 "that repo DID is already hosted on this knot",
             ));
         }
-        Resolved::Warming => {
-            return Err(XrpcError::warming(
-                "registry projection is still warming, please retry shortly",
-            ));
-        }
+        Resolved::Warming => return Err(crate::reads::warming()),
         Resolved::Ready(None) => {}
     }
 
@@ -254,18 +250,10 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
                     "repository with that record key already exists for this owner",
                 ));
             }
-            Resolved::Warming => {
-                return Err(XrpcError::warming(
-                    "registry projection is still warming, please retry shortly",
-                ));
-            }
+            Resolved::Warming => return Err(crate::reads::warming()),
             _ => {}
         },
-        Resolved::Warming => {
-            return Err(XrpcError::warming(
-                "registry projection is still warming, please retry shortly",
-            ));
-        }
+        Resolved::Warming => return Err(crate::reads::warming()),
         Resolved::Ready(None) => {}
     }
 
@@ -722,11 +710,7 @@ async fn provision_repo_did<H: HttpTransport, C: Clock>(
                         "that repo DID is already hosted on this knot",
                     ));
                 }
-                Resolved::Warming => {
-                    return Err(XrpcError::warming(
-                        "registry projection is still warming, please retry shortly",
-                    ));
-                }
+                Resolved::Warming => return Err(crate::reads::warming()),
                 Resolved::Ready(None) => {}
             }
             if !state.reservations.holder_is(&did, actor, state.now()) {
@@ -849,11 +833,7 @@ pub(crate) async fn delete_repo<H: HttpTransport, C: Clock>(
     let RepoRef { owner: did, rkey } = match state.index.ownership_of(&repo_did) {
         Resolved::Ready(Some(found)) => found,
         Resolved::Ready(None) => return Ok(ok_empty()),
-        Resolved::Warming => {
-            return Err(XrpcError::warming(
-                "registry projection is still warming, please retry shortly",
-            ));
-        }
+        Resolved::Warming => return Err(crate::reads::warming()),
     };
 
     let acl = KnotAcl::new(&state.admins, state.admission, &state.index);
