@@ -48,6 +48,9 @@ requests.store = events;
 
 const ORIGIN = "https://tangled.test";
 const KNOT = "knot.test";
+const MIRROR = "https://mirror.test";
+const ARCHIVE_PATH = "/xrpc/org.tangled.temp.git.getArchive";
+const archiveToken = (repo: string, ref: string) => `signed-${repo}-${ref}`;
 
 interface User {
 	did: string;
@@ -410,6 +413,19 @@ const createBobbin = (repos: Repo[], anonymousCaching: string | undefined) => {
 		const url = new URL(request.url);
 		const nsid = url.pathname.replace(/^\/xrpc\//, "");
 		const viewer = viewerOf(request);
+		if (url.pathname === ARCHIVE_PATH) {
+			const repo = visible(viewer).find((repo) => repo.did === url.searchParams.get("repo"));
+			const ref = url.searchParams.get("ref");
+			if (!repo?.private || !ref) return new Response(null, { status: 404 });
+			expect(request.redirect).toBe("manual");
+			expect(request.cache).toBe("no-store");
+			const location = new URL(`${ARCHIVE_PATH}${url.search}`, MIRROR);
+			location.searchParams.set("token", archiveToken(repo.did, ref));
+			return new Response(null, {
+				status: 302,
+				headers: { location: location.href, "cache-control": "no-store" }
+			});
+		}
 		const answer =
 			request.method === "POST" && nsid === "org.tangled.query.enrichResponse"
 				? enrich(await request.json(), viewer)
@@ -432,6 +448,16 @@ const createBobbin = (repos: Repo[], anonymousCaching: string | undefined) => {
 // knots and spindles only ever see the server, which never holds a member's credentials
 const createElsewhere = (repos: Repo[]) => async (request: Request) => {
 	const url = new URL(request.url);
+	if (url.origin === MIRROR && url.pathname === ARCHIVE_PATH) {
+		const repo = repos.find((repo) => repo.did === url.searchParams.get("repo"));
+		if (
+			!repo?.private ||
+			url.searchParams.get("ref") !== SHA ||
+			url.searchParams.get("token") !== archiveToken(repo.did, SHA)
+		)
+			return new Response(null, { status: 404 });
+		return new Response(ARCHIVE_BYTES, { headers: { "cache-control": "no-store" } });
+	}
 	const names = [url.searchParams.get("did"), url.searchParams.get("repo")];
 	const open = repos.some(
 		(repo) => !repo.private && (names.includes(repo.did) || url.pathname.includes(repo.did))
@@ -523,6 +549,7 @@ const COMMIT = {
 const PATCH = "diff --git a/README.md b/README.md\n+fixture file contents\n";
 const FILE = "fixture file contents";
 const ARTIFACT = "fixture artifact bytes";
+const ARCHIVE_BYTES = Uint8Array.of(31, 139, 8, 0, 42);
 
 interface Probe {
 	id: string;
@@ -1136,15 +1163,21 @@ describe("private repo probe coverage", () => {
 					probes: [PROBES.indexOf(probe)],
 					steps
 				});
-			const owner: Step = { visitor: 0, probe: 0, data: false, together: false };
+			const archive = probe.id.includes("/archive/");
+			const owner: Step = {
+				visitor: archive ? 1 : 0,
+				probe: 0,
+				data: false,
+				together: false
+			};
 			const privateSettings = probe.id.startsWith("/[handle]/[repo]/settings");
 			const testSteps = privateSettings ? [owner, { ...owner, data: true }] : [owner];
 			const stranger = { ...testSteps.at(-1)!, visitor: 4 };
 			const repoDidPage = probe.kind === "page" && path.startsWith("/did:plc:secretrepo");
 			const strangers = repoDidPage ? [stranger, stranger] : [stranger];
+			if (archive) strangers.push({ ...stranger, visitor: 2 }, { ...stranger, visitor: 3 });
 			if (privateSettings) strangers.unshift({ ...stranger, data: false });
 			const hidden = await runProbe("private", [...testSteps, ...strangers]);
-			const missing = await runProbe("missing", strangers);
 			if (repoDidPage) expect(hidden[testSteps.length].status).toBe(404);
 			if (privateSettings) {
 				expect(hidden[0]).toMatchObject({ status: 200, body: "<shell>" });
@@ -1164,6 +1197,19 @@ describe("private repo probe coverage", () => {
 				else expect(location).toMatch(witness.location);
 			}
 			expect(storable(member)).toBe(false);
+			if (archive) {
+				const location = new Headers(member.headers).get("location")!;
+				const download = await fetch(new Request(location));
+				expect(download.status).toBe(200);
+				expect(download.headers.get("cache-control")).toBe("no-store");
+				expect(new Uint8Array(await download.arrayBuffer())).toEqual(ARCHIVE_BYTES);
+				expect(vi.mocked(console.info).mock.calls.flat().join(" ")).not.toContain(
+					new URL(location).searchParams.get("token")
+				);
+				for (const refused of hidden.slice(testSteps.length))
+					expect(refused.status).toBe(404);
+			}
+			const missing = await runProbe("missing", strangers);
 			expect(hidden.slice(testSteps.length)).toEqual(missing);
 			const publicBody = publicOnlyProbes.get(probe.id);
 			if (publicBody) {

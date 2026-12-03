@@ -1,4 +1,4 @@
-import { isHttpError } from "@sveltejs/kit";
+import { error, isHttpError } from "@sveltejs/kit";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ClientResponseError } from "#lib/api/client.ts";
 import { GET } from "#routes/[handle]/[repo]/archive/[...ref]/+server.ts";
@@ -14,6 +14,8 @@ vi.mock("#lib/server/repo.ts", () => repo);
 const mirror = vi.hoisted(() => ({ commitAtRef: vi.fn() }));
 vi.mock("#lib/api/knotmirror.ts", () => mirror);
 
+const fetchArchive = vi.fn<typeof fetch>();
+
 const call = async (path: string, userAgent = "curl/8") => {
 	const url = new URL(`https://tangled.test/boltless.dev/squid/archive/${path}`);
 	const event = {
@@ -24,17 +26,18 @@ const call = async (path: string, userAgent = "curl/8") => {
 			ref: decodeURIComponent(url.pathname.replace("/boltless.dev/squid/archive/", ""))
 		},
 		request: new Request(url, { headers: { "user-agent": userAgent } }),
-		fetch: vi.fn()
+		fetch: fetchArchive
 	} as unknown as Parameters<typeof GET>[0];
 	try {
 		return await GET(event);
 	} catch (thrown) {
-		if (isHttpError(thrown)) return new Response(null, { status: thrown.status });
+		if (isHttpError(thrown)) return Response.json(thrown.body, { status: thrown.status });
 		throw thrown;
 	}
 };
 
 beforeEach(() => {
+	fetchArchive.mockReset();
 	repo.resolveRepoFromParams.mockReset().mockResolvedValue({
 		git: { ctx: {}, repo: REPO_DID },
 		view: { value: { declaration: { name: "squid" } } }
@@ -45,6 +48,7 @@ beforeEach(() => {
 describe("GET /[handle]/[repo]/archive/[...ref]", () => {
 	it("sends a branch to bobbin at the commit it is on, linking the commit for nix", async () => {
 		const res = await call("refs%2Fheads%2Ffeat%2Funi.tar.gz");
+		expect(fetchArchive).not.toHaveBeenCalled();
 		expect(mirror.commitAtRef).toHaveBeenCalledWith(
 			{},
 			REPO_DID,
@@ -79,18 +83,60 @@ describe("GET /[handle]/[repo]/archive/[...ref]", () => {
 		expect(pinned.headers.get("cache-control")).toBe("public, max-age=86400");
 	});
 
-	it.each([`${COMMIT}.tar.gz?prefix=src`, "main.tar.gz"])(
-		"never caches a redirect for a private archive at %s",
-		async (path) => {
+	describe("private archives", () => {
+		const location = `https://mirror.test/xrpc/org.tangled.temp.git.getArchive?repo=${REPO_DID}&ref=${COMMIT}&prefix=src&format=tar.gz`;
+		const signed = `${location}&token=archive-link`;
+
+		beforeEach(() => {
 			repo.resolveRepoFromParams.mockResolvedValue({
 				git: { ctx: {}, repo: REPO_DID },
 				view: { value: { declaration: { name: "squid" }, visibility: "private" } }
 			});
-			const res = await call(path);
-			expect(res.status).toBe(302);
-			expect(res.headers.get("cache-control")).toBe("private, no-store");
-		}
-	);
+		});
+
+		it.each([`${COMMIT}.tar.gz?prefix=src`, "main.tar.gz?prefix=src"])(
+			"gives the viewer a signed uncached download for %s",
+			async (path) => {
+				fetchArchive.mockResolvedValueOnce(
+					new Response(null, {
+						status: 302,
+						headers: { location: signed, "cache-control": "no-store" }
+					})
+				);
+				const res = await call(path);
+				expect(fetchArchive).toHaveBeenCalledExactlyOnceWith(
+					`https://bobbin.test/xrpc/org.tangled.temp.git.getArchive?repo=did%3Aplc%3Alimpet&ref=${COMMIT}&format=tar.gz&prefix=src`,
+					expect.objectContaining({ redirect: "manual", cache: "no-store" })
+				);
+				expect(res.status).toBe(302);
+				expect(res.headers.get("location")).toBe(signed);
+				expect(res.headers.get("cache-control")).toBe("private, no-store");
+			}
+		);
+
+		it.each([
+			[302, location, "public, max-age=86400"],
+			[302, location, "no-store"],
+			[302, signed, "public, max-age=86400"],
+			[404, location, "no-store"],
+			[503, location, "no-store"],
+			[302, `${signed}&token=another`, "no-store"],
+			[302, signed.replace(COMMIT, "main"), "no-store"]
+		])(
+			"answers like a missing repo without a signed no-store redirect (%i, %s, %s)",
+			async (status, location, cache) => {
+				fetchArchive.mockResolvedValueOnce(
+					new Response(null, { status, headers: { location, "cache-control": cache } })
+				);
+				const refused = await call("main.tar.gz?prefix=src");
+				repo.resolveRepoFromParams.mockImplementationOnce(() => error(404, "Not found"));
+				const missing = await call("main.tar.gz?prefix=src");
+				expect(refused.status).toBe(404);
+				expect([...refused.headers]).toEqual([...missing.headers]);
+				expect(await refused.text()).toBe(await missing.text());
+			}
+		);
+	});
 
 	it.each([
 		["without a prefix, which follows the repo name", `${COMMIT}.tar.gz`],

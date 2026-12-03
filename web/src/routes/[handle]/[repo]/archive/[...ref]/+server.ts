@@ -35,15 +35,41 @@ export const GET: RequestHandler = async (event) => {
 		prefix: request.prefix || defaultArchivePrefix(view.value.declaration.name, request.ref)
 	};
 	const addressed = request.ref === served.ref && request.prefix !== "" && !request.guessed;
+	const privateRepo = view.value.visibility === "private";
+	let location = archiveUrl(getConfig().bobbinUrl, { repo: git.repo, ...served });
+	if (privateRepo) {
+		// the browser can't carry the viewer to bobbin and the archive itself can be huge
+		const response = await event
+			.fetch(location, {
+				redirect: "manual",
+				cache: "no-store",
+				signal: event.request.signal
+			})
+			.catch(() => null);
+		const target = URL.parse(response?.headers.get("location") ?? "");
+		if (
+			response?.status !== 302 ||
+			response.headers.get("cache-control") !== "no-store" ||
+			!target ||
+			(target.protocol !== "https:" && target.protocol !== "http:") ||
+			!target.searchParams.get("token") ||
+			target.searchParams.get("repo") !== git.repo ||
+			target.searchParams.get("ref") !== served.ref ||
+			target.searchParams.getAll("token").length !== 1
+		) {
+			await response?.body?.cancel().catch(() => {});
+			error(404, "Not found");
+		}
+		location = target.href;
+	}
 	const headers = new Headers({
-		location: archiveUrl(getConfig().bobbinUrl, { repo: git.repo, ...served }),
+		location,
 		link: `<${immutableArchiveUrl(event.url.origin, git.repo, served)}>; rel="immutable"`,
-		"cache-control":
-			view.value.visibility === "private"
-				? "private, no-store"
-				: addressed
-					? ADDRESSED_CACHE
-					: "no-cache"
+		"cache-control": privateRepo
+			? "private, no-store"
+			: addressed
+				? ADDRESSED_CACHE
+				: "no-cache"
 	});
 	if (request.guessed) headers.set("vary", "User-Agent");
 	return new Response(null, { status: 302, headers });
