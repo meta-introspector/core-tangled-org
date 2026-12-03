@@ -128,6 +128,10 @@ type FlightKey = (String, String, String);
 struct Flights {
     started: AtomicU64,
     running: Mutex<HashMap<FlightKey, (u64, WeakShared<Fetch>)>>,
+    #[cfg(test)]
+    joined: AtomicU64,
+    #[cfg(test)]
+    joined_notify: tokio::sync::Notify,
 }
 
 impl Flights {
@@ -137,6 +141,8 @@ impl Flights {
     {
         let mut running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(flight) = running.get(&key).and_then(|(_, flight)| flight.upgrade()) {
+            #[cfg(test)]
+            self.record_join();
             return flight;
         }
         let id = self.started.fetch_add(1, Ordering::Relaxed);
@@ -155,7 +161,30 @@ impl Flights {
         if let Some(weak) = flight.downgrade() {
             running.insert(key, (id, weak));
         }
+        #[cfg(test)]
+        self.record_join();
         flight
+    }
+
+    #[cfg(test)]
+    fn record_join(&self) {
+        self.joined.fetch_add(1, Ordering::Relaxed);
+        self.joined_notify.notify_waiters();
+    }
+
+    #[cfg(test)]
+    async fn wait_for_joins(&self, count: u64) {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                let joined = self.joined_notify.notified();
+                if self.joined.load(Ordering::Relaxed) >= count {
+                    return;
+                }
+                joined.await;
+            }
+        })
+        .await
+        .unwrap();
     }
 }
 
@@ -966,7 +995,7 @@ pub(crate) mod tests {
     use serde_json::{Value, json};
     use sha2::Digest as _;
 
-    use super::{CONFIRM_NOTIFY as CONFIRM, REGISTER_NOTIFY as REGISTER};
+    use super::{CONFIRM_NOTIFY as CONFIRM, Flights, REGISTER_NOTIFY as REGISTER};
     use crate::{AppState, ServiceSigner};
 
     const GET_RECORD: &str = "com.atproto.repo.getRecord";
@@ -1203,6 +1232,7 @@ pub(crate) mod tests {
         elsewhere: String,
         knot_url: String,
         host_hints: Arc<knotmirror_types::HostHints>,
+        flights: Arc<Flights>,
         _repos: tempfile::TempDir,
     }
 
@@ -1385,8 +1415,10 @@ pub(crate) mod tests {
         } else {
             state
         };
+        let flights = state.proxy.as_ref().unwrap().flights.clone();
         World {
             host_hints: state.host_hints.clone(),
+            flights,
             url: serve(crate::router(state)).await,
             slow,
             limited,
@@ -1729,6 +1761,7 @@ pub(crate) mod tests {
             reads: &[(&Actor, &str)],
         ) -> Vec<Reply> {
             let held = heard.2.write().await;
+            let joined = self.flights.joined.load(Ordering::Relaxed);
             let proxy = format!("{}#tangled_knot", knot.did);
             let answers = futures::future::join_all(reads.iter().map(|(caller, rkey)| {
                 let token = caller.token(&self.mirror.did, method);
@@ -1755,7 +1788,9 @@ pub(crate) mod tests {
             }));
             let release = async {
                 eventually(|| self.lookups_of(knot) == reads.len()).await;
-                tokio::time::sleep(Duration::from_millis(200)).await;
+                self.flights
+                    .wait_for_joins(joined + reads.len() as u64)
+                    .await;
                 drop(held);
             };
             tokio::join!(answers, release).0

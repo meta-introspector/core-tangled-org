@@ -1314,6 +1314,7 @@ mod format_patch_tests {
     use std::sync::Arc;
 
     use bobbin_runtime::{ReqwestHttp, SystemClock};
+    use futures_lite::StreamExt as _;
     use jacquard_axum::service_auth::ServiceAuthConfig;
     use jacquard_identity::JacquardResolver;
 
@@ -1338,6 +1339,7 @@ mod format_patch_tests {
     struct Mirror {
         blocking: super::BlockingPool,
         requests: Arc<tokio::sync::Semaphore>,
+        layout: Arc<knotmirror_git::layout::Layout>,
         root: tempfile::TempDir,
         url: String,
         commits: Vec<String>,
@@ -1402,12 +1404,14 @@ mod format_patch_tests {
         let blocking = super::BlockingPool::new(2);
         state.blocking = blocking.clone();
         let requests = state.requests.clone();
+        let layout = state.layout.clone();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         tokio::spawn(async move { axum::serve(listener, crate::router(state)).await });
         Mirror {
             blocking,
             requests,
+            layout,
             root,
             url,
             commits,
@@ -1440,6 +1444,43 @@ mod format_patch_tests {
             self.get(&[("repo", REPO), ("from", from), ("to", to)])
                 .await
         }
+    }
+
+    #[tokio::test]
+    async fn a_tombstone_between_body_chunks_ends_the_stream() {
+        let mirror = mirror().await;
+        let repo = super::Did::new_static(REPO).unwrap();
+        let watch = super::Watch::Public {
+            layout: mirror.layout.clone(),
+            repo: repo.clone(),
+        };
+        let layout = mirror.layout.clone();
+        let chunks = futures_lite::stream::unfold(0, move |step| {
+            let layout = layout.clone();
+            let repo = repo.clone();
+            async move {
+                match step {
+                    0 => Some((
+                        Ok::<_, std::io::Error>(axum::body::Bytes::from_static(b"first")),
+                        1,
+                    )),
+                    1 => {
+                        layout.tombstone(&repo, |t| t.account_inactive = true);
+                        Some((Ok(axum::body::Bytes::from_static(b"second")), 2))
+                    }
+                    _ => None,
+                }
+            }
+        });
+        let mut body =
+            super::watched_body(super::Body::from_stream(chunks), watch).into_data_stream();
+
+        assert_eq!(
+            body.next().await.unwrap().unwrap(),
+            axum::body::Bytes::from_static(b"first")
+        );
+        assert!(body.next().await.unwrap().is_err());
+        assert!(body.next().await.is_none());
     }
 
     #[tokio::test]
