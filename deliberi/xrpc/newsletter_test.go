@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"net/http/httptest"
 	"testing"
 
 	tangled "tangled.org/core/api/org_tangled"
@@ -128,10 +127,7 @@ func TestDismissNewsletterWithoutEmail(t *testing.T) {
 
 func getNewsletterStatus(t *testing.T, router http.Handler, sign func(string) string) *string {
 	t.Helper()
-	req := httptest.NewRequest(http.MethodGet, "/"+tangled.TempAccountGetNewsletterPreferenceNSID, nil)
-	req.Header.Set("Authorization", "Bearer "+sign(tangled.TempAccountGetNewsletterPreferenceNSID))
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
+	rec := request(t, router, http.MethodGet, "/"+tangled.TempAccountGetNewsletterPreferenceNSID, nil, sign(tangled.TempAccountGetNewsletterPreferenceNSID))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d; body=%s", rec.Code, rec.Body.String())
 	}

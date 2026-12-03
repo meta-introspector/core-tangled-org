@@ -26,7 +26,7 @@ func TestMirrorNoticeTokenIsSingleUse(t *testing.T) {
 		{"fresh notice", sign(method), http.StatusOK},
 	}
 	for _, step := range statuses {
-		res := postNotice(router, func(string) string { return step.token }, method, body)
+		res := postJSON(t, router, method, body, func(string) string { return step.token })
 		if res.Code != step.want {
 			t.Fatalf("%s: status = %d, want %d", step.name, res.Code, step.want)
 		}

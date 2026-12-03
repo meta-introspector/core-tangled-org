@@ -20,13 +20,7 @@ func enableIngested(x *Xrpc) {
 
 func ingestedAt(t *testing.T, router http.Handler, uri, token string) *httptest.ResponseRecorder {
 	t.Helper()
-	req := httptest.NewRequest(http.MethodGet, "/_ingested?uri="+uri, nil)
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-	return rec
+	return request(t, router, http.MethodGet, "/_ingested?uri="+uri, nil, token)
 }
 
 func TestIngestedDoesNotExposePrivateRecordsWithoutAuthorization(t *testing.T) {

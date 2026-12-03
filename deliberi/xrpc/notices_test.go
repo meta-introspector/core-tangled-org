@@ -3,8 +3,6 @@ package xrpc
 import (
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
@@ -15,14 +13,6 @@ const (
 	spaceA = "did:plc:spacea"
 	spaceB = "did:plc:spaceb"
 )
-
-func postNotice(router http.Handler, sign func(string) string, nsid, body string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(http.MethodPost, "/"+nsid, strings.NewReader(body))
-	req.Header.Set("Authorization", "Bearer "+sign(nsid))
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
-	return rec
-}
 
 func TestMirrorNoticesAreQueued(t *testing.T) {
 	notices := make(chan SpaceNotice, 8)
@@ -44,7 +34,7 @@ func TestMirrorNoticesAreQueued(t *testing.T) {
 		{tangled.SpaceNotifySpaceDeletedNSID, `{"space":"` + spaceA + `"}`, SpaceDeleted, []syntax.DID{spaceA}},
 	} {
 		t.Run(test.nsid, func(t *testing.T) {
-			rec := postNotice(router, sign, test.nsid, test.body)
+			rec := postJSON(t, router, test.nsid, test.body, sign)
 			if rec.Code != http.StatusOK {
 				t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
 			}
@@ -72,7 +62,7 @@ func TestNoticesFromAnyoneButTheMirrorAreRefused(t *testing.T) {
 		x.SpaceNotices = notices
 	})
 
-	rec := postNotice(router, sign, tangled.SpaceNotifyWriteNSID, `{"space":"`+spaceA+`"}`)
+	rec := postJSON(t, router, tangled.SpaceNotifyWriteNSID, `{"space":"`+spaceA+`"}`, sign)
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("status = %d, want 403", rec.Code)
 	}
@@ -89,10 +79,10 @@ func TestNoticesAnswer502WhenTheQueueIsFull(t *testing.T) {
 	})
 
 	body := `{"spaces":["` + spaceA + `"]}`
-	if rec := postNotice(router, sign, tangled.KnotNotifyLeaseGrantedNSID, body); rec.Code != http.StatusOK {
+	if rec := postJSON(t, router, tangled.KnotNotifyLeaseGrantedNSID, body, sign); rec.Code != http.StatusOK {
 		t.Fatalf("first status = %d", rec.Code)
 	}
-	if rec := postNotice(router, sign, tangled.KnotNotifyLeaseGrantedNSID, body); rec.Code != http.StatusBadGateway {
+	if rec := postJSON(t, router, tangled.KnotNotifyLeaseGrantedNSID, body, sign); rec.Code != http.StatusBadGateway {
 		t.Fatalf("status with a full queue = %d, want 502", rec.Code)
 	}
 }
@@ -104,7 +94,7 @@ func TestNoticesAreOffWithoutAMirror(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, router, _, sign := newTestXrpcFull(t, configure)
-			rec := postNotice(router, sign, tangled.SpaceNotifyWriteNSID, `{"space":"`+spaceA+`"}`)
+			rec := postJSON(t, router, tangled.SpaceNotifyWriteNSID, `{"space":"`+spaceA+`"}`, sign)
 			if rec.Code != http.StatusNotFound {
 				t.Fatalf("status = %d, want 404", rec.Code)
 			}
@@ -117,7 +107,7 @@ func TestNoticeBodyHasToBeJSON(t *testing.T) {
 		x.Config.MirrorDid = testActor
 		x.SpaceNotices = make(chan SpaceNotice, 1)
 	})
-	rec := postNotice(router, sign, tangled.SpaceNotifyWriteNSID, `nope`)
+	rec := postJSON(t, router, tangled.SpaceNotifyWriteNSID, `nope`, sign)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400", rec.Code)
 	}
@@ -149,7 +139,7 @@ func TestConfirmNotifyRequiresMirrorAndRegistrationToken(t *testing.T) {
 				}
 				return sign(test.lxm)
 			}
-			rec := postNotice(router, jwt, method, test.body)
+			rec := postJSON(t, router, method, test.body, jwt)
 			if rec.Code != test.want {
 				t.Fatalf("status = %d, want %d (%s)", rec.Code, test.want, rec.Body)
 			}
@@ -162,7 +152,7 @@ func TestConfirmNotifyRequiresMirrorAndRegistrationToken(t *testing.T) {
 		})
 	}
 	x.Config.MirrorDid = "did:web:another-mirror.example"
-	if rec := postNotice(router, sign, method, body); rec.Code != http.StatusForbidden {
+	if rec := postJSON(t, router, method, body, sign); rec.Code != http.StatusForbidden {
 		t.Errorf("another issuer with the token: status = %d, want 403", rec.Code)
 	}
 }

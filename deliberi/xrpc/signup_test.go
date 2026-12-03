@@ -773,9 +773,7 @@ func TestAccountCompleteSignupOnAStockPdsStillCreatesTheAccount(t *testing.T) {
 
 func getSignup(t *testing.T, router http.Handler, token string) *httptest.ResponseRecorder {
 	t.Helper()
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/org.tangled.temp.account.getSignup?token="+token, nil))
-	return rec
+	return request(t, router, http.MethodGet, "/org.tangled.temp.account.getSignup?token="+token, nil, "")
 }
 
 func TestAccountGetSignupReturnsEmail(t *testing.T) {

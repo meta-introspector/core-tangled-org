@@ -3,7 +3,6 @@ package xrpc
 import (
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -24,14 +23,7 @@ func TestResolveCommitters(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	req := httptest.NewRequest(
-		http.MethodPost,
-		"/"+tangled.IdentityResolveCommittersNSID,
-		strings.NewReader(`{"actor":"`+testActor+`"}`),
-	)
-	req.Header.Set("Authorization", "Bearer "+sign(tangled.IdentityResolveCommittersNSID))
-	response := httptest.NewRecorder()
-	router.ServeHTTP(response, req)
+	response := postJSON(t, router, tangled.IdentityResolveCommittersNSID, `{"actor":"`+testActor+`"}`, sign)
 	if response.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
 	}
@@ -48,14 +40,7 @@ func TestResolveCommittersRejectsAnotherService(t *testing.T) {
 	_, router, _, sign := newTestXrpcFull(t, func(x *Xrpc) {
 		x.Config.TrustedServiceDIDs = []string{"did:web:mirror.example", "did:web:indexer.example"}
 	})
-	req := httptest.NewRequest(
-		http.MethodPost,
-		"/"+tangled.IdentityResolveCommittersNSID,
-		strings.NewReader(`{"actor":"`+testActor+`"}`),
-	)
-	req.Header.Set("Authorization", "Bearer "+sign(tangled.IdentityResolveCommittersNSID))
-	response := httptest.NewRecorder()
-	router.ServeHTTP(response, req)
+	response := postJSON(t, router, tangled.IdentityResolveCommittersNSID, `{"actor":"`+testActor+`"}`, sign)
 	if response.Code != http.StatusForbidden {
 		t.Fatalf("status = %d, want 403", response.Code)
 	}
@@ -63,14 +48,7 @@ func TestResolveCommittersRejectsAnotherService(t *testing.T) {
 
 func TestResolveCommittersIsDisabledWithoutTrustedServices(t *testing.T) {
 	router, _, sign := newTestXrpc(t)
-	req := httptest.NewRequest(
-		http.MethodPost,
-		"/"+tangled.IdentityResolveCommittersNSID,
-		strings.NewReader(`{"actor":"`+testActor+`"}`),
-	)
-	req.Header.Set("Authorization", "Bearer "+sign(tangled.IdentityResolveCommittersNSID))
-	response := httptest.NewRecorder()
-	router.ServeHTTP(response, req)
+	response := postJSON(t, router, tangled.IdentityResolveCommittersNSID, `{"actor":"`+testActor+`"}`, sign)
 	if response.Code != http.StatusNotFound {
 		t.Fatalf("status = %d, want 404", response.Code)
 	}

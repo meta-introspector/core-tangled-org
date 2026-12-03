@@ -84,6 +84,17 @@ func newTestXrpcFull(t *testing.T, configure func(*Xrpc)) (*Xrpc, http.Handler, 
 	return x, x.Router(), d, sign
 }
 
+func request(t *testing.T, router http.Handler, method, target string, body io.Reader, token string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(method, target, body)
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	return rec
+}
+
 func wantStatus(t *testing.T, rec *httptest.ResponseRecorder, want int) {
 	t.Helper()
 	if rec.Code != want {
@@ -94,8 +105,7 @@ func wantStatus(t *testing.T, rec *httptest.ResponseRecorder, want int) {
 func TestHealth(t *testing.T) {
 	router, _, _ := newTestXrpc(t)
 
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/_health", nil))
+	rec := request(t, router, http.MethodGet, "/_health", nil, "")
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", rec.Code)
@@ -112,8 +122,7 @@ func TestHealth(t *testing.T) {
 func TestServiceAuthRequired(t *testing.T) {
 	router, _, _ := newTestXrpc(t)
 
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/org.tangled.temp.notification.getUnreadCount", nil))
+	rec := request(t, router, http.MethodGet, "/org.tangled.temp.notification.getUnreadCount", nil, "")
 
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("status = %d, want 403 without a service-auth token", rec.Code)
@@ -138,10 +147,7 @@ func TestNotificationGetUnreadCount(t *testing.T) {
 
 	nsid := "org.tangled.temp.notification.getUnreadCount"
 	call := func() int {
-		req := httptest.NewRequest(http.MethodGet, "/"+nsid, nil)
-		req.Header.Set("Authorization", "Bearer "+sign(nsid))
-		rec := httptest.NewRecorder()
-		router.ServeHTTP(rec, req)
+		rec := request(t, router, http.MethodGet, "/"+nsid, nil, sign(nsid))
 		wantStatus(t, rec, http.StatusOK)
 		var out struct {
 			Count int `json:"count"`
@@ -212,10 +218,7 @@ func TestNotificationList(t *testing.T) {
 
 	list := func(query string) tangled.TempNotificationListNotifications_Output {
 		nsid := "org.tangled.temp.notification.listNotifications"
-		req := httptest.NewRequest(http.MethodGet, "/"+nsid+query, nil)
-		req.Header.Set("Authorization", "Bearer "+sign(nsid))
-		rec := httptest.NewRecorder()
-		router.ServeHTTP(rec, req)
+		rec := request(t, router, http.MethodGet, "/"+nsid+query, nil, sign(nsid))
 		wantStatus(t, rec, http.StatusOK)
 		var out tangled.TempNotificationListNotifications_Output
 		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
@@ -275,10 +278,7 @@ func TestUpdateSeenPersists(t *testing.T) {
 	}
 
 	nsid := "org.tangled.temp.notification.updateSeen"
-	req := httptest.NewRequest(http.MethodPost, "/"+nsid, strings.NewReader(`{"uri":"`+uri+`","read":true}`))
-	req.Header.Set("Authorization", "Bearer "+sign(nsid))
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
+	rec := postJSON(t, router, nsid, `{"uri":"`+uri+`","read":true}`, sign)
 	wantStatus(t, rec, http.StatusOK)
 
 	unread, err := db.CountNotifications(d, testActor, orm.FilterEq("read", 0))
@@ -294,10 +294,7 @@ func TestStatePreferencesRoundTrip(t *testing.T) {
 	router, d, sign := newTestXrpc(t)
 
 	call := func(method, nsid, body string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(method, "/"+nsid, strings.NewReader(body))
-		req.Header.Set("Authorization", "Bearer "+sign(nsid))
-		rec := httptest.NewRecorder()
-		router.ServeHTTP(rec, req)
+		rec := request(t, router, method, "/"+nsid, strings.NewReader(body), sign(nsid))
 		if rec.Code != http.StatusOK {
 			t.Fatalf("%s status = %d; body=%s", nsid, rec.Code, rec.Body.String())
 		}
@@ -336,10 +333,7 @@ func TestMarkEntityReadPersists(t *testing.T) {
 	}
 
 	nsid := "org.tangled.temp.notification.markEntityRead"
-	req := httptest.NewRequest(http.MethodPost, "/"+nsid, strings.NewReader(`{"entityAt":"`+entityAt+`"}`))
-	req.Header.Set("Authorization", "Bearer "+sign(nsid))
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
+	rec := postJSON(t, router, nsid, `{"entityAt":"`+entityAt+`"}`, sign)
 	wantStatus(t, rec, http.StatusOK)
 
 	unread, err := db.CountNotifications(d, testActor, orm.FilterEq("read", 0))
@@ -358,10 +352,7 @@ func onlyNotification(
 ) (*tangled.TempNotificationListNotifications_Notification, tangled.TempNotificationListNotifications_Output) {
 	t.Helper()
 	const nsid = "org.tangled.temp.notification.listNotifications"
-	req := httptest.NewRequest(http.MethodGet, "/"+nsid, nil)
-	req.Header.Set("Authorization", "Bearer "+sign(nsid))
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, req)
+	rec := request(t, router, http.MethodGet, "/"+nsid, nil, sign(nsid))
 	wantStatus(t, rec, http.StatusOK)
 
 	var out tangled.TempNotificationListNotifications_Output
