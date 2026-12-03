@@ -15,12 +15,12 @@ const source = { repo, branch: "feat/kelp" };
 
 const load = async (responses: (() => Response)[]) => {
 	vi.resetModules();
-	const minted: string[] = [];
+	const minted: { aud: string; lxm: string }[] = [];
 	vi.doMock("$app/env", () => ({ browser: true }));
 	vi.doMock("#lib/api/knot.ts", () => ({ mentionsSupported: async () => true }));
 	vi.doMock("#lib/auth/agent.ts", () => ({
-		mintServiceAuth: async (_agent: unknown, { lxm }: { lxm: string }) => {
-			minted.push(lxm);
+		mintServiceAuth: async (_agent: unknown, { aud, lxm }: { aud: string; lxm: string }) => {
+			minted.push({ aud, lxm });
 			return "token";
 		},
 		serviceDidForHost: (host: string) => `did:web:${host}`
@@ -39,11 +39,11 @@ afterEach(() => {
 });
 
 describe("pull writes on the knot", () => {
-	it("merges through knotmirror with a receive-pack token for the knot", async () => {
+	it("merges through knotmirror with a receive-pack token for the target repo", async () => {
 		const { pull, minted, calls } = await load([]);
 		const bobbin = "https://bobbin.example.com";
 
-		await pull.mergeCommit(agent, bobbin, knot, {
+		await pull.mergeCommit(agent, bobbin, {
 			target: { repo, branch: "main", commit: range.base },
 			source: { repo, commit: range.head },
 			style: "rebase"
@@ -60,15 +60,22 @@ describe("pull writes on the knot", () => {
 			source: { $type: "sh.tangled.git.mergeCommit#source", repo, commit: range.head },
 			style: "rebase"
 		});
-		expect(minted).toEqual(["org.tangled.git.receivePack"]);
+		expect(minted).toEqual([{ aud: repo, lxm: "org.tangled.git.receivePack" }]);
 		const wanted = [
-			{
-				resource: "rpc",
-				lxm: nsidOf("org.tangled.git.receivePack"),
-				aud: `did:web:${knot}`
-			}
+			{ resource: "rpc", lxm: nsidOf("org.tangled.git.receivePack"), aud: repo }
 		] as const;
 		expect(missingPermissions(oauthMetadata.scope, wanted)).toEqual([]);
+	});
+
+	it("deletes a fork's branch with a receive-pack token for the fork", async () => {
+		const { pull, minted, calls } = await load([]);
+		const bobbin = "https://bobbin.example.com";
+		const fork = didOf("did:plc:periwinkle");
+
+		await pull.deleteBranch(agent, bobbin, { repo: fork, branch: "feat/kelp" });
+
+		expect(calls[0].url).toBe(`${bobbin}/xrpc/org.tangled.temp.git.deleteBranch`);
+		expect(minted).toEqual([{ aud: fork, lxm: "org.tangled.git.receivePack" }]);
 	});
 
 	it("opens a pull as a ticket on the target branch plus a patch naming it", async () => {

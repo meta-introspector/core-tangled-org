@@ -45,7 +45,7 @@
 	import { readTargetFor } from "#lib/api/knot.ts";
 	import { repoBranches } from "#lib/api/repoIndex.ts";
 	import { getPatchStream } from "#lib/api/patchStream.ts";
-	import { cobTarget, knotFor, resolveRepoByRepoDid, resolveRepoKnot } from "#lib/api/repo.ts";
+	import { cobTarget, knotFor, resolveRepoByRepoDid } from "#lib/api/repo.ts";
 	import { rkeyFromUri } from "#lib/api/uri.ts";
 	import {
 		loadDiff,
@@ -935,7 +935,7 @@
 			repo: repoDid,
 			ref: `refs/heads/${pull.targetBranch}`
 		});
-		await mergeCommit(agent, data.publicConfig.bobbinUrl, data.repo.knot, {
+		await mergeCommit(agent, data.publicConfig.bobbinUrl, {
 			target: { repo: repoDid, branch: pull.targetBranch, commit: target.oid },
 			source: { repo: repoDid, commit: head },
 			style,
@@ -958,14 +958,7 @@
 		const agent = auth.agent;
 		const source = pull.source;
 		if (!agent || !source) return;
-		const sourceKnot = await (async () => {
-			if (!isForkBased) return data.repo.knot;
-			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
-			const knot = await resolveRepoKnot(ctx, didOf(source.repo));
-			if (!knot) throw new Error("Could not find the source repository's knot.");
-			return knot;
-		})();
-		await deleteBranch(agent, data.publicConfig.bobbinUrl, sourceKnot, {
+		await deleteBranch(agent, data.publicConfig.bobbinUrl, {
 			repo: source.repo,
 			branch: source.branch
 		});
