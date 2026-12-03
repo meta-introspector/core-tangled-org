@@ -229,9 +229,12 @@ func TestWipeRepoRemovesLocalEngineArtifacts(t *testing.T) {
 	if err := s.db.SaveArtifactRef(wid.String(), repoDid.String(), wid, localRef, "h"); err != nil {
 		t.Fatal(err)
 	}
-	for _, put := range s.stores.PutFile(ctx, localRef, writeTempFile(t, "log")) {
-		if put.Err != nil {
-			t.Fatal(put.Err)
+	leaseRef := models.LogArtifactRef(repoDid.String(), "l1")
+	for _, ref := range []string{localRef, leaseRef} {
+		for _, put := range s.stores.PutFile(ctx, ref, writeTempFile(t, "log")) {
+			if put.Err != nil {
+				t.Fatal(put.Err)
+			}
 		}
 	}
 
@@ -241,6 +244,9 @@ func TestWipeRepoRemovesLocalEngineArtifacts(t *testing.T) {
 
 	if _, err := s.stores.Open(ctx, localRef); err == nil {
 		t.Fatal("expected local engine artifact gone")
+	}
+	if _, err := s.stores.Open(ctx, leaseRef); err == nil {
+		t.Fatal("expected lease log without an artifact row gone")
 	}
 	var n int
 	if err := s.db.QueryRow(`select count(*) from mill_artifacts`).Scan(&n); err != nil {

@@ -183,8 +183,14 @@ func (s *Spindle) wipeLeases(ctx context.Context, repoDid syntax.DID) error {
 		if lease.RepoDID != repoDid.String() {
 			continue
 		}
-		if ref := "logs/" + lease.LeaseID + ".log"; !isArtifact[ref] {
-			errs = append(errs, s.stores.Delete(ctx, ref)...)
+		refs := []string{
+			"logs/" + lease.LeaseID + ".log",
+			models.LogArtifactRef(repoDid.String(), lease.LeaseID),
+		}
+		for _, ref := range refs {
+			if !isArtifact[ref] {
+				errs = append(errs, s.stores.Delete(ctx, ref)...)
+			}
 		}
 	}
 	if err := errors.Join(errs...); err != nil {
