@@ -369,8 +369,9 @@ async fn a_refused_hydration_keeps_the_edge_but_a_gone_record_does_not() {
         .respond_with(ResponseTemplate::new(404).set_body_json(json!({"error": "RecordNotFound"})))
         .mount(&w.slingshot)
         .await;
-    let repos = [(PUBLIC, false), (PUBLIC_TOO, true)];
-    for (repo, becomes_private) in repos {
+    let repos = [(PUBLIC, false, "kelp"), (PUBLIC_TOO, true, "driftwood")];
+    for (repo, becomes_private, slug) in repos {
+        common::claim_in(&w.claims, repo, OWNER, slug);
         let source = AtUri::new_owned(format!("at://{repo}/{TICKET}/i1")).unwrap();
         let record = Record::from_json_value(
             &Nsid::<DefaultStr>::new_owned(TICKET).unwrap(),
@@ -415,7 +416,7 @@ async fn a_refused_hydration_keeps_the_edge_but_a_gone_record_does_not() {
     }
     let requests = w.slingshot.received_requests().await.unwrap();
     assert_eq!(requests.len(), 1);
-    for (repo, becomes_private) in repos {
+    for (repo, becomes_private, _) in repos {
         assert_eq!(
             requests
                 .iter()

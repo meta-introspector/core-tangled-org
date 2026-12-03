@@ -90,7 +90,10 @@ impl Harness {
             .respond_with(ResponseTemplate::new(200).set_body_json(body))
             .mount(&self.server)
             .await;
-        if collection == "org.tangled.repo.manifest" {
+        if matches!(
+            collection,
+            "org.tangled.repo.manifest" | "org.tangled.track.ticket"
+        ) {
             claim(&self.state, did.as_ref(), "did:plc:fixture", did.as_ref());
         }
     }

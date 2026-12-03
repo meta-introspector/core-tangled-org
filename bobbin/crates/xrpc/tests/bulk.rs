@@ -73,7 +73,10 @@ impl Harness {
             })))
             .mount(&self.server)
             .await;
-        if collection.as_ref() == "org.tangled.repo.manifest" {
+        if matches!(
+            collection.as_ref(),
+            "org.tangled.repo.manifest" | "org.tangled.track.ticket"
+        ) {
             claim(&self.state, did.as_ref(), "did:plc:fixture", did.as_ref());
         }
     }

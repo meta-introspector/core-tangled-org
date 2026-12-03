@@ -2478,7 +2478,7 @@ async fn a_refused_private_record_is_not_sent_to_slingshot() {
         .flat_map(|request| request.url.query_pairs())
         .filter_map(|(key, value)| (key == "repo").then_some(value))
         .collect();
-    assert_eq!(sent, [UNKNOWN], "Slingshot received {:?}", requests);
+    assert!(sent.is_empty(), "Slingshot received {requests:?}");
     assert_eq!(refused.status(), StatusCode::NOT_FOUND);
     assert_eq!(
         snapshot(refused, PRIVATE).await,

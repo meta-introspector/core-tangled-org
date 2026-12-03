@@ -24,7 +24,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 mod common;
 
 use bobbin_testkit::{at, did, handle, nsid, rkey};
-use common::CID;
+use common::{CID, claim};
 
 fn enc(s: &str) -> String {
     byte_serialize(s.as_bytes()).collect()
@@ -143,6 +143,7 @@ impl Harness {
         title: &str,
         body: &str,
     ) {
+        claim(&self.state, did.as_ref(), "did:plc:fixture", did.as_ref());
         let uri = format!(
             "at://{}/org.tangled.track.ticket/{}",
             did.as_ref(),
@@ -175,6 +176,7 @@ impl Harness {
         rkey: &Rkey<DefaultStr>,
         raw_value: &str,
     ) {
+        claim(&self.state, did.as_ref(), "did:plc:fixture", did.as_ref());
         let uri = format!(
             "at://{}/org.tangled.track.ticket/{}",
             did.as_ref(),
@@ -269,6 +271,7 @@ impl Default for TicketFixture<'_> {
 impl Harness {
     /// indexes a ticket and serves its record
     async fn index_ticket(&self, t: TicketFixture<'_>) {
+        claim(&self.state, REEF, "did:plc:fixture", "reef");
         let repo = did(REEF);
         let uri = format!("at://{REEF}/org.tangled.track.ticket/{}", t.rkey);
         self.search
@@ -753,6 +756,7 @@ async fn upstream_5xx_during_hydration_drops_only_that_hit() {
 #[tokio::test]
 async fn second_query_short_circuits_via_lru_without_re_querying_slingshot() {
     let h = Harness::new().await;
+    claim(&h.state, "did:plc:nel", "did:plc:fixture", "nel");
     h.search
         .upsert(SearchDoc {
             uri: at("at://did:plc:nel/org.tangled.track.ticket/i1"),

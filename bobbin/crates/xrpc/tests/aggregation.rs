@@ -127,7 +127,10 @@ impl Harness {
             .respond_with(ResponseTemplate::new(200).set_body_json(body))
             .mount(&self.server)
             .await;
-        if collection.as_ref() == "org.tangled.repo.manifest" {
+        if matches!(
+            collection.as_ref(),
+            "org.tangled.repo.manifest" | "org.tangled.track.ticket"
+        ) {
             claim(&self.state, did.as_ref(), "did:plc:fixture", did.as_ref());
         }
     }
@@ -1203,6 +1206,7 @@ async fn upstream_failure_during_hydration_drops_only_that_item() {
         ticket_body("kelp survey", "open"),
     )
     .await;
+    claim(&h.state, "did:plc:teq", "did:plc:fixture", "did:plc:teq");
     Mock::given(method("GET"))
         .and(path("/xrpc/com.atproto.repo.getRecord"))
         .and(query_param("repo", "did:plc:teq"))
@@ -1255,6 +1259,7 @@ async fn transient_failure_keeps_edge_so_count_stays_whole() {
         ticket_body("kelp survey", "open"),
     )
     .await;
+    claim(&h.state, "did:plc:teq", "did:plc:fixture", "did:plc:teq");
     Mock::given(method("GET"))
         .and(path("/xrpc/com.atproto.repo.getRecord"))
         .and(query_param("repo", "did:plc:teq"))

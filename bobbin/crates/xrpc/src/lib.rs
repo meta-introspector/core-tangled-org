@@ -1735,7 +1735,14 @@ async fn public_record(
     uri: AtUri<DefaultStr>,
 ) -> Result<Arc<RecordBody>, XrpcError> {
     // unclaimed repos don't exist as far as xrpc is concerned
-    if expected.as_str() == ManifestRecord::NSID && !state.claims.is_claimed(&uri) {
+    let unclaimed = match expected.as_str() {
+        ManifestRecord::NSID => !state.claims.is_claimed(&uri),
+        TicketRecord::NSID => {
+            authority_did(&uri).is_none_or(|repo| state.claims.repo(&repo).is_none())
+        }
+        _ => false,
+    };
+    if unclaimed {
         return Err(XrpcError::NotFound);
     }
     if let Some(hit) = state.records.get(&uri) {

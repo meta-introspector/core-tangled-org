@@ -138,19 +138,6 @@ async fn counted(server: &MockServer, ignore: fn(&wiremock::Request) -> bool) ->
     count
 }
 
-fn missing_ticket_lookup(request: &wiremock::Request) -> bool {
-    // `TWIN` ticket lookups fall through to slingshot while `PRIVATE` refuses locally
-    request.url.path() == "/xrpc/com.atproto.repo.getRecord"
-        && request
-            .url
-            .query_pairs()
-            .any(|(k, v)| k == "repo" && v == TWIN)
-        && request
-            .url
-            .query_pairs()
-            .any(|(k, v)| k == "collection" && v == "org.tangled.track.ticket")
-}
-
 async fn leaky(claimed: bool) -> Leaky {
     let (owner, stranger, crab, helper, former) = (
         signer(OWNER, 3, None),
@@ -370,7 +357,6 @@ async fn leaky(claimed: bool) -> Leaky {
                 counted(&slingshot, |request| {
                     // public identity lookups need not have the same timing as local acl refusals
                     request.url.path() == "/xrpc/blue.microcosm.identity.resolveMiniDoc"
-                        || missing_ticket_lookup(request)
                 })
                 .await,
             ),
