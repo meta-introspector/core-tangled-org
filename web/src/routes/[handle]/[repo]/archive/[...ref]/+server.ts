@@ -38,7 +38,12 @@ export const GET: RequestHandler = async (event) => {
 	const headers = new Headers({
 		location: archiveUrl(getConfig().bobbinUrl, { repo: git.repo, ...served }),
 		link: `<${immutableArchiveUrl(event.url.origin, git.repo, served)}>; rel="immutable"`,
-		"cache-control": addressed ? ADDRESSED_CACHE : "no-cache"
+		"cache-control":
+			view.value.visibility === "private"
+				? "private, no-store"
+				: addressed
+					? ADDRESSED_CACHE
+					: "no-cache"
 	});
 	if (request.guessed) headers.set("vary", "User-Agent");
 	return new Response(null, { status: 302, headers });

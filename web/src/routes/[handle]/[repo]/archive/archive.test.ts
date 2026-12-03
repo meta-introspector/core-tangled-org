@@ -79,6 +79,19 @@ describe("GET /[handle]/[repo]/archive/[...ref]", () => {
 		expect(pinned.headers.get("cache-control")).toBe("public, max-age=86400");
 	});
 
+	it.each([`${COMMIT}.tar.gz?prefix=src`, "main.tar.gz"])(
+		"never caches a redirect for a private archive at %s",
+		async (path) => {
+			repo.resolveRepoFromParams.mockResolvedValue({
+				git: { ctx: {}, repo: REPO_DID },
+				view: { value: { declaration: { name: "squid" }, visibility: "private" } }
+			});
+			const res = await call(path);
+			expect(res.status).toBe(302);
+			expect(res.headers.get("cache-control")).toBe("private, no-store");
+		}
+	);
+
 	it.each([
 		["without a prefix, which follows the repo name", `${COMMIT}.tar.gz`],
 		["with an abbreviated hash", "6f1d3a2.tar.gz?prefix=src"]
