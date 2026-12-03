@@ -2,26 +2,24 @@ package db
 
 import (
 	"crypto/sha256"
-	"strings"
 	"time"
 
 	"tangled.org/core/deliberi/models"
 )
 
-func GetPrimaryEmail(e Execer, did string) (models.Email, error) {
-	query := `
-		select id, did, email, verified, is_primary, verification_code, last_sent, created
-		from emails
-		where did = ? and is_primary = true
-	`
+const emailCols = `id, did, email, verified, is_primary, verification_code, last_sent, created`
+
+func scanEmail(row interface{ Scan(...any) error }) (models.Email, error) {
 	var email models.Email
-	var createdStr string
-	var lastSent string
-	err := e.QueryRow(query, did).Scan(&email.ID, &email.Did, &email.Address, &email.Verified, &email.Primary, &email.VerificationCode, &lastSent, &createdStr)
-	if err != nil {
+	var created, lastSent string
+	if err := row.Scan(
+		&email.ID, &email.Did, &email.Address, &email.Verified, &email.Primary,
+		&email.VerificationCode, &lastSent, &created,
+	); err != nil {
 		return models.Email{}, err
 	}
-	email.CreatedAt, err = time.Parse(time.RFC3339, createdStr)
+	var err error
+	email.CreatedAt, err = time.Parse(time.RFC3339, created)
 	if err != nil {
 		return models.Email{}, err
 	}
@@ -33,29 +31,20 @@ func GetPrimaryEmail(e Execer, did string) (models.Email, error) {
 	return email, nil
 }
 
+func GetPrimaryEmail(e Execer, did string) (models.Email, error) {
+	query := `select ` + emailCols + `
+		from emails
+		where did = ? and is_primary = true
+	`
+	return scanEmail(e.QueryRow(query, did))
+}
+
 func GetEmail(e Execer, did string, em string) (models.Email, error) {
-	query := `
-		select id, did, email, verified, is_primary, verification_code, last_sent, created
+	query := `select ` + emailCols + `
 		from emails
 		where did = ? and email = ?
 	`
-	var email models.Email
-	var createdStr string
-	var lastSent string
-	err := e.QueryRow(query, did, em).Scan(&email.ID, &email.Did, &email.Address, &email.Verified, &email.Primary, &email.VerificationCode, &lastSent, &createdStr)
-	if err != nil {
-		return models.Email{}, err
-	}
-	email.CreatedAt, err = time.Parse(time.RFC3339, createdStr)
-	if err != nil {
-		return models.Email{}, err
-	}
-	parsedTime, err := time.Parse(time.RFC3339, lastSent)
-	if err != nil {
-		return models.Email{}, err
-	}
-	email.LastSent = &parsedTime
-	return email, nil
+	return scanEmail(e.QueryRow(query, did, em))
 }
 
 func GetDidForEmail(e Execer, em string) (string, error) {
@@ -72,80 +61,13 @@ func GetDidForEmail(e Execer, em string) (string, error) {
 	return did, nil
 }
 
-func GetEmailToDid(e Execer, emails []string, isVerifiedFilter bool) (map[string]string, error) {
-	if len(emails) == 0 {
-		return make(map[string]string), nil
-	}
-
-	verifiedFilter := 0
-	if isVerifiedFilter {
-		verifiedFilter = 1
-	}
-
-	assoc := make(map[string]string)
-
-	placeholders := make([]string, 0, len(emails))
-	args := make([]any, 1, len(emails)+1)
-
-	args[0] = verifiedFilter
-	for _, email := range emails {
-		if strings.HasPrefix(email, "did:") {
-			assoc[email] = email
-			continue
-		}
-		placeholders = append(placeholders, "?")
-		args = append(args, email)
-	}
-
-	if len(placeholders) == 0 {
-		return assoc, nil
-	}
-
-	query := `
-		select email, did
-		from emails
-		where
-			verified = ?
-			and email in (` + strings.Join(placeholders, ",") + `)
-	`
-
-	rows, err := e.Query(query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	for rows.Next() {
-		var email, did string
-		if err := rows.Scan(&email, &did); err != nil {
-			return nil, err
-		}
-		assoc[email] = did
-	}
-
-	return assoc, rows.Err()
-}
-
 func GetVerifiedEmailAddresses(e Execer, did string) ([]string, error) {
-	rows, err := e.Query(`
+	return queryStrings(e, `
 		select lower(email)
 		from emails
 		where did = ? and verified = 1
 		order by lower(email)
 		limit 250`, did)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var addresses []string
-	for rows.Next() {
-		var address string
-		if err := rows.Scan(&address); err != nil {
-			return nil, err
-		}
-		addresses = append(addresses, address)
-	}
-	return addresses, rows.Err()
 }
 
 func GetVerificationCodeForEmail(e Execer, did string, email string) (string, error) {
@@ -239,20 +161,7 @@ func DeleteEmail(e Execer, did string, email string) error {
 }
 
 func DeleteAccountEmails(e Execer, did string) ([]string, error) {
-	rows, err := e.Query(`delete from emails where did = ? returning email`, did)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var emails []string
-	for rows.Next() {
-		var email string
-		if err := rows.Scan(&email); err != nil {
-			return nil, err
-		}
-		emails = append(emails, email)
-	}
-	return emails, rows.Err()
+	return queryStrings(e, `delete from emails where did = ? returning email`, did)
 }
 
 func MarkEmailVerified(e Execer, did string, email string) error {
@@ -286,8 +195,7 @@ func MakeEmailPrimary(e Execer, did string, email string) error {
 }
 
 func GetAllEmails(e Execer, did string) ([]models.Email, error) {
-	query := `
-		select did, email, verified, is_primary, verification_code, last_sent, created
+	query := `select 0 as id, did, email, verified, is_primary, verification_code, last_sent, created
 		from emails
 		where did = ?
 	`
@@ -299,22 +207,10 @@ func GetAllEmails(e Execer, did string) ([]models.Email, error) {
 
 	var emails []models.Email
 	for rows.Next() {
-		var email models.Email
-		var createdStr string
-		var lastSent string
-		err := rows.Scan(&email.Did, &email.Address, &email.Verified, &email.Primary, &email.VerificationCode, &lastSent, &createdStr)
+		email, err := scanEmail(rows)
 		if err != nil {
 			return nil, err
 		}
-		email.CreatedAt, err = time.Parse(time.RFC3339, createdStr)
-		if err != nil {
-			return nil, err
-		}
-		parsedTime, err := time.Parse(time.RFC3339, lastSent)
-		if err != nil {
-			return nil, err
-		}
-		email.LastSent = &parsedTime
 		emails = append(emails, email)
 	}
 	return emails, nil
