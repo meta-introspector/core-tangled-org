@@ -132,101 +132,120 @@ impl Clock for SettableClock {
     }
 }
 
-async fn fixture(spaces: Value, ops: Value) -> Fixture {
-    fixture_with(spaces, ops, true).await
-}
-
-async fn fixture_with(spaces: Value, ops: Value, with_pocket: bool) -> Fixture {
-    fixture_using_clock(spaces, ops, with_pocket, None).await
-}
-
-async fn fixture_using_clock(
+struct FixtureBuilder {
     spaces: Value,
     ops: Value,
     with_pocket: bool,
-    clock_override: Option<Arc<dyn Clock>>,
-) -> Fixture {
-    fixture_with_hydrant(spaces, ops, with_pocket, clock_override, None).await
+    clock: Option<Arc<dyn Clock>>,
+    hydrant: Option<Url>,
 }
 
-async fn fixture_with_hydrant(
-    spaces: Value,
-    ops: Value,
-    with_pocket: bool,
-    clock_override: Option<Arc<dyn Clock>>,
-    hydrant_origin: Option<&MockServer>,
-) -> Fixture {
-    let server = MockServer::start().await;
-    let hostname = format!("127.0.0.1:{}", server.address().port());
-    for (path, key, body) in [
-        (LIST_HOSTS, None, json!({"hosts": [{"hostname": hostname}]})),
-        (
-            "/xrpc/org.tangled.knot.describeKnot",
-            None,
-            json!({"did": KNOT_DID}),
-        ),
-        (LIST_SPACES, None, spaces),
-        (LIST_OPS, Some(("space", REPO)), ops),
-    ] {
-        mount(&server, path, key, body).await;
+impl FixtureBuilder {
+    fn new(spaces: Value, ops: Value) -> Self {
+        Self {
+            spaces,
+            ops,
+            with_pocket: true,
+            clock: None,
+            hydrant: None,
+        }
     }
-    let plc = MockServer::start().await;
-    for subject in [REPO, KNOT_DID] {
-        mount_home(&plc, subject, &server.uri(), 10).await;
+
+    fn without_pocket(mut self) -> Self {
+        self.with_pocket = false;
+        self
     }
-    let clock = Arc::new(SettableClock::new());
-    let worker_clock = clock_override.unwrap_or_else(|| Arc::clone(&clock) as Arc<dyn Clock>);
-    let index = Arc::new(PrivateIndex::with_clock(Arc::clone(&worker_clock)));
-    let claims = Arc::new(ClaimIndex::new());
-    let hydrant = HydrantClient::new(
-        Url::parse(&hydrant_origin.unwrap_or(&server).uri()).unwrap(),
-        Arc::new(ReqwestHttp::new(reqwest::Client::new())),
-    )
-    .unwrap();
-    let proxy = Arc::new(
-        KnotProxy::new(
-            KnotProxyConfig {
-                allow_private_hosts: true,
-                require_https: false,
-                ..Default::default()
-            },
-            KnotHttpConfig::default(),
-            Arc::new(SystemClock::new()),
-            RuntimeHasher::default(),
-        )
-        .unwrap(),
-    );
-    let pocket = MockServer::start().await;
-    declare(&pocket, "shell-cove", REPO).await;
-    let worker = SyncWorker::new(
-        hydrant,
-        &Url::parse(&plc.uri()).unwrap(),
-        proxy,
-        Arc::new(signer()),
-        Arc::clone(&index),
-        Arc::clone(&claims),
-        worker_clock,
-        Duration::from_secs(60),
-        Scheme::Http,
-    )
-    .unwrap();
-    let worker = match with_pocket {
-        true => worker.with_pocket(
+
+    fn clock(mut self, clock: Arc<dyn Clock>) -> Self {
+        self.clock = Some(clock);
+        self
+    }
+
+    fn hydrant(mut self, server: &MockServer) -> Self {
+        self.hydrant = Some(Url::parse(&server.uri()).unwrap());
+        self
+    }
+
+    async fn build(self) -> Fixture {
+        let server = MockServer::start().await;
+        let hostname = format!("127.0.0.1:{}", server.address().port());
+        for (path, key, body) in [
+            (LIST_HOSTS, None, json!({"hosts": [{"hostname": hostname}]})),
+            (
+                "/xrpc/org.tangled.knot.describeKnot",
+                None,
+                json!({"did": KNOT_DID}),
+            ),
+            (LIST_SPACES, None, self.spaces),
+            (LIST_OPS, Some(("space", REPO)), self.ops),
+        ] {
+            mount(&server, path, key, body).await;
+        }
+        let plc = MockServer::start().await;
+        for subject in [REPO, KNOT_DID] {
+            mount_home(&plc, subject, &server.uri(), 10).await;
+        }
+        let clock = Arc::new(SettableClock::new());
+        let worker_clock = self
+            .clock
+            .unwrap_or_else(|| Arc::clone(&clock) as Arc<dyn Clock>);
+        let index = Arc::new(PrivateIndex::with_clock(Arc::clone(&worker_clock)));
+        let claims = Arc::new(ClaimIndex::new());
+        let hydrant = HydrantClient::new(
+            self.hydrant
+                .unwrap_or_else(|| Url::parse(&server.uri()).unwrap()),
             Arc::new(ReqwestHttp::new(reqwest::Client::new())),
-            Url::parse(&pocket.uri()).unwrap(),
-            did(APP_DID),
-        ),
-        false => worker,
-    };
-    Fixture {
-        server,
-        plc,
-        pocket,
-        worker,
-        index,
-        claims,
-        clock,
+        )
+        .unwrap();
+        let proxy = Arc::new(
+            KnotProxy::new(
+                KnotProxyConfig {
+                    allow_private_hosts: true,
+                    require_https: false,
+                    ..Default::default()
+                },
+                KnotHttpConfig::default(),
+                Arc::new(SystemClock::new()),
+                RuntimeHasher::default(),
+            )
+            .unwrap(),
+        );
+        let pocket = MockServer::start().await;
+        declare(&pocket, "shell-cove", REPO).await;
+        let worker = SyncWorker::new(
+            hydrant,
+            &Url::parse(&plc.uri()).unwrap(),
+            proxy,
+            Arc::new(signer()),
+            Arc::clone(&index),
+            Arc::clone(&claims),
+            worker_clock,
+            Duration::from_secs(60),
+            Scheme::Http,
+        )
+        .unwrap();
+        let worker = match self.with_pocket {
+            true => worker.with_pocket(
+                Arc::new(ReqwestHttp::new(reqwest::Client::new())),
+                Url::parse(&pocket.uri()).unwrap(),
+                did(APP_DID),
+            ),
+            false => worker,
+        };
+        Fixture {
+            server,
+            plc,
+            pocket,
+            worker,
+            index,
+            claims,
+            clock,
+        }
     }
+}
+
+async fn fixture(spaces: Value, ops: Value) -> Fixture {
+    FixtureBuilder::new(spaces, ops).build().await
 }
 
 async fn mount(server: &MockServer, endpoint: &str, key: Option<(&str, &str)>, body: Value) {
@@ -1753,13 +1772,11 @@ async fn notify_registration_runs_at_startup_and_on_the_workers_tick() {
     use base64::Engine as _;
 
     let (clock, mut sleeps) = frozen_clock();
-    let fixture = fixture_using_clock(
-        json!({"spaces": []}),
-        json!({"ops": []}),
-        false,
-        Some(clock.clone()),
-    )
-    .await;
+    let fixture = FixtureBuilder::new(json!({"spaces": []}), json!({"ops": []}))
+        .without_pocket()
+        .clock(clock.clone())
+        .build()
+        .await;
     let mirror = MockServer::start().await;
     mount(&mirror, LIST_PRIVATE, None, json!({"spaces": []})).await;
     let registrations = AtomicU64::new(0);
@@ -1824,49 +1841,6 @@ async fn notify_registration_runs_at_startup_and_on_the_workers_tick() {
 }
 
 #[tokio::test]
-async fn a_lease_grant_bootstraps_without_waiting_for_a_deadline() {
-    let (clock, mut sleeps) = frozen_clock();
-    let Fixture {
-        server: knot,
-        plc: _plc,
-        worker,
-        index,
-        pocket: _pocket,
-        ..
-    } = fixture_using_clock(
-        json!({"spaces": []}),
-        json!({"ops": []}),
-        true,
-        Some(clock.clone()),
-    )
-    .await;
-    let mirror = mirror_holding_the_space().await;
-    over(&mirror, LIST_PRIVATE, None, 200, json!({"spaces": []}), 1).await;
-
-    let worker = through(&mirror, worker);
-    let notices = worker.notices();
-    let stop = CancellationToken::new();
-    let _stop_on_panic = stop.clone().drop_guard();
-    let task = worker.spawn(stop.clone());
-    let tick = next_sleep(&mut sleeps).await;
-    notices
-        .relay(MirrorNotice::new(
-            "org.tangled.knot.notifyLeaseGranted",
-            json!({"spaces": [REPO], "leases": [{"space": REPO, "expiresAt": future(3600)}]}),
-            Some(&knot.uri()),
-        ))
-        .await
-        .unwrap();
-    assert_eq!(next_sleep(&mut sleeps).await, tick);
-    assert_eq!(hits(&mirror, LIST_SPACES).await, 0);
-    assert_eq!(hits(&mirror, GET_REPO).await, 1);
-    let repo = did(REPO);
-    assert!(viewed(|| index.permits(&repo, Some(&did(OWNER)))).await);
-    stop.cancel();
-    task.await.unwrap();
-}
-
-#[tokio::test]
 async fn a_lease_grant_uses_the_knot_expiry_instead_of_listing_spaces() {
     for (hint, known_origin, listed, fetched) in [
         (future(3600), true, 0, 1),
@@ -1881,13 +1855,10 @@ async fn a_lease_grant_uses_the_knot_expiry_instead_of_listing_spaces() {
             worker,
             index,
             ..
-        } = fixture_using_clock(
-            json!({"spaces": []}),
-            json!({"ops": []}),
-            true,
-            Some(clock.clone()),
-        )
-        .await;
+        } = FixtureBuilder::new(json!({"spaces": []}), json!({"ops": []}))
+            .clock(clock.clone())
+            .build()
+            .await;
         let mirror = mirror_holding_the_space().await;
         over(&mirror, LIST_PRIVATE, None, 200, json!({"spaces": []}), 1).await;
         let worker = through(&mirror, worker);
@@ -1895,7 +1866,7 @@ async fn a_lease_grant_uses_the_knot_expiry_instead_of_listing_spaces() {
         let stop = CancellationToken::new();
         let _stop_on_panic = stop.clone().drop_guard();
         let task = worker.spawn(stop.clone());
-        next_sleep(&mut sleeps).await;
+        let tick = next_sleep(&mut sleeps).await;
         let body = json!({"spaces": [REPO], "leases": [{"space": REPO, "expiresAt": hint}]});
         let origin = if known_origin {
             knot.uri()
@@ -1910,7 +1881,7 @@ async fn a_lease_grant_uses_the_knot_expiry_instead_of_listing_spaces() {
             ))
             .await
             .unwrap();
-        next_sleep(&mut sleeps).await;
+        assert_eq!(next_sleep(&mut sleeps).await, tick);
         assert_eq!(hits(&mirror, LIST_SPACES).await, listed);
         assert_eq!(hits(&mirror, GET_REPO).await, fetched);
         assert_eq!(
@@ -1932,13 +1903,10 @@ async fn an_expired_grant_cannot_publish_a_late_snapshot() {
         worker,
         index,
         ..
-    } = fixture_using_clock(
-        json!({"spaces": []}),
-        json!({"ops": []}),
-        true,
-        Some(clock.clone()),
-    )
-    .await;
+    } = FixtureBuilder::new(json!({"spaces": []}), json!({"ops": []}))
+        .clock(clock.clone())
+        .build()
+        .await;
     let mirror = mirror_holding_the_space().await;
     over(&mirror, LIST_PRIVATE, None, 200, json!({"spaces": []}), 1).await;
     let pulling = Arc::new(tokio::sync::Notify::new());
@@ -1994,13 +1962,10 @@ async fn a_lease_notice_recovers_from_a_home_miss_before_the_next_tick() {
         index,
         pocket: _pocket,
         ..
-    } = fixture_using_clock(
-        json!({"spaces": []}),
-        json!({"ops": []}),
-        true,
-        Some(clock.clone()),
-    )
-    .await;
+    } = FixtureBuilder::new(json!({"spaces": []}), json!({"ops": []}))
+        .clock(clock.clone())
+        .build()
+        .await;
     let mirror = mirror_holding_the_space().await;
     over(&mirror, LIST_PRIVATE, None, 200, json!({"spaces": []}), 1).await;
     Mock::given(method("GET"))
@@ -2055,13 +2020,10 @@ async fn a_public_claim_retires_a_space_on_notice_without_waiting_for_tick() {
         claims,
         pocket: _pocket,
         ..
-    } = fixture_using_clock(
-        json!({"spaces": []}),
-        json!({"ops": []}),
-        true,
-        Some(clock.clone()),
-    )
-    .await;
+    } = FixtureBuilder::new(json!({"spaces": []}), json!({"ops": []}))
+        .clock(clock.clone())
+        .build()
+        .await;
     let mirror = mirror_holding_the_space().await;
     let worker = through(&mirror, worker);
     let notices = worker.notices();
@@ -2115,8 +2077,10 @@ async fn a_private_space_missing_from_hydrant_is_synced_from_its_knot() {
         1,
     )
     .await;
-    let fixture =
-        fixture_with_hydrant(live_space(), json!({"ops": []}), true, None, Some(&hydrant)).await;
+    let fixture = FixtureBuilder::new(live_space(), json!({"ops": []}))
+        .hydrant(&hydrant)
+        .build()
+        .await;
     seed(&fixture.server).await;
     let pds = "https://space.example/";
     over(
@@ -2428,7 +2392,10 @@ async fn a_rename_asks_pocket_about_the_new_name() {
 
 #[tokio::test]
 async fn without_a_pocket_no_space_is_readable() {
-    let fixture = fixture_with(live_space(), json!({"ops": []}), false).await;
+    let fixture = FixtureBuilder::new(live_space(), json!({"ops": []}))
+        .without_pocket()
+        .build()
+        .await;
     seed(&fixture.server).await;
     fixture.worker.round().await;
     fixture.worker.tick().await;
