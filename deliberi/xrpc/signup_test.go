@@ -200,9 +200,7 @@ func TestAccountBeginSignupStoresTokenAndSendsLink(t *testing.T) {
 
 	emitted := captureStdout(t, func() {
 		rec := postOpen(t, router, "org.tangled.temp.account.beginSignup", `{"email":" Alice@Example.com ","turnstileToken":"test"}`)
-		if rec.Code != http.StatusOK {
-			t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
-		}
+		wantStatus(t, rec, http.StatusOK)
 	})
 
 	if !strings.Contains(emitted, "to:   alice@example.com") {
@@ -258,9 +256,7 @@ func TestAccountBeginSignupRejectsMissingTurnstile(t *testing.T) {
 	router, d, kvRec, pds := newSignupXrpc(t)
 
 	rec := postOpen(t, router, "org.tangled.temp.account.beginSignup", `{"email":"kate@example.com"}`)
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want 400; body=%s", rec.Code, rec.Body.String())
-	}
+	wantStatus(t, rec, http.StatusBadRequest)
 	if !strings.Contains(rec.Body.String(), "CaptchaFailed") {
 		t.Fatalf("error body = %s, want CaptchaFailed", rec.Body.String())
 	}
@@ -278,9 +274,7 @@ func TestAccountBeginSignupRejectsInvalidTurnstile(t *testing.T) {
 
 	rec := postOpen(t, router, "org.tangled.temp.account.beginSignup",
 		`{"email":"kate@example.com","turnstileToken":"bogus"}`)
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want 400; body=%s", rec.Code, rec.Body.String())
-	}
+	wantStatus(t, rec, http.StatusBadRequest)
 	if !strings.Contains(rec.Body.String(), "CaptchaFailed") {
 		t.Fatalf("error body = %s, want CaptchaFailed", rec.Body.String())
 	}
@@ -302,9 +296,7 @@ func TestAccountBeginSignupFailsClosedWithoutSecret(t *testing.T) {
 
 	rec := postOpen(t, router, "org.tangled.temp.account.beginSignup",
 		`{"email":"kate@example.com","turnstileToken":"test"}`)
-	if rec.Code != http.StatusInternalServerError {
-		t.Fatalf("status = %d, want 500; body=%s", rec.Code, rec.Body.String())
-	}
+	wantStatus(t, rec, http.StatusInternalServerError)
 }
 
 func TestAccountBeginSignupUpstreamErrorIsInternal(t *testing.T) {
@@ -312,9 +304,7 @@ func TestAccountBeginSignupUpstreamErrorIsInternal(t *testing.T) {
 
 	rec := postOpen(t, router, "org.tangled.temp.account.beginSignup",
 		`{"email":"kate@example.com","turnstileToken":"test"}`)
-	if rec.Code != http.StatusInternalServerError {
-		t.Fatalf("status = %d, want 500; body=%s", rec.Code, rec.Body.String())
-	}
+	wantStatus(t, rec, http.StatusInternalServerError)
 	if mints := pds.InviteMints(); mints != 0 {
 		t.Fatalf("invite minted despite upstream failure (mints=%d)", mints)
 	}
@@ -337,9 +327,7 @@ func TestAccountBeginSignupStalledSiteverifyDoesNotHang(t *testing.T) {
 	rec := postOpen(t, router, "org.tangled.temp.account.beginSignup",
 		`{"email":"kate@example.com","turnstileToken":"test"}`)
 	elapsed := time.Since(start)
-	if rec.Code != http.StatusInternalServerError {
-		t.Fatalf("status = %d, want 500; body=%s", rec.Code, rec.Body.String())
-	}
+	wantStatus(t, rec, http.StatusInternalServerError)
 	if elapsed > 2*time.Second {
 		t.Fatalf("signup hung on a stalled siteverify: took %s", elapsed)
 	}
@@ -359,9 +347,7 @@ func TestAccountCompleteSignupWithToken(t *testing.T) {
 
 	rec := postOpen(t, router, "org.tangled.temp.account.completeSignup",
 		`{"token":"`+token+`","username":"bobby","password":"password1234"}`)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
-	}
+	wantStatus(t, rec, http.StatusOK)
 	var out tangledTempAccountCompleteSignupOutput
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 		t.Fatalf("decode: %v; body=%s", err, rec.Body.String())
@@ -429,9 +415,7 @@ func TestAccountCompleteSignupBadToken(t *testing.T) {
 
 	rec := postOpen(t, router, "org.tangled.temp.account.completeSignup",
 		`{"token":"deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef","username":"bobby","password":"password1234"}`)
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want 400; body=%s", rec.Code, rec.Body.String())
-	}
+	wantStatus(t, rec, http.StatusBadRequest)
 	if !strings.Contains(rec.Body.String(), "InvalidCode") {
 		t.Fatalf("error body = %s, want InvalidCode", rec.Body.String())
 	}
@@ -447,9 +431,7 @@ func TestAccountCompleteSignupInvalidUsername(t *testing.T) {
 
 	rec := postOpen(t, router, "org.tangled.temp.account.completeSignup",
 		`{"token":"`+strings.Repeat("ab", 32)+`","username":"UPPER","password":"password1234"}`)
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want 400; body=%s", rec.Code, rec.Body.String())
-	}
+	wantStatus(t, rec, http.StatusBadRequest)
 	if !strings.Contains(rec.Body.String(), "InvalidUsername") {
 		t.Fatalf("error body = %s, want InvalidUsername", rec.Body.String())
 	}
@@ -473,9 +455,7 @@ func TestAccountCompleteSignupPdsRejection(t *testing.T) {
 
 			rec := postOpen(t, router, "org.tangled.temp.account.completeSignup",
 				`{"token":"`+token+`","username":"bobby","password":"password1234"}`)
-			if rec.Code != http.StatusBadRequest {
-				t.Fatalf("status = %d, want 400; body=%s", rec.Code, rec.Body.String())
-			}
+			wantStatus(t, rec, http.StatusBadRequest)
 			if !strings.Contains(rec.Body.String(), `"`+want+`"`) {
 				t.Fatalf("error body = %s, want %s", rec.Body.String(), want)
 			}
@@ -495,9 +475,7 @@ func TestAccountCompleteSignupMissingToken(t *testing.T) {
 
 	rec := postOpen(t, router, "org.tangled.temp.account.completeSignup",
 		`{"token":"  ","username":"bobby","password":"password1234"}`)
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want 400; body=%s", rec.Code, rec.Body.String())
-	}
+	wantStatus(t, rec, http.StatusBadRequest)
 	if !strings.Contains(rec.Body.String(), "InvalidCode") {
 		t.Fatalf("error body = %s, want InvalidCode", rec.Body.String())
 	}
@@ -575,9 +553,7 @@ func TestAccountResendSignupNoPending(t *testing.T) {
 	router, _, kvRec, _ := newSignupXrpc(t)
 
 	rec := postOpen(t, router, "org.tangled.temp.account.resendSignup", `{"email":"nobody@example.com"}`)
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("status = %d, want 404; body=%s", rec.Code, rec.Body.String())
-	}
+	wantStatus(t, rec, http.StatusNotFound)
 	if !strings.Contains(rec.Body.String(), "NoPendingSignup") {
 		t.Fatalf("error body = %s, want NoPendingSignup", rec.Body.String())
 	}
@@ -594,9 +570,7 @@ func TestAccountResendSignupExpiredSweeps(t *testing.T) {
 	expireInflight(t, d, "erin@example.com")
 
 	rec := postOpen(t, router, "org.tangled.temp.account.resendSignup", `{"email":"erin@example.com"}`)
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("status = %d, want 404; body=%s", rec.Code, rec.Body.String())
-	}
+	wantStatus(t, rec, http.StatusNotFound)
 	if !strings.Contains(rec.Body.String(), "NoPendingSignup") {
 		t.Fatalf("error body = %s, want NoPendingSignup", rec.Body.String())
 	}
@@ -617,9 +591,7 @@ func TestAccountCompleteSignupExpiredToken(t *testing.T) {
 
 	rec := postOpen(t, router, "org.tangled.temp.account.completeSignup",
 		`{"token":"`+token+`","username":"erin","password":"password1234"}`)
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want 400; body=%s", rec.Code, rec.Body.String())
-	}
+	wantStatus(t, rec, http.StatusBadRequest)
 	if !strings.Contains(rec.Body.String(), "InvalidCode") {
 		t.Fatalf("error body = %s, want InvalidCode", rec.Body.String())
 	}
@@ -637,9 +609,7 @@ func TestAccountBeginSignupNormalizesTrailingSlashBaseURL(t *testing.T) {
 
 	emitted := captureStdout(t, func() {
 		rec := postOpen(t, router, "org.tangled.temp.account.beginSignup", `{"email":"gina-signup@example.com","turnstileToken":"test"}`)
-		if rec.Code != http.StatusOK {
-			t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
-		}
+		wantStatus(t, rec, http.StatusOK)
 	})
 
 	if strings.Contains(emitted, "//signup/verify") {
@@ -703,9 +673,7 @@ func TestAccountCompleteSignupRollsBackOnAddEmailConflict(t *testing.T) {
 
 	rec := postOpen(t, router, "org.tangled.temp.account.completeSignup",
 		`{"token":"`+token+`","username":"judy","password":"password1234"}`)
-	if rec.Code != http.StatusConflict {
-		t.Fatalf("status = %d, want 409; body=%s", rec.Code, rec.Body.String())
-	}
+	wantStatus(t, rec, http.StatusConflict)
 	if !strings.Contains(rec.Body.String(), "EmailAlreadyRegistered") {
 		t.Fatalf("error body = %s, want EmailAlreadyRegistered", rec.Body.String())
 	}
@@ -754,9 +722,7 @@ func completeSignupWithRequest(t *testing.T, requestUri string, configure func(*
 	}
 	raw, _ := json.Marshal(body)
 	rec := postOpen(t, router, "org.tangled.temp.account.completeSignup", string(raw))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
-	}
+	wantStatus(t, rec, http.StatusOK)
 	var out tangledTempAccountCompleteSignupOutput
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 		t.Fatalf("decode: %v; body=%s", err, rec.Body.String())
@@ -822,9 +788,7 @@ func TestAccountGetSignupReturnsEmail(t *testing.T) {
 	}
 
 	rec := getSignup(t, router, token)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
-	}
+	wantStatus(t, rec, http.StatusOK)
 	var out struct {
 		Email string `json:"email"`
 		Pds   string `json:"pds"`
@@ -856,9 +820,7 @@ func TestAccountGetSignupDeadLink(t *testing.T) {
 	for name, token := range map[string]string{"unknown": strings.Repeat("ab", 32), "expired": expired, "empty": ""} {
 		t.Run(name, func(t *testing.T) {
 			rec := getSignup(t, router, token)
-			if rec.Code != http.StatusBadRequest {
-				t.Fatalf("status = %d, want 400; body=%s", rec.Code, rec.Body.String())
-			}
+			wantStatus(t, rec, http.StatusBadRequest)
 			if !strings.Contains(rec.Body.String(), "InvalidCode") {
 				t.Fatalf("error body = %s, want InvalidCode", rec.Body.String())
 			}

@@ -84,6 +84,13 @@ func newTestXrpcFull(t *testing.T, configure func(*Xrpc)) (*Xrpc, http.Handler, 
 	return x, x.Router(), d, sign
 }
 
+func wantStatus(t *testing.T, rec *httptest.ResponseRecorder, want int) {
+	t.Helper()
+	if rec.Code != want {
+		t.Fatalf("status = %d, want %d; body=%s", rec.Code, want, rec.Body.String())
+	}
+}
+
 func TestHealth(t *testing.T) {
 	router, _, _ := newTestXrpc(t)
 
@@ -135,9 +142,7 @@ func TestNotificationGetUnreadCount(t *testing.T) {
 		req.Header.Set("Authorization", "Bearer "+sign(nsid))
 		rec := httptest.NewRecorder()
 		router.ServeHTTP(rec, req)
-		if rec.Code != http.StatusOK {
-			t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
-		}
+		wantStatus(t, rec, http.StatusOK)
 		var out struct {
 			Count int `json:"count"`
 		}
@@ -211,9 +216,7 @@ func TestNotificationList(t *testing.T) {
 		req.Header.Set("Authorization", "Bearer "+sign(nsid))
 		rec := httptest.NewRecorder()
 		router.ServeHTTP(rec, req)
-		if rec.Code != http.StatusOK {
-			t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
-		}
+		wantStatus(t, rec, http.StatusOK)
 		var out tangled.TempNotificationListNotifications_Output
 		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 			t.Fatalf("decode: %v; body=%s", err, rec.Body.String())
@@ -276,9 +279,7 @@ func TestUpdateSeenPersists(t *testing.T) {
 	req.Header.Set("Authorization", "Bearer "+sign(nsid))
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
-	}
+	wantStatus(t, rec, http.StatusOK)
 
 	unread, err := db.CountNotifications(d, testActor, orm.FilterEq("read", 0))
 	if err != nil {
@@ -339,9 +340,7 @@ func TestMarkEntityReadPersists(t *testing.T) {
 	req.Header.Set("Authorization", "Bearer "+sign(nsid))
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
-	}
+	wantStatus(t, rec, http.StatusOK)
 
 	unread, err := db.CountNotifications(d, testActor, orm.FilterEq("read", 0))
 	if err != nil {
@@ -363,9 +362,7 @@ func onlyNotification(
 	req.Header.Set("Authorization", "Bearer "+sign(nsid))
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
-	}
+	wantStatus(t, rec, http.StatusOK)
 
 	var out tangled.TempNotificationListNotifications_Output
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {

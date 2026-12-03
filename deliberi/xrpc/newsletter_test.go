@@ -54,9 +54,7 @@ func TestSubscribeNewsletterUsesVerifiedPrimary(t *testing.T) {
 	}
 
 	rec := postJSON(t, router, tangled.TempAccountSubscribeNewsletterNSID, "", sign)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
-	}
+	wantStatus(t, rec, http.StatusOK)
 
 	row, ok := newsletterPref(t, d, testActor)
 	if !ok {
@@ -81,9 +79,7 @@ func TestSubscribeNewsletterRejectsMissingOrUnverifiedPrimary(t *testing.T) {
 			}
 
 			rec := postJSON(t, router, tangled.TempAccountSubscribeNewsletterNSID, "", sign)
-			if rec.Code != http.StatusBadRequest {
-				t.Fatalf("status = %d, want 400; body=%s", rec.Code, rec.Body.String())
-			}
+			wantStatus(t, rec, http.StatusBadRequest)
 			assertErrorTag(t, rec.Body.Bytes(), "NoVerifiedPrimaryEmail")
 			if row, ok := newsletterPref(t, d, testActor); ok {
 				t.Errorf("rejected subscribe wrote a row: %+v", row)

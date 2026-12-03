@@ -117,9 +117,7 @@ func TestAccountSetPrimaryEmailUpdatesPdsEmail(t *testing.T) {
 	seedPrimaryAndSecondary(t, d, "old@example.com", "new@example.com")
 
 	rec := postJSON(t, router, setPrimaryNsid, `{"email":"new@example.com"}`, sign)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
-	}
+	wantStatus(t, rec, http.StatusOK)
 	if got := p.email(testActor); got != "new@example.com" {
 		t.Errorf("pds email = %q, want new@example.com", got)
 	}
@@ -132,9 +130,7 @@ func TestAccountSetPrimaryEmailPdsFailureChangesNothing(t *testing.T) {
 	seedPrimaryAndSecondary(t, d, "old@example.com", "new@example.com")
 
 	rec := postJSON(t, router, setPrimaryNsid, `{"email":"new@example.com"}`, sign)
-	if rec.Code != http.StatusBadGateway {
-		t.Fatalf("status = %d, want 502; body=%s", rec.Code, rec.Body.String())
-	}
+	wantStatus(t, rec, http.StatusBadGateway)
 	assertPrimary(t, d, "old@example.com", "new@example.com")
 	kvRec.assertIdle(t)
 	if got := p.email(testActor); got != "old@example.com" {
@@ -151,9 +147,7 @@ func TestAccountSetPrimaryEmailGivesUpOnAHungPds(t *testing.T) {
 	seedPrimaryAndSecondary(t, d, "old@example.com", "new@example.com")
 
 	rec := postJSON(t, router, setPrimaryNsid, `{"email":"new@example.com"}`, sign)
-	if rec.Code != http.StatusBadGateway {
-		t.Fatalf("status = %d, want 502; body=%s", rec.Code, rec.Body.String())
-	}
+	wantStatus(t, rec, http.StatusBadGateway)
 	assertPrimary(t, d, "old@example.com", "new@example.com")
 	kvRec.assertIdle(t)
 }
@@ -164,9 +158,7 @@ func TestAccountSetPrimaryEmailSkipsAccountsOffThisPds(t *testing.T) {
 	seedPrimaryAndSecondary(t, d, "old@example.com", "new@example.com")
 
 	rec := postJSON(t, router, setPrimaryNsid, `{"email":"new@example.com"}`, sign)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
-	}
+	wantStatus(t, rec, http.StatusOK)
 	if got := p.updateLog(); len(got) != 0 {
 		t.Errorf("pds updates = %v, want none", got)
 	}
@@ -179,9 +171,7 @@ func TestAccountSetPrimaryEmailSkipsUpdateWhenPdsAlreadyMatches(t *testing.T) {
 	seedPrimaryAndSecondary(t, d, "old@example.com", "new@example.com")
 
 	rec := postJSON(t, router, setPrimaryNsid, `{"email":"new@example.com"}`, sign)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
-	}
+	wantStatus(t, rec, http.StatusOK)
 	if got := p.updateLog(); len(got) != 0 {
 		t.Errorf("pds updates = %v, want none", got)
 	}
@@ -197,9 +187,7 @@ func TestAccountSetPrimaryEmailRevertsPdsWhenDbWriteFails(t *testing.T) {
 	}
 
 	rec := postJSON(t, router, setPrimaryNsid, `{"email":"new@example.com"}`, sign)
-	if rec.Code != http.StatusInternalServerError {
-		t.Fatalf("status = %d, want 500; body=%s", rec.Code, rec.Body.String())
-	}
+	wantStatus(t, rec, http.StatusInternalServerError)
 	if got := p.email(testActor); got != "drifted@example.com" {
 		t.Errorf("pds email = %q, want the value read before the change", got)
 	}
@@ -217,9 +205,7 @@ func TestAccountVerifyEmailFirstPrimaryUpdatesPdsEmail(t *testing.T) {
 	}
 
 	rec := postOpen(t, router, "org.tangled.temp.account.verifyEmail", `{"token":"`+verifTokenA+`"}`)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
-	}
+	wantStatus(t, rec, http.StatusOK)
 	if got := p.email(testActor); got != "bob@example.com" {
 		t.Errorf("pds email = %q, want bob@example.com", got)
 	}
@@ -233,9 +219,7 @@ func TestAccountVerifyEmailPdsFailureKeepsTokenUnspent(t *testing.T) {
 	}
 
 	rec := postOpen(t, router, "org.tangled.temp.account.verifyEmail", `{"token":"`+verifTokenA+`"}`)
-	if rec.Code != http.StatusBadGateway {
-		t.Fatalf("status = %d, want 502; body=%s", rec.Code, rec.Body.String())
-	}
+	wantStatus(t, rec, http.StatusBadGateway)
 	row := emailByAddress(t, d, testActor, "bob@example.com")
 	if row.Verified || row.Primary || row.VerificationCode != verifTokenA {
 		t.Errorf("failed verify changed the row: %+v", row)
