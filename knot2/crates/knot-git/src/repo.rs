@@ -24,6 +24,7 @@ const ADVERT_BYTES_PER_REF: u64 = 128;
 
 fn tuned(mut git: gix::Repository) -> gix::Repository {
     git.object_cache_size_if_unset(knot_resource::object_cache_bytes().get() as usize);
+    git.objects.ignore_replacements = true;
     pin_reflog_identity(&mut git);
     git
 }
@@ -230,7 +231,7 @@ impl Layout {
 // Under isolation no safe.directory entry can restore `Full` trust,
 // since gix honors that key from only system/global config.
 pub(crate) fn isolated_open_options() -> gix::open::Options {
-    gix::open::Options::isolated().with(gix::sec::Trust::Full)
+    gix::open::Options::isolated().with_trust(gix::sec::Trust::Full)
 }
 
 pub(crate) fn init_bare_with_format(
@@ -423,7 +424,8 @@ impl Repo {
             .unwrap_or(true);
         enabled.then(|| {
             let info = self.objects_dir().join("info");
-            Arc::new(move || gix_commitgraph::at(&info).ok()) as knot_reads::GraphLoader
+            let kind = self.object_format().kind();
+            Arc::new(move || gix_commitgraph::at(&info, kind, None).ok()) as knot_reads::GraphLoader
         })
     }
 
@@ -529,15 +531,6 @@ impl Repo {
                 .direct_target(&reference, MAX_SYMREF_DEPTH)
                 .map(Oid::from)),
             Ok(None) => Ok(None),
-            Err(gix::reference::find::Error::Find(
-                gix::refs::file::find::Error::ReadFileContents { source, .. },
-            )) if matches!(
-                source.kind(),
-                std::io::ErrorKind::NotADirectory | std::io::ErrorKind::IsADirectory
-            ) =>
-            {
-                Ok(None)
-            }
             Err(error) => Err(GitError::Backend(error.to_string())),
         }
     }
@@ -831,7 +824,7 @@ impl Repo {
     }
 
     pub fn is_shallow(&self) -> bool {
-        self.git.is_shallow()
+        self.git.is_shallow().unwrap_or(false)
     }
 
     pub(crate) fn shallow_grafts(&self) -> Result<HashSet<gix::ObjectId>, GitError> {
@@ -1025,7 +1018,7 @@ impl Repo {
                 .filter_map(Result::ok)
                 .map(|reference| reference.name().as_bstr().to_string())
                 .find(|leaf| !deletes.contains(leaf.as_str()))),
-            Err(gix::reference::iter::init::Error::RelativePath(_)) => Ok(self
+            Err(error) if error.is_validation() => Ok(self
                 .references()?
                 .into_iter()
                 .map(|record| record.name)
@@ -1411,7 +1404,7 @@ mod tests {
         )
         .unwrap()
         .expect("3-commit chain constructs a graph");
-        assert!(gix_commitgraph::at(&info).is_ok());
+        assert!(gix_commitgraph::at(&info, repo.git().object_hash(), None).is_ok());
 
         assert_eq!(
             window(&repo),

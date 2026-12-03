@@ -2,17 +2,14 @@
 use crate::{
     File, Position,
     bloom::BloomKey,
-    file::{
-        self, CORRECTED_COMMIT_DATE_OFFSET_OVERFLOW, EXTENDED_EDGES_MASK, LAST_EXTENDED_EDGE_MASK,
-        NO_PARENT,
-    },
+    file::{self, EXTENDED_EDGES_MASK, LAST_EXTENDED_EDGE_MASK, NO_PARENT},
     from_be_u32,
 };
 use bstr::BStr;
-use gix_error::{Message, message};
+use gix_error::{OptionExt, Result, bail, corruption, message};
 use std::{
     fmt::{Debug, Formatter},
-    slice::Chunks,
+    slice::Iter,
 };
 
 /// A commit as stored in a [`File`].
@@ -59,52 +56,54 @@ impl<'a> Commit<'a> {
         self.generation
     }
 
-    /// Returns the corrected commit date of this commit (generation number v2), or `None` if the
-    /// owning graph has no generation data.
+    /// Return the corrected commit date, if this file contains generation numbers version 2.
     ///
-    /// It is the larger of this commit's committer timestamp and its parents' corrected commit dates plus one.
-    pub fn corrected_commit_date(&self) -> Result<Option<u64>, Message> {
-        let file = self.file;
-        let Some(start) = file
-            .generation_data_offset
-            .filter(|_| file.read_generation_data)
-        else {
+    /// This is the maximum of one, the commit timestamp, and each parent's corrected date plus one.
+    /// It preserves topological order even when timestamps go backwards. Check
+    /// [`Graph::corrected_commit_dates_available()`][crate::Graph::corrected_commit_dates_available]
+    /// before comparing dates from different files in a split graph.
+    /// Malformed overflow offsets, zero dates, and dates that overflow `u64` are reported as corruption.
+    pub fn corrected_commit_date(&self) -> Result<Option<u64>> {
+        let Some(start) = self.file.generation_data_offset else {
             return Ok(None);
         };
-        let offset = from_be_u32(&file.data[start + self.pos.0 as usize * 4..][..4]);
-        let offset = if offset & CORRECTED_COMMIT_DATE_OFFSET_OVERFLOW == 0 {
+        let offset = from_be_u32(&self.file.data[start + self.pos.0 as usize * 4..][..4]);
+        let offset = if offset & 0x8000_0000 == 0 {
             u64::from(offset)
         } else {
-            let range = file.generation_data_overflow_range.clone().ok_or_else(|| {
-                message!(
-                    "Commit {} requires overflow generation data, but there is none",
-                    self.id()
-                )
-            })?;
-            let index = (offset ^ CORRECTED_COMMIT_DATE_OFFSET_OVERFLOW) as usize;
-            let bytes = file.data[range]
-                .get(index * 8..)
-                .and_then(|bytes| bytes.get(..8))
-                .ok_or_else(|| {
-                    message!(
-                        "Commit {} has overflow generation data index {index} out of range",
-                        self.id()
-                    )
+            let data = self
+                .file
+                .generation_overflow_range
+                .as_ref()
+                .map(|range| &self.file.data[range.clone()])
+                .ok_or_raise(|| {
+                    corruption("Commit-graph requires missing generation overflow data")
                 })?;
-            u64::from_be_bytes(bytes.try_into().expect("8 bytes"))
+            let position = (offset & 0x7fff_ffff) as usize;
+            if position >= data.len() / 8 {
+                bail!(corruption(
+                    "Commit-graph generation overflow position is out of bounds"
+                ));
+            }
+            u64::from_be_bytes(data[position * 8..][..8].try_into().expect("eight bytes"))
         };
-        self.commit_timestamp
+        let date = self
+            .commit_timestamp
             .checked_add(offset)
-            .map(Some)
-            .ok_or_else(|| {
-                message!(
-                    "Commit {} has a corrected commit date that overflows",
-                    self.id()
-                )
-            })
+            .ok_or_raise(|| corruption("Commit-graph corrected commit date overflows u64"))?;
+        if date == 0 {
+            bail!(corruption(
+                "Commit-graph corrected commit date must be positive"
+            ));
+        }
+        Ok(Some(date))
     }
 
     /// Returns an iterator over the parent positions for lookup in the owning [Graph][crate::Graph].
+    ///
+    /// Out-of-range parents are reported as corruption, and iteration stops after the first error.
+    /// For standalone split files, only the format's maximum position can be checked until they are
+    /// assembled into a [`Graph`][crate::Graph].
     pub fn iter_parents(self) -> Parents<'a> {
         // I didn't find a combinator approach that a) was as strict as ParentIterator, b) supported
         // fuse-after-first-error behavior, and b) was significantly shorter or more understandable
@@ -121,7 +120,7 @@ impl<'a> Commit<'a> {
     }
 
     /// Returns the first parent of this commit.
-    pub fn parent1(&self) -> Result<Option<Position>, Message> {
+    pub fn parent1(&self) -> Result<Option<Position>> {
         self.iter_parents().next().transpose()
     }
 
@@ -181,18 +180,19 @@ pub struct Parents<'a> {
 }
 
 impl Iterator for Parents<'_> {
-    type Item = Result<Position, Message>;
+    type Item = Result<Position>;
 
     fn next(&mut self) -> Option<Self::Item> {
         let state = std::mem::replace(&mut self.state, ParentIteratorState::Exhausted);
-        match state {
+        let parent = match state {
             ParentIteratorState::First => match self.commit_data.parent1 {
                 ParentEdge::None => match self.commit_data.parent2 {
                     ParentEdge::None => None,
                     _ => Some(Err(message!(
                         "commit {} has a second parent but not a first parent",
                         self.commit_data.id()
-                    ))),
+                    )
+                    .corrupted_error())),
                 },
                 ParentEdge::GraphPosition(pos) => {
                     self.state = ParentIteratorState::Second;
@@ -201,21 +201,20 @@ impl Iterator for Parents<'_> {
                 ParentEdge::ExtraEdgeIndex(_) => Some(Err(message!(
                     "commit {}'s first parent is an extra edge index, which is invalid",
                     self.commit_data.id(),
-                ))),
+                )
+                .corrupted_error())),
             },
             ParentIteratorState::Second => match self.commit_data.parent2 {
                 ParentEdge::None => None,
                 ParentEdge::GraphPosition(pos) => Some(Ok(pos)),
                 ParentEdge::ExtraEdgeIndex(extra_edge_index) => {
                     if let Some(extra_edges_list) = self.commit_data.file.extra_edges_data() {
-                        let start_offset: usize = extra_edge_index
-                            .try_into()
-                            .expect("an architecture able to hold 32 bits of integer");
-                        let start_offset = start_offset
-                            .checked_mul(4)
-                            .expect("an extended edge index small enough to fit in usize");
-                        if let Some(tail) = extra_edges_list.get(start_offset..) {
-                            self.state = ParentIteratorState::Extra(tail.chunks(4));
+                        let tail = usize::try_from(extra_edge_index)
+                            .ok()
+                            .and_then(|index| index.checked_mul(4))
+                            .and_then(|start_offset| extra_edges_list.get(start_offset..));
+                        if let Some(tail) = tail {
+                            self.state = ParentIteratorState::Extra(tail.as_chunks::<4>().0.iter());
                             // This recursive call is what blocks me from replacing ParentIterator
                             // with a std::iter::from_fn closure.
                             self.next()
@@ -223,13 +222,15 @@ impl Iterator for Parents<'_> {
                             Some(Err(message!(
                                 "commit {}'s extra edges overflows the commit-graph file's extra edges list",
                                 self.commit_data.id()
-                            )))
+                            )
+                            .corrupted_error()))
                         }
                     } else {
                         Some(Err(message!(
                             "commit {} has extra edges, but commit-graph file has no extra edges list",
                             self.commit_data.id()
-                        )))
+                        )
+                        .corrupted_error()))
                     }
                 }
             },
@@ -247,11 +248,24 @@ impl Iterator for Parents<'_> {
                     Some(Err(message!(
                         "commit {}'s extra edges overflows the commit-graph file's extra edges list",
                         self.commit_data.id()
-                    )))
+                    )
+                    .corrupted_error()))
                 }
             }
             ParentIteratorState::Exhausted => None,
+        };
+        if let Some(Ok(pos)) = &parent
+            && pos.0 >= self.commit_data.file.parent_position_limit
+        {
+            self.state = ParentIteratorState::Exhausted;
+            return Some(Err(message!(
+                "Commit {} has parent position {pos} that is out of range (should be less than {})",
+                self.commit_data.id(),
+                self.commit_data.file.parent_position_limit
+            )
+            .corrupted_error()));
         }
+        parent
     }
 
     fn size_hint(&self) -> (usize, Option<usize>) {
@@ -269,16 +283,16 @@ impl Iterator for Parents<'_> {
                 ParentIteratorState::First,
                 ParentEdge::GraphPosition(_),
                 ParentEdge::GraphPosition(_),
-            ) => (2, Some(2)),
+            ) => (1, Some(2)),
             (
                 ParentIteratorState::First,
                 ParentEdge::GraphPosition(_),
                 ParentEdge::ExtraEdgeIndex(_),
-            ) => (3, None),
+            ) => (1, None),
             (ParentIteratorState::First, ParentEdge::ExtraEdgeIndex(_), _) => (1, Some(1)),
             (ParentIteratorState::Second, _, ParentEdge::None) => (0, Some(0)),
             (ParentIteratorState::Second, _, ParentEdge::GraphPosition(_)) => (1, Some(1)),
-            (ParentIteratorState::Second, _, ParentEdge::ExtraEdgeIndex(_)) => (2, None),
+            (ParentIteratorState::Second, _, ParentEdge::ExtraEdgeIndex(_)) => (1, None),
             (ParentIteratorState::Extra(_), _, _) => (1, None),
             (ParentIteratorState::Exhausted, _, _) => (0, Some(0)),
         }
@@ -287,9 +301,14 @@ impl Iterator for Parents<'_> {
 
 #[derive(Debug)]
 enum ParentIteratorState<'a> {
+    /// Read the first inline parent edge, or finish if both inline edges indicate no parents.
     First,
+    /// Read the second inline parent edge, which may point to a parent or into the EDGE chunk.
     Second,
-    Extra(Chunks<'a, u8>),
+    /// Read remaining big-endian parent entries from the EDGE chunk until the last-edge marker.
+    /// Reaching the end of the slice without that marker is corruption.
+    Extra(Iter<'a, [u8; 4]>),
+    /// Yield no further items after the last parent, the absence of a parent, or an error.
     Exhausted,
 }
 

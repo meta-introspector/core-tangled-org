@@ -23,8 +23,8 @@ pub fn merge_check(
     // fall back to the empty tree — the same behaviour as `git merge --allow-unrelated-histories`,
     // which surfaces add/add conflicts with real filenames instead of erroring out.
     let (ancestor_tree, unrelated) = match repo.merge_base(target_oid, source_oid) {
-        Ok(base) => (repo.find_commit(base.detach())?.tree_id()?.detach(), false),
-        Err(_) => (gix::ObjectId::empty_tree(repo.object_hash()), true),
+        Ok(Some(base)) => (repo.find_commit(base.detach())?.tree_id()?.detach(), false),
+        Ok(None) | Err(_) => (gix::ObjectId::empty_tree(repo.object_hash()), true),
     };
 
     let options = repo.tree_merge_options()?;

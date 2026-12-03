@@ -19,7 +19,7 @@ pub enum Error {
     #[error("the remote advertised the unknown hash algorithm {0:?}")]
     UnsupportedObjectFormat(BString),
     #[error(transparent)]
-    ObjectId(#[from] gix_hash::decode::Error),
+    ObjectId(#[from] gix_error::Error),
 }
 
 impl ReceivePackAdvertisement {

@@ -1,4 +1,5 @@
 //! a pack data file
+use crate::MMap;
 use std::path::Path;
 
 /// The offset to an entry into the pack data file, relative to its beginning.
@@ -19,17 +20,29 @@ pub struct Entry {
     pub decompressed_size: u64,
     /// absolute offset to compressed object data in the pack, just behind the entry's header
     pub data_offset: Offset,
+    /// The amount of bytes used to encode the entry header in the pack.
+    ///
+    /// Git accepts non-canonical size encodings in pack entry headers. These are encodings that
+    /// continue the variable-length size field even though the remaining size bits are zero, for
+    /// example `b3 00` for a blob of size `3` instead of the canonical single-byte `33`.
+    ///
+    /// Git does not usually write such headers itself, but they can appear when pack data is reused
+    /// verbatim, for example when a server constructs fetch or clone responses from already stored
+    /// pack entries. Readers have to preserve the byte length that was actually consumed: recomputing
+    /// the canonical length from the decoded size would shift [`Entry::pack_offset()`] backwards and
+    /// make ofs-delta base-offset calculations refer to the wrong entry.
+    ///
+    /// A value of `0` means the actual length is unknown, causing [`Entry::header_size()`] to
+    /// recompute the canonical length from the decoded size. This is useful for deserializing data
+    /// produced by older versions.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub encoded_header_size: u16,
 }
 
 mod file;
 pub use file::{Header, decode, verify};
 ///
 pub mod header;
-
-///
-pub mod init {
-    pub use super::header::decode::Error;
-}
 
 ///
 pub mod entry;
@@ -58,28 +71,40 @@ pub enum Version {
     V2,
     /// A pack data version accepted by Git and recognized by `gix-pack` readers.
     ///
-    /// Git does not generate this version, and `gix-pack` writers currently reject it.
+    /// Git does not generate this version.
     /// Entries are decoded with the same layout as [`V2`](Version::V2); the difference
     /// visible to this crate is the version number stored in the pack header.
     V3,
 }
 
-/// A pack data file, read from disk on demand rather than held in memory.
-#[allow(missing_docs)]
-pub struct File {
-    file: std::fs::File,
-    len: usize,
+/// A pack data file
+pub struct File<T = MMap> {
+    data: T,
     path: std::path::PathBuf,
+    /// A value to represent this pack uniquely when used with cache lookup, or a way to identify this pack by its location on disk.
+    /// The same location on disk should yield the same id.
+    ///
+    /// These must be unique per pack and must be stable, that is they don't change if the pack doesn't change.
+    /// If the same id is assigned (or reassigned) to different packs, pack creation or cache access will fail in hard-to-debug ways.
+    ///
+    /// This value is controlled by the owning object store, which can use it in whichever way it wants as long as the above constraints are met.
     pub id: Id,
     version: Version,
     num_objects: u32,
-    hash_len: usize,
+    /// The kind of hash contained within. This is entirely determined by the caller, and repositories have to know which hash to use
+    /// based on their configuration.
     object_hash: gix_hash::Kind,
-    alloc_limit_bytes: Option<usize>,
+    /// The maximum size of a single allocation caused by user-controlled on-disk pack data.
+    ///
+    /// If `None`, no additional limit is enforced.
+    pub alloc_limit_bytes: Option<usize>,
 }
 
 /// Information about the pack data file itself
-impl File {
+impl<T> File<T>
+where
+    T: crate::FileData,
+{
     /// The pack data version of this file
     pub fn version(&self) -> Version {
         self.version
@@ -88,23 +113,17 @@ impl File {
     pub fn num_objects(&self) -> u32 {
         self.num_objects
     }
-    /// The length of all pack data, including the pack header and the pack trailer
+    /// The length of all mapped data, including the pack header and the pack trailer
     pub fn data_len(&self) -> usize {
-        self.len
+        self.data.len()
     }
     /// The kind of hash we use internally.
     pub fn object_hash(&self) -> gix_hash::Kind {
         self.object_hash
     }
-    /// The maximum size of a single allocation caused by user-controlled on-disk pack data.
-    ///
-    /// A value of `None` means no additional limit is enforced.
-    pub fn alloc_limit_bytes(&self) -> Option<usize> {
-        self.alloc_limit_bytes
-    }
     /// The position of the byte one past the last pack entry, or in other terms, the first byte of the trailing hash.
     pub fn pack_end(&self) -> usize {
-        self.len - self.hash_len
+        self.data.len() - self.object_hash.len_in_bytes()
     }
 
     /// The path to the pack data file on disk
@@ -112,62 +131,24 @@ impl File {
         &self.path
     }
 
-    pub(crate) fn read_exact_at(&self, offset: usize, buf: &mut [u8]) -> std::io::Result<()> {
-        use std::os::unix::fs::FileExt;
-        self.file.read_exact_at(buf, offset as u64)
+    /// Returns the pack data at the given slice if its range is contained in the mapped pack data
+    pub fn entry_slice(&self, slice: EntryRange) -> Option<&[u8]> {
+        let entry_end: usize = slice.end.try_into().expect("end of pack fits into usize");
+        let entry_start = slice.start as usize;
+        self.data.get(entry_start..entry_end)
     }
 
-    pub(crate) fn read_span(&self, slice: EntryRange) -> Option<Vec<u8>> {
-        let start = usize::try_from(slice.start).ok()?;
-        let end = usize::try_from(slice.end).ok()?;
-        if start > end || end > self.len {
-            return None;
-        }
-        let mut buf = vec![0u8; end - start];
-        self.read_exact_at(start, &mut buf).ok()?;
-        Some(buf)
-    }
-
-    #[allow(missing_docs)]
-    pub fn read_into(&self, slice: EntryRange, buf: &mut Vec<u8>) -> bool {
-        let (Ok(start), Ok(end)) = (usize::try_from(slice.start), usize::try_from(slice.end))
-        else {
-            return false;
-        };
-        if start > end || end > self.len {
-            return false;
-        }
-        buf.clear();
-        buf.resize(end - start, 0);
-        self.read_exact_at(start, buf).is_ok()
-    }
-
-    pub(crate) fn materialized(&self) -> std::io::Result<crate::MMap> {
-        // SAFETY: we have to take the risk of somebody changing the file underneath. Git never writes into the same file.
-        #[expect(unsafe_code)]
-        unsafe {
-            memmap2::MmapOptions::new().map_copy_read_only(&self.file)
-        }
-    }
-
-    /// Returns the pack data at the given slice if its range is contained in the pack data.
-    pub fn entry_slice(&self, slice: EntryRange) -> Option<Vec<u8>> {
-        self.read_span(slice)
-    }
-
-    /// Returns the CRC32 of the pack data indicated by `pack_offset` and the `size` of the data.
+    /// Returns the CRC32 of the pack data indicated by `pack_offset` and the `size` of the mapped data.
     ///
     /// _Note:_ finding the right size is only possible by decompressing
     /// the pack entry beforehand, or by using the (to be sorted) offsets stored in an index file.
     ///
     /// # Panics
     ///
-    /// If `pack_offset` or `size` are pointing to a range outside of the pack data.
+    /// If `pack_offset` or `size` are pointing to a range outside of the mapped pack data.
     pub fn entry_crc32(&self, pack_offset: Offset, size: usize) -> u32 {
-        let buf = self
-            .read_span(pack_offset..pack_offset + size as u64)
-            .expect("entry range within pack data");
-        gix_features::hash::crc32(&buf)
+        let pack_offset: usize = pack_offset.try_into().expect("pack_size fits into usize");
+        crc32fast::hash(&self.data[pack_offset..pack_offset + size])
     }
 }
 

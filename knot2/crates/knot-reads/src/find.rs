@@ -69,9 +69,9 @@ impl FindHeader for StorageObjects {
     fn try_header(
         &self,
         id: &gix_hash::oid,
-    ) -> Result<Option<gix_object::Header>, gix_object::find::Error> {
+    ) -> Result<Option<gix_object::Header>, gix_error::Error> {
         self.header(&Oid::from(id.to_owned()))
-            .map_err(|error| Box::new(error) as gix_object::find::Error)
+            .map_err(gix_error::Error::from_error)
     }
 }
 
@@ -80,8 +80,8 @@ impl Find for StorageObjects {
         &self,
         id: &gix_hash::oid,
         buffer: &'a mut Vec<u8>,
-    ) -> Result<Option<gix_object::Data<'a>>, gix_object::find::Error> {
+    ) -> Result<Option<gix_object::Data<'a>>, gix_error::Error> {
         self.data(&Oid::from(id.to_owned()), buffer)
-            .map_err(|error| Box::new(error) as gix_object::find::Error)
+            .map_err(gix_error::Error::from_error)
     }
 }

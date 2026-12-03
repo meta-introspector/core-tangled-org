@@ -5,10 +5,13 @@ use gix::ObjectId;
 use gix::bstr::{BStr, ByteSlice as _};
 use gix::object::tree::diff::ChangeDetached;
 use gix::objs::tree::{EntryKind, EntryMode};
-use knot_git::limits::{ComparisonBudgetExceeded, Deadline, DeadlineExceeded, DeadlineObjects};
+use knot_git::limits::{
+    ComparisonBudgetExceeded, Deadline, DeadlineExceeded, DeadlineObjects, allocation_limited,
+    deadline_exceeded,
+};
 use line_numbers::LineNumber;
 use quick_cache::sync::GuardResult;
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use tracing::info;
 
 /// Blobs larger than this are treated as binary.
@@ -246,6 +249,32 @@ pub(crate) fn resource_cache(
     )?)
 }
 
+fn recover_typed_gix_error(error: gix::diff::tree::Error) -> anyhow::Error {
+    let failure = match &error {
+        gix::diff::tree::Error::Cancelled => return DeadlineExceeded.into(),
+        gix::diff::tree::Error::Failure(failure) => failure,
+    };
+    if let Some(limit) = failure.downcast_any_ref::<ChangeLimitExceeded>() {
+        return ChangeLimitExceeded(limit.0).into();
+    }
+    if failure.downcast_any_ref::<DeadlineExceeded>().is_some() {
+        return DeadlineExceeded.into();
+    }
+    if failure
+        .downcast_any_ref::<ComparisonBudgetExceeded>()
+        .is_some()
+    {
+        return ComparisonBudgetExceeded.into();
+    }
+    if allocation_limited(&error) {
+        return ComparisonBudgetExceeded.into();
+    }
+    if deadline_exceeded(&error) {
+        return DeadlineExceeded.into();
+    }
+    error.into()
+}
+
 fn collect_changes(
     objects: &DeadlineObjects<'_>,
     old: &gix::Tree<'_>,
@@ -265,35 +294,40 @@ fn collect_changes(
         } else {
             r.limit.min(MAX_RENAME_PAIRS)
         };
+        let root = r.limit.isqrt();
+        r.limit = root + usize::from(root * root < r.limit);
         r
     });
-    let outcome = gix::diff::tree_with_rewrites(
+    let outcome = match gix::diff::tree_with_rewrites(
         gix::objs::TreeRefIter::from_bytes(&old.data, old.id.kind()),
         gix::objs::TreeRefIter::from_bytes(&new.data, new.id.kind()),
         cache,
         &mut Default::default(),
         objects,
-        |change| -> Result<_, Box<dyn std::error::Error + Send + Sync>> {
-            limits.deadline.check()?;
+        |change| -> Result<_, gix::Error> {
+            limits.deadline.check().map_err(gix::Error::from_error)?;
             path_bytes += change.location().len() as u64;
             if path_bytes > MAX_COMPARISON_BYTES {
-                return Err(ComparisonBudgetExceeded.into());
+                return Err(gix::Error::from_error(ComparisonBudgetExceeded));
             }
             if change.entry_mode().is_tree() || change.source_entry_mode_and_id().0.is_tree() {
                 dirs += 1;
                 if dirs > MAX_DIFF_FILES * 4 {
-                    return Err(ComparisonBudgetExceeded.into());
+                    return Err(gix::Error::from_error(ComparisonBudgetExceeded));
                 }
             } else {
                 if files.len() == file_limit {
-                    return Err(ChangeLimitExceeded(limits.files).into());
+                    return Err(gix::Error::from_error(ChangeLimitExceeded(limits.files)));
                 }
                 files.push(change.into_owned());
             }
             Ok(ControlFlow::Continue(()))
         },
         gix::diff::Options::default().with_rewrites(rewrites).into(),
-    )?;
+    ) {
+        Ok(outcome) => outcome,
+        Err(error) => return Err(recover_typed_gix_error(error)),
+    };
     limits.deadline.check()?;
     if let Some(outcome) = outcome {
         for skipped in [
@@ -338,6 +372,15 @@ pub(crate) fn changed_files(
             rewrites.track_empty = true;
             rewrites.limit = rewrites.limit.saturating_mul(rewrites.limit);
         }
+        let pairs = remaining_rename_pairs(&raw);
+        let cap = if rewrites.limit == 0 {
+            MAX_RENAME_PAIRS
+        } else {
+            rewrites.limit.min(MAX_RENAME_PAIRS)
+        };
+        if pairs > cap && (rewrites.limit == 0 || pairs <= rewrites.limit) {
+            return Err(ComparisonBudgetExceeded.into());
+        }
         let objects = objects.with_budget(
             patch_blob_bytes.unwrap_or(LARGE_FILE_THRESHOLD_BYTES),
             MAX_COMPARISON_BYTES,
@@ -353,12 +396,84 @@ pub(crate) fn changed_files(
             limits.files,
         )?;
         cache.clear_resource_cache();
-        return Ok(files);
+        return Ok(split_binary_rewrites(repo, files));
     }
     if raw.len() > limits.files {
         return Err(ChangeLimitExceeded(limits.files).into());
     }
     Ok(raw)
+}
+
+fn remaining_rename_pairs(raw: &[ChangeDetached]) -> usize {
+    let mut by_id: FxHashMap<ObjectId, (usize, usize)> = FxHashMap::default();
+    let mut deletions = 0usize;
+    let mut additions = 0usize;
+    for change in raw {
+        match change {
+            ChangeDetached::Deletion { id, .. } => {
+                deletions += 1;
+                by_id.entry(*id).or_default().0 += 1;
+            }
+            ChangeDetached::Addition { id, .. } => {
+                additions += 1;
+                by_id.entry(*id).or_default().1 += 1;
+            }
+            _ => {}
+        }
+    }
+    let exact = by_id.values().map(|(src, dst)| src.min(dst)).sum::<usize>();
+    deletions
+        .saturating_sub(exact)
+        .saturating_mul(additions.saturating_sub(exact))
+}
+
+fn split_binary_rewrites(
+    repo: &gix::Repository,
+    files: Vec<ChangeDetached>,
+) -> Vec<ChangeDetached> {
+    files
+        .into_iter()
+        .flat_map(|change| match change {
+            ChangeDetached::Rewrite {
+                source_location,
+                source_entry_mode,
+                source_relation,
+                source_id,
+                similarity: _,
+                entry_mode,
+                id,
+                location,
+                relation,
+                copy,
+            } if source_id != id && (binary_blob(repo, &source_id) || binary_blob(repo, &id)) => {
+                let addition = ChangeDetached::Addition {
+                    location,
+                    relation,
+                    entry_mode,
+                    id,
+                };
+                if copy {
+                    Vec::from([addition])
+                } else {
+                    Vec::from([
+                        ChangeDetached::Deletion {
+                            location: source_location,
+                            relation: source_relation,
+                            entry_mode: source_entry_mode,
+                            id: source_id,
+                        },
+                        addition,
+                    ])
+                }
+            }
+            change => Vec::from([change]),
+        })
+        .collect()
+}
+
+fn binary_blob(repo: &gix::Repository, id: &ObjectId) -> bool {
+    repo.find_blob(*id)
+        .is_ok_and(|blob| knot_git::is_binary(&blob.data))
 }
 
 /// Lazy iterator over per-file results produced by a builder callback.
@@ -459,8 +574,8 @@ fn build_stat(
     new: Option<Side<'_>>,
     cache: &mut gix::diff::blob::Platform,
 ) -> anyhow::Result<Stat> {
+    use gix::diff::blob::Diff as BlobDiff;
     use gix::diff::blob::platform::prepare_diff::Operation;
-    use gix::diff::blob::{Diff as BlobDiff, InternedInput};
     use gix::prelude::TreeDiffChangeExt as _;
 
     let mut stat = Stat {
@@ -471,9 +586,16 @@ fn build_stat(
         return Ok(stat);
     }
     let blob = change.attach(repo, repo).diff(cache)?;
-    let out = blob.resource_cache.prepare_diff()?;
-    if let Operation::InternalDiff { algorithm } = out.operation {
-        let input = InternedInput::new(out.old.intern_source(), out.new.intern_source());
+    let out = blob
+        .resource_cache
+        .prepare_diff()
+        .map_err(gix::Error::from)?;
+    if let Operation::InternalDiff {
+        algorithm,
+        change: text,
+    } = out.operation
+    {
+        let input = text.patch_input();
         for hunk in BlobDiff::compute(algorithm, &input).hunks() {
             stat.deletions += hunk.before.len() as u64;
             stat.insertions += hunk.after.len() as u64;
@@ -489,14 +611,17 @@ fn build_diff(
     cache: &mut gix::diff::blob::Platform,
     embed_content: bool,
 ) -> anyhow::Result<Diff> {
+    use gix::diff::blob::Diff as BlobDiff;
     use gix::diff::blob::platform::prepare_diff::Operation;
     use gix::diff::blob::platform::resource::Data;
-    use gix::diff::blob::{Diff as BlobDiff, InternedInput};
     use gix::prelude::TreeDiffChangeExt as _;
 
     let change = change.attach(repo, repo);
     let blob = change.diff(cache)?;
-    let out = blob.resource_cache.prepare_diff()?;
+    let out = blob
+        .resource_cache
+        .prepare_diff()
+        .map_err(gix::Error::from)?;
 
     // Per-side file metadata, derived from the prepared resources.
     let side =
@@ -509,7 +634,10 @@ fn build_diff(
             };
             FileContent {
                 path: res.rela_path.to_string(),
-                oid: res.id.to_string(),
+                oid: res.id.map_or_else(
+                    || ObjectId::null(repo.object_hash()).to_string(),
+                    |id| id.to_string(),
+                ),
                 size,
                 is_binary,
                 is_submodule: false,
@@ -526,8 +654,11 @@ fn build_diff(
     };
 
     let hunks = match out.operation {
-        Operation::InternalDiff { algorithm } => {
-            let input = InternedInput::new(out.old.intern_source(), out.new.intern_source());
+        Operation::InternalDiff {
+            algorithm,
+            change: text,
+        } => {
+            let input = text.patch_input();
             let mut d = BlobDiff::compute(algorithm, &input);
             d.postprocess_lines(&input);
             d.hunks()
@@ -551,6 +682,7 @@ fn build_diff(
             rhs_src.is_binary = true;
             Vec::new()
         }
+        Operation::NeitherExists => Vec::new(),
         Operation::ExternalCommand { .. } => unreachable!("we disabled that"),
     };
 
@@ -624,13 +756,14 @@ pub(crate) fn prepare_interdiff<'repo>(
         &theirs.id,
         labels,
         &objects,
-        |buf| -> Result<_, Box<dyn std::error::Error + Send + Sync>> {
-            limits.deadline.check()?;
+        |buf| -> Result<_, gix::Error> {
+            limits.deadline.check().map_err(gix::Error::from_error)?;
             Ok(repo.write_blob(buf)?.detach())
         },
         &mut Default::default(),
         &mut cache,
         &mut merge,
+        Default::default(),
         options,
     )?;
 

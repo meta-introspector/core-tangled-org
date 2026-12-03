@@ -12,12 +12,13 @@ workspace = true
 doctest = false
 
 [dependencies]
-gix-features = { workspace = true, features = ["progress"] }
+gix-error = { workspace = true }
 gix-hash = { workspace = true }
 gix-object = { workspace = true }
 gix-packetline = { workspace = true }
 gix-ref = { workspace = true }
 gix-transport = { workspace = true, features = ["async-client"] }
+gix-utils = { workspace = true, features = ["progress"] }
 
 futures-lite = { workspace = true }
 

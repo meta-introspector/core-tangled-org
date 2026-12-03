@@ -106,24 +106,25 @@ jacquard-lexicon = { version = "0.12.1", default-features = false }
 jacquard-identity = { version = "0.12.1", features = ["cache"] }
 jacquard-repo = "0.12.1"
 
-gix = { version = "0.84", features = ["parallel", "revision", "blob-diff", "blame", "merge", "worktree-archive", "tree-editor", "sha1", "sha256"] }
-gix-pack = { version = "0.71", default-features = false, features = ["generate", "streaming-input", "sha1", "sha256"] }
-gix-odb = "0.81"
-gix-packetline = { version = "0.21", features = ["blocking-io"] }
-gix-transport = { version = "0.57", default-features = false }
-gix-protocol = { version = "0.62", default-features = false, features = ["blocking-client"] }
-gix-archive = "0.33"
-gix-hash = { version = "0.25", features = ["sha1", "sha256"] }
-gix-actor = "0.41"
-gix-diff = "0.64"
-gix-features = "0.48"
-gix-merge = "0.17"
-gix-negotiate = "0.32"
-gix-object = "0.61"
-gix-ref = "0.64"
-gix-revision = "0.46"
-gix-traverse = "0.58"
-gix-commitgraph = "0.37"
+gix = { version = "0.91", features = ["parallel", "revision", "blob-diff", "blame", "merge", "worktree-archive", "sha1", "sha256"] }
+gix-pack = { version = "0.78", default-features = false, features = ["generate", "streaming-input", "sha1", "sha256"] }
+gix-odb = "0.88"
+gix-packetline = { version = "0.24", features = ["blocking-io"] }
+gix-transport = { version = "0.63", default-features = false }
+gix-protocol = { version = "0.69", default-features = false, features = ["blocking-client"] }
+gix-archive = "0.40"
+gix-error = "0.5"
+gix-hash = { version = "0.29", features = ["sha1", "sha256"] }
+gix-actor = "0.45"
+gix-diff = "0.71"
+gix-utils = "0.5"
+gix-merge = "0.24"
+gix-negotiate = "0.39"
+gix-object = "0.67"
+gix-ref = "0.70"
+gix-revision = "0.53"
+gix-traverse = "0.65"
+gix-commitgraph = "0.43"
 # `AsyncWriteExt` for the raw writer `gix-transport` hands back from `RequestWriter::into_parts()`.
 futures-lite = "2"
 flate2 = "1"
@@ -243,7 +244,6 @@ toml = { version = "0.9", default-features = false, features = ["parse"] }
 [patch.crates-io]
 gix-chunk = { path = "crates/gix-chunk" }
 gix-commitgraph = { path = "crates/gix-commitgraph" }
-gix-imara-diff = { path = "knot2/third_party/gix-imara-diff" }
 gix-pack = { path = "knot2/third_party/gix-pack" }
 
 jacquard = { git = "https://tangled.org/boltless.me/jacquard", rev = "b3cda97da11fb6969783b22506822d27c50e580a" }

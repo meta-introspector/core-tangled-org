@@ -406,8 +406,9 @@ fn checked(layout: &Layout, did: &RepoDid, scenario: &str, tips: &[Oid], oids: &
                     2,
                     "{scenario}: git didn't make a split chain. what do we do about the layered case?"
                 );
+                let kind = layout.open(did).unwrap().object_format().kind();
                 assert!(
-                    gix_commitgraph::at(&info)
+                    gix_commitgraph::at(&info, kind, None)
                         .unwrap()
                         .bloom_filter_settings()
                         .is_some(),
@@ -510,7 +511,9 @@ fn counting_reads(repo: &Repo) -> (Reads, Arc<AtomicUsize>) {
         reads: Arc::clone(&reads),
     });
     let info = repo.objects_dir().join("info");
-    let loader = Arc::new(move || gix_commitgraph::at(&info).ok()) as knot_reads::GraphLoader;
+    let kind = repo.object_format().kind();
+    let loader =
+        Arc::new(move || gix_commitgraph::at(&info, kind, None).ok()) as knot_reads::GraphLoader;
     (Reads::new(store).with_graph_loader(Some(loader)), reads)
 }
 

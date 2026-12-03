@@ -1,7 +1,7 @@
 use std::cmp::Ordering;
 
+use gix_object::TreeRefIter;
 use gix_object::tree::EntryRef;
-use gix_object::{TreeRefIter, decode};
 
 pub enum TreeEntries {
     Current,
@@ -20,7 +20,7 @@ impl TreeEntries {
         current: &'a [u8],
         parent: &'a [u8],
         hash: gix_hash::Kind,
-    ) -> impl Iterator<Item = Result<ComparedEntry<'a>, decode::Error>> {
+    ) -> impl Iterator<Item = Result<ComparedEntry<'a>, gix_error::Error>> {
         let mut current = TreeRefIter::from_bytes(current, hash).peekable();
         let mut parent = TreeRefIter::from_bytes(parent, hash).peekable();
         std::iter::from_fn(move || {

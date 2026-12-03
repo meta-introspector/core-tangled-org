@@ -119,18 +119,20 @@ impl<'repo> Revisions<'repo> {
             )));
         }
         let missing = |detail| self.ref_missing(rev, detail);
-        let id = match self.git.rev_parse_single(rev.as_bytes()) {
-            Ok(id) => id.detach(),
-            Err(gix::revision::spec::parse::single::Error::RangedRev { spec })
-                if self.private.is_none() =>
-            {
+        let id = self
+            .git
+            .rev_parse(rev.as_bytes())
+            .map_err(|error| missing(error.to_string()))?
+            .single();
+        let Some(id) = id else {
+            if self.private.is_none() {
                 return Err(XrpcError::InvalidRequest(format!(
-                    "ref must resolve to a single revision, got a range: {spec}"
+                    "ref must resolve to a single revision, got a range: {rev}"
                 )));
             }
-            Err(error) => return Err(missing(error.to_string())),
+            return Err(missing("ranged revision".to_owned()));
         };
-        self.peel(id, rev)
+        self.peel(id.detach(), rev)
     }
 
     fn peel(&self, id: ObjectId, rev: &str) -> Result<CheckedCommit, XrpcError> {

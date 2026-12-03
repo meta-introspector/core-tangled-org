@@ -39,7 +39,11 @@ pub fn replay(
     let mut buf = Vec::new();
 
     for pick in picks {
-        let old_commit = objects.find_commit(pick, &mut buf)?.to_owned()?;
+        let old_commit = objects
+            .find_commit(pick, &mut buf)
+            .map_err(Error::FindCommit)?
+            .to_owned()
+            .map_err(Error::DecodeCommit)?;
         let old_parent_tree = match old_commit.parents.as_slice() {
             [] => empty_tree,
             [one] => commit_tree(objects, one)?,
@@ -68,9 +72,10 @@ pub fn replay(
                 diff_state,
                 diff_resource_cache,
                 blob_merge,
+                gix_merge::tree::Context::default(),
                 tree_merge.clone(),
             )
-            .map_err(|err| Error::TreeMerge(Box::new(err)))?;
+            .map_err(Error::TreeMerge)?;
             if merge
                 .conflicts
                 .iter()
@@ -129,5 +134,8 @@ fn commit_tree(
     id: &gix_hash::oid,
 ) -> Result<ObjectId, Error> {
     let mut buf = Vec::new();
-    Ok(objects.find_commit(id, &mut buf)?.tree())
+    Ok(objects
+        .find_commit(id, &mut buf)
+        .map_err(Error::FindCommit)?
+        .tree())
 }

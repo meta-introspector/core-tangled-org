@@ -64,15 +64,16 @@ impl OrderTable {
         Self::build(oids, |position| offsets[position as usize])
     }
 
-    pub(crate) fn from_file(file: &gix_pack::multi_index::File) -> Self {
+    pub(crate) fn from_file(file: &gix_pack::multi_index::File) -> Result<Self, GitError> {
         let count = file.num_objects();
         let oids: Vec<Oid> = (0..count)
             .map(|position| Oid::from(file.oid_at_index(position).to_owned()))
             .collect();
         let placement: Vec<(u32, u64)> = (0..count)
             .map(|position| file.pack_id_and_pack_offset_at_index(position))
-            .collect();
-        Self::build(oids, |position| placement[position as usize])
+            .collect::<Result<_, _>>()
+            .map_err(|error| GitError::Backend(error.to_string()))?;
+        Ok(Self::build(oids, |position| placement[position as usize]))
     }
 
     pub(crate) fn index_positions_in_bit_order(&self) -> &[IndexPosition] {
@@ -157,10 +158,12 @@ impl Positions {
         }
     }
 
-    fn placement(&self, position: IndexPosition) -> (u32, u64) {
+    fn placement(&self, position: IndexPosition) -> Result<(u32, u64), GitError> {
         match self {
-            Positions::Pack(index) => (0, index.pack_offset_at_index(position.get())),
-            Positions::Midx(file) => file.pack_id_and_pack_offset_at_index(position.get()),
+            Positions::Pack(index) => Ok((0, index.pack_offset_at_index(position.get()))),
+            Positions::Midx(file) => file
+                .pack_id_and_pack_offset_at_index(position.get())
+                .map_err(|error| GitError::Backend(error.to_string())),
         }
     }
 }
@@ -226,13 +229,13 @@ impl RevIndex {
         let Some(position) = self.positions.lookup(oid) else {
             return Ok(None);
         };
-        let target = self.positions.placement(position);
+        let target = self.positions.placement(position)?;
         let (mut low, mut high) = (0u32, self.len() as u32);
         while low < high {
             let mid = low + (high - low) / 2;
             let at = self
                 .positions
-                .placement(self.index_at_bit(BitPosition::new(mid))?);
+                .placement(self.index_at_bit(BitPosition::new(mid))?)?;
             match at.cmp(&target) {
                 std::cmp::Ordering::Less => low = mid + 1,
                 std::cmp::Ordering::Greater => high = mid,

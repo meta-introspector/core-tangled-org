@@ -23,7 +23,7 @@ const BLOOM_FILTER_HEADER_SIZE: usize = 3 * std::mem::size_of::<u32>();
 pub(crate) const COMMIT_DATA_CHUNK_ID: ChunkId = *b"CDAT";
 pub(crate) const EXTENDED_EDGES_LIST_CHUNK_ID: ChunkId = *b"EDGE";
 pub(crate) const GENERATION_DATA_CHUNK_ID: ChunkId = *b"GDA2";
-pub(crate) const GENERATION_DATA_OVERFLOW_CHUNK_ID: ChunkId = *b"GDO2";
+pub(crate) const GENERATION_OVERFLOW_CHUNK_ID: ChunkId = *b"GDO2";
 pub(crate) const OID_FAN_CHUNK_ID: ChunkId = *b"OIDF";
 pub(crate) const OID_LOOKUP_CHUNK_ID: ChunkId = *b"OIDL";
 

@@ -190,8 +190,7 @@ fn murmur3(seed: u32, data: &[u8], sign_extend: bool) -> u32 {
     };
 
     let mut seed = seed;
-    let chunks = data.chunks_exact(4);
-    let tail = chunks.remainder();
+    let (chunks, tail) = data.as_chunks::<4>();
     for chunk in chunks {
         let byte1 = byte_to_u32(chunk[0]);
         let byte2 = byte_to_u32(chunk[1]) << 8;

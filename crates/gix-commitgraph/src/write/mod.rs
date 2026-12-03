@@ -1,7 +1,8 @@
 //! Write commit-graph files.
 use std::{cmp::Ordering, collections::HashSet, io::Write};
 
-use gix_error::{ErrorExt, Exn, Message, ResultExt, message};
+use gix_error::Result;
+use gix_error::{ErrorExt, ResultExt, message};
 use gix_hash::ObjectId;
 use gix_object::{CommitRefIter, Find, Kind, TagRefIter, TreeRefIter, tree::EntryRef};
 
@@ -14,7 +15,7 @@ use crate::{
     file::{
         BASE_GRAPHS_LIST_CHUNK_ID, BLOOM_FILTER_DATA_CHUNK_ID, BLOOM_FILTER_INDEX_CHUNK_ID,
         COMMIT_DATA_CHUNK_ID, CORRECTED_COMMIT_DATE_OFFSET_OVERFLOW, EXTENDED_EDGES_LIST_CHUNK_ID,
-        EXTENDED_EDGES_MASK, GENERATION_DATA_CHUNK_ID, GENERATION_DATA_OVERFLOW_CHUNK_ID,
+        EXTENDED_EDGES_MASK, GENERATION_DATA_CHUNK_ID, GENERATION_OVERFLOW_CHUNK_ID,
         LAST_EXTENDED_EDGE_MASK, NO_PARENT, OID_FAN_CHUNK_ID, OID_LOOKUP_CHUNK_ID, SIGNATURE,
     },
 };
@@ -163,7 +164,7 @@ pub fn write(
         split,
     }: Options,
     out: &mut impl std::io::Write,
-) -> Result<Option<Outcome>, Exn<Message>> {
+) -> Result<Option<Outcome>> {
     if let Some(graph) = graph.filter(|graph| graph.object_hash() != object_hash) {
         return Err(message!(
             "The commit-graph uses {}, but the objects use {object_hash}",
@@ -231,7 +232,7 @@ fn collect<'a>(
     tips: impl IntoIterator<Item = ObjectId>,
     split: Split,
     object_hash: gix_hash::Kind,
-) -> Result<Option<(Commits, Vec<&'a File>)>, Exn<Message>> {
+) -> Result<Option<(Commits, Vec<&'a File>)>> {
     let mut seeds = Vec::new();
     for tip in tips {
         seeds.extend(peel_to_commit(objects, graph, tip, object_hash)?);
@@ -269,7 +270,7 @@ fn collect<'a>(
         // Drop commits that don't exist anymore.
         let exists = objects
             .try_find(&id, &mut buf)
-            .map_err(|err| message!("Could not read object {id}: {err}"))?
+            .map_err(|err| message!("Could not read object {id}: {err}").raise())?
             .is_some();
         if exists {
             merged.push(id);
@@ -337,7 +338,7 @@ impl Walk {
         stop_before: u32,
         missing: &HashSet<ObjectId>,
         object_hash: gix_hash::Kind,
-    ) -> Result<(), Exn<Message>> {
+    ) -> Result<()> {
         let mut buf = Vec::new();
         while let Some(id) = stack.pop() {
             if self.index.contains_key(&id)
@@ -373,11 +374,7 @@ impl Walk {
     }
 
     /// Sort the commits by id, placing them after the `num_commits_in_base` commits of `graph`'s base layers.
-    fn into_commits(
-        self,
-        graph: Option<&Graph>,
-        num_commits_in_base: u32,
-    ) -> Result<Commits, Exn<Message>> {
+    fn into_commits(self, graph: Option<&Graph>, num_commits_in_base: u32) -> Result<Commits> {
         let mut order: Vec<u32> = (0..self.ids.len() as u32).collect();
         order.sort_unstable_by_key(|&index| self.ids[index as usize]);
         let mut position = vec![0u32; self.ids.len()];
@@ -401,7 +398,9 @@ impl Walk {
                         .and_then(|graph| graph.lookup(parent))
                         .map(|pos| pos.0)
                         .filter(|&pos| pos < num_commits_in_base)
-                        .ok_or_else(|| message!("Parent {parent} of commit {id} is missing"))?,
+                        .ok_or_else(|| {
+                            message!("Parent {parent} of commit {id} is missing").raise()
+                        })?,
                 };
                 sorted.parents.push(pos);
             }
@@ -439,7 +438,7 @@ fn decode_commit(
     buf: &mut Vec<u8>,
     parents: &mut Vec<ObjectId>,
     object_hash: gix_hash::Kind,
-) -> Result<Commit, Exn<Message>> {
+) -> Result<Commit> {
     use gix_object::commit::ref_iter::Token;
     let data = find(objects, id, buf)?;
     if data.kind != Kind::Commit {
@@ -458,7 +457,7 @@ fn decode_commit(
         }
     }
     Ok(Commit {
-        tree: tree.ok_or_else(|| message!("Commit {id} has no tree"))?,
+        tree: tree.ok_or_else(|| message!("Commit {id} has no tree").raise())?,
         parents: (0, 0),
         seconds,
         known: None,
@@ -469,11 +468,11 @@ fn find<'a>(
     objects: &impl Find,
     id: &ObjectId,
     buf: &'a mut Vec<u8>,
-) -> Result<gix_object::Data<'a>, Exn<Message>> {
+) -> Result<gix_object::Data<'a>> {
     objects
         .try_find(id, buf)
-        .map_err(|err| message!("Could not read object {id}: {err}"))?
-        .ok_or_else(|| message!("Object {id} could not be found").into())
+        .map_err(|err| message!("Could not read object {id}: {err}").raise())?
+        .ok_or_else(|| message!("Object {id} could not be found").raise())
 }
 
 /// Peel `id` to a commit, or return `None` if it points to another kind of object.
@@ -483,7 +482,7 @@ fn peel_to_commit(
     graph: Option<&Graph>,
     mut id: ObjectId,
     object_hash: gix_hash::Kind,
-) -> Result<Option<ObjectId>, Exn<Message>> {
+) -> Result<Option<ObjectId>> {
     let mut buf = Vec::new();
     loop {
         if graph.is_some_and(|graph| graph.lookup(id).is_some()) {
@@ -611,7 +610,7 @@ fn changed_path_filters<'a>(
     max_new_filters: usize,
     thread_limit: Option<usize>,
     object_hash: gix_hash::Kind,
-) -> Result<Filters<'a>, Exn<Message>> {
+) -> Result<Filters<'a>> {
     let mut by_position = vec![Filter::Missing; commits.ids.len()];
     let mut upgraded = 0;
     let mut clean_trees = HashSet::new();
@@ -661,18 +660,17 @@ fn changed_path_filters<'a>(
 
     // Large chunks of consecutive commits keep each thread's trees close together, which matters more than
     // balancing the load: with 10000 the linux kernel's filters are computed 15% faster than with 1000.
-    let chunk_size =
-        (jobs.len() / (gix_features::parallel::num_threads(thread_limit) * 8)).clamp(1, 10_000);
+    let chunk_size = (jobs.len() / (gix_parallel::num_threads(thread_limit) * 8)).clamp(1, 10_000);
     let chunks = jobs.chunks(chunk_size);
     let num_chunks = chunks.len();
-    let computed = gix_features::parallel::in_parallel(
+    let computed = gix_parallel::in_parallel(
         chunks.enumerate(),
         thread_limit,
         {
             let objects = objects.clone();
             move |_| (objects, TreeDiff::default())
         },
-        |(index, chunk), (objects, diff)| -> Result<_, Exn<Message>> {
+        |(index, chunk), (objects, diff)| -> Result<_> {
             let mut data = Vec::new();
             let mut ends = Vec::with_capacity(chunk.len());
             for &(parent_tree, tree) in chunk {
@@ -704,19 +702,19 @@ fn changed_path_filters<'a>(
 /// Collect the computed filters of each chunk in chunk order.
 struct InOrder(Vec<Option<(Vec<u8>, Vec<usize>)>>);
 
-impl gix_features::parallel::Reduce for InOrder {
-    type Input = Result<(usize, Vec<u8>, Vec<usize>), Exn<Message>>;
+impl gix_parallel::Reduce for InOrder {
+    type Input = Result<(usize, Vec<u8>, Vec<usize>)>;
     type FeedProduce = ();
     type Output = Vec<(Vec<u8>, Vec<usize>)>;
-    type Error = Exn<Message>;
+    type Error = gix_error::Error;
 
-    fn feed(&mut self, item: Self::Input) -> Result<(), Self::Error> {
+    fn feed(&mut self, item: Self::Input) -> std::result::Result<(), Self::Error> {
         let (index, data, ends) = item?;
         self.0[index] = Some((data, ends));
         Ok(())
     }
 
-    fn finalize(self) -> Result<Self::Output, Self::Error> {
+    fn finalize(self) -> std::result::Result<Self::Output, Self::Error> {
         Ok(self
             .0
             .into_iter()
@@ -745,7 +743,7 @@ fn has_high_bit_paths(
     tree: Option<ObjectId>,
     clean: &mut HashSet<ObjectId>,
     object_hash: gix_hash::Kind,
-) -> Result<bool, Exn<Message>> {
+) -> Result<bool> {
     let mut visited = HashSet::new();
     let mut stack: Vec<ObjectId> = tree.into_iter().collect();
     let mut buf = Vec::new();
@@ -796,7 +794,7 @@ impl TreeDiff {
         parent: Option<ObjectId>,
         commit: ObjectId,
         object_hash: gix_hash::Kind,
-    ) -> Result<(), Exn<Message>> {
+    ) -> Result<()> {
         let changes = &mut self.changes;
         changes.paths.clear();
         changes.ends.clear();
@@ -922,7 +920,7 @@ fn tree_iter<'a>(
     tree: Option<ObjectId>,
     buf: &'a mut Vec<u8>,
     object_hash: gix_hash::Kind,
-) -> Result<TreeRefIter<'a>, Exn<Message>> {
+) -> Result<TreeRefIter<'a>> {
     let Some(id) = tree.filter(|id| *id != ObjectId::empty_tree(object_hash)) else {
         return Ok(TreeRefIter::from_bytes(&[], object_hash));
     };
@@ -940,7 +938,7 @@ fn tree_iter<'a>(
 fn next_entry<'a>(
     iter: &mut TreeRefIter<'a>,
     tree: Option<ObjectId>,
-) -> Result<Option<EntryRef<'a>>, Exn<Message>> {
+) -> Result<Option<EntryRef<'a>>> {
     iter.next().transpose().or_raise(|| {
         message!(
             "Could not decode tree {}",
@@ -1003,7 +1001,7 @@ fn serialize(
         index.plan_chunk(GENERATION_DATA_CHUNK_ID, num_commits * 4);
     }
     if num_overflows > 0 {
-        index.plan_chunk(GENERATION_DATA_OVERFLOW_CHUNK_ID, num_overflows * 8);
+        index.plan_chunk(GENERATION_OVERFLOW_CHUNK_ID, num_overflows * 8);
     }
     if num_edges > 0 {
         index.plan_chunk(EXTENDED_EDGES_LIST_CHUNK_ID, num_edges * 4);
@@ -1084,7 +1082,7 @@ fn serialize(
                     out.write_all(&packed.to_be_bytes())?;
                 }
             }
-            GENERATION_DATA_OVERFLOW_CHUNK_ID => {
+            GENERATION_OVERFLOW_CHUNK_ID => {
                 for offset in offsets().filter(|&offset| offset > CORRECTED_COMMIT_DATE_OFFSET_MAX)
                 {
                     out.write_all(&offset.to_be_bytes())?;

@@ -43,7 +43,7 @@ rustc-hash = "2.1.2"
 fixedbitset = "0.5"
 itertools = { workspace = true }
 moka = { workspace = true }
-gix = { version = "0.84", features = ["parallel", "blob-diff", "blame", "merge", "sha1", "sha256", "revision", "tree-editor", "worktree-stream"] }
+gix = { version = "0.91", features = ["parallel", "blob-diff", "blame", "merge", "sha1", "sha256", "revision", "worktree-stream"] }
 gix-pack = { workspace = true }
 gix-transport = { workspace = true, features = ["async-client"] }
 quick_cache = { workspace = true }

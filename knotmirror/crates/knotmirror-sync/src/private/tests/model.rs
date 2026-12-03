@@ -288,8 +288,8 @@ impl Model {
             !missing.status.is_success(),
             "{step}: a made-up repo was served"
         );
-        for repo in 0..NAMES.len() {
-            let did = plc(NAMES[repo]);
+        for (repo, name) in NAMES.iter().enumerate() {
+            let did = plc(name);
             let answer = self.ask(&did).await;
             if answer.status.is_success() {
                 prop_assert!(
@@ -729,17 +729,17 @@ impl Model {
                 self.set_plc(false);
                 self.set_packs(false);
                 // all in one burst. a pickup can land while another run is listing the knot
-                for repo in 0..NAMES.len() {
+                for (repo, name) in NAMES.iter().enumerate() {
                     let truth = &self.truth[repo];
                     let (lapsed, leased) = (
                         truth.missed_lapse && !truth.published,
                         truth.lease.is_some(),
                     );
                     if lapsed {
-                        dispatch_notice(&mut self.world, gone(NAMES[repo])).await;
+                        dispatch_notice(&mut self.world, gone(name)).await;
                     }
                     if leased {
-                        dispatch_notice(&mut self.world, changed(NAMES[repo])).await;
+                        dispatch_notice(&mut self.world, changed(name)).await;
                     }
                 }
                 self.world.worker.settled().await;

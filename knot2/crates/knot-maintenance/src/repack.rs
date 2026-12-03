@@ -263,11 +263,10 @@ fn install_streamed_pack(
         &mut Discard,
         &AtomicBool::new(false),
         None::<gix::odb::Handle>,
+        kind,
         gix_pack::bundle::write::Options {
             thread_limit: Some(1),
-            iteration_mode: gix_pack::data::input::Mode::Verify,
-            index_version: gix_pack::index::Version::default(),
-            object_hash: kind,
+            ..Default::default()
         },
     )
     .map_err(|error| MaintError::Pack(error.to_string()))?;

@@ -1,8 +1,9 @@
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
+use std::time::Instant;
 
 use knot_git::{ArchiveFormat, ArchiveLimit};
-use knot_types::Oid;
+use knot_types::{Oid, RepoPath};
 
 mod common;
 use common::{commit_file, contains, git_ok as git, seeded};
@@ -138,5 +139,24 @@ fn a_pushed_replace_ref_never_substitutes_an_object_the_knot_reads() {
         layout.open(&did).unwrap().read_blob(original).unwrap(),
         b"kelp\n",
         "a pushed replace ref rewrote what the knot serves for an object"
+    );
+
+    let head = Oid::from_hex(&git(work, &["rev-parse", "HEAD"])).unwrap();
+    let seed = Oid::from_hex(&git(work, &["rev-parse", "HEAD~1"])).unwrap();
+    let hunks = layout
+        .open(&did)
+        .unwrap()
+        .blame_file_bounded(
+            head,
+            &RepoPath::new("payload.txt").unwrap(),
+            1 << 20,
+            Instant::now() + std::time::Duration::from_secs(60),
+        )
+        .unwrap();
+    assert!(
+        hunks
+            .iter()
+            .all(|hunk| hunk.commit == head && hunk.commit != seed),
+        "a pushed replace ref rewrote who the knot blames a line on: {hunks:?}"
     );
 }

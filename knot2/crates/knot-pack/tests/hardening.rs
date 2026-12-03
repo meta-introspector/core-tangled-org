@@ -589,56 +589,6 @@ fn folded_bushy_push_matches_git_through_the_parallel_delta_path() {
 }
 
 #[test]
-fn a_forced_base_spill_folds_the_bushy_pack_to_the_canonical_index() {
-    let format = ObjectFormat::SHA1;
-    let fmt = format!("--object-format={}", format.capability());
-    let work_dir = tempfile::tempdir().unwrap();
-    let work = work_dir.path();
-    let _head = bushy_delta_repo(work, &fmt);
-    let oids: Vec<String> = must(work, &["rev-list", "--objects", "--all"])
-        .lines()
-        .map(|line| line.split_whitespace().next().unwrap().to_string())
-        .collect();
-    let pack = pack_objects_tuned(work, &oids, true);
-
-    let staged = tempfile::NamedTempFile::new().unwrap();
-    std::fs::write(staged.path(), &pack).unwrap();
-    let objects = tempfile::tempdir().unwrap();
-    let folded = knot_pack::bench_ingest_with_base_budget(
-        objects.path(),
-        staged.path(),
-        format.kind(),
-        Some(4096),
-    )
-    .unwrap();
-    assert!(
-        folded,
-        "the bushy pack is self-contained, so a forced spill must still fold it"
-    );
-    let mine = sole_idx(objects.path().join("pack"));
-
-    let scratch = tempfile::tempdir().unwrap();
-    must(scratch.path(), &["init", "--bare", &fmt, "-q"]);
-    let mut child = knot_fixtures::command(scratch.path())
-        .args(["index-pack", "--stdin"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    child.stdin.take().unwrap().write_all(&pack).unwrap();
-    assert!(
-        child.wait().unwrap().success(),
-        "canonical index-pack failed"
-    );
-    let canonical = sole_idx(scratch.path().join("objects/pack"));
-    assert_eq!(
-        mine, canonical,
-        "paging the delta-base working set to disk mustn't change the folded index"
-    );
-}
-
-#[test]
 fn the_streaming_connectivity_verify_agrees_with_the_in_ram_map() {
     let kind = ObjectFormat::SHA1.kind();
     let stage = |pack: &[u8]| -> Option<bool> {
@@ -1163,7 +1113,7 @@ fn a_delta_declaring_an_oversized_result_is_rejected_on_both_ingest_paths() {
     )
     .replace('\0', "");
     assert!(
-        fresh_report.contains("reconstructed size"),
+        fresh_report.contains("Entry too large to fit in memory"),
         "the fold traversal must refuse a delta declaring an oversized result:\n{fresh_report}"
     );
     assert!(

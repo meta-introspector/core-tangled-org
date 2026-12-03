@@ -9,21 +9,21 @@ pub enum MergeError {
     #[error("the merge conflicted in {}", .0.join(", "))]
     Conflicts(Vec<String>),
     #[error("could not walk the commits to replay")]
-    Walk(#[from] gix::revision::walk::Error),
+    Walk(gix_error::Error),
     #[error("could not read a commit to replay")]
-    ReadCommit(#[from] gix::revision::walk::iter::Error),
+    ReadCommit(gix_error::Error),
     #[error("could not set up the blob merge")]
-    BlobMerge(#[from] Box<gix::repository::merge_resource_cache::Error>),
+    BlobMerge(gix_error::Error),
     #[error("could not set up the tree diff")]
-    TreeDiff(#[from] Box<gix::repository::diff_resource_cache::Error>),
+    TreeDiff(gix_error::Error),
     #[error("could not replay the commits")]
     Replay(#[from] gix_rebase::replay::Error),
     #[error("could not merge the commits")]
-    MergeCommits(#[from] Box<gix::repository::merge_commits::Error>),
+    MergeCommits(gix_error::Error),
     #[error("could not write the merged tree")]
-    WriteTree(#[from] gix::object::tree::editor::write::Error),
+    WriteTree(gix_error::Error),
     #[error("could not write the merge commit")]
-    WriteCommit(#[from] gix::object::write::Error),
+    WriteCommit(gix_error::Error),
     #[error("could not sign the merge commit")]
     Sign(#[source] gix_rebase::replay::SignError),
 }
@@ -85,7 +85,7 @@ impl RepositoryExt for gix::Repository {
             .into();
         let mut outcome = self
             .merge_commits(target, source, Default::default(), options)
-            .map_err(Box::new)?;
+            .map_err(MergeError::MergeCommits)?;
         let unresolved: Vec<_> = outcome
             .tree_merge
             .conflicts
@@ -97,7 +97,12 @@ impl RepositoryExt for gix::Repository {
             return Err(MergeError::Conflicts(unresolved));
         }
 
-        let tree = outcome.tree_merge.tree.write()?.detach();
+        let tree = outcome
+            .tree_merge
+            .tree
+            .write()
+            .map_err(MergeError::WriteTree)?
+            .detach();
         let mut commit = gix::objs::Commit {
             tree,
             parents: [target, source][..].into(),
@@ -110,7 +115,10 @@ impl RepositoryExt for gix::Repository {
         if let Some(key) = signing_key {
             sign_commit(&mut commit, key).map_err(MergeError::Sign)?;
         }
-        Ok(self.write_object(&commit)?.detach())
+        Ok(self
+            .write_object(&commit)
+            .map_err(MergeError::WriteCommit)?
+            .detach())
     }
 
     fn rebase(
@@ -127,8 +135,10 @@ impl RepositoryExt for gix::Repository {
 
         let mut blob_merge = self
             .merge_resource_cache(Default::default())
-            .map_err(Box::new)?;
-        let mut diff_cache = self.diff_resource_cache_for_tree_diff().map_err(Box::new)?;
+            .map_err(MergeError::BlobMerge)?;
+        let mut diff_cache = self
+            .diff_resource_cache_for_tree_diff()
+            .map_err(MergeError::TreeDiff)?;
         let mut diff_state = gix::diff::tree::State::default();
 
         let outcome = gix_rebase::replay(
@@ -167,8 +177,13 @@ fn replay_list(
     onto: gix::ObjectId,
 ) -> Result<Vec<gix::ObjectId>, MergeError> {
     let mut parents_of = HashMap::new();
-    for info in repo.rev_walk([source]).with_hidden([onto]).all()? {
-        let info = info?;
+    for info in repo
+        .rev_walk([source])
+        .with_hidden([onto])
+        .all()
+        .map_err(MergeError::Walk)?
+    {
+        let info = info.map_err(MergeError::ReadCommit)?;
         parents_of.insert(info.id, info.parent_ids);
     }
 

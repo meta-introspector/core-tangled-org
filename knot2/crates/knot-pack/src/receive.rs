@@ -409,14 +409,7 @@ pub(crate) fn ingest(
         return (Err(error), None);
     }
     if live_empty {
-        match objects::ingest_and_close(
-            objects_dir,
-            pack,
-            limits,
-            kind,
-            knot_resource::ingest_base_budget().map(|budget| budget.get() as usize),
-            false,
-        ) {
+        match objects::ingest_and_close(objects_dir, pack, limits, kind, false) {
             Ok(Some(closure)) => return (Ok(()), Some(closure)),
             Ok(None) => {}
             Err(error) => return (Err(error), None),

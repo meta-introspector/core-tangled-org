@@ -23,9 +23,7 @@ pub fn has_replacements(git: &gix::Repository) -> bool {
     git.objects.store_ref().replacements().next().is_some()
 }
 
-pub fn commit_graph(
-    git: &gix::Repository,
-) -> Result<Option<gix::commitgraph::Graph>, gix::repository::commit_graph_if_enabled::Error> {
+pub fn commit_graph(git: &gix::Repository) -> Result<Option<gix::commitgraph::Graph>, gix::Error> {
     if has_replacements(git) {
         Ok(None)
     } else {
@@ -62,7 +60,7 @@ fn blame_file(
             };
             gix::blame::file(
                 DeadlineObjects::new(git, Deadline(deadline)),
-                commit.object_id(),
+                gix::blame::Start::Commit(commit.object_id()),
                 cache,
                 &mut resource_cache,
                 file_path,
@@ -171,7 +169,7 @@ impl Repo {
     }
 
     fn blame_repo(&self, max_object_bytes: u64) -> Result<gix::Repository, GitError> {
-        gix::open_opts(
+        let mut git = gix::open_opts(
             self.path(),
             crate::repo::isolated_open_options()
                 .config_overrides([format!("gitoxide.objects.allocLimit={max_object_bytes}")]),
@@ -179,7 +177,9 @@ impl Repo {
         .map_err(|error| GitError::Open {
             path: self.path().to_path_buf(),
             message: error.to_string(),
-        })
+        })?;
+        git.objects.ignore_replacements = true;
+        Ok(git)
     }
 
     pub fn blame_file_bounded(

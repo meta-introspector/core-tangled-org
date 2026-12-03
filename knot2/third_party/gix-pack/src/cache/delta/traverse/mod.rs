@@ -1,148 +1,32 @@
-use std::os::unix::fs::FileExt;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use gix_error::Result;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use gix_features::{
-    parallel::in_parallel_with_slice,
-    progress::{self, DynNestedProgress, Progress},
-    threading,
-    threading::{Mutable, OwnShared},
-};
+use gix_error::bail;
+use gix_parallel as threading;
+use gix_parallel::{Mutable, OwnShared};
+use gix_utils::progress::{self, DynNestedProgress, Progress};
 
 use crate::{
-    cache::delta::{Item, Tree},
+    cache::delta::{Tree, traverse::util::ItemSliceSync, tree::Item},
     data::EntryRange,
 };
 
 mod resolve;
+pub(crate) mod util;
 
-#[derive(Clone, Copy)]
-pub(crate) struct SpillRef {
-    offset: u64,
-    len: usize,
+/// Shared access to ref-delta child indices awaiting a resolved base, keyed by its object ID.
+pub(super) type SharedRefDeltaChildren = OwnShared<Mutable<super::tree::RefDeltaChildren>>;
+
+#[cold]
+pub(super) fn allocation_error(kind: gix_error::ResourceExhaustionKind) -> gix_error::Message {
+    gix_error::resource_exhaustion(kind, "Entry too large to fit in memory")
 }
 
-pub struct BaseSpill {
-    budget: usize,
-    resident: AtomicUsize,
-    peak_resident: AtomicUsize,
-    spilled_bytes: AtomicU64,
-    file: std::fs::File,
-    write_cursor: Mutex<u64>,
-}
-
-impl BaseSpill {
-    pub fn new(file: std::fs::File, budget: usize) -> Self {
-        Self {
-            budget,
-            resident: AtomicUsize::new(0),
-            peak_resident: AtomicUsize::new(0),
-            spilled_bytes: AtomicU64::new(0),
-            file,
-            write_cursor: Mutex::new(0),
-        }
-    }
-
-    pub fn peak_resident(&self) -> usize {
-        self.peak_resident.load(Ordering::Relaxed)
-    }
-
-    pub fn spilled_bytes(&self) -> u64 {
-        self.spilled_bytes.load(Ordering::Relaxed)
-    }
-
-    fn account_push(&self, len: usize) {
-        let now = self.resident.fetch_add(len, Ordering::Relaxed) + len;
-        self.peak_resident.fetch_max(now, Ordering::Relaxed);
-    }
-
-    fn account_pop_resident(&self, len: usize) {
-        self.resident.fetch_sub(len, Ordering::Relaxed);
-    }
-
-    fn over_budget(&self) -> bool {
-        self.resident.load(Ordering::Relaxed) > self.budget
-    }
-
-    fn spill(&self, bytes: &[u8]) -> std::io::Result<SpillRef> {
-        let len = bytes.len();
-        let offset = {
-            let mut cursor = self
-                .write_cursor
-                .lock()
-                .expect("base spill cursor poisoned");
-            let offset = *cursor;
-            *cursor += len as u64;
-            offset
-        };
-        self.file.write_all_at(bytes, offset)?;
-        self.resident.fetch_sub(len, Ordering::Relaxed);
-        self.spilled_bytes.fetch_add(len as u64, Ordering::Relaxed);
-        Ok(SpillRef { offset, len })
-    }
-
-    fn reload(&self, sref: SpillRef, out: &mut Vec<u8>) -> std::io::Result<()> {
-        out.resize(sref.len, 0);
-        self.file.read_exact_at(out, sref.offset)
-    }
-}
-
-/// Returned by [`Tree::traverse()`]
-#[derive(thiserror::Error, Debug)]
-#[allow(missing_docs)]
-pub enum Error {
-    #[error("{message}")]
-    ZlibInflate {
-        source: gix_features::zlib::inflate::Error,
-        message: &'static str,
-    },
-    #[error("The resolver failed to obtain the pack entry bytes for the entry at {pack_offset}")]
-    ResolveFailed { pack_offset: u64 },
-    #[error(transparent)]
-    EntryType(#[from] crate::data::entry::decode::Error),
-    #[error("One of the object inspectors failed")]
-    Inspect(#[from] Box<dyn std::error::Error + Send + Sync>),
-    #[error("Interrupted")]
-    Interrupted,
-    #[error(
-        "The base at {base_pack_offset} was referred to by a ref-delta, but it was never added to the tree as if the pack was still thin."
-    )]
-    OutOfPackRefDelta {
-        /// The base's offset which was from a resolved ref-delta that didn't actually get added to the tree
-        base_pack_offset: crate::data::Offset,
-    },
-    #[error("Failed to spawn thread when switching to work-stealing mode")]
-    SpawnThread(#[from] std::io::Error),
-    #[error("Failed to page a delta base to the memory-budget overflow file")]
-    BaseSpill { source: std::io::Error },
-    #[error(
-        "The base object at {pack_offset} decoded as a delta, but base objects cannot be deltas"
-    )]
-    UnexpectedRootDelta { pack_offset: crate::data::Offset },
-    #[error(transparent)]
-    Delta(#[from] crate::data::delta::apply::Error),
-    #[error(transparent)]
-    Hash(#[from] gix_hash::hasher::Error),
-    #[error(
-        "The delta at {delta_pack_offset} declared a base of {declared} bytes but the resolved base is {actual} bytes"
-    )]
-    BaseSizeMismatch {
-        delta_pack_offset: crate::data::Offset,
-        declared: u64,
-        actual: u64,
-    },
-    #[error(
-        "The delta at {delta_pack_offset} declared a reconstructed size of {declared} bytes, over the {limit}-byte object limit"
-    )]
-    DeltaResultTooLarge {
-        delta_pack_offset: crate::data::Offset,
-        declared: u64,
-        limit: u64,
-    },
+pub(super) fn interrupted() -> gix_error::Error {
+    gix_error::message("Interrupted").cancelled_error()
 }
 
 /// Additional context passed to the `inspect_object(…)` function of the [`Tree::traverse()`] method.
-#[allow(missing_docs)]
 pub struct Context<'a> {
     /// The pack entry describing the object
     pub entry: &'a crate::data::Entry,
@@ -153,7 +37,6 @@ pub struct Context<'a> {
     /// The depth at which this object resides in the delta-tree. It represents the number of base objects, with 0 indicating
     /// an 'undeltified' object, and higher values indicating delta objects with the given number of bases.
     pub level: u16,
-    pub object_kind: gix_object::Kind,
 }
 
 /// Options for [`Tree::traverse()`].
@@ -170,30 +53,33 @@ pub struct Options<'a, 's> {
     /// specifies what kind of hashes we expect to be stored in oid-delta entries, which is viable to decoding them
     /// with the correct size.
     pub object_hash: gix_hash::Kind,
-    pub base_spill: Option<Arc<BaseSpill>>,
-    pub collect_items: bool,
-    pub max_object_bytes: Option<u64>,
+    /// If `Some`, rejects individual allocations above the given number of bytes while resolving decoded object and
+    /// delta result buffers. `Some(0)` rejects all non-empty allocations.
+    pub alloc_limit_bytes: Option<usize>,
 }
 
 /// The outcome of [`Tree::traverse()`]
-#[allow(missing_docs)]
 pub struct Outcome<T> {
-    pub items: Vec<Item<T>>,
-    /// Ref-deltas whose base wasn't in the pack, with everything based on them, ready to be traversed again once
-    /// their bases were added with [`Tree::add_root()`].
-    pub unresolved: Option<Tree<T>>,
+    /// The items that have no children in the pack, i.e. base objects.
+    pub roots: Vec<Item<T>>,
+    /// The items that children to a root object, i.e. delta objects.
+    pub children: Vec<Item<T>>,
 }
 
 impl<T> Tree<T>
 where
-    T: Send + Sync + Clone,
+    T: Send,
 {
     /// Traverse this tree of delta objects with a function `inspect_object` to process each object at will.
     ///
+    /// Forward references with known base offsets are attached before traversal. Children recorded by base object ID
+    /// during streaming indexing are attached when their bases are fully decoded and hashed, including bases that are
+    /// themselves deltas. All bases must be represented in this tree; external thin-pack bases must be inserted beforehand.
+    ///
     /// * `should_run_in_parallel() -> bool` returns true if the underlying pack is big enough to warrant parallel traversal at all.
-    /// * `resolve(EntrySlice, &R, &mut Vec<u8>) -> bool` reads the raw pack bytes for the given `EntrySlice` into the
-    ///   output vector, reusing its allocation. It returns `true` if the object existed in the pack, or `false` to indicate a
-    ///   resolution error, which aborts the operation.
+    /// * `resolve(EntrySlice, &mut Vec<u8>) -> Option<()>` resolves the bytes in the pack for the given `EntrySlice` and stores them in the
+    ///   output vector. It returns `Some(())` if the object existed in the pack, or `None` to indicate a resolution error, which would abort the
+    ///   operation as well.
     /// * `pack_entries_end` marks one-past-the-last byte of the last entry in the pack, as the last entries size would otherwise
     ///   be unknown as it's not part of the index file.
     /// * `inspect_object(node_data: &mut T, progress: Progress, context: Context<ThreadLocal State>) -> Result<(), CustomError>` is a function
@@ -205,8 +91,8 @@ where
     /// This method returns a vector of all tree items, along with their potentially modified custom node data.
     ///
     /// _Note_ that this method consumed the Tree to assure safe parallel traversal with mutation support.
-    pub fn traverse<F, MBFN, E, R>(
-        self,
+    pub fn traverse<F, MBFN, R>(
+        mut self,
         resolve: F,
         resolve_data: &R,
         pack_entries_end: u64,
@@ -217,79 +103,69 @@ where
             size_progress,
             should_interrupt,
             object_hash,
-            base_spill,
-            collect_items,
-            max_object_bytes,
+            alloc_limit_bytes,
         }: Options<'_, '_>,
-    ) -> Result<Outcome<T>, Error>
+    ) -> Result<Outcome<T>>
     where
-        F: Fn(EntryRange, &R, &mut Vec<u8>) -> bool + Send + Clone,
+        F: for<'r> Fn(EntryRange, &'r R) -> Option<&'r [u8]> + Send + Clone,
         R: Send + Sync,
-        MBFN: FnMut(&mut T, &dyn Progress, Context<'_>) -> Result<(), E> + Send + Clone,
-        E: std::error::Error + Send + Sync + 'static,
+        MBFN: FnMut(&mut T, &dyn Progress, Context<'_>) -> Result + Send + Clone,
     {
+        self.set_pack_entries_end_and_resolve_ref_offsets(pack_entries_end)?;
+
         let num_objects = self.num_items();
         let object_counter = {
             let progress = &mut object_progress;
             progress.init(Some(num_objects), progress::count("objects"));
+            progress.set(0);
             progress.counter()
         };
         size_progress.init(None, progress::bytes());
         let size_counter = size_progress.counter();
-        let object_progress = OwnShared::new(Mutable::new(object_progress));
+        let resolver_progress = object_progress.add_child("delta resolver".into());
 
         let start = std::time::Instant::now();
-        let (owned_forest, mut roots) = self.into_forest(pack_entries_end, object_hash)?;
-        let forest = &owned_forest;
-        let base_spill = base_spill.as_deref();
-        let harvested = in_parallel_with_slice(
-            &mut roots,
-            thread_limit,
-            {
-                let object_progress = object_progress.clone();
-                move |thread_index| resolve::State {
-                    delta_bytes: Vec::<u8>::with_capacity(4096),
-                    fully_resolved_delta_bytes: Vec::<u8>::with_capacity(4096),
-                    progress: Box::new(
-                        threading::lock(&object_progress)
-                            .add_child(format!("thread {thread_index}")),
-                    ),
-                    resolve: resolve.clone(),
-                    modify_base: inspect_object.clone(),
-                    out: Vec::new(),
-                }
-            },
-            {
-                move |root_id: &mut u32, state, threads_left, should_interrupt| {
-                    resolve::deltas(
-                        object_counter.clone(),
-                        size_counter.clone(),
-                        *root_id,
-                        forest,
-                        state,
-                        resolve_data,
-                        object_hash.len_in_bytes(),
-                        base_spill,
-                        collect_items,
-                        max_object_bytes,
-                        threads_left,
-                        should_interrupt,
-                    )
-                }
-            },
-            || {
-                (!should_interrupt.load(Ordering::Relaxed))
-                    .then(|| std::time::Duration::from_millis(50))
-            },
-            |state| state.out,
-        )?;
+        let (mut root_items, mut child_items_vec, ref_delta_children) = self.take_root_child_and_refs();
+        let ref_delta_children =
+            (!ref_delta_children.is_empty()).then(|| OwnShared::new(Mutable::new(ref_delta_children)));
+        let child_items = ItemSliceSync::new(&mut child_items_vec);
+        // SAFETY: Both item slices come from the same Tree, whose child-index uniqueness invariant still holds.
+        #[expect(unsafe_code)]
+        unsafe {
+            resolve::all(
+                &mut root_items,
+                &child_items,
+                thread_limit,
+                num_objects,
+                object_counter.clone(),
+                size_counter,
+                &resolver_progress,
+                resolve,
+                resolve_data,
+                inspect_object,
+                ref_delta_children.clone(),
+                object_hash,
+                alloc_limit_bytes,
+                should_interrupt,
+            )?;
+        }
 
-        threading::lock(&object_progress).show_throughput(start);
+        if let Some(ref_delta_children) = ref_delta_children
+            && let Some((base_id, _children)) = threading::lock(&ref_delta_children).first_key_value()
+        {
+            bail!("The ref-delta base object {base_id} could not be found".not_found());
+        }
+
+        if object_counter.load(Ordering::Relaxed) != num_objects {
+            bail!(gix_error::corruption("Pack delta traversal left unresolved objects"));
+        }
+
+        object_progress.show_throughput(start);
         size_progress.show_throughput(start);
 
         Ok(Outcome {
-            items: harvested.into_iter().flatten().collect(),
-            unresolved: owned_forest.into_unresolved(),
+            roots: root_items,
+            children: child_items_vec,
         })
     }
 }

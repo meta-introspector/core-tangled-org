@@ -310,6 +310,7 @@ impl Repo {
                 let tree_path = |location: &gix::bstr::BStr| {
                     RepoPath::new(location.to_string())
                         .map_err(|error| GitError::Decode(error.to_string()))
+                        .map_err(gix_error::Error::from_error)
                 };
                 // folders show up as their own entries, but only files are changes, the walk
                 // reports what's inside them separately
@@ -372,7 +373,7 @@ impl Repo {
                     },
                 };
                 changes.push(mapped);
-                Ok::<_, GitError>(ControlFlow::Continue(()))
+                Ok::<_, gix::Error>(ControlFlow::Continue(()))
             })
             .map_err(|error| GitError::Backend(error.to_string()))?;
         // a folder that became a file comes out as the folder's deletion plus the file's
@@ -413,13 +414,12 @@ impl Repo {
             return Ok(found);
         }
         let object = self.load_object(commit)?;
-        let commit_object = object
-            .try_into_commit()
-            .map_err(|error| GitError::ObjectType {
-                oid: commit,
-                expected: ObjectType::Commit,
-                actual: object_type(error.actual),
-            })?;
+        let actual = object.kind;
+        let commit_object = object.try_into_commit().map_err(|_| GitError::ObjectType {
+            oid: commit,
+            expected: ObjectType::Commit,
+            actual: object_type(actual),
+        })?;
         let tree = commit_object
             .tree_id()
             .map_err(|error| GitError::Decode(error.to_string()))?
@@ -712,13 +712,12 @@ impl Repo {
             return Ok(UnixSeconds::new(node.committer_timestamp() as i64));
         }
         let object = self.load_object(Oid::from(commit))?;
-        let commit_object = object
-            .try_into_commit()
-            .map_err(|error| GitError::ObjectType {
-                oid: Oid::from(commit),
-                expected: ObjectType::Commit,
-                actual: object_type(error.actual),
-            })?;
+        let actual = object.kind;
+        let commit_object = object.try_into_commit().map_err(|_| GitError::ObjectType {
+            oid: Oid::from(commit),
+            expected: ObjectType::Commit,
+            actual: object_type(actual),
+        })?;
         let time = commit_object
             .committer()
             .map_err(|error| GitError::Decode(error.to_string()))?

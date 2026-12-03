@@ -28,7 +28,7 @@ mod memory {
     pub struct MemoryCappedHashmap {
         inner: clru::CLruCache<Key, Entry, std::collections::hash_map::RandomState, CustomScale>,
         free_list: Vec<Vec<u8>>,
-        debug: gix_features::cache::Debug,
+        debug: gix_utils::cache::Debug,
     }
 
     impl MemoryCappedHashmap {
@@ -37,31 +37,19 @@ mod memory {
         pub fn new(memory_cap_in_bytes: usize) -> MemoryCappedHashmap {
             MemoryCappedHashmap {
                 inner: clru::CLruCache::with_config(
-                    clru::CLruCacheConfig::new(
-                        NonZeroUsize::new(memory_cap_in_bytes).expect("non zero"),
-                    )
-                    .with_scale(CustomScale),
+                    clru::CLruCacheConfig::new(NonZeroUsize::new(memory_cap_in_bytes).expect("non zero"))
+                        .with_scale(CustomScale),
                 ),
                 free_list: Vec::new(),
-                debug: gix_features::cache::Debug::new(format!(
-                    "MemoryCappedHashmap({memory_cap_in_bytes}B)"
-                )),
+                debug: gix_utils::cache::Debug::new(format!("MemoryCappedHashmap({memory_cap_in_bytes}B)")),
             }
         }
     }
 
     impl DecodeEntry for MemoryCappedHashmap {
-        fn put(
-            &mut self,
-            pack_id: u32,
-            offset: u64,
-            data: &[u8],
-            kind: gix_object::Kind,
-            compressed_size: usize,
-        ) {
+        fn put(&mut self, pack_id: u32, offset: u64, data: &[u8], kind: gix_object::Kind, compressed_size: usize) {
             self.debug.put();
-            let Some(data) = set_vec_to_slice(self.free_list.pop().unwrap_or_default(), data)
-            else {
+            let Some(data) = set_vec_to_slice(self.free_list.pop().unwrap_or_default(), data) else {
                 return;
             };
             let res = self.inner.put_with_weight(
@@ -120,7 +108,7 @@ mod _static {
     pub struct StaticLinkedList<const SIZE: usize> {
         inner: uluru::LRUCache<Entry, SIZE>,
         last_evicted: Vec<u8>,
-        debug: gix_features::cache::Debug,
+        debug: gix_utils::cache::Debug,
         /// the amount of bytes we are currently holding, taking into account the capacities of all Vecs we keep.
         mem_used: usize,
         /// The total amount of memory we should be able to hold with all entries combined.
@@ -133,7 +121,7 @@ mod _static {
             StaticLinkedList {
                 inner: Default::default(),
                 last_evicted: Vec::new(),
-                debug: gix_features::cache::Debug::new(format!("StaticLinkedList<{SIZE}>")),
+                debug: gix_utils::cache::Debug::new(format!("StaticLinkedList<{SIZE}>")),
                 mem_used: 0,
                 mem_limit: if mem_limit == 0 {
                     usize::MAX

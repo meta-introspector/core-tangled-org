@@ -21,6 +21,7 @@ sha256 = ["gix-hash/sha256"]
 [dependencies]
 gix-actor = { workspace = true }
 gix-diff = { workspace = true }
+gix-error = { workspace = true }
 gix-hash = { workspace = true }
 gix-merge = { workspace = true }
 gix-object = { workspace = true }

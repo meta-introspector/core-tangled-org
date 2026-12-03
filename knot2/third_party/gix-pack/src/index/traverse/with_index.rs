@@ -1,8 +1,9 @@
+use gix_error::Result;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use gix_features::{parallel, progress::DynNestedProgress};
+use gix_parallel as parallel;
+use gix_utils::progress::DynNestedProgress;
 
-use super::Error;
 use crate::{
     cache::delta::traverse,
     index::{self, traverse::Outcome, util::index_entries_sorted_by_offset_ascending},
@@ -16,6 +17,11 @@ pub struct Options {
     pub thread_limit: Option<usize>,
     /// The kinds of safety checks to perform.
     pub check: crate::index::traverse::SafetyCheck,
+    /// Limit decoded-object and delta buffers to this many bytes. Sorted index entries and each delta-tree item buffer
+    /// may use up to 64 times this limit to accommodate many small objects; speculative tree preallocation stays within it.
+    /// This is a defensive per-buffer heuristic, not a total memory budget; callers should tune it for their input.
+    /// `None` disables the limit; `Some(0)` rejects all non-empty allocations covered by it.
+    pub alloc_limit_bytes: Option<usize>,
 }
 
 /// The progress ids used in [`index::File::traverse_with_index()`].
@@ -37,7 +43,7 @@ pub enum ProgressId {
     DecodedBytes,
 }
 
-impl From<ProgressId> for gix_features::progress::Id {
+impl From<ProgressId> for gix_utils::progress::Id {
     fn from(v: ProgressId) -> Self {
         match v {
             ProgressId::HashPackDataBytes => *b"PTHP",
@@ -59,76 +65,63 @@ where
     /// at the cost of memory.
     ///
     /// For more details, see the documentation on the [`traverse()`][index::File::traverse()] method.
-    pub fn traverse_with_index<Processor, E>(
+    pub fn traverse_with_index<Processor, D>(
         &self,
-        pack: &crate::data::File,
+        pack: &crate::data::File<D>,
         mut processor: Processor,
         progress: &mut dyn DynNestedProgress,
         should_interrupt: &AtomicBool,
         Options {
             check,
             thread_limit,
+            alloc_limit_bytes,
         }: Options,
-    ) -> Result<Outcome, Error<E>>
+    ) -> Result<Outcome>
     where
-        Processor: FnMut(
-                gix_object::Kind,
-                &[u8],
-                &index::Entry,
-                &dyn gix_features::progress::Progress,
-            ) -> Result<(), E>
-            + Send
-            + Clone,
-        E: std::error::Error + Send + Sync + 'static,
+        Processor:
+            FnMut(gix_object::Kind, &[u8], &index::Entry, &dyn gix_utils::progress::Progress) -> Result + Send + Clone,
+        D: crate::FileData + Send + Sync,
     {
         let (verify_result, traversal_result) = parallel::join(
             {
                 let mut pack_progress = progress.add_child_with_id(
-                    format!("Hash of pack '{}'", crate::source_name(pack.path())),
+                    format!("Hash of pack \"{}\"", crate::source_name(pack.path())),
                     ProgressId::HashPackDataBytes.into(),
                 );
                 let mut index_progress = progress.add_child_with_id(
-                    format!("Hash of index '{}'", crate::source_name(&self.path)),
+                    format!("Hash of index \"{}\"", crate::source_name(&self.path)),
                     ProgressId::HashPackIndexBytes.into(),
                 );
                 move || {
-                    let res = self.possibly_verify(
-                        pack,
-                        check,
-                        &mut pack_progress,
-                        &mut index_progress,
-                        should_interrupt,
-                    );
+                    let res =
+                        self.possibly_verify(pack, check, &mut pack_progress, &mut index_progress, should_interrupt);
                     if res.is_err() {
                         should_interrupt.store(true, Ordering::SeqCst);
                     }
                     res
                 }
             },
-            || -> Result<_, Error<_>> {
+            || -> Result<_> {
                 let sorted_entries = index_entries_sorted_by_offset_ascending(
                     self,
                     &mut progress.add_child_with_id(
                         "collecting sorted index".into(),
                         ProgressId::CollectSortedIndexEntries.into(),
                     ),
-                ); /* Pack Traverse Collect sorted Entries */
+                    alloc_limit_bytes,
+                )?; /* Pack Traverse Collect sorted Entries */
                 let tree = crate::cache::delta::Tree::from_offsets_in_pack(
                     pack.path(),
                     sorted_entries.into_iter().map(Entry::from),
                     &|e| e.index_entry.pack_offset,
-                    &|id| self.lookup(id).map(|idx| self.pack_offset_at_index(idx)),
-                    &mut progress.add_child_with_id(
-                        "indexing".into(),
-                        ProgressId::TreeFromOffsetsObjects.into(),
-                    ),
+                    &|id| Ok(self.lookup(id).map(|idx| self.pack_offset_at_index(idx))),
+                    &mut progress.add_child_with_id("indexing".into(), ProgressId::TreeFromOffsetsObjects.into()),
                     should_interrupt,
                     self.object_hash,
+                    alloc_limit_bytes,
                 )?;
                 let mut outcome = digest_statistics(tree.traverse(
-                    |slice: crate::data::EntryRange,
-                     source: &crate::data::File,
-                     buf: &mut Vec<u8>| { source.read_into(slice, buf) },
+                    |slice, pack| pack.entry_slice(slice),
                     pack,
                     pack.pack_end() as u64,
                     move |data,
@@ -138,14 +131,14 @@ where
                               entry_end,
                               decompressed: bytes,
                               level,
-                              object_kind,
                           }| {
+                        let object_kind = pack_entry.header.as_kind().expect("non-delta object");
                         data.level = level;
                         data.decompressed_size = pack_entry.decompressed_size;
                         data.object_kind = object_kind;
                         data.compressed_size = entry_end - pack_entry.data_offset;
                         data.object_size = bytes.len() as u64;
-                        let result = index::traverse::process_entry(
+                        index::traverse::process_entry(
                             check,
                             object_kind,
                             bytes,
@@ -154,38 +147,25 @@ where
                                 // TODO: Fix this - we overwrite the header of 'data' which also changes the computed entry size,
                                 // causing index and pack to seemingly mismatch. This is surprising, and should be done differently.
                                 // debug_assert_eq!(&data.index_entry.pack_offset, &pack_entry.pack_offset());
-                                pack.entry_crc32(
-                                    data.index_entry.pack_offset,
-                                    (entry_end - data.index_entry.pack_offset) as usize,
+                                crc32fast::hash(
+                                    pack.entry_slice(data.index_entry.pack_offset..entry_end)
+                                        .expect("slice pointing into the pack (by now data is verified)"),
                                 )
                             },
                             progress,
                             &mut processor,
-                        );
-                        match result {
-                            Err(err @ Error::PackDecode { .. }) if !check.fatal_decode_error() => {
-                                progress.info(format!("Ignoring decode error: {err}"));
-                                Ok(())
-                            }
-                            res => res,
-                        }
+                        )
                     },
                     traverse::Options {
-                        object_progress: Box::new(progress.add_child_with_id(
-                            "Resolving".into(),
-                            ProgressId::DecodedObjects.into(),
-                        )),
+                        object_progress: Box::new(
+                            progress.add_child_with_id("Resolving".into(), ProgressId::DecodedObjects.into()),
+                        ),
                         size_progress:
-                            &mut progress.add_child_with_id(
-                                "Decoding".into(),
-                                ProgressId::DecodedBytes.into(),
-                            ),
+                            &mut progress.add_child_with_id("Decoding".into(), ProgressId::DecodedBytes.into()),
                         thread_limit,
                         should_interrupt,
                         object_hash: self.object_hash,
-                        base_spill: None,
-                        collect_items: true,
-                        max_object_bytes: None,
+                        alloc_limit_bytes,
                     },
                 )?);
                 outcome.pack_size = pack.data_len() as u64;
@@ -199,7 +179,6 @@ where
     }
 }
 
-#[derive(Clone)]
 struct Entry {
     index_entry: crate::index::Entry,
     object_kind: gix_object::Kind,
@@ -222,12 +201,10 @@ impl From<crate::index::Entry> for Entry {
     }
 }
 
-fn digest_statistics(
-    traverse::Outcome { items, .. }: traverse::Outcome<Entry>,
-) -> index::traverse::Statistics {
+fn digest_statistics(traverse::Outcome { roots, children }: traverse::Outcome<Entry>) -> index::traverse::Statistics {
     let mut res = index::traverse::Statistics::default();
     let average = &mut res.average;
-    for item in items.iter() {
+    for item in roots.iter().chain(children.iter()) {
         res.total_compressed_entries_size += item.data.compressed_size;
         res.total_decompressed_entries_size += item.data.decompressed_size;
         res.total_object_size += item.data.object_size;
@@ -248,7 +225,7 @@ fn digest_statistics(
         }
     }
 
-    let num_nodes = items.len();
+    let num_nodes = roots.len() + children.len();
     average.decompressed_size /= num_nodes as u64;
     average.compressed_size /= num_nodes;
     average.object_size /= num_nodes as u64;

@@ -132,19 +132,19 @@ pub enum Outcome {
 #[allow(missing_docs)]
 pub enum Error {
     #[error("Could not find a commit to replay, the commit it is based on, or the tip")]
-    FindCommit(#[from] gix_object::find::existing_object::Error),
+    FindCommit(gix_error::Error),
     #[error("Could not decode a commit that is to be replayed")]
-    DecodeCommit(#[from] gix_object::decode::Error),
+    DecodeCommit(gix_error::Error),
     #[error(
         "Commit {id} has {parents} parents, but only commits with a single parent can be replayed"
     )]
     MergeCommit { id: ObjectId, parents: usize },
     #[error(transparent)]
-    TreeMerge(#[from] Box<gix_merge::tree::Error>),
+    TreeMerge(gix_error::Error),
     #[error("Could not write the merged tree of a replayed commit into the object database: {0}")]
-    WriteTree(gix_object::write::Error),
+    WriteTree(gix_error::Error),
     #[error("Could not write a replayed commit into the object database: {0}")]
-    WriteCommit(gix_object::write::Error),
+    WriteCommit(gix_error::Error),
     #[error("Could not sign a replayed commit: {0}")]
     Sign(SignError),
 }

@@ -321,7 +321,7 @@ fn submodule_at(
         let matches = modules
             .path(name)
             .ok()
-            .is_some_and(|value| value.as_ref() == path.as_bytes());
+            .is_some_and(|value| value.as_bytes() == path.as_bytes());
         if !matches {
             continue;
         }
@@ -1610,7 +1610,6 @@ mod format_patch_tests {
             &bare,
             &["commit-graph", "write", "--reachable", "--changed-paths"],
         );
-        git(&bare, &["config", "core.useReplaceRefs", "false"]);
         git(
             &bare,
             &[
@@ -2061,8 +2060,6 @@ mod format_patch_tests {
                 .unwrap();
         }
 
-        // gix 0.84 tests this boolean as `is_disabled` when opening its replacement table
-        git(&bare, &["config", "core.useReplaceRefs", "false"]);
         let base = "refs/replace/nested/";
         git(&bare, &["config", "gitoxide.objects.replaceRefBase", base]);
         let [first, second, third] = {

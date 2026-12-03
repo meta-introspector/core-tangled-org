@@ -10,7 +10,7 @@ use crate::RefUpdateStatus;
 /// `000eunpack ok\n`, not `unpack ok` — one more layer to peel before [`parse`] sees text.
 ///
 /// Stops at the first flush, which is the report's own terminator.
-pub(crate) fn unframe(mut input: &[u8]) -> Result<BString, gix_packetline::decode::Error> {
+pub(crate) fn unframe(mut input: &[u8]) -> Result<BString, gix_error::Error> {
     use gix_packetline::decode::{Stream, streaming};
 
     let mut out = BString::default();

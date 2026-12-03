@@ -16,6 +16,7 @@ gix-traverse = { workspace = true }
 gix-revision = { workspace = true }
 gix-commitgraph = { workspace = true }
 gix-diff = { workspace = true }
+gix-error = { workspace = true }
 thiserror = { workspace = true }
 
 [lints]

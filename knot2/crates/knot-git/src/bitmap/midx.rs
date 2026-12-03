@@ -28,7 +28,7 @@ pub(super) fn write(repo: &Repo, previous: Option<&BitmapIndex>) -> Result<bool,
         Ok(file) => file,
         Err(_) => return Ok(false),
     };
-    let order = OrderTable::from_file(&file);
+    let order = OrderTable::from_file(&file)?;
     if order.len() == 0 {
         return Ok(false);
     }

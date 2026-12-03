@@ -32,9 +32,9 @@ pub enum Error {
     #[error("scratch repo: {0}")]
     Io(#[from] std::io::Error),
     #[error("init scratch repo: {0}")]
-    Init(#[from] gix::init::Error),
+    Init(gix_error::Error),
     #[error("open scratch repo: {0}")]
-    Open(#[from] gix::open::Error),
+    Open(gix_error::Error),
 }
 
 #[derive(Debug, Clone)]
@@ -128,7 +128,7 @@ impl PrivateLayout {
         self.root.join(repo.as_str())
     }
 
-    pub fn open(&self, repo: &Did) -> Result<gix::Repository, gix::open::Error> {
+    pub fn open(&self, repo: &Did) -> Result<gix::Repository, gix_error::Error> {
         gix::open(self.repo_path(repo))
     }
 
@@ -263,7 +263,9 @@ impl Layout {
     }
 
     pub fn open(&self, repo: &Did) -> Result<gix::Repository, Error> {
-        Ok(self.while_visible(&[repo], || gix::open(self.repo_path(repo)))??)
+        self.while_visible(&[repo], || {
+            gix::open(self.repo_path(repo)).map_err(Error::Open)
+        })?
     }
 
     pub fn open_scratch(&self, dids: &[&Did]) -> Result<TempRepository, Error> {
@@ -294,7 +296,7 @@ fn open_scratch(repos: &[PathBuf]) -> Result<TempRepository, Error> {
         })
         .collect::<Result<String, _>>()?;
 
-    let object_hash = gix::open(first)?.object_hash();
+    let object_hash = gix::open(first).map_err(Error::Open)?.object_hash();
     let scratch = tempfile::tempdir()?;
     gix::ThreadSafeRepository::init(
         scratch.path(),
@@ -303,13 +305,14 @@ fn open_scratch(repos: &[PathBuf]) -> Result<TempRepository, Error> {
             object_hash: Some(object_hash),
             ..Default::default()
         },
-    )?;
+    )
+    .map_err(Error::Init)?;
 
     let info_dir = scratch.path().join("objects").join("info");
     std::fs::create_dir_all(&info_dir)?;
     std::fs::write(info_dir.join("alternates"), alternates)?;
 
-    Ok(TempRepository::open(scratch)?)
+    TempRepository::open(scratch).map_err(Error::Open)
 }
 
 #[cfg(test)]

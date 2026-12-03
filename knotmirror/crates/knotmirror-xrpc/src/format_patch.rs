@@ -496,20 +496,13 @@ impl Side<'_> {
 /// (similarity percent, is a copy)
 fn rewrite(change: &ChangeDetached) -> Option<(u32, bool)> {
     match change {
-        ChangeDetached::Rewrite { diff, copy, .. } => {
-            Some((diff.map_or(100, |stats| percent(stats.similarity)), *copy))
-        }
+        ChangeDetached::Rewrite {
+            similarity, copy, ..
+        } => Some((
+            similarity.map_or(100, |score| u32::from(score.percentage())),
+            *copy,
+        )),
         _ => None,
-    }
-}
-
-/// 53/100 as f32 times 100 floors to 52, so a percent that maps back to the same f32 is exact
-fn percent(similarity: f32) -> u32 {
-    let rounded = (similarity * 100.0).round();
-    if rounded / 100.0 == similarity {
-        rounded as u32
-    } else {
-        (f64::from(similarity) * 100.0) as u32
     }
 }
 
@@ -1655,17 +1648,6 @@ mod tests {
             "{ return NULL; }\n\nvoid cleanup_shm (xmmsc_vis_unixshm_t *t) {}\nint read_start_shm (xmmsc_vis_unixshm_t *t, int blocking, xmmsc_vischunk_t **dest) {}\nvoid read_finish_shm (xmmsc_vis_unixshm_t *t, xmmsc_vischunk_t *dest) {}\n",
             "\n\n\n\n",
         );
-    }
-
-    #[test]
-    fn similarity_floors_to_a_percent_like_git() {
-        for max in 1..=2000u32 {
-            for copied in max / 2..=max {
-                let git = copied * 60000 / max * 100 / 60000;
-                let similarity = copied as f32 / max as f32;
-                assert_eq!(percent(similarity), git, "{copied}/{max}");
-            }
-        }
     }
 
     #[test]

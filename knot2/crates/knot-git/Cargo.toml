@@ -19,6 +19,7 @@ gix-pack = { workspace = true }
 gix-odb = { workspace = true }
 gix-hash = { workspace = true }
 gix-commitgraph = { workspace = true }
+gix-error = { workspace = true }
 flate2 = { workspace = true }
 knot-cache = { workspace = true }
 scc = { workspace = true }

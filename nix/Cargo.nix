@@ -1404,7 +1404,7 @@ rec {
           }
           {
             name = "parking_lot";
-            packageId = "parking_lot";
+            packageId = "parking_lot 0.12.5";
           }
           {
             name = "typed-arena";
@@ -3470,7 +3470,7 @@ rec {
           }
           {
             name = "parking_lot";
-            packageId = "parking_lot";
+            packageId = "parking_lot 0.12.5";
           }
           {
             name = "scc";
@@ -3836,7 +3836,7 @@ rec {
           }
           {
             name = "parking_lot";
-            packageId = "parking_lot";
+            packageId = "parking_lot 0.12.5";
           }
           {
             name = "scc";
@@ -4178,7 +4178,7 @@ rec {
           }
           {
             name = "parking_lot";
-            packageId = "parking_lot";
+            packageId = "parking_lot 0.12.5";
           }
           {
             name = "tantivy";
@@ -4500,7 +4500,7 @@ rec {
           }
           {
             name = "parking_lot";
-            packageId = "parking_lot";
+            packageId = "parking_lot 0.12.5";
           }
           {
             name = "replicas";
@@ -6263,6 +6263,37 @@ rec {
         ];
 
       };
+      "console" = rec {
+        crateName = "console";
+        version = "0.16.6";
+        edition = "2021";
+        sha256 = "1qv4mgi3kyvasw15mj9lcn14skrqg6m4vbxmm0kc24scfxb4jsp9";
+        dependencies = [
+          {
+            name = "encode_unicode";
+            packageId = "encode_unicode";
+            target = { target, features }: (target."windows" or false);
+          }
+          {
+            name = "libc";
+            packageId = "libc";
+            optional = true;
+          }
+          {
+            name = "windows-sys";
+            packageId = "windows-sys 0.61.2";
+            target = { target, features }: (target."windows" or false);
+            features = [ "Win32_Foundation" "Win32_System_Console" "Win32_Storage_FileSystem" "Win32_UI_Input_KeyboardAndMouse" ];
+          }
+        ];
+        features = {
+          "default" = [ "unicode-width" "ansi-parsing" "std" ];
+          "std" = [ "dep:libc" "alloc" ];
+          "unicode-width" = [ "dep:unicode-width" ];
+          "windows-console-colors" = [ "ansi-parsing" ];
+        };
+        resolvedDefaultFeatures = [ "alloc" "std" ];
+      };
       "const-oid 0.10.2" = rec {
         crateName = "const-oid";
         version = "0.10.2";
@@ -6730,6 +6761,54 @@ rec {
         features = {
           "std" = [ "restore-state-bool" ];
         };
+      };
+      "crossbeam" = rec {
+        crateName = "crossbeam";
+        version = "0.8.5";
+        edition = "2021";
+        sha256 = "07nz85g99gyf8f1m4pznzllzi61fsg6s96grq9x5ywh7i36hc577";
+        dependencies = [
+          {
+            name = "crossbeam-channel";
+            packageId = "crossbeam-channel";
+            optional = true;
+            usesDefaultFeatures = false;
+          }
+          {
+            name = "crossbeam-deque";
+            packageId = "crossbeam-deque";
+            optional = true;
+            usesDefaultFeatures = false;
+          }
+          {
+            name = "crossbeam-epoch";
+            packageId = "crossbeam-epoch";
+            optional = true;
+            usesDefaultFeatures = false;
+          }
+          {
+            name = "crossbeam-queue";
+            packageId = "crossbeam-queue";
+            optional = true;
+            usesDefaultFeatures = false;
+          }
+          {
+            name = "crossbeam-utils";
+            packageId = "crossbeam-utils";
+            usesDefaultFeatures = false;
+          }
+        ];
+        features = {
+          "alloc" = [ "crossbeam-epoch/alloc" "crossbeam-queue/alloc" ];
+          "crossbeam-channel" = [ "dep:crossbeam-channel" ];
+          "crossbeam-deque" = [ "dep:crossbeam-deque" ];
+          "crossbeam-epoch" = [ "dep:crossbeam-epoch" ];
+          "crossbeam-queue" = [ "dep:crossbeam-queue" ];
+          "default" = [ "std" ];
+          "nightly" = [ "crossbeam-epoch/nightly" "crossbeam-utils/nightly" "crossbeam-queue/nightly" ];
+          "std" = [ "alloc" "crossbeam-channel/std" "crossbeam-deque/std" "crossbeam-epoch/std" "crossbeam-queue/std" "crossbeam-utils/std" ];
+        };
+        resolvedDefaultFeatures = [ "alloc" "crossbeam-channel" "crossbeam-deque" "crossbeam-epoch" "crossbeam-queue" "default" "std" ];
       };
       "crossbeam-channel" = rec {
         crateName = "crossbeam-channel";
@@ -7432,7 +7511,7 @@ rec {
           }
           {
             name = "lock_api";
-            packageId = "lock_api";
+            packageId = "lock_api 0.4.14";
           }
           {
             name = "once_cell";
@@ -7440,7 +7519,7 @@ rec {
           }
           {
             name = "parking_lot_core";
-            packageId = "parking_lot_core";
+            packageId = "parking_lot_core 0.9.12";
           }
         ];
         features = {
@@ -7754,7 +7833,32 @@ rec {
         };
         resolvedDefaultFeatures = [ "tokio_1" ];
       };
-      "defmt" = rec {
+      "defmt 0.3.101" = rec {
+        crateName = "defmt";
+        version = "0.3.101";
+        edition = "2021";
+        sha256 = "0lyvrlvpvzvdjzb1m3firjq1s4mbsh9sj1gnim2kqdqfcrvzkvjd";
+        authors = [
+          "The Knurling-rs developers"
+        ];
+        dependencies = [
+          {
+            name = "defmt";
+            packageId = "defmt 1.1.0";
+            rename = "defmt10";
+          }
+        ];
+        features = {
+          "alloc" = [ "defmt10/alloc" ];
+          "avoid-default-panic" = [ "defmt10/avoid-default-panic" ];
+          "encoding-raw" = [ "defmt10/encoding-raw" ];
+          "encoding-rzcobs" = [ "defmt10/encoding-rzcobs" ];
+          "ip_in_core" = [ "defmt10/ip_in_core" ];
+          "unstable-test" = [ "defmt10/unstable-test" ];
+        };
+        resolvedDefaultFeatures = [ "alloc" ];
+      };
+      "defmt 1.1.0" = rec {
         crateName = "defmt";
         version = "1.1.0";
         edition = "2021";
@@ -8443,6 +8547,36 @@ rec {
         };
         resolvedDefaultFeatures = [ "default" "std" "sync" ];
       };
+      "dua-core" = rec {
+        crateName = "dua-core";
+        version = "6.1.0";
+        edition = "2024";
+        sha256 = "15s99ngw859pdzfzzqmdgrdgw6xplma1p7q71mf3fcpvq42smm3p";
+        libName = "dua_core";
+        authors = [
+          "Sebastian Thiel <sebastian.thiel@icloud.com"
+        ];
+        dependencies = [
+          {
+            name = "crossbeam";
+            packageId = "crossbeam";
+          }
+          {
+            name = "libc";
+            packageId = "libc";
+            target = { target, features }: ("macos" == target."os" or null);
+          }
+          {
+            name = "windows-sys";
+            packageId = "windows-sys 0.61.2";
+            target = { target, features }: (target."windows" or false);
+            features = [ "Win32_Foundation" "Win32_Security" "Win32_Storage_FileSystem" ];
+          }
+        ];
+        features = {
+          "unstable" = [ "dep:bitflags" ];
+        };
+      };
       "dunce" = rec {
         crateName = "dunce";
         version = "1.0.5";
@@ -9111,6 +9245,20 @@ rec {
         };
         resolvedDefaultFeatures = [ "alloc" ];
       };
+      "encode_unicode" = rec {
+        crateName = "encode_unicode";
+        version = "1.0.0";
+        edition = "2021";
+        sha256 = "1h5j7j7byi289by63s3w4a8b3g6l5ccdrws7a67nn07vdxj77ail";
+        authors = [
+          "Torbjørn Birch Moltu <t.b.moltu@lyse.net>"
+        ];
+        features = {
+          "ascii" = [ "dep:ascii" ];
+          "default" = [ "std" ];
+        };
+        resolvedDefaultFeatures = [ "default" "std" ];
+      };
       "encoding_rs" = rec {
         crateName = "encoding_rs";
         version = "0.8.35";
@@ -9439,18 +9587,18 @@ rec {
       };
       "faster-hex" = rec {
         crateName = "faster-hex";
-        version = "0.10.0";
+        version = "2.1.0";
         edition = "2018";
-        sha256 = "0wzvv4a1czxfxmh99cza2y0jps97hm3k1j6r6cs816qp5wnsw8vj";
+        sha256 = "1pm7syh7qarkdfjvmrw4rmq82b0qjqws39yihx5xa44js114a2aj";
         libName = "faster_hex";
         authors = [
           "zhangsoledad <787953403@qq.com>"
         ];
         dependencies = [
           {
-            name = "heapless";
-            packageId = "heapless 0.8.0";
-            target = { target, features }: (!(builtins.elem "alloc" features));
+            name = "defmt";
+            packageId = "defmt 0.3.101";
+            optional = true;
           }
           {
             name = "serde";
@@ -9461,14 +9609,23 @@ rec {
         ];
         devDependencies = [
           {
+            name = "defmt";
+            packageId = "defmt 0.3.101";
+            features = [ "unstable-test" ];
+          }
+          {
             name = "serde";
             packageId = "serde";
             features = [ "derive" ];
           }
         ];
         features = {
+          "alloc" = [ "defmt?/alloc" ];
           "default" = [ "std" "serde" ];
-          "serde" = [ "dep:serde" "alloc" ];
+          "defmt" = [ "defmt-03" ];
+          "defmt-03" = [ "dep:defmt" "heapless?/defmt" ];
+          "heapless-09" = [ "dep:heapless" ];
+          "serde" = [ "dep:serde" "serde/alloc" "alloc" ];
           "std" = [ "alloc" "serde?/std" ];
         };
         resolvedDefaultFeatures = [ "alloc" "serde" "std" ];
@@ -10098,11 +10255,11 @@ rec {
           }
           {
             name = "lock_api";
-            packageId = "lock_api";
+            packageId = "lock_api 0.4.14";
           }
           {
             name = "parking_lot";
-            packageId = "parking_lot";
+            packageId = "parking_lot 0.12.5";
             optional = true;
           }
         ];
@@ -10810,9 +10967,9 @@ rec {
       };
       "gix" = rec {
         crateName = "gix";
-        version = "0.84.0";
+        version = "0.91.0";
         edition = "2024";
-        sha256 = "1kprx2yxg5qsh09mwn7xkgnlygz6lrf3ppcmilzkqnhspl7awm5f";
+        sha256 = "1id4m4hhx4i1jqmksx247xyfh25w2xc5ris172p28xk9bjm8jm65";
         authors = [
           "Sebastian Thiel <sebastian.thiel@icloud.com>"
         ];
@@ -10876,11 +11033,7 @@ rec {
           {
             name = "gix-error";
             packageId = "gix-error";
-          }
-          {
-            name = "gix-features";
-            packageId = "gix-features";
-            features = [ "progress" "once_cell" ];
+            features = [ "bstr" ];
           }
           {
             name = "gix-filter";
@@ -10890,6 +11043,7 @@ rec {
           {
             name = "gix-fs";
             packageId = "gix-fs";
+            features = [ "unstable" ];
           }
           {
             name = "gix-glob";
@@ -10918,6 +11072,10 @@ rec {
             packageId = "gix-lock";
           }
           {
+            name = "gix-macros";
+            packageId = "gix-macros";
+          }
+          {
             name = "gix-mailmap";
             packageId = "gix-mailmap";
             optional = true;
@@ -10934,6 +11092,11 @@ rec {
             optional = true;
           }
           {
+            name = "gix-note";
+            packageId = "gix-note";
+            optional = true;
+          }
+          {
             name = "gix-object";
             packageId = "gix-object";
           }
@@ -10946,6 +11109,11 @@ rec {
             packageId = "gix-pack";
             usesDefaultFeatures = false;
             features = [ "object-cache-dynamic" ];
+          }
+          {
+            name = "gix-parallel";
+            packageId = "gix-parallel";
+            features = [ "once_cell" ];
           }
           {
             name = "gix-path";
@@ -10964,6 +11132,10 @@ rec {
           {
             name = "gix-protocol";
             packageId = "gix-protocol";
+          }
+          {
+            name = "gix-quote";
+            packageId = "gix-quote";
           }
           {
             name = "gix-ref";
@@ -11021,6 +11193,7 @@ rec {
           {
             name = "gix-utils";
             packageId = "gix-utils";
+            features = [ "bstr" "interrupt" "progress" ];
           }
           {
             name = "gix-validate";
@@ -11043,12 +11216,16 @@ rec {
             optional = true;
           }
           {
+            name = "gix-zlib";
+            packageId = "gix-zlib";
+          }
+          {
             name = "nonempty";
             packageId = "nonempty 0.12.0";
           }
           {
             name = "parking_lot";
-            packageId = "parking_lot";
+            packageId = "parking_lot 0.13.0";
             optional = true;
           }
           {
@@ -11068,20 +11245,26 @@ rec {
             name = "smallvec";
             packageId = "smallvec";
           }
-          {
-            name = "thiserror";
-            packageId = "thiserror 2.0.18";
-          }
         ];
         devDependencies = [
           {
             name = "gix-hash";
             packageId = "gix-hash";
           }
+          {
+            name = "gix-pack";
+            packageId = "gix-pack";
+            usesDefaultFeatures = false;
+            features = [ "generate" "streaming-input" ];
+          }
         ];
         features = {
+          "anyhow" = [ "gix-error/anyhow" ];
+          "async-fsmonitor" = [ "fsmonitor" "gix-fsmonitor/async-tokio" "dep:tokio" ];
+          "async-fsmonitor-server" = [ "fsmonitor-server" "async-fsmonitor" ];
           "async-network-client" = [ "gix-protocol/async-client" "gix-pack/streaming-input" "dep:gix-transport" "attributes" "credentials" ];
           "async-network-client-async-std" = [ "async-std" "async-network-client" "gix-transport/async-std" ];
+          "async-notify" = [ "notify" "gix-notify/async" "parallel" "dep:tokio" ];
           "async-std" = [ "dep:async-std" ];
           "attributes" = [ "excludes" "dep:gix-filter" "dep:gix-pathspec" "dep:gix-attributes" "dep:gix-submodule" "gix-worktree?/attributes" "command" ];
           "auto-chain-error" = [ "gix-error/auto-chain-error" ];
@@ -11096,15 +11279,23 @@ rec {
           "blocking-http-transport-reqwest-rust-tls" = [ "blocking-http-transport-reqwest" "gix-transport/http-client-reqwest-rust-tls" ];
           "blocking-http-transport-reqwest-rust-tls-trust-dns" = [ "blocking-http-transport-reqwest" "gix-transport/http-client-reqwest-rust-tls-trust-dns" ];
           "blocking-network-client" = [ "gix-protocol/blocking-client" "gix-pack/streaming-input" "dep:gix-transport" "attributes" "credentials" ];
-          "cache-efficiency-debug" = [ "gix-features/cache-efficiency-debug" ];
-          "comfort" = [ "gix-features/progress-unit-bytes" "gix-features/progress-unit-human-numbers" ];
-          "command" = [ "dep:gix-command" ];
+          "cache-efficiency-debug" = [ "gix-utils/cache-efficiency-debug" ];
+          "comfort" = [ "progress-unit-bytes" "progress-unit-human-numbers" ];
+          "command" = [ "dep:gix-command" "gix-object/signature" ];
           "credentials" = [ "dep:gix-credentials" "dep:gix-prompt" "dep:gix-negotiate" ];
-          "default" = [ "max-performance-safe" "comfort" "basic" "extras" "auto-chain-error" "sha1" ];
+          "default" = [ "max-performance" "comfort" "basic" "extras" "auto-chain-error" "sha1" "unstable" "encoding-western" "encoding-legacy" "encoding-asian" ];
           "dirwalk" = [ "dep:gix-dir" "attributes" "excludes" ];
           "document-features" = [ "dep:document-features" ];
+          "encoding-asian" = [ "gix-filter?/encoding-asian" ];
+          "encoding-legacy" = [ "encoding-western" "gix-filter?/encoding-legacy" ];
+          "encoding-western" = [ "gix-filter?/encoding-western" ];
+          "error-print-location" = [ "gix-error/error-print-location" ];
           "excludes" = [ "dep:gix-ignore" "dep:gix-worktree" "index" ];
-          "extras" = [ "worktree-stream" "worktree-archive" "revparse-regex" "mailmap" "excludes" "attributes" "worktree-mutation" "credentials" "interrupt" "status" "dirwalk" "blame" ];
+          "extras" = [ "worktree-stream" "worktree-archive" "revparse-regex" "mailmap" "excludes" "attributes" "worktree-mutation" "credentials" "interrupt" "status" "dirwalk" "blame" "merge" "notes" ];
+          "fsck" = [ "dep:gix-fsck" ];
+          "fsmonitor" = [ "dep:gix-fsmonitor" ];
+          "fsmonitor-daemon" = [ "fsmonitor-server" "gix-fsmonitor/daemon" ];
+          "fsmonitor-server" = [ "fsmonitor" "gix-fsmonitor/server" "parallel" ];
           "gix-archive" = [ "dep:gix-archive" ];
           "gix-status" = [ "dep:gix-status" ];
           "gix-worktree-stream" = [ "dep:gix-worktree-stream" ];
@@ -11113,40 +11304,39 @@ rec {
           "interrupt" = [ "dep:signal-hook" "gix-tempfile/signals" "dep:parking_lot" ];
           "mailmap" = [ "dep:gix-mailmap" "revision" ];
           "max-control" = [ "parallel" "pack-cache-lru-static" "pack-cache-lru-dynamic" ];
-          "max-performance" = [ "max-performance-safe" ];
-          "max-performance-safe" = [ "max-control" ];
-          "merge" = [ "tree-editor" "blob-diff" "dep:gix-merge" "attributes" ];
-          "need-more-recent-msrv" = [ "merge" "tree-editor" ];
+          "max-performance" = [ "max-control" ];
+          "merge" = [ "blob-diff" "dep:gix-merge" "attributes" ];
+          "notes" = [ "dep:gix-note" ];
+          "notify" = [ "dep:gix-notify" "dirwalk" ];
           "pack-cache-lru-dynamic" = [ "gix-pack/pack-cache-lru-dynamic" ];
           "pack-cache-lru-static" = [ "gix-pack/pack-cache-lru-static" ];
-          "parallel" = [ "gix-features/parallel" ];
+          "parallel" = [ "gix-parallel/parallel" "gix-pack/parallel" ];
           "prodash" = [ "dep:prodash" ];
           "progress-tree" = [ "prodash/progress-tree" ];
+          "progress-unit-bytes" = [ "gix-utils/progress-unit-bytes" ];
+          "progress-unit-human-numbers" = [ "gix-utils/progress-unit-human-numbers" ];
           "regex" = [ "dep:regex" ];
           "revision" = [ "gix-revision/describe" "gix-revision/merge_base" "index" ];
           "revparse-regex" = [ "regex" "revision" ];
           "serde" = [ "dep:serde" "gix-pack/serde" "gix-object/serde" "gix-protocol/serde" "gix-transport?/serde" "gix-ref/serde" "gix-odb/serde" "gix-index?/serde" "gix-mailmap?/serde" "gix-url/serde" "gix-attributes?/serde" "gix-ignore?/serde" "gix-revision/serde" "gix-worktree?/serde" "gix-commitgraph/serde" "gix-credentials?/serde" ];
-          "sha1" = [ "gix-hash/sha1" "gix-pack/sha1" "gix-worktree-stream?/sha1" ];
-          "sha256" = [ "gix-hash/sha256" "gix-pack/sha256" "gix-worktree-stream?/sha256" ];
+          "sha1" = [ "gix-hash/sha1" "gix-pack/sha1" "gix-note?/sha1" "gix-worktree-stream?/sha1" ];
+          "sha256" = [ "gix-hash/sha256" "gix-object/sha256" "gix-pack/sha256" "gix-note?/sha256" "gix-worktree-stream?/sha256" ];
           "status" = [ "gix-status" "dirwalk" "index" "blob-diff" "gix-diff/index" ];
-          "tracing" = [ "gix-features/tracing" ];
-          "tracing-detail" = [ "gix-features/tracing-detail" "tracing" ];
+          "tracing" = [ "gix-trace/tracing" ];
+          "tracing-detail" = [ "gix-trace/tracing-detail" "tracing" ];
           "tree-error" = [ "gix-error/tree-error" ];
           "worktree-archive" = [ "gix-archive" "worktree-stream" "attributes" ];
-          "worktree-mutation" = [ "attributes" "dep:gix-worktree-state" ];
-          "worktree-stream" = [ "gix-worktree-stream" "attributes" ];
-          "zlib-ng" = [ "gix-features/zlib" ];
-          "zlib-ng-compat" = [ "gix-features/zlib" ];
-          "zlib-rs" = [ "gix-features/zlib" ];
-          "zlib-stock" = [ "gix-features/zlib" ];
+          "worktree-mutation" = [ "status" "dep:gix-worktree-state" "gix-worktree/add" "gix-worktree/remove" ];
+          "worktree-stream" = [ "gix-worktree-stream" "attributes" "parallel" ];
+          "zlib-sirocco" = [ "gix-zlib/sirocco" ];
         };
-        resolvedDefaultFeatures = [ "attributes" "auto-chain-error" "basic" "blame" "blob-diff" "comfort" "command" "credentials" "default" "dirwalk" "excludes" "extras" "gix-archive" "gix-status" "gix-worktree-stream" "index" "interrupt" "mailmap" "max-control" "max-performance-safe" "merge" "pack-cache-lru-dynamic" "pack-cache-lru-static" "parallel" "regex" "revision" "revparse-regex" "sha1" "sha256" "status" "tree-editor" "worktree-archive" "worktree-mutation" "worktree-stream" ];
+        resolvedDefaultFeatures = [ "attributes" "auto-chain-error" "basic" "blame" "blob-diff" "comfort" "command" "credentials" "default" "dirwalk" "encoding-asian" "encoding-legacy" "encoding-western" "excludes" "extras" "gix-archive" "gix-status" "gix-worktree-stream" "index" "interrupt" "mailmap" "max-control" "max-performance" "merge" "notes" "pack-cache-lru-dynamic" "pack-cache-lru-static" "parallel" "progress-unit-bytes" "progress-unit-human-numbers" "regex" "revision" "revparse-regex" "sha1" "sha256" "status" "unstable" "worktree-archive" "worktree-mutation" "worktree-stream" ];
       };
       "gix-actor" = rec {
         crateName = "gix-actor";
-        version = "0.41.1";
+        version = "0.45.0";
         edition = "2024";
-        sha256 = "03w2lz39wy827zns29wcblbdkkljnxiqml2haibaipa6yyw9ijcb";
+        sha256 = "1rqm4kkbcfwflr7i1swyqph7yjsa6kjgjd1lv09iy31bkfra435v";
         libName = "gix_actor";
         authors = [
           "Sebastian Thiel <sebastian.thiel@icloud.com>"
@@ -11165,18 +11355,25 @@ rec {
           {
             name = "gix-error";
             packageId = "gix-error";
+            features = [ "bstr" ];
+          }
+          {
+            name = "gix-macros";
+            packageId = "gix-macros";
           }
         ];
         features = {
+          "default" = [ "unstable" ];
           "document-features" = [ "dep:document-features" ];
           "serde" = [ "dep:serde" "bstr/serde" "gix-date/serde" ];
         };
+        resolvedDefaultFeatures = [ "default" "unstable" ];
       };
       "gix-archive" = rec {
         crateName = "gix-archive";
-        version = "0.33.0";
+        version = "0.40.0";
         edition = "2024";
-        sha256 = "07pkgr8wfxgds9r7jlm7lfzqhbhaklvhign3ysbandl9qyn9r40n";
+        sha256 = "1vyvcsbxps4zls9f6xh0lj6rwp4lpbz4n9wvym3iymnihfn8lq10";
         libName = "gix_archive";
         authors = [
           "Sebastian Thiel <sebastian.thiel@icloud.com>"
@@ -11239,9 +11436,9 @@ rec {
       };
       "gix-attributes" = rec {
         crateName = "gix-attributes";
-        version = "0.33.1";
+        version = "0.38.0";
         edition = "2024";
-        sha256 = "00lx9kw0pjg65fw6qn3g9iy2pdm4qidc33sccbngffvd4hpg2hwd";
+        sha256 = "0vd6zk5grzhvqh677c42h18klcanxy61rx6bag35xg31wcxycdnh";
         libName = "gix_attributes";
         authors = [
           "Sebastian Thiel <sebastian.thiel@icloud.com>"
@@ -11254,8 +11451,17 @@ rec {
             features = [ "std" "unicode" ];
           }
           {
+            name = "gix-error";
+            packageId = "gix-error";
+            features = [ "bstr" ];
+          }
+          {
             name = "gix-glob";
             packageId = "gix-glob";
+          }
+          {
+            name = "gix-parallel";
+            packageId = "gix-parallel";
           }
           {
             name = "gix-path";
@@ -11270,16 +11476,8 @@ rec {
             packageId = "gix-trace";
           }
           {
-            name = "kstring";
-            packageId = "kstring";
-          }
-          {
             name = "smallvec";
             packageId = "smallvec";
-          }
-          {
-            name = "thiserror";
-            packageId = "thiserror 2.0.18";
           }
           {
             name = "unicode-bom";
@@ -11288,14 +11486,14 @@ rec {
         ];
         features = {
           "document-features" = [ "dep:document-features" ];
-          "serde" = [ "dep:serde" "bstr/serde" "gix-glob/serde" "kstring/serde" ];
+          "serde" = [ "dep:serde" "bstr/serde" "gix-glob/serde" ];
         };
       };
       "gix-bitmap" = rec {
         crateName = "gix-bitmap";
-        version = "0.3.2";
+        version = "0.6.2";
         edition = "2024";
-        sha256 = "10qjqn9nzzvdiylcxdsffl87jyvasny7nwlyci3mfc5d4q6fzssj";
+        sha256 = "04l6kdwb321zfvj6b1plp6jlkixyc08q3ckmvwgwhhi1w9z5chwm";
         libName = "gix_bitmap";
         authors = [
           "Sebastian Thiel <sebastian.thiel@icloud.com>"
@@ -11310,9 +11508,9 @@ rec {
       };
       "gix-blame" = rec {
         crateName = "gix-blame";
-        version = "0.14.0";
+        version = "0.21.0";
         edition = "2024";
-        sha256 = "1h54bzsy722264hr76mf2r9sbpicxzahdzpflpd2wk7r9b0s0fad";
+        sha256 = "0jbzw3kx549v6g2v6g3b5zjjnmi45m95dnxsh70bdr92ssbzbik8";
         libName = "gix_blame";
         authors = [
           "Christoph Rüßler <christoph.ruessler@mailbox.org>"
@@ -11367,10 +11565,6 @@ rec {
             name = "smallvec";
             packageId = "smallvec";
           }
-          {
-            name = "thiserror";
-            packageId = "thiserror 2.0.18";
-          }
         ];
         features = {
           "sha1" = [ "gix-hash/sha1" ];
@@ -11379,7 +11573,7 @@ rec {
       };
       "gix-chunk" = rec {
         crateName = "gix-chunk";
-        version = "0.7.3";
+        version = "0.10.2";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../crates/gix-chunk; };
         libName = "gix_chunk";
@@ -11390,15 +11584,16 @@ rec {
           {
             name = "gix-error";
             packageId = "gix-error";
+            features = [ "bstr" ];
           }
         ];
 
       };
       "gix-command" = rec {
         crateName = "gix-command";
-        version = "0.9.1";
+        version = "0.12.2";
         edition = "2024";
-        sha256 = "1xhqj78qgj6bjr18cyv9my5xl374ds623mc02sqg8phkxx7nsw00";
+        sha256 = "1a7hnsn5nwcwkfby54g75lpxbbz94agvs66xsz610dflpa7fg1i9";
         libName = "gix_command";
         authors = [
           "Sebastian Thiel <sebastian.thiel@icloud.com>"
@@ -11409,6 +11604,10 @@ rec {
             packageId = "bstr";
             usesDefaultFeatures = false;
             features = [ "std" "unicode" ];
+          }
+          {
+            name = "gix-error";
+            packageId = "gix-error";
           }
           {
             name = "gix-path";
@@ -11422,16 +11621,12 @@ rec {
             name = "gix-trace";
             packageId = "gix-trace";
           }
-          {
-            name = "shell-words";
-            packageId = "shell-words";
-          }
         ];
 
       };
       "gix-commitgraph" = rec {
         crateName = "gix-commitgraph";
-        version = "0.37.1";
+        version = "0.43.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../crates/gix-commitgraph; };
         libName = "gix_commitgraph";
@@ -11460,8 +11655,8 @@ rec {
             packageId = "gix-error";
           }
           {
-            name = "gix-features";
-            packageId = "gix-features";
+            name = "gix-fs";
+            packageId = "gix-fs";
           }
           {
             name = "gix-hash";
@@ -11478,6 +11673,10 @@ rec {
           {
             name = "gix-object";
             packageId = "gix-object";
+          }
+          {
+            name = "gix-parallel";
+            packageId = "gix-parallel";
           }
           {
             name = "gix-tempfile";
@@ -11500,9 +11699,15 @@ rec {
             features = [ "derive" ];
           }
         ];
+        devDependencies = [
+          {
+            name = "insta";
+            packageId = "insta";
+          }
+        ];
         features = {
           "document-features" = [ "dep:document-features" ];
-          "parallel" = [ "gix-features/parallel" ];
+          "parallel" = [ "gix-parallel/parallel" ];
           "serde" = [ "dep:serde" "gix-hash/serde" "bstr/serde" ];
           "sha1" = [ "gix-hash/sha1" "gix-object/sha1" ];
           "sha256" = [ "gix-hash/sha256" "gix-object/sha256" ];
@@ -11511,9 +11716,9 @@ rec {
       };
       "gix-config" = rec {
         crateName = "gix-config";
-        version = "0.57.0";
+        version = "0.63.0";
         edition = "2024";
-        sha256 = "1pk3krwwf5z9n1zdajqqy281ip2ysawwll6iwwqq98lwnka748sg";
+        sha256 = "1sj5cz8f8ib0imlqfhvvsc0l2inm7yjh6ilx401b0b96jlzkcvgh";
         libName = "gix_config";
         authors = [
           "Edward Shen <code@eddie.sh>"
@@ -11530,12 +11735,17 @@ rec {
             packageId = "gix-config-value";
           }
           {
-            name = "gix-features";
-            packageId = "gix-features";
+            name = "gix-error";
+            packageId = "gix-error";
+            features = [ "bstr" ];
           }
           {
             name = "gix-glob";
             packageId = "gix-glob";
+          }
+          {
+            name = "gix-parallel";
+            packageId = "gix-parallel";
           }
           {
             name = "gix-path";
@@ -11550,12 +11760,17 @@ rec {
             packageId = "gix-sec";
           }
           {
-            name = "smallvec";
-            packageId = "smallvec";
+            name = "gix-trace";
+            packageId = "gix-trace";
           }
           {
-            name = "thiserror";
-            packageId = "thiserror 2.0.18";
+            name = "gix-utils";
+            packageId = "gix-utils";
+            features = [ "bstr" ];
+          }
+          {
+            name = "smallvec";
+            packageId = "smallvec";
           }
           {
             name = "unicode-bom";
@@ -11571,9 +11786,9 @@ rec {
       };
       "gix-config-value" = rec {
         crateName = "gix-config-value";
-        version = "0.18.1";
+        version = "0.21.2";
         edition = "2024";
-        sha256 = "1axsw5zvajcaff1kddgd9gc4b78r0k0nb5phblp6qbsm561ichpd";
+        sha256 = "0jlxj06fby9y74qc3xl00x4vkmy9v8bcxijbqlfmxk0fxy0n0rnp";
         libName = "gix_config_value";
         authors = [
           "Sebastian Thiel <sebastian.thiel@icloud.com>"
@@ -11590,17 +11805,23 @@ rec {
             features = [ "std" ];
           }
           {
+            name = "gix-error";
+            packageId = "gix-error";
+            features = [ "bstr" ];
+          }
+          {
             name = "gix-path";
             packageId = "gix-path";
+          }
+          {
+            name = "gix-utils";
+            packageId = "gix-utils";
+            features = [ "bstr" ];
           }
           {
             name = "libc";
             packageId = "libc";
             target = { target, features }: (!(target."windows" or false));
-          }
-          {
-            name = "thiserror";
-            packageId = "thiserror 2.0.18";
           }
         ];
         features = {
@@ -11610,9 +11831,9 @@ rec {
       };
       "gix-credentials" = rec {
         crateName = "gix-credentials";
-        version = "0.38.1";
+        version = "0.43.0";
         edition = "2024";
-        sha256 = "0pbllgmwlmhyydzi0pvwjphp08yy14bqpryn2az8h6fp1lpx437l";
+        sha256 = "1ynq7hc2hgf2zpmrgnmi62wvc46m2q3j7p0a7wh4hgabrm67v816";
         libName = "gix_credentials";
         authors = [
           "Sebastian Thiel <sebastian.thiel@icloud.com>"
@@ -11637,12 +11858,21 @@ rec {
             packageId = "gix-date";
           }
           {
+            name = "gix-error";
+            packageId = "gix-error";
+            features = [ "bstr" ];
+          }
+          {
             name = "gix-path";
             packageId = "gix-path";
           }
           {
             name = "gix-prompt";
             packageId = "gix-prompt";
+          }
+          {
+            name = "gix-quote";
+            packageId = "gix-quote";
           }
           {
             name = "gix-sec";
@@ -11657,8 +11887,8 @@ rec {
             packageId = "gix-url";
           }
           {
-            name = "thiserror";
-            packageId = "thiserror 2.0.18";
+            name = "percent-encoding";
+            packageId = "percent-encoding";
           }
         ];
         features = {
@@ -11668,9 +11898,9 @@ rec {
       };
       "gix-date" = rec {
         crateName = "gix-date";
-        version = "0.15.4";
+        version = "0.19.0";
         edition = "2024";
-        sha256 = "135llqpx4jnr1bbjnpxr95ylm5rwbvmak419w3wckflbm5japv53";
+        sha256 = "1w2200lcys0dywk82ahqga1y84y7lri29c5di291qzvpgndl0kml";
         libName = "gix_date";
         authors = [
           "Sebastian Thiel <sebastian.thiel@icloud.com>"
@@ -11687,6 +11917,10 @@ rec {
             packageId = "gix-error";
           }
           {
+            name = "gix-macros";
+            packageId = "gix-macros";
+          }
+          {
             name = "itoa";
             packageId = "itoa";
           }
@@ -11696,15 +11930,17 @@ rec {
           }
         ];
         features = {
+          "default" = [ "unstable" ];
           "document-features" = [ "dep:document-features" ];
           "serde" = [ "dep:serde" "bstr/serde" ];
         };
+        resolvedDefaultFeatures = [ "default" "unstable" ];
       };
       "gix-diff" = rec {
         crateName = "gix-diff";
-        version = "0.64.0";
+        version = "0.71.0";
         edition = "2024";
-        sha256 = "0arhqd3n14wr83jdj65vvm2gr8753z01m6pkxprcx51dycl9av9v";
+        sha256 = "1zg0cxxw513h8j1kcrkcsbykg4f3dvfffzvyf5ci5iafy9fxghr3";
         libName = "gix_diff";
         authors = [
           "Sebastian Thiel <sebastian.thiel@icloud.com>"
@@ -11726,6 +11962,10 @@ rec {
             optional = true;
           }
           {
+            name = "gix-error";
+            packageId = "gix-error";
+          }
+          {
             name = "gix-filter";
             packageId = "gix-filter";
             optional = true;
@@ -11734,6 +11974,7 @@ rec {
             name = "gix-fs";
             packageId = "gix-fs";
             optional = true;
+            features = [ "unstable" ];
           }
           {
             name = "gix-hash";
@@ -11786,10 +12027,6 @@ rec {
             usesDefaultFeatures = false;
             features = [ "attributes" ];
           }
-          {
-            name = "thiserror";
-            packageId = "thiserror 2.0.18";
-          }
         ];
         features = {
           "blob" = [ "dep:imara-diff" "dep:gix-filter" "dep:gix-worktree" "dep:gix-path" "dep:gix-fs" "dep:gix-command" "dep:gix-tempfile" "dep:gix-trace" "dep:gix-traverse" ];
@@ -11805,9 +12042,9 @@ rec {
       };
       "gix-dir" = rec {
         crateName = "gix-dir";
-        version = "0.26.0";
+        version = "0.33.0";
         edition = "2024";
-        sha256 = "1wd9963r71y9lz77s6brplapmpl7d1dzn2zdk727x4gxlr9jmfr1";
+        sha256 = "1vbxd2ndi4zbssz5qhgwkgs87f7br4nxqp2007danf0sqvpfid7m";
         libName = "gix_dir";
         authors = [
           "Sebastian Thiel <sebastian.thiel@icloud.com>"
@@ -11823,8 +12060,13 @@ rec {
             packageId = "gix-discover";
           }
           {
+            name = "gix-error";
+            packageId = "gix-error";
+          }
+          {
             name = "gix-fs";
             packageId = "gix-fs";
+            features = [ "unstable" ];
           }
           {
             name = "gix-ignore";
@@ -11860,21 +12102,17 @@ rec {
             packageId = "gix-worktree";
             usesDefaultFeatures = false;
           }
-          {
-            name = "thiserror";
-            packageId = "thiserror 2.0.18";
-          }
         ];
         features = {
-          "sha1" = [ "gix-index/sha1" ];
-          "sha256" = [ "gix-index/sha256" ];
+          "sha1" = [ "gix-index/sha1" "gix-worktree/sha1" ];
+          "sha256" = [ "gix-index/sha256" "gix-worktree/sha256" ];
         };
       };
       "gix-discover" = rec {
         crateName = "gix-discover";
-        version = "0.52.0";
+        version = "0.58.0";
         edition = "2024";
-        sha256 = "1xr4p098lp0y33ij6yhs9rjy95cr64pqric0i8bx4ybq5g8wvfkp";
+        sha256 = "1h4aff43s1g2ppqvn3isx8jrhq72hywvhmvggkdp4hh4fslyvkfb";
         libName = "gix_discover";
         authors = [
           "Sebastian Thiel <sebastian.thiel@icloud.com>"
@@ -11892,8 +12130,13 @@ rec {
             target = { target, features }: (target."windows" or false);
           }
           {
+            name = "gix-error";
+            packageId = "gix-error";
+          }
+          {
             name = "gix-fs";
             packageId = "gix-fs";
+            features = [ "unstable" ];
           }
           {
             name = "gix-path";
@@ -11907,21 +12150,53 @@ rec {
             name = "gix-sec";
             packageId = "gix-sec";
           }
-          {
-            name = "thiserror";
-            packageId = "thiserror 2.0.18";
-          }
         ];
         features = {
           "sha1" = [ "gix-ref/sha1" ];
           "sha256" = [ "gix-ref/sha256" ];
         };
       };
+      "gix-encoding" = rec {
+        crateName = "gix-encoding";
+        version = "0.1.0";
+        edition = "2024";
+        sha256 = "17zrfwjnii2qv320rgzxzyhbqlrl038d63k57f8yz0p2db04c74x";
+        libName = "gix_encoding";
+        authors = [
+          "Sebastian Thiel <sebastian.thiel@icloud.com>"
+        ];
+        dependencies = [
+          {
+            name = "gix-error";
+            packageId = "gix-error";
+          }
+          {
+            name = "gix-zlib";
+            packageId = "gix-zlib";
+          }
+        ];
+        buildDependencies = [
+          {
+            name = "gix-error";
+            packageId = "gix-error";
+          }
+          {
+            name = "gix-zlib";
+            packageId = "gix-zlib";
+          }
+        ];
+        features = {
+          "default" = [ "western" ];
+          "document-features" = [ "dep:document-features" ];
+          "legacy" = [ "western" ];
+        };
+        resolvedDefaultFeatures = [ "asian" "legacy" "western" ];
+      };
       "gix-error" = rec {
         crateName = "gix-error";
-        version = "0.2.5";
+        version = "0.5.3";
         edition = "2024";
-        sha256 = "0agknnfggffbwzfynvv4vd98isvg7b0d75iw58dyfi6rkwq954ja";
+        sha256 = "1kb9msx74a9rnk54j8z9hfnv4ypsia587zr640w0ya2hz916rbah";
         libName = "gix_error";
         authors = [
           "Sebastian Thiel <sebastian.thiel@icloud.com>"
@@ -11930,120 +12205,24 @@ rec {
           {
             name = "bstr";
             packageId = "bstr";
+            optional = true;
             usesDefaultFeatures = false;
             features = [ "std" ];
           }
         ];
         features = {
           "anyhow" = [ "dep:anyhow" ];
+          "bstr" = [ "dep:bstr" ];
           "document-features" = [ "dep:document-features" ];
         };
-        resolvedDefaultFeatures = [ "auto-chain-error" ];
-      };
-      "gix-features" = rec {
-        crateName = "gix-features";
-        version = "0.48.1";
-        edition = "2024";
-        sha256 = "1g1dlpxvkz87waa5v1q6wqzckqrq3s3zl55yhlql1g1q9laswj8q";
-        libName = "gix_features";
-        authors = [
-          "Sebastian Thiel <sebastian.thiel@icloud.com>"
-        ];
-        dependencies = [
-          {
-            name = "bytes";
-            packageId = "bytes";
-            optional = true;
-          }
-          {
-            name = "bytesize";
-            packageId = "bytesize";
-            optional = true;
-          }
-          {
-            name = "crc32fast";
-            packageId = "crc32fast";
-            optional = true;
-          }
-          {
-            name = "crossbeam-channel";
-            packageId = "crossbeam-channel";
-            optional = true;
-          }
-          {
-            name = "gix-path";
-            packageId = "gix-path";
-            optional = true;
-          }
-          {
-            name = "gix-trace";
-            packageId = "gix-trace";
-          }
-          {
-            name = "gix-utils";
-            packageId = "gix-utils";
-            optional = true;
-          }
-          {
-            name = "libc";
-            packageId = "libc";
-            target = { target, features }: (target."unix" or false);
-          }
-          {
-            name = "once_cell";
-            packageId = "once_cell";
-            optional = true;
-          }
-          {
-            name = "parking_lot";
-            packageId = "parking_lot";
-            optional = true;
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "prodash";
-            packageId = "prodash";
-            optional = true;
-          }
-          {
-            name = "thiserror";
-            packageId = "thiserror 2.0.18";
-            optional = true;
-          }
-          {
-            name = "walkdir";
-            packageId = "walkdir";
-            optional = true;
-          }
-          {
-            name = "zlib-rs";
-            packageId = "zlib-rs";
-            optional = true;
-          }
-        ];
-        features = {
-          "crc32" = [ "dep:crc32fast" ];
-          "document-features" = [ "dep:document-features" ];
-          "fs-read-dir" = [ "dep:gix-utils" ];
-          "io-pipe" = [ "dep:bytes" ];
-          "once_cell" = [ "dep:once_cell" ];
-          "parallel" = [ "dep:crossbeam-channel" "dep:parking_lot" ];
-          "prodash" = [ "dep:prodash" ];
-          "progress" = [ "prodash" ];
-          "progress-unit-bytes" = [ "dep:bytesize" "prodash?/unit-bytes" ];
-          "progress-unit-human-numbers" = [ "prodash?/unit-human" ];
-          "tracing" = [ "gix-trace/tracing" ];
-          "tracing-detail" = [ "gix-trace/tracing-detail" ];
-          "walkdir" = [ "dep:walkdir" "dep:gix-path" "dep:gix-utils" ];
-          "zlib" = [ "dep:zlib-rs" "dep:thiserror" ];
-        };
-        resolvedDefaultFeatures = [ "crc32" "default" "fs-read-dir" "io-pipe" "once_cell" "parallel" "prodash" "progress" "progress-unit-bytes" "progress-unit-human-numbers" "walkdir" "zlib" ];
+        resolvedDefaultFeatures = [ "auto-chain-error" "bstr" ];
       };
       "gix-filter" = rec {
         crateName = "gix-filter";
-        version = "0.31.0";
+        version = "0.37.0";
         edition = "2024";
-        sha256 = "1yh9rrnvs1qqczqp8dkl0mqriiz03g279404lgj4qsgn2rylpxzc";
+        crateBin = [];
+        sha256 = "0wbcdgb6ips9m68m4f3vlmdhd04hgj8wqym9xlwq0zaza41fj2ry";
         libName = "gix_filter";
         authors = [
           "Sebastian Thiel <sebastian.thiel@icloud.com>"
@@ -12056,16 +12235,21 @@ rec {
             features = [ "std" ];
           }
           {
-            name = "encoding_rs";
-            packageId = "encoding_rs";
-          }
-          {
             name = "gix-attributes";
             packageId = "gix-attributes";
           }
           {
             name = "gix-command";
             packageId = "gix-command";
+          }
+          {
+            name = "gix-encoding";
+            packageId = "gix-encoding";
+            usesDefaultFeatures = false;
+          }
+          {
+            name = "gix-error";
+            packageId = "gix-error";
           }
           {
             name = "gix-hash";
@@ -12100,21 +12284,22 @@ rec {
             name = "smallvec";
             packageId = "smallvec";
           }
-          {
-            name = "thiserror";
-            packageId = "thiserror 2.0.18";
-          }
         ];
         features = {
+          "encoding-asian" = [ "gix-encoding/asian" ];
+          "encoding-legacy" = [ "encoding-western" "gix-encoding/legacy" ];
+          "encoding-western" = [ "gix-encoding/western" ];
           "sha1" = [ "gix-hash/sha1" ];
           "sha256" = [ "gix-hash/sha256" ];
+          "test-helper" = [ "gix-error/error-print-location" ];
         };
+        resolvedDefaultFeatures = [ "encoding-asian" "encoding-legacy" "encoding-western" ];
       };
       "gix-fs" = rec {
         crateName = "gix-fs";
-        version = "0.21.2";
+        version = "1.0.0";
         edition = "2024";
-        sha256 = "1zki0xj5szadpc3hp79xvp9svidag69lpn17yzi4g3krp1nz9pvc";
+        sha256 = "1278p0jqy81n61v1rallrmkvjdjv3lzf9n6f41jb5pvb2c7yqsji";
         libName = "gix_fs";
         authors = [
           "Sebastian Thiel <sebastian.thiel@icloud.com>"
@@ -12125,15 +12310,16 @@ rec {
             packageId = "bstr";
           }
           {
-            name = "fastrand";
-            packageId = "fastrand";
-            usesDefaultFeatures = false;
-            features = [ "std" ];
+            name = "gix-error";
+            packageId = "gix-error";
           }
           {
-            name = "gix-features";
-            packageId = "gix-features";
-            features = [ "fs-read-dir" ];
+            name = "gix-macros";
+            packageId = "gix-macros";
+          }
+          {
+            name = "gix-parallel";
+            packageId = "gix-parallel";
           }
           {
             name = "gix-path";
@@ -12144,19 +12330,28 @@ rec {
             packageId = "gix-utils";
           }
           {
-            name = "thiserror";
-            packageId = "thiserror 2.0.18";
+            name = "libc";
+            packageId = "libc";
+            target = { target, features }: (target."unix" or false);
+          }
+          {
+            name = "walkdir";
+            packageId = "walkdir";
+            optional = true;
           }
         ];
         features = {
-          "serde" = [ "dep:serde" ];
+          "document-features" = [ "dep:document-features" ];
+          "serde" = [ "unstable" "dep:serde" ];
+          "walkdir" = [ "unstable" "dep:walkdir" ];
         };
+        resolvedDefaultFeatures = [ "unstable" "walkdir" ];
       };
       "gix-glob" = rec {
         crateName = "gix-glob";
-        version = "0.26.1";
+        version = "0.30.0";
         edition = "2024";
-        sha256 = "0mip7w7hmwsi861anrykfv49611wpf58vdp9mdsgig0nbgpviz6i";
+        sha256 = "0g01gcwvqdjskan5ddzf8f6ii857qyww7n29k9qgkj9w6p1b7d28";
         libName = "gix_glob";
         authors = [
           "Sebastian Thiel <sebastian.thiel@icloud.com>"
@@ -12173,12 +12368,21 @@ rec {
             features = [ "std" ];
           }
           {
-            name = "gix-features";
-            packageId = "gix-features";
+            name = "gix-fs";
+            packageId = "gix-fs";
+            features = [ "unstable" ];
           }
           {
             name = "gix-path";
             packageId = "gix-path";
+          }
+          {
+            name = "gix-trace";
+            packageId = "gix-trace";
+          }
+          {
+            name = "gix-utils";
+            packageId = "gix-utils";
           }
         ];
         features = {
@@ -12188,9 +12392,9 @@ rec {
       };
       "gix-hash" = rec {
         crateName = "gix-hash";
-        version = "0.25.1";
+        version = "0.29.0";
         edition = "2024";
-        sha256 = "1kpd9vninaiplr9hfscvij5zcwqyj1a7fg70ni87g0wwh79jc2fb";
+        sha256 = "1cxqqspz89zpyr34bsb82qf1ji0xw7pjz309y5024fj2hk9m6qib";
         libName = "gix_hash";
         authors = [
           "Sebastian Thiel <sebastian.thiel@icloud.com>"
@@ -12203,8 +12407,16 @@ rec {
             features = [ "std" ];
           }
           {
-            name = "gix-features";
-            packageId = "gix-features";
+            name = "gix-error";
+            packageId = "gix-error";
+          }
+          {
+            name = "gix-macros";
+            packageId = "gix-macros";
+          }
+          {
+            name = "gix-utils";
+            packageId = "gix-utils";
             features = [ "progress" ];
           }
           {
@@ -12215,10 +12427,11 @@ rec {
             features = [ "derive" ];
           }
           {
-            name = "sha1-checked";
-            packageId = "sha1-checked";
+            name = "sha1dc";
+            packageId = "sha1dc";
             optional = true;
             usesDefaultFeatures = false;
+            features = [ "std" ];
           }
           {
             name = "sha2";
@@ -12226,24 +12439,22 @@ rec {
             optional = true;
             usesDefaultFeatures = false;
           }
-          {
-            name = "thiserror";
-            packageId = "thiserror 2.0.18";
-          }
         ];
         features = {
+          "bstr" = [ "dep:bstr" ];
+          "default" = [ "unstable" ];
           "document-features" = [ "dep:document-features" ];
           "serde" = [ "dep:serde" "faster-hex/serde" ];
-          "sha1" = [ "dep:sha1-checked" ];
+          "sha1" = [ "dep:sha1dc" ];
           "sha256" = [ "dep:sha2" ];
         };
-        resolvedDefaultFeatures = [ "default" "serde" "sha1" "sha256" ];
+        resolvedDefaultFeatures = [ "default" "serde" "sha1" "sha256" "unstable" ];
       };
       "gix-hashtable" = rec {
         crateName = "gix-hashtable";
-        version = "0.15.1";
+        version = "0.19.0";
         edition = "2024";
-        sha256 = "0qq5pvqbc08wkz09g07ipdsn34p272wzqlw1gnpqnwd8xs9hpqxh";
+        sha256 = "1q6dk642730n281vmdmxi8kbrlrygbsffbn3bn7kqlryws2ahyk4";
         libName = "gix_hashtable";
         authors = [
           "Pascal Kuthe <pascal.kuthe@semimod.de>"
@@ -12261,7 +12472,7 @@ rec {
           }
           {
             name = "parking_lot";
-            packageId = "parking_lot";
+            packageId = "parking_lot 0.13.0";
           }
         ];
         features = {
@@ -12271,9 +12482,9 @@ rec {
       };
       "gix-ignore" = rec {
         crateName = "gix-ignore";
-        version = "0.21.1";
+        version = "0.25.0";
         edition = "2024";
-        sha256 = "13bxm6nfw79fp1kj2c8mlsn66gsx3p1jbx2lqwfk97rcpywvm4fl";
+        sha256 = "1wpp3hiidw60d0m3mr49127pf5i8y98i0k7lh18mz1zcnd2gl7mp";
         libName = "gix_ignore";
         authors = [
           "Sebastian Thiel <sebastian.thiel@icloud.com>"
@@ -12309,9 +12520,9 @@ rec {
       };
       "gix-imara-diff" = rec {
         crateName = "gix-imara-diff";
-        version = "0.2.2";
+        version = "0.3.4";
         edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/third_party/gix-imara-diff; };
+        sha256 = "0zp2r4b8yrfcvyya9hil0k3hsp26v8hvrl25y3mhwi4slaj7yd13";
         libName = "gix_imara_diff";
         authors = [
           "pascalkuthe <pascalkuthe@pm.me>"
@@ -12325,7 +12536,7 @@ rec {
           }
           {
             name = "hashbrown";
-            packageId = "hashbrown 0.16.1";
+            packageId = "hashbrown 0.17.1";
             usesDefaultFeatures = false;
             features = [ "default-hasher" "inline-more" ];
           }
@@ -12336,9 +12547,9 @@ rec {
       };
       "gix-index" = rec {
         crateName = "gix-index";
-        version = "0.52.0";
+        version = "0.59.0";
         edition = "2024";
-        sha256 = "03d89zvvz1yzlixcggm3j7jjwhaflqabn0l3nnnm7irdb762hssf";
+        sha256 = "0a5n2x1rmyaxjk121rmclls8m4yy9i4x2wh42i0kvp7iz5lnmlhd";
         libName = "gix_index";
         authors = [
           "Sebastian Thiel <sebastian.thiel@icloud.com>"
@@ -12366,13 +12577,13 @@ rec {
             packageId = "gix-bitmap";
           }
           {
-            name = "gix-features";
-            packageId = "gix-features";
-            features = [ "progress" ];
+            name = "gix-error";
+            packageId = "gix-error";
           }
           {
             name = "gix-fs";
             packageId = "gix-fs";
+            features = [ "unstable" ];
           }
           {
             name = "gix-hash";
@@ -12387,12 +12598,21 @@ rec {
             packageId = "gix-object";
           }
           {
+            name = "gix-parallel";
+            packageId = "gix-parallel";
+          }
+          {
+            name = "gix-trace";
+            packageId = "gix-trace";
+          }
+          {
             name = "gix-traverse";
             packageId = "gix-traverse";
           }
           {
             name = "gix-utils";
             packageId = "gix-utils";
+            features = [ "progress" ];
           }
           {
             name = "gix-validate";
@@ -12426,10 +12646,6 @@ rec {
             name = "smallvec";
             packageId = "smallvec";
           }
-          {
-            name = "thiserror";
-            packageId = "thiserror 2.0.18";
-          }
         ];
         devDependencies = [
           {
@@ -12439,7 +12655,6 @@ rec {
         ];
         features = {
           "document-features" = [ "dep:document-features" ];
-          "parallel" = [ "gix-features/parallel" ];
           "serde" = [ "dep:serde" "smallvec/serde" "gix-hash/serde" ];
           "sha1" = [ "gix-hash/sha1" ];
           "sha256" = [ "gix-hash/sha256" ];
@@ -12447,14 +12662,26 @@ rec {
       };
       "gix-lock" = rec {
         crateName = "gix-lock";
-        version = "23.0.1";
+        version = "27.0.0";
         edition = "2024";
-        sha256 = "0b1wbxszxwg5nywqfkin310jj2af74fj9vfj4ivd9c4hkvfxxjb5";
+        sha256 = "0kc92wc9fi60szl48rmzz970qgmc2m39drj8lr11ycp4dip2g6cn";
         libName = "gix_lock";
         authors = [
           "Sebastian Thiel <sebastian.thiel@icloud.com>"
         ];
         dependencies = [
+          {
+            name = "gix-error";
+            packageId = "gix-error";
+          }
+          {
+            name = "gix-fs";
+            packageId = "gix-fs";
+          }
+          {
+            name = "gix-macros";
+            packageId = "gix-macros";
+          }
           {
             name = "gix-tempfile";
             packageId = "gix-tempfile";
@@ -12465,18 +12692,45 @@ rec {
             packageId = "gix-utils";
             usesDefaultFeatures = false;
           }
+        ];
+        features = {
+          "unstable" = [ "gix-tempfile/unstable" ];
+        };
+      };
+      "gix-macros" = rec {
+        crateName = "gix-macros";
+        version = "0.2.2";
+        edition = "2024";
+        sha256 = "0j2ql3rgp96fb60v92515qmp7lbdahswvya4jia6v85fck32xjkr";
+        procMacro = true;
+        libName = "gix_macros";
+        authors = [
+          "Jiahao XU <Jiahao_XU@outlook.com>"
+          "Andre Bogus <bogusandre@gmail.com>"
+          "Sebastian Thiel <sebastian.thiel@icloud.com>"
+        ];
+        dependencies = [
           {
-            name = "thiserror";
-            packageId = "thiserror 2.0.18";
+            name = "proc-macro2";
+            packageId = "proc-macro2";
+          }
+          {
+            name = "quote";
+            packageId = "quote";
+          }
+          {
+            name = "syn";
+            packageId = "syn 3.0.10";
+            features = [ "full" "fold" ];
           }
         ];
 
       };
       "gix-mailmap" = rec {
         crateName = "gix-mailmap";
-        version = "0.33.1";
+        version = "0.36.2";
         edition = "2024";
-        sha256 = "0a68p7pyx2vyq2iv1zx3pighx43d2cs0vzg23d9j8n05104d4pqr";
+        sha256 = "1xvl3c0jnxgbjfyk03fl4lcrv8xznr4rzvjklg9ylb8iyl0f2n12";
         libName = "gix_mailmap";
         authors = [
           "Sebastian Thiel <sebastian.thiel@icloud.com>"
@@ -12499,6 +12753,7 @@ rec {
           {
             name = "gix-error";
             packageId = "gix-error";
+            features = [ "bstr" ];
           }
         ];
         features = {
@@ -12508,9 +12763,9 @@ rec {
       };
       "gix-merge" = rec {
         crateName = "gix-merge";
-        version = "0.17.0";
+        version = "0.24.0";
         edition = "2024";
-        sha256 = "0w8r6ysrjbbsc63b6pjmfwfgrfnq910pk72554dbvyr5xgnf2hvm";
+        sha256 = "03ay72favp5a97spd4rbc3jl41fb3gkw11bcga8fyffpwkykni6b";
         libName = "gix_merge";
         authors = [
           "Sebastian Thiel <sebastian.thiel@icloud.com>"
@@ -12532,12 +12787,17 @@ rec {
             features = [ "blob" ];
           }
           {
+            name = "gix-error";
+            packageId = "gix-error";
+          }
+          {
             name = "gix-filter";
             packageId = "gix-filter";
           }
           {
             name = "gix-fs";
             packageId = "gix-fs";
+            features = [ "unstable" ];
           }
           {
             name = "gix-hash";
@@ -12583,6 +12843,10 @@ rec {
             packageId = "gix-trace";
           }
           {
+            name = "gix-validate";
+            packageId = "gix-validate";
+          }
+          {
             name = "gix-worktree";
             packageId = "gix-worktree";
             usesDefaultFeatures = false;
@@ -12591,10 +12855,6 @@ rec {
           {
             name = "nonempty";
             packageId = "nonempty 0.12.0";
-          }
-          {
-            name = "thiserror";
-            packageId = "thiserror 2.0.18";
           }
         ];
         features = {
@@ -12606,9 +12866,9 @@ rec {
       };
       "gix-negotiate" = rec {
         crateName = "gix-negotiate";
-        version = "0.32.0";
+        version = "0.39.0";
         edition = "2024";
-        sha256 = "0mdz47wwyiyxp1cblix9dg3d4m1frf0vhv07ij0jbbjv45m96349";
+        sha256 = "1bp5w4abq58gvi0xdzdmn8yxjnddyjwpx5pk66h87caw3zrhnzp3";
         libName = "gix_negotiate";
         authors = [
           "Sebastian Thiel <sebastian.thiel@icloud.com>"
@@ -12625,6 +12885,10 @@ rec {
           {
             name = "gix-date";
             packageId = "gix-date";
+          }
+          {
+            name = "gix-error";
+            packageId = "gix-error";
           }
           {
             name = "gix-hash";
@@ -12644,11 +12908,40 @@ rec {
           "sha256" = [ "gix-hash/sha256" ];
         };
       };
+      "gix-note" = rec {
+        crateName = "gix-note";
+        version = "0.4.0";
+        edition = "2024";
+        sha256 = "1ifivhccni6vamjb3zciy9zpf9rkjyl28a675j03589nq29hm5p6";
+        libName = "gix_note";
+        authors = [
+          "Sebastian Thiel <sebastian.thiel@icloud.com>"
+        ];
+        dependencies = [
+          {
+            name = "gix-error";
+            packageId = "gix-error";
+          }
+          {
+            name = "gix-hash";
+            packageId = "gix-hash";
+          }
+          {
+            name = "gix-object";
+            packageId = "gix-object";
+          }
+        ];
+        features = {
+          "sha1" = [ "gix-hash/sha1" "gix-object/sha1" ];
+          "sha256" = [ "gix-hash/sha256" "gix-object/sha256" ];
+        };
+        resolvedDefaultFeatures = [ "sha1" "sha256" ];
+      };
       "gix-object" = rec {
         crateName = "gix-object";
-        version = "0.61.0";
+        version = "0.67.0";
         edition = "2024";
-        sha256 = "09fmsqcd41qngg9f12pyfi3i5k7qhgpmlgzgpl9p572255z8bkfm";
+        sha256 = "1f0cn2wyzxvwm2zrcycfk4fly3xxnmwsykmkgcsgp44gkvw0j8lh";
         libName = "gix_object";
         authors = [
           "Sebastian Thiel <sebastian.thiel@icloud.com>"
@@ -12665,13 +12958,18 @@ rec {
             packageId = "gix-actor";
           }
           {
+            name = "gix-command";
+            packageId = "gix-command";
+            optional = true;
+          }
+          {
             name = "gix-date";
             packageId = "gix-date";
           }
           {
-            name = "gix-features";
-            packageId = "gix-features";
-            features = [ "progress" ];
+            name = "gix-error";
+            packageId = "gix-error";
+            features = [ "bstr" ];
           }
           {
             name = "gix-hash";
@@ -12682,8 +12980,19 @@ rec {
             packageId = "gix-hashtable";
           }
           {
+            name = "gix-path";
+            packageId = "gix-path";
+            optional = true;
+          }
+          {
+            name = "gix-tempfile";
+            packageId = "gix-tempfile";
+            optional = true;
+          }
+          {
             name = "gix-utils";
             packageId = "gix-utils";
+            features = [ "progress" ];
           }
           {
             name = "gix-validate";
@@ -12698,24 +13007,21 @@ rec {
             packageId = "smallvec";
             features = [ "write" ];
           }
-          {
-            name = "thiserror";
-            packageId = "thiserror 2.0.18";
-          }
         ];
         features = {
           "document-features" = [ "dep:document-features" ];
           "serde" = [ "dep:serde" "bstr/serde" "smallvec/serde" "gix-hash/serde" "gix-actor/serde" ];
           "sha1" = [ "gix-hash/sha1" ];
           "sha256" = [ "gix-hash/sha256" ];
+          "signature" = [ "dep:gix-command" "dep:gix-path" "dep:gix-tempfile" ];
         };
-        resolvedDefaultFeatures = [ "sha1" "sha256" ];
+        resolvedDefaultFeatures = [ "sha1" "sha256" "signature" ];
       };
       "gix-odb" = rec {
         crateName = "gix-odb";
-        version = "0.81.0";
+        version = "0.88.0";
         edition = "2024";
-        sha256 = "0zcahpi7w1xvaxysislvq27wfzf9ngnhai47szr5c5cbhlr4q03x";
+        sha256 = "13kc5ka4jdgfsm0x1hzd9vwl5fyd8d9gdrsvdr34imr0ff8rsq5a";
         libName = "gix_odb";
         authors = [
           "Sebastian Thiel <sebastian.thiel@icloud.com>"
@@ -12726,13 +13032,17 @@ rec {
             packageId = "arc-swap";
           }
           {
-            name = "gix-features";
-            packageId = "gix-features";
-            features = [ "walkdir" "zlib" "crc32" ];
+            name = "crc32fast";
+            packageId = "crc32fast";
+          }
+          {
+            name = "gix-error";
+            packageId = "gix-error";
           }
           {
             name = "gix-fs";
             packageId = "gix-fs";
+            features = [ "walkdir" "unstable" ];
           }
           {
             name = "gix-hash";
@@ -12752,6 +13062,10 @@ rec {
             usesDefaultFeatures = false;
           }
           {
+            name = "gix-parallel";
+            packageId = "gix-parallel";
+          }
+          {
             name = "gix-path";
             packageId = "gix-path";
           }
@@ -12760,25 +13074,33 @@ rec {
             packageId = "gix-quote";
           }
           {
+            name = "gix-trace";
+            packageId = "gix-trace";
+          }
+          {
+            name = "gix-utils";
+            packageId = "gix-utils";
+            features = [ "progress" ];
+          }
+          {
+            name = "gix-zlib";
+            packageId = "gix-zlib";
+          }
+          {
             name = "memmap2";
             packageId = "memmap2";
           }
           {
             name = "parking_lot";
-            packageId = "parking_lot";
+            packageId = "parking_lot 0.13.0";
           }
           {
             name = "tempfile";
             packageId = "tempfile";
           }
-          {
-            name = "thiserror";
-            packageId = "thiserror 2.0.18";
-          }
         ];
         features = {
           "document-features" = [ "dep:document-features" ];
-          "parallel" = [ "gix-features/parallel" ];
           "serde" = [ "dep:serde" "gix-hash/serde" "gix-object/serde" "gix-pack/serde" ];
           "sha1" = [ "gix-hash/sha1" "gix-pack/sha1" ];
           "sha256" = [ "gix-hash/sha256" "gix-pack/sha256" ];
@@ -12786,7 +13108,7 @@ rec {
       };
       "gix-pack" = rec {
         crateName = "gix-pack";
-        version = "0.71.0";
+        version = "0.78.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/third_party/gix-pack; };
         libName = "gix_pack";
@@ -12797,6 +13119,15 @@ rec {
           {
             name = "clru";
             packageId = "clru";
+            optional = true;
+          }
+          {
+            name = "crc32fast";
+            packageId = "crc32fast";
+          }
+          {
+            name = "crossbeam-deque";
+            packageId = "crossbeam-deque";
             optional = true;
           }
           {
@@ -12814,9 +13145,10 @@ rec {
             packageId = "gix-error";
           }
           {
-            name = "gix-features";
-            packageId = "gix-features";
-            features = [ "crc32" "progress" "zlib" ];
+            name = "gix-fs";
+            packageId = "gix-fs";
+            optional = true;
+            target = { target, features }: (!("wasm32" == target."arch" or null));
           }
           {
             name = "gix-hash";
@@ -12832,6 +13164,10 @@ rec {
             packageId = "gix-object";
           }
           {
+            name = "gix-parallel";
+            packageId = "gix-parallel";
+          }
+          {
             name = "gix-path";
             packageId = "gix-path";
           }
@@ -12843,9 +13179,22 @@ rec {
             target = { target, features }: (!("wasm32" == target."arch" or null));
           }
           {
+            name = "gix-trace";
+            packageId = "gix-trace";
+          }
+          {
             name = "gix-traverse";
             packageId = "gix-traverse";
             optional = true;
+          }
+          {
+            name = "gix-utils";
+            packageId = "gix-utils";
+            features = [ "interrupt" "progress" ];
+          }
+          {
+            name = "gix-zlib";
+            packageId = "gix-zlib";
           }
           {
             name = "memmap2";
@@ -12853,7 +13202,7 @@ rec {
           }
           {
             name = "parking_lot";
-            packageId = "parking_lot";
+            packageId = "parking_lot 0.13.0";
             optional = true;
             usesDefaultFeatures = false;
           }
@@ -12878,20 +13227,20 @@ rec {
           "object-cache-dynamic" = [ "dep:clru" "dep:gix-hashtable" ];
           "pack-cache-lru-dynamic" = [ "dep:clru" ];
           "pack-cache-lru-static" = [ "dep:uluru" ];
-          "parallel" = [ "gix-features/parallel" ];
-          "serde" = [ "dep:serde" "gix-object/serde" ];
+          "parallel" = [ "gix-parallel/parallel" "dep:crossbeam-deque" ];
+          "serde" = [ "dep:serde" "gix-object/serde" "gix-zlib/serde" ];
           "sha1" = [ "gix-hash/sha1" ];
           "sha256" = [ "gix-hash/sha256" ];
-          "streaming-input" = [ "dep:parking_lot" "dep:gix-tempfile" ];
+          "streaming-input" = [ "dep:parking_lot" "dep:gix-tempfile" "dep:gix-fs" ];
           "wasm" = [ "gix-diff?/wasm" ];
         };
-        resolvedDefaultFeatures = [ "generate" "object-cache-dynamic" "pack-cache-lru-dynamic" "pack-cache-lru-static" "sha1" "sha256" "streaming-input" ];
+        resolvedDefaultFeatures = [ "generate" "object-cache-dynamic" "pack-cache-lru-dynamic" "pack-cache-lru-static" "parallel" "sha1" "sha256" "streaming-input" ];
       };
       "gix-packetline" = rec {
         crateName = "gix-packetline";
-        version = "0.21.5";
+        version = "0.24.2";
         edition = "2024";
-        sha256 = "1mwir05dq8v28vfg6r9p7xgd302g3fdm2jls2v7iw0n4w07ds5xj";
+        sha256 = "1spmbfqpdqrkggqk9bzn2zx97cq43f9k8cvy038plf9a2lhq26bf";
         libName = "gix_packetline";
         authors = [
           "Sebastian Thiel <sebastian.thiel@icloud.com>"
@@ -12920,6 +13269,10 @@ rec {
             optional = true;
           }
           {
+            name = "gix-error";
+            packageId = "gix-error";
+          }
+          {
             name = "gix-trace";
             packageId = "gix-trace";
           }
@@ -12927,10 +13280,6 @@ rec {
             name = "pin-project-lite";
             packageId = "pin-project-lite";
             optional = true;
-          }
-          {
-            name = "thiserror";
-            packageId = "thiserror 2.0.18";
           }
         ];
         features = {
@@ -12941,11 +13290,49 @@ rec {
         };
         resolvedDefaultFeatures = [ "async-io" "blocking-io" "default" "futures-lite" ];
       };
+      "gix-parallel" = rec {
+        crateName = "gix-parallel";
+        version = "0.50.2";
+        edition = "2024";
+        sha256 = "1k92q8s4m9znni476qca80lm1k05p9i4f6v18hs4l6f0xrpci9fk";
+        libName = "gix_parallel";
+        authors = [
+          "Sebastian Thiel <sebastian.thiel@icloud.com>"
+        ];
+        dependencies = [
+          {
+            name = "crossbeam-channel";
+            packageId = "crossbeam-channel";
+            optional = true;
+          }
+          {
+            name = "gix-trace";
+            packageId = "gix-trace";
+          }
+          {
+            name = "once_cell";
+            packageId = "once_cell";
+            optional = true;
+          }
+          {
+            name = "parking_lot";
+            packageId = "parking_lot 0.13.0";
+            optional = true;
+            usesDefaultFeatures = false;
+          }
+        ];
+        features = {
+          "document-features" = [ "dep:document-features" ];
+          "once_cell" = [ "dep:once_cell" ];
+          "parallel" = [ "dep:crossbeam-channel" "dep:parking_lot" ];
+        };
+        resolvedDefaultFeatures = [ "default" "once_cell" "parallel" ];
+      };
       "gix-path" = rec {
         crateName = "gix-path";
-        version = "0.12.1";
+        version = "0.14.2";
         edition = "2024";
-        sha256 = "19lk1y6rqvzwkiz7b12vkz012rda1m3ffv299alrx4qlrlaar9mg";
+        sha256 = "0yn7wir89iw1zp2fd17lqn40lhj611zbcrc0xhi71ih0b3vkypk1";
         libName = "gix_path";
         authors = [
           "Sebastian Thiel <sebastian.thiel@icloud.com>"
@@ -12958,6 +13345,11 @@ rec {
             features = [ "std" ];
           }
           {
+            name = "gix-error";
+            packageId = "gix-error";
+            features = [ "bstr" ];
+          }
+          {
             name = "gix-trace";
             packageId = "gix-trace";
           }
@@ -12966,17 +13358,18 @@ rec {
             packageId = "gix-validate";
           }
           {
-            name = "thiserror";
-            packageId = "thiserror 2.0.18";
+            name = "winreg";
+            packageId = "winreg";
+            target = { target, features }: (target."windows" or false);
           }
         ];
 
       };
       "gix-pathspec" = rec {
         crateName = "gix-pathspec";
-        version = "0.18.1";
+        version = "0.23.0";
         edition = "2024";
-        sha256 = "17wcg713gsj89zqra0q3yja63041vwimdcwg3qg524gf84xphl1h";
+        sha256 = "0p7z6nivzj5lvc2sr5n2kgzvi6xai7rfd9sg0yzlpvw3f0kfiy12";
         libName = "gix_pathspec";
         authors = [
           "Sebastian Thiel <sebastian.thiel@icloud.com>"
@@ -13001,6 +13394,11 @@ rec {
             packageId = "gix-config-value";
           }
           {
+            name = "gix-error";
+            packageId = "gix-error";
+            features = [ "bstr" ];
+          }
+          {
             name = "gix-glob";
             packageId = "gix-glob";
           }
@@ -13008,18 +13406,14 @@ rec {
             name = "gix-path";
             packageId = "gix-path";
           }
-          {
-            name = "thiserror";
-            packageId = "thiserror 2.0.18";
-          }
         ];
 
       };
       "gix-prompt" = rec {
         crateName = "gix-prompt";
-        version = "0.15.1";
+        version = "0.19.2";
         edition = "2024";
-        sha256 = "1n66lb8vzcch7im31qpvgcq5yb6c9ch4ggr321zax030fkbh9riy";
+        sha256 = "0s5zzj6iq5dhyjvh999scr9rz23xk8h7zaj1nfl6nfpazalak470";
         libName = "gix_prompt";
         authors = [
           "Sebastian Thiel <sebastian.thiel@icloud.com>"
@@ -13034,8 +13428,12 @@ rec {
             packageId = "gix-config-value";
           }
           {
+            name = "gix-error";
+            packageId = "gix-error";
+          }
+          {
             name = "parking_lot";
-            packageId = "parking_lot";
+            packageId = "parking_lot 0.13.0";
             target = { target, features }: (target."unix" or false);
           }
           {
@@ -13044,18 +13442,14 @@ rec {
             target = { target, features }: (target."unix" or false);
             features = [ "termios" ];
           }
-          {
-            name = "thiserror";
-            packageId = "thiserror 2.0.18";
-          }
         ];
 
       };
       "gix-protocol" = rec {
         crateName = "gix-protocol";
-        version = "0.62.0";
+        version = "0.69.0";
         edition = "2024";
-        sha256 = "1vlm6lq7vr38czlzmvwxhrfvk7j4317miygid2w7lw4hnfna7pji";
+        sha256 = "0lsj4l4zf75b02wasxw9ajz6gqg8qg5021jhx1pir0qv9sdakavg";
         libName = "gix_protocol";
         authors = [
           "Sebastian Thiel <sebastian.thiel@icloud.com>"
@@ -13077,9 +13471,12 @@ rec {
             packageId = "gix-date";
           }
           {
-            name = "gix-features";
-            packageId = "gix-features";
-            features = [ "progress" ];
+            name = "gix-error";
+            packageId = "gix-error";
+          }
+          {
+            name = "gix-fs";
+            packageId = "gix-fs";
           }
           {
             name = "gix-hash";
@@ -13089,6 +13486,10 @@ rec {
             name = "gix-lock";
             packageId = "gix-lock";
             optional = true;
+          }
+          {
+            name = "gix-macros";
+            packageId = "gix-macros";
           }
           {
             name = "gix-negotiate";
@@ -13130,23 +13531,16 @@ rec {
           {
             name = "gix-utils";
             packageId = "gix-utils";
-          }
-          {
-            name = "maybe-async";
-            packageId = "maybe-async";
+            features = [ "progress" ];
           }
           {
             name = "nonempty";
             packageId = "nonempty 0.12.0";
           }
-          {
-            name = "thiserror";
-            packageId = "thiserror 2.0.18";
-          }
         ];
         features = {
           "async-client" = [ "gix-transport/async-client" "dep:async-trait" "dep:futures-io" "futures-lite" "handshake" "fetch" ];
-          "blocking-client" = [ "gix-transport/blocking-client" "maybe-async/is_sync" "handshake" "fetch" ];
+          "blocking-client" = [ "gix-transport/blocking-client" "handshake" "fetch" ];
           "document-features" = [ "dep:document-features" ];
           "fetch" = [ "dep:gix-negotiate" "dep:gix-object" "dep:gix-revwalk" "dep:gix-lock" "dep:gix-refspec" "dep:gix-trace" ];
           "futures-lite" = [ "dep:futures-lite" ];
@@ -13159,9 +13553,9 @@ rec {
       };
       "gix-quote" = rec {
         crateName = "gix-quote";
-        version = "0.7.2";
+        version = "0.10.2";
         edition = "2024";
-        sha256 = "1vz6db830hm89kmgmj27lzna51hcb920s13rg4xphayc6gy43rd6";
+        sha256 = "1als85mrrcwmhp9zypzzkm5czs4js9sw1p0jkyz7md0v0bnafsah";
         libName = "gix_quote";
         authors = [
           "Sebastian Thiel <sebastian.thiel@icloud.com>"
@@ -13176,6 +13570,7 @@ rec {
           {
             name = "gix-error";
             packageId = "gix-error";
+            features = [ "bstr" ];
           }
           {
             name = "gix-utils";
@@ -13200,6 +13595,10 @@ rec {
             packageId = "gix-diff";
           }
           {
+            name = "gix-error";
+            packageId = "gix-error";
+          }
+          {
             name = "gix-hash";
             packageId = "gix-hash";
             features = [ "sha1" "sha256" ];
@@ -13221,7 +13620,7 @@ rec {
           {
             name = "gix";
             packageId = "gix";
-            features = [ "parallel" "revision" "blob-diff" "blame" "merge" "worktree-archive" "tree-editor" "sha1" "sha256" ];
+            features = [ "parallel" "revision" "blob-diff" "blame" "merge" "worktree-archive" "sha1" "sha256" ];
           }
           {
             name = "tempfile";
@@ -13246,9 +13645,8 @@ rec {
             packageId = "futures-lite";
           }
           {
-            name = "gix-features";
-            packageId = "gix-features";
-            features = [ "progress" ];
+            name = "gix-error";
+            packageId = "gix-error";
           }
           {
             name = "gix-hash";
@@ -13275,6 +13673,11 @@ rec {
             features = [ "async-client" ];
           }
           {
+            name = "gix-utils";
+            packageId = "gix-utils";
+            features = [ "progress" ];
+          }
+          {
             name = "thiserror";
             packageId = "thiserror 2.0.18";
           }
@@ -13283,16 +13686,16 @@ rec {
           {
             name = "gix";
             packageId = "gix";
-            features = [ "parallel" "revision" "blob-diff" "blame" "merge" "worktree-archive" "tree-editor" "sha1" "sha256" ];
+            features = [ "parallel" "revision" "blob-diff" "blame" "merge" "worktree-archive" "sha1" "sha256" ];
           }
         ];
 
       };
       "gix-ref" = rec {
         crateName = "gix-ref";
-        version = "0.64.0";
+        version = "0.70.0";
         edition = "2024";
-        sha256 = "12rfdfl4ig2hsjzljcnmwmfwr0gkqs6hy1n7fgmnyzpb6x6gc12c";
+        sha256 = "1rxyjfdm88s44kxc5q83mjyr0r9dyj81x7jvv02bsfp1yhasngpq";
         libName = "gix_ref";
         authors = [
           "Sebastian Thiel <sebastian.thiel@icloud.com>"
@@ -13303,13 +13706,14 @@ rec {
             packageId = "gix-actor";
           }
           {
-            name = "gix-features";
-            packageId = "gix-features";
-            features = [ "walkdir" ];
+            name = "gix-error";
+            packageId = "gix-error";
+            features = [ "bstr" ];
           }
           {
             name = "gix-fs";
             packageId = "gix-fs";
+            features = [ "unstable" ];
           }
           {
             name = "gix-hash";
@@ -13324,13 +13728,12 @@ rec {
             packageId = "gix-object";
           }
           {
-            name = "gix-path";
-            packageId = "gix-path";
+            name = "gix-parallel";
+            packageId = "gix-parallel";
           }
           {
-            name = "gix-tempfile";
-            packageId = "gix-tempfile";
-            usesDefaultFeatures = false;
+            name = "gix-path";
+            packageId = "gix-path";
           }
           {
             name = "gix-utils";
@@ -13344,14 +13747,9 @@ rec {
             name = "memmap2";
             packageId = "memmap2";
           }
-          {
-            name = "thiserror";
-            packageId = "thiserror 2.0.18";
-          }
         ];
         features = {
           "document-features" = [ "dep:document-features" ];
-          "parallel" = [ "gix-features/parallel" ];
           "serde" = [ "dep:serde" "gix-hash/serde" "gix-actor/serde" "gix-object/serde" ];
           "sha1" = [ "gix-hash/sha1" ];
           "sha256" = [ "gix-hash/sha256" ];
@@ -13359,9 +13757,9 @@ rec {
       };
       "gix-refspec" = rec {
         crateName = "gix-refspec";
-        version = "0.42.0";
+        version = "0.48.0";
         edition = "2024";
-        sha256 = "1lx6qpkg1hvgc70zkshhfidr62pvjyljc80ls15g5dblxh3aw5mj";
+        sha256 = "09ba7pxgvm038k7s5y0blz6bsvcg1ppadms2vdz1fy42y23ji588";
         libName = "gix_refspec";
         authors = [
           "Sebastian Thiel <sebastian.thiel@icloud.com>"
@@ -13376,19 +13774,11 @@ rec {
           {
             name = "gix-error";
             packageId = "gix-error";
-          }
-          {
-            name = "gix-glob";
-            packageId = "gix-glob";
+            features = [ "bstr" ];
           }
           {
             name = "gix-hash";
             packageId = "gix-hash";
-          }
-          {
-            name = "gix-revision";
-            packageId = "gix-revision";
-            usesDefaultFeatures = false;
           }
           {
             name = "gix-validate";
@@ -13398,10 +13788,6 @@ rec {
             name = "smallvec";
             packageId = "smallvec";
           }
-          {
-            name = "thiserror";
-            packageId = "thiserror 2.0.18";
-          }
         ];
         features = {
           "sha1" = [ "gix-hash/sha1" ];
@@ -13410,9 +13796,9 @@ rec {
       };
       "gix-revision" = rec {
         crateName = "gix-revision";
-        version = "0.46.0";
+        version = "0.53.0";
         edition = "2024";
-        sha256 = "03rlfhblm0kfkf38dp5a14lfmk8z4489v8cxlccilg6xhj4chiqb";
+        sha256 = "1cv3iaxrssdpcz1piid6dv8vx0v87y9pdagcdkd5wdka26mkmz4m";
         libName = "gix_revision";
         authors = [
           "Sebastian Thiel <sebastian.thiel@icloud.com>"
@@ -13440,6 +13826,7 @@ rec {
           {
             name = "gix-error";
             packageId = "gix-error";
+            features = [ "bstr" ];
           }
           {
             name = "gix-hash";
@@ -13481,9 +13868,9 @@ rec {
       };
       "gix-revwalk" = rec {
         crateName = "gix-revwalk";
-        version = "0.32.0";
+        version = "0.39.0";
         edition = "2024";
-        sha256 = "1rpr3rlb0yglp3ws33rrpisrinafd09kns5cga11f2gypxm7bxc5";
+        sha256 = "15pf96if8xi87jfmfpabvxwdkkn900xxgv48jjjnvycfcinxjxm0";
         libName = "gix_revwalk";
         authors = [
           "Sebastian Thiel <sebastian.thiel@icloud.com>"
@@ -13517,10 +13904,6 @@ rec {
             name = "smallvec";
             packageId = "smallvec";
           }
-          {
-            name = "thiserror";
-            packageId = "thiserror 2.0.18";
-          }
         ];
         features = {
           "sha1" = [ "gix-hash/sha1" ];
@@ -13529,9 +13912,9 @@ rec {
       };
       "gix-sec" = rec {
         crateName = "gix-sec";
-        version = "0.14.1";
+        version = "0.17.0";
         edition = "2024";
-        sha256 = "1cq1bl9a3kwlglvx22xqg43r8dwz6q0582klf1i4hzjcdsbik1db";
+        sha256 = "0a7mhj1gjak7yvvmzfihbxv6ikrv0hnmvqnpap1207fad7qkhnvs";
         libName = "gix_sec";
         authors = [
           "Sebastian Thiel <sebastian.thiel@icloud.com>"
@@ -13565,9 +13948,9 @@ rec {
       };
       "gix-shallow" = rec {
         crateName = "gix-shallow";
-        version = "0.12.1";
+        version = "0.16.0";
         edition = "2024";
-        sha256 = "15ydacjzi1nkmv3gxwan5zfz3pdh8ns1d7a7fnjxzia8wlpzr4m2";
+        sha256 = "06jff8ybb6kq16wxdw2bjxc774pn6in66i8vfm9q3w9ygik70bnc";
         libName = "gix_shallow";
         authors = [
           "Sebastian Thiel <sebastian.thiel@icloud.com>"
@@ -13577,6 +13960,10 @@ rec {
             name = "bstr";
             packageId = "bstr";
             usesDefaultFeatures = false;
+          }
+          {
+            name = "gix-error";
+            packageId = "gix-error";
           }
           {
             name = "gix-hash";
@@ -13590,10 +13977,6 @@ rec {
             name = "nonempty";
             packageId = "nonempty 0.12.0";
           }
-          {
-            name = "thiserror";
-            packageId = "thiserror 2.0.18";
-          }
         ];
         features = {
           "serde" = [ "dep:serde" "gix-hash/serde" "nonempty/serialize" ];
@@ -13603,9 +13986,9 @@ rec {
       };
       "gix-status" = rec {
         crateName = "gix-status";
-        version = "0.31.0";
+        version = "0.38.0";
         edition = "2024";
-        sha256 = "0047xpr26yc9r9c3c1xr2jz4al18f14qzn99w1sl58r8blw2w112";
+        sha256 = "1a0n8n4s9m79inn8baihvs9zaf70mqdry0q7vi8vka8dgxdjh63s";
         libName = "gix_status";
         authors = [
           "Sebastian Thiel <sebastian.thiel@icloud.com>"
@@ -13634,9 +14017,8 @@ rec {
             optional = true;
           }
           {
-            name = "gix-features";
-            packageId = "gix-features";
-            features = [ "progress" ];
+            name = "gix-error";
+            packageId = "gix-error";
           }
           {
             name = "gix-filter";
@@ -13645,6 +14027,7 @@ rec {
           {
             name = "gix-fs";
             packageId = "gix-fs";
+            features = [ "unstable" ];
           }
           {
             name = "gix-hash";
@@ -13659,6 +14042,10 @@ rec {
             packageId = "gix-object";
           }
           {
+            name = "gix-parallel";
+            packageId = "gix-parallel";
+          }
+          {
             name = "gix-path";
             packageId = "gix-path";
           }
@@ -13667,24 +14054,33 @@ rec {
             packageId = "gix-pathspec";
           }
           {
+            name = "gix-trace";
+            packageId = "gix-trace";
+          }
+          {
+            name = "gix-utils";
+            packageId = "gix-utils";
+            features = [ "interrupt" "progress" ];
+          }
+          {
             name = "gix-worktree";
             packageId = "gix-worktree";
             usesDefaultFeatures = false;
             features = [ "attributes" ];
           }
           {
+            name = "hashbrown";
+            packageId = "hashbrown 0.17.1";
+            target = { target, features }: (target."windows" or false);
+          }
+          {
             name = "portable-atomic";
             packageId = "portable-atomic";
             target = { target, features }: (!("64" == target."has_atomic" or null));
           }
-          {
-            name = "thiserror";
-            packageId = "thiserror 2.0.18";
-          }
         ];
         features = {
           "document-features" = [ "dep:document-features" ];
-          "parallel" = [ "gix-features/parallel" ];
           "sha1" = [ "gix-hash/sha1" ];
           "sha256" = [ "gix-hash/sha256" ];
           "worktree-rewrites" = [ "dep:gix-dir" "dep:gix-diff" ];
@@ -13693,9 +14089,9 @@ rec {
       };
       "gix-submodule" = rec {
         crateName = "gix-submodule";
-        version = "0.31.0";
+        version = "0.37.0";
         edition = "2024";
-        sha256 = "10a7i24gv0spksya0c6nvjp0dn50mcz6mz2bm4i6q1jly078jn9h";
+        sha256 = "141i5yw0pi9n6ipzxcz6jm799syxpvdff4g3wnaaspbklpq40i85";
         libName = "gix_submodule";
         authors = [
           "Sebastian Thiel <sebastian.thiel@icloud.com>"
@@ -13709,6 +14105,11 @@ rec {
           {
             name = "gix-config";
             packageId = "gix-config";
+          }
+          {
+            name = "gix-error";
+            packageId = "gix-error";
+            features = [ "bstr" ];
           }
           {
             name = "gix-path";
@@ -13726,10 +14127,6 @@ rec {
             name = "gix-url";
             packageId = "gix-url";
           }
-          {
-            name = "thiserror";
-            packageId = "thiserror 2.0.18";
-          }
         ];
         features = {
           "sha1" = [ "gix-refspec/sha1" ];
@@ -13738,9 +14135,9 @@ rec {
       };
       "gix-tempfile" = rec {
         crateName = "gix-tempfile";
-        version = "23.0.1";
+        version = "27.0.0";
         edition = "2024";
-        sha256 = "08nv9866jl4lmfmjsxr74ybhw0lxkighzb8ddbs1b5gzw6bh1197";
+        sha256 = "0hp19lxy0ya0alpa6pbkm2p47l8ayf4n7d6zqmk82iwyyh7mx39g";
         libName = "gix_tempfile";
         authors = [
           "Sebastian Thiel <sebastian.thiel@icloud.com>"
@@ -13763,7 +14160,7 @@ rec {
           }
           {
             name = "parking_lot";
-            packageId = "parking_lot";
+            packageId = "parking_lot 0.13.0";
           }
           {
             name = "signal-hook";
@@ -13780,35 +14177,45 @@ rec {
             name = "tempfile";
             packageId = "tempfile";
           }
+          {
+            name = "windows-sys";
+            packageId = "windows-sys 0.61.2";
+            target = { target, features }: (target."windows" or false);
+            features = [ "Win32_Storage_FileSystem" ];
+          }
         ];
         features = {
           "default" = [ "hp-hashmap" ];
           "document-features" = [ "dep:document-features" ];
           "hp-hashmap" = [ "dep:dashmap" ];
           "signals" = [ "dep:signal-hook" "dep:signal-hook-registry" ];
+          "unstable" = [ "gix-fs/unstable" ];
         };
         resolvedDefaultFeatures = [ "default" "hp-hashmap" "signals" ];
       };
       "gix-trace" = rec {
         crateName = "gix-trace";
-        version = "0.1.20";
+        version = "0.3.2";
         edition = "2024";
-        sha256 = "0y6n39aay8pd7ad9k9mn8m6wyk92dqp1a3ry2wafph45wzm4bp24";
+        sha256 = "1y3qp1mfpfjzjhbjddj6k54rihzcniqfxmbsd877i5hsfd6zi5hw";
         libName = "gix_trace";
         authors = [
           "Sebastian Thiel <sebastian.thiel@icloud.com>"
         ];
         features = {
           "document-features" = [ "dep:document-features" ];
+          "forest" = [ "tracing" "dep:tracing-subscriber" "dep:gix-error" "dep:smallvec" ];
+          "forest-ansi" = [ "forest" "dep:nu-ansi-term" ];
+          "forest-cpu-time" = [ "forest" "dep:libc" ];
           "tracing" = [ "dep:tracing" ];
         };
         resolvedDefaultFeatures = [ "default" ];
       };
       "gix-transport" = rec {
         crateName = "gix-transport";
-        version = "0.57.1";
+        version = "0.63.0";
         edition = "2024";
-        sha256 = "1zz78r02cqs4c0197j0rw79zl2vafbdzhapzipxb1amijm4y7l3w";
+        sha256 = "0714jxcmq0kbfgl6vc1kfkk43hng0s0ijs077mlwhrji6z1nwnya";
         libName = "gix_transport";
         authors = [
           "Sebastian Thiel <sebastian.thiel@icloud.com>"
@@ -13821,7 +14228,7 @@ rec {
           }
           {
             name = "base64";
-            packageId = "base64 0.22.1";
+            packageId = "base64 0.23.1";
             optional = true;
           }
           {
@@ -13850,12 +14257,16 @@ rec {
             optional = true;
           }
           {
-            name = "gix-features";
-            packageId = "gix-features";
+            name = "gix-error";
+            packageId = "gix-error";
           }
           {
             name = "gix-packetline";
             packageId = "gix-packetline";
+          }
+          {
+            name = "gix-path";
+            packageId = "gix-path";
           }
           {
             name = "gix-quote";
@@ -13866,8 +14277,22 @@ rec {
             packageId = "gix-sec";
           }
           {
+            name = "gix-trace";
+            packageId = "gix-trace";
+          }
+          {
             name = "gix-url";
             packageId = "gix-url";
+          }
+          {
+            name = "gix-utils";
+            packageId = "gix-utils";
+            features = [ "bstr" ];
+          }
+          {
+            name = "parking_lot";
+            packageId = "parking_lot 0.13.0";
+            optional = true;
           }
           {
             name = "pin-project-lite";
@@ -13879,11 +14304,7 @@ rec {
             packageId = "reqwest 0.13.5";
             optional = true;
             usesDefaultFeatures = false;
-            features = [ "blocking" "charset" "http2" ];
-          }
-          {
-            name = "thiserror";
-            packageId = "thiserror 2.0.18";
+            features = [ "blocking" "http2" ];
           }
         ];
         features = {
@@ -13897,7 +14318,7 @@ rec {
           "futures-io" = [ "dep:futures-io" ];
           "futures-lite" = [ "dep:futures-lite" ];
           "gix-credentials" = [ "dep:gix-credentials" ];
-          "http-client" = [ "base64" "gix-features/io-pipe" "blocking-client" "gix-credentials" ];
+          "http-client" = [ "base64" "parking_lot" "gix-utils/io-pipe" "blocking-client" "gix-credentials" ];
           "http-client-curl" = [ "curl" "http-client" ];
           "http-client-curl-openssl" = [ "http-client-curl" "curl/ssl" ];
           "http-client-curl-rust-tls" = [ "http-client-curl" "curl/rustls" ];
@@ -13905,17 +14326,18 @@ rec {
           "http-client-reqwest-native-tls" = [ "http-client-reqwest" "reqwest/native-tls" ];
           "http-client-reqwest-rust-tls" = [ "http-client-reqwest" "reqwest/rustls" ];
           "http-client-reqwest-rust-tls-trust-dns" = [ "http-client-reqwest" "reqwest/rustls" "reqwest/hickory-dns" ];
+          "parking_lot" = [ "dep:parking_lot" ];
           "pin-project-lite" = [ "dep:pin-project-lite" ];
           "reqwest" = [ "dep:reqwest" ];
           "serde" = [ "dep:serde" "bstr/serde" ];
         };
-        resolvedDefaultFeatures = [ "async-client" "async-trait" "base64" "blocking-client" "default" "futures-io" "futures-lite" "gix-credentials" "http-client" "http-client-insecure-credentials" "http-client-reqwest" "http-client-reqwest-rust-tls" "pin-project-lite" "reqwest" ];
+        resolvedDefaultFeatures = [ "async-client" "async-trait" "base64" "blocking-client" "default" "futures-io" "futures-lite" "gix-credentials" "http-client" "http-client-insecure-credentials" "http-client-reqwest" "http-client-reqwest-rust-tls" "parking_lot" "pin-project-lite" "reqwest" ];
       };
       "gix-traverse" = rec {
         crateName = "gix-traverse";
-        version = "0.58.0";
+        version = "0.65.0";
         edition = "2024";
-        sha256 = "1vbs3z6q3p8g0972vz67fa37z7zs4j1jiwk50s3v58w6rh75kpp8";
+        sha256 = "1s96b1bn94vrjsm51a3cw6x6php6bxvl1rayx0c51d1x4gl3ipba";
         libName = "gix_traverse";
         authors = [
           "Sebastian Thiel <sebastian.thiel@icloud.com>"
@@ -13932,6 +14354,10 @@ rec {
           {
             name = "gix-date";
             packageId = "gix-date";
+          }
+          {
+            name = "gix-error";
+            packageId = "gix-error";
           }
           {
             name = "gix-hash";
@@ -13953,10 +14379,6 @@ rec {
             name = "smallvec";
             packageId = "smallvec";
           }
-          {
-            name = "thiserror";
-            packageId = "thiserror 2.0.18";
-          }
         ];
         features = {
           "sha1" = [ "gix-hash/sha1" ];
@@ -13965,9 +14387,9 @@ rec {
       };
       "gix-url" = rec {
         crateName = "gix-url";
-        version = "0.36.1";
+        version = "0.41.0";
         edition = "2024";
-        sha256 = "1cksnqmy50fxpz7ahqw4qfmfdm7a052jd7m1nz684pnmd7n03fv5";
+        sha256 = "15wiha9xaml5wlv8iii42yyxkyvhnanrizl8pa6fk23kr4drjw3c";
         libName = "gix_url";
         authors = [
           "Sebastian Thiel <sebastian.thiel@icloud.com>"
@@ -13980,16 +14402,22 @@ rec {
             features = [ "std" ];
           }
           {
+            name = "gix-error";
+            packageId = "gix-error";
+            features = [ "bstr" ];
+          }
+          {
             name = "gix-path";
             packageId = "gix-path";
           }
           {
-            name = "percent-encoding";
-            packageId = "percent-encoding";
+            name = "gix-utils";
+            packageId = "gix-utils";
+            features = [ "bstr" ];
           }
           {
-            name = "thiserror";
-            packageId = "thiserror 2.0.18";
+            name = "percent-encoding";
+            packageId = "percent-encoding";
           }
         ];
         features = {
@@ -13999,9 +14427,9 @@ rec {
       };
       "gix-utils" = rec {
         crateName = "gix-utils";
-        version = "0.3.3";
+        version = "0.5.3";
         edition = "2024";
-        sha256 = "0wdpn67c6rlmw67ypz67y6bqb1qs0cl4x9pzh3swl8s131k0kib6";
+        sha256 = "043f91y32gcjb3pim8gr1ax04q43zah37li6bsfgv967jild9rmm";
         libName = "gix_utils";
         authors = [
           "Sebastian Thiel <sebastian.thiel@icloud.com>"
@@ -14015,8 +14443,34 @@ rec {
             features = [ "std" ];
           }
           {
+            name = "bytes";
+            packageId = "bytes";
+            optional = true;
+          }
+          {
+            name = "bytesize";
+            packageId = "bytesize";
+            optional = true;
+          }
+          {
             name = "fastrand";
             packageId = "fastrand";
+            usesDefaultFeatures = false;
+          }
+          {
+            name = "getrandom";
+            packageId = "getrandom 0.4.3";
+            target = { target, features }: (!(("wasm32" == target."arch" or null) && ("unknown" == target."os" or null)));
+          }
+          {
+            name = "gix-error";
+            packageId = "gix-error";
+            optional = true;
+          }
+          {
+            name = "prodash";
+            packageId = "prodash";
+            optional = true;
           }
           {
             name = "unicode-normalization";
@@ -14026,14 +14480,21 @@ rec {
         ];
         features = {
           "bstr" = [ "dep:bstr" ];
+          "document-features" = [ "dep:document-features" ];
+          "interrupt" = [ "dep:gix-error" ];
+          "io-pipe" = [ "dep:bytes" ];
+          "prodash" = [ "dep:prodash" ];
+          "progress" = [ "dep:prodash" ];
+          "progress-unit-bytes" = [ "dep:bytesize" "prodash?/unit-bytes" ];
+          "progress-unit-human-numbers" = [ "prodash?/unit-human" ];
         };
-        resolvedDefaultFeatures = [ "bstr" ];
+        resolvedDefaultFeatures = [ "bstr" "interrupt" "io-pipe" "progress" "progress-unit-bytes" "progress-unit-human-numbers" ];
       };
       "gix-validate" = rec {
         crateName = "gix-validate";
-        version = "0.11.2";
+        version = "0.13.2";
         edition = "2024";
-        sha256 = "1qzs9bzb0x48ggzbfr1vh9m1q9bnc3xr2yzls9yblqs03ivzrikv";
+        sha256 = "09jpvvnkini0ccjf5gd2nlrfj1rnyx0kb8p0q6dvvndbv0zjjvsx";
         libName = "gix_validate";
         authors = [
           "Sebastian Thiel <sebastian.thiel@icloud.com>"
@@ -14045,14 +14506,18 @@ rec {
             usesDefaultFeatures = false;
             features = [ "std" ];
           }
+          {
+            name = "gix-error";
+            packageId = "gix-error";
+          }
         ];
 
       };
       "gix-worktree" = rec {
         crateName = "gix-worktree";
-        version = "0.53.0";
+        version = "0.60.0";
         edition = "2024";
-        sha256 = "1ld2aks5hys16hj9v19zvnq015z17gl03lskbp6hg12y4zni9x6f";
+        sha256 = "1a3ijs52md8q3aadssp4g6lb26z4a7mp2rjvzxz2nd8b906qa1z8";
         libName = "gix_worktree";
         authors = [
           "Sebastian Thiel <sebastian.thiel@icloud.com>"
@@ -14064,13 +14529,23 @@ rec {
             usesDefaultFeatures = false;
           }
           {
+            name = "dua-core";
+            packageId = "dua-core";
+            optional = true;
+          }
+          {
             name = "gix-attributes";
             packageId = "gix-attributes";
             optional = true;
           }
           {
+            name = "gix-error";
+            packageId = "gix-error";
+          }
+          {
             name = "gix-fs";
             packageId = "gix-fs";
+            features = [ "unstable" ];
           }
           {
             name = "gix-glob";
@@ -14097,28 +14572,39 @@ rec {
             packageId = "gix-path";
           }
           {
+            name = "gix-trace";
+            packageId = "gix-trace";
+            optional = true;
+          }
+          {
+            name = "gix-utils";
+            packageId = "gix-utils";
+            optional = true;
+          }
+          {
             name = "gix-validate";
             packageId = "gix-validate";
             optional = true;
           }
         ];
         features = {
+          "add" = [ "dep:gix-validate" ];
           "attributes" = [ "dep:gix-attributes" "dep:gix-validate" ];
           "default" = [ "attributes" ];
           "document-features" = [ "dep:document-features" ];
-          "gix-features" = [ "dep:gix-features" ];
-          "parallel" = [ "gix-features/parallel" ];
+          "gix-utils" = [ "dep:gix-utils" ];
+          "remove" = [ "dep:dua-core" "dep:gix-trace" "gix-utils/progress" ];
           "serde" = [ "dep:serde" "bstr/serde" "gix-index/serde" "gix-hash/serde" "gix-object/serde" "gix-attributes?/serde" "gix-ignore/serde" ];
           "sha1" = [ "gix-hash/sha1" ];
           "sha256" = [ "gix-hash/sha256" ];
         };
-        resolvedDefaultFeatures = [ "attributes" ];
+        resolvedDefaultFeatures = [ "add" "attributes" "gix-utils" "remove" ];
       };
       "gix-worktree-state" = rec {
         crateName = "gix-worktree-state";
-        version = "0.31.0";
+        version = "0.38.0";
         edition = "2024";
-        sha256 = "0sbxlzzlbpldqa5qdcrxnjipck7bdpq53kbh0gazsn527j5sxzsb";
+        sha256 = "1ij5bs54m77miphf317sqlkrfrdl4c0s6a64xckcdzv43cgdf650";
         libName = "gix_worktree_state";
         authors = [
           "Sebastian Thiel <sebastian.thiel@icloud.com>"
@@ -14130,8 +14616,9 @@ rec {
             usesDefaultFeatures = false;
           }
           {
-            name = "gix-features";
-            packageId = "gix-features";
+            name = "gix-error";
+            packageId = "gix-error";
+            features = [ "bstr" ];
           }
           {
             name = "gix-filter";
@@ -14140,6 +14627,7 @@ rec {
           {
             name = "gix-fs";
             packageId = "gix-fs";
+            features = [ "unstable" ];
           }
           {
             name = "gix-index";
@@ -14150,8 +14638,21 @@ rec {
             packageId = "gix-object";
           }
           {
+            name = "gix-parallel";
+            packageId = "gix-parallel";
+          }
+          {
             name = "gix-path";
             packageId = "gix-path";
+          }
+          {
+            name = "gix-trace";
+            packageId = "gix-trace";
+          }
+          {
+            name = "gix-utils";
+            packageId = "gix-utils";
+            features = [ "interrupt" "progress" ];
           }
           {
             name = "gix-worktree";
@@ -14163,22 +14664,17 @@ rec {
             name = "io-close";
             packageId = "io-close";
           }
-          {
-            name = "thiserror";
-            packageId = "thiserror 2.0.18";
-          }
         ];
         features = {
-          "parallel" = [ "gix-features/parallel" ];
           "sha1" = [ "gix-index/sha1" ];
           "sha256" = [ "gix-index/sha256" ];
         };
       };
       "gix-worktree-stream" = rec {
         crateName = "gix-worktree-stream";
-        version = "0.33.0";
+        version = "0.40.0";
         edition = "2024";
-        sha256 = "0my5vkvhg73k8ni7kah67sjk3xskbqi1qn5wj1skzih0079rwpnj";
+        sha256 = "1h4ywa0ll3xsm12p75lvj9aybdy4sl7hrwzcazbgmxw0qwnhd975";
         libName = "gix_worktree_stream";
         authors = [
           "Sebastian Thiel <sebastian.thiel@icloud.com>"
@@ -14193,17 +14689,13 @@ rec {
             packageId = "gix-error";
           }
           {
-            name = "gix-features";
-            packageId = "gix-features";
-            features = [ "progress" "io-pipe" ];
-          }
-          {
             name = "gix-filter";
             packageId = "gix-filter";
           }
           {
             name = "gix-fs";
             packageId = "gix-fs";
+            features = [ "unstable" ];
           }
           {
             name = "gix-hash";
@@ -14214,16 +14706,30 @@ rec {
             packageId = "gix-object";
           }
           {
+            name = "gix-parallel";
+            packageId = "gix-parallel";
+            features = [ "parallel" ];
+          }
+          {
             name = "gix-path";
             packageId = "gix-path";
+          }
+          {
+            name = "gix-trace";
+            packageId = "gix-trace";
           }
           {
             name = "gix-traverse";
             packageId = "gix-traverse";
           }
           {
+            name = "gix-utils";
+            packageId = "gix-utils";
+            features = [ "io-pipe" ];
+          }
+          {
             name = "parking_lot";
-            packageId = "parking_lot";
+            packageId = "parking_lot 0.13.0";
           }
         ];
         features = {
@@ -14231,6 +14737,30 @@ rec {
           "sha256" = [ "gix-hash/sha256" ];
         };
         resolvedDefaultFeatures = [ "sha1" "sha256" ];
+      };
+      "gix-zlib" = rec {
+        crateName = "gix-zlib";
+        version = "0.4.1";
+        edition = "2024";
+        sha256 = "1fdrcb78pa0wrs3wslij3mxwrm5qflrzk3qp3h7i8aix4s5rm941";
+        libName = "gix_zlib";
+        authors = [
+          "Sebastian Thiel <sebastian.thiel@icloud.com>"
+        ];
+        dependencies = [
+          {
+            name = "gix-error";
+            packageId = "gix-error";
+          }
+          {
+            name = "zlib-rs";
+            packageId = "zlib-rs";
+          }
+        ];
+        features = {
+          "serde" = [ "dep:serde" ];
+          "sirocco" = [ "dep:sirocco" ];
+        };
       };
       "glob" = rec {
         crateName = "glob";
@@ -14383,7 +14913,7 @@ rec {
           }
           {
             name = "parking_lot";
-            packageId = "parking_lot";
+            packageId = "parking_lot 0.12.5";
             optional = true;
           }
           {
@@ -14710,28 +15240,11 @@ rec {
           "std" = [ "alloc" ];
         };
       };
-      "hash32 0.2.1" = rec {
+      "hash32" = rec {
         crateName = "hash32";
         version = "0.2.1";
         edition = "2015";
         sha256 = "0rrbv5pc5b1vax6j6hk7zvlrpw0h6aybshxy9vbpgsrgfrc5zhxh";
-        authors = [
-          "Jorge Aparicio <jorge@japaric.io>"
-        ];
-        dependencies = [
-          {
-            name = "byteorder";
-            packageId = "byteorder";
-            usesDefaultFeatures = false;
-          }
-        ];
-
-      };
-      "hash32 0.3.1" = rec {
-        crateName = "hash32";
-        version = "0.3.1";
-        edition = "2015";
-        sha256 = "01h68z8qi5gl9lnr17nz10lay8wjiidyjdyd60kqx8ibj090pmj7";
         authors = [
           "Jorge Aparicio <jorge@japaric.io>"
         ];
@@ -14941,7 +15454,7 @@ rec {
           "serde_impl" = [ "serde" ];
         };
       };
-      "heapless 0.7.17" = rec {
+      "heapless" = rec {
         crateName = "heapless";
         version = "0.7.17";
         edition = "2018";
@@ -14981,7 +15494,7 @@ rec {
           }
           {
             name = "hash32";
-            packageId = "hash32 0.2.1";
+            packageId = "hash32";
           }
           {
             name = "serde";
@@ -15017,36 +15530,6 @@ rec {
           "ufmt-write" = [ "dep:ufmt-write" ];
         };
         resolvedDefaultFeatures = [ "atomic-polyfill" "cas" "serde" ];
-      };
-      "heapless 0.8.0" = rec {
-        crateName = "heapless";
-        version = "0.8.0";
-        edition = "2021";
-        sha256 = "1b9zpdjv4qkl2511s2c80fz16fx9in4m9qkhbaa8j73032v9xyqb";
-        authors = [
-          "Jorge Aparicio <jorge@japaric.io>"
-          "Per Lindgren <per.lindgren@ltu.se>"
-          "Emil Fresk <emil.fresk@gmail.com>"
-        ];
-        dependencies = [
-          {
-            name = "hash32";
-            packageId = "hash32 0.3.1";
-          }
-          {
-            name = "stable_deref_trait";
-            packageId = "stable_deref_trait";
-            usesDefaultFeatures = false;
-          }
-        ];
-        features = {
-          "defmt-03" = [ "dep:defmt" ];
-          "portable-atomic" = [ "dep:portable-atomic" ];
-          "portable-atomic-critical-section" = [ "dep:portable-atomic" "portable-atomic" "portable-atomic?/critical-section" ];
-          "portable-atomic-unsafe-assume-single-core" = [ "dep:portable-atomic" "portable-atomic" "portable-atomic?/unsafe-assume-single-core" ];
-          "serde" = [ "dep:serde" ];
-          "ufmt" = [ "dep:ufmt-write" ];
-        };
       };
       "heck" = rec {
         crateName = "heck";
@@ -15269,7 +15752,7 @@ rec {
           }
           {
             name = "parking_lot";
-            packageId = "parking_lot";
+            packageId = "parking_lot 0.12.5";
           }
           {
             name = "rand";
@@ -16493,6 +16976,60 @@ rec {
           "block-padding" = [ "dep:block-padding" ];
         };
         resolvedDefaultFeatures = [ "block-padding" ];
+      };
+      "insta" = rec {
+        crateName = "insta";
+        version = "1.49.0";
+        edition = "2021";
+        sha256 = "1k91zskbkqjj97rhb7dkpms9py6i6c868frz1g0qcjvy50p3szdn";
+        authors = [
+          "Armin Ronacher <armin.ronacher@active-4.com>"
+        ];
+        dependencies = [
+          {
+            name = "console";
+            packageId = "console";
+            optional = true;
+            usesDefaultFeatures = false;
+            features = [ "std" ];
+          }
+          {
+            name = "once_cell";
+            packageId = "once_cell";
+          }
+          {
+            name = "similar";
+            packageId = "similar";
+            features = [ "inline" ];
+          }
+          {
+            name = "tempfile";
+            packageId = "tempfile";
+          }
+        ];
+        features = {
+          "_cargo_insta_internal" = [ "clap" ];
+          "clap" = [ "dep:clap" ];
+          "colors" = [ "console" ];
+          "console" = [ "dep:console" ];
+          "csv" = [ "dep:csv" "serde" ];
+          "default" = [ "colors" ];
+          "filters" = [ "regex" "strip-ansi-escapes" ];
+          "glob" = [ "walkdir" "globset" ];
+          "globset" = [ "dep:globset" ];
+          "json" = [ "serde" ];
+          "pest" = [ "dep:pest" ];
+          "pest_derive" = [ "dep:pest_derive" ];
+          "redactions" = [ "pest" "pest_derive" "serde" ];
+          "regex" = [ "dep:regex" ];
+          "ron" = [ "dep:ron" "serde" ];
+          "serde" = [ "dep:serde" ];
+          "strip-ansi-escapes" = [ "dep:strip-ansi-escapes" ];
+          "toml" = [ "dep:toml_edit" "dep:toml_writer" "serde" ];
+          "walkdir" = [ "dep:walkdir" ];
+          "yaml" = [ "serde" ];
+        };
+        resolvedDefaultFeatures = [ "colors" "console" "default" ];
       };
       "internal-russh-num-bigint" = rec {
         crateName = "internal-russh-num-bigint";
@@ -18136,17 +18673,18 @@ rec {
       };
       "jiff" = rec {
         crateName = "jiff";
-        version = "0.2.29";
-        edition = "2021";
-        sha256 = "0ipb184wk3hhs02hyxwcrs2c9rhwlp34rmwq8rkgplknhslpgy1l";
+        version = "1.1.0";
+        edition = "2024";
+        sha256 = "14pgfai2p12lyljg2dy0ylp9b84wnxw3laqf2qk3jvg1si5x97ip";
         authors = [
           "Andrew Gallant <jamslam@gmail.com>"
         ];
         dependencies = [
           {
-            name = "defmt";
-            packageId = "defmt";
-            optional = true;
+            name = "jiff-core";
+            packageId = "jiff-core";
+            rename = "jcore";
+            usesDefaultFeatures = false;
           }
           {
             name = "jiff-static";
@@ -18202,16 +18740,17 @@ rec {
           }
         ];
         features = {
-          "alloc" = [ "serde_core?/alloc" "portable-atomic-util/alloc" "defmt?/alloc" ];
+          "alloc" = [ "jcore/alloc" "serde_core?/alloc" "portable-atomic-util/alloc" ];
+          "arbitrary" = [ "dep:arbitrary" "jcore/arbitrary" "std" ];
           "default" = [ "std" "tz-system" "tz-fat" "tzdb-bundle-platform" "tzdb-zoneinfo" "tzdb-concatenated" "perf-inline" ];
-          "defmt" = [ "dep:defmt" ];
+          "defmt" = [ "dep:defmt" "jcore/defmt" ];
           "js" = [ "dep:wasm-bindgen" "dep:js-sys" ];
-          "logging" = [ "dep:log" ];
+          "logging" = [ "dep:log" "jcore/logging" ];
           "serde" = [ "dep:serde_core" ];
           "static" = [ "static-tz" "jiff-static?/tzdb" ];
           "static-tz" = [ "dep:jiff-static" ];
-          "std" = [ "alloc" "log?/std" "serde_core?/std" ];
-          "tz-fat" = [ "jiff-static?/tz-fat" ];
+          "std" = [ "alloc" "jcore/std" "log?/std" "serde_core?/std" ];
+          "tz-fat" = [ "jcore/tz-fat" "jiff-static?/tz-fat" ];
           "tz-system" = [ "std" "dep:windows-link" ];
           "tzdb-bundle-always" = [ "dep:jiff-tzdb" "alloc" ];
           "tzdb-bundle-platform" = [ "dep:jiff-tzdb-platform" "alloc" ];
@@ -18220,17 +18759,48 @@ rec {
         };
         resolvedDefaultFeatures = [ "alloc" "default" "perf-inline" "std" "tz-fat" "tz-system" "tzdb-bundle-platform" "tzdb-concatenated" "tzdb-zoneinfo" ];
       };
+      "jiff-core" = rec {
+        crateName = "jiff-core";
+        version = "1.1.0";
+        edition = "2024";
+        sha256 = "0ycb0fy6qr6j8yfkbahkfiiv6v7dfs3cvbqlwsp5ix5l2k1nzx0d";
+        libName = "jiff_core";
+        authors = [
+          "Andrew Gallant <jamslam@gmail.com>"
+        ];
+        dependencies = [
+          {
+            name = "log";
+            packageId = "log";
+            optional = true;
+            usesDefaultFeatures = false;
+          }
+        ];
+        features = {
+          "arbitrary" = [ "dep:arbitrary" "std" ];
+          "default" = [ "std" "tz-fat" ];
+          "defmt" = [ "dep:defmt" ];
+          "logging" = [ "dep:log" ];
+          "std" = [ "alloc" "log?/std" ];
+        };
+        resolvedDefaultFeatures = [ "alloc" "default" "std" "tz-fat" ];
+      };
       "jiff-static" = rec {
         crateName = "jiff-static";
-        version = "0.2.29";
-        edition = "2021";
-        sha256 = "0pzjhq4zbahp01z9lprdxs24w06rhc08qnx8q8zj3jnabsmvarh6";
+        version = "1.1.0";
+        edition = "2024";
+        sha256 = "1wy185brcq17zs1764ha6db0v1g1ivpb101wbf2vbvyk972jkdr7";
         procMacro = true;
         libName = "jiff_static";
         authors = [
           "Andrew Gallant <jamslam@gmail.com>"
         ];
         dependencies = [
+          {
+            name = "jiff-core";
+            packageId = "jiff-core";
+            rename = "jcore";
+          }
           {
             name = "proc-macro2";
             packageId = "proc-macro2";
@@ -18241,7 +18811,7 @@ rec {
           }
           {
             name = "syn";
-            packageId = "syn 2.0.118";
+            packageId = "syn 3.0.10";
           }
         ];
         features = {
@@ -18251,9 +18821,9 @@ rec {
       };
       "jiff-tzdb" = rec {
         crateName = "jiff-tzdb";
-        version = "0.1.6";
-        edition = "2021";
-        sha256 = "0xihzlnnyk0xnrzpq4xcyjdcmy8xc3ychzb9ayjkh4vgha2fy069";
+        version = "1.0.0";
+        edition = "2024";
+        sha256 = "1z1srzss9rngld9aarrkb8a7gjwj8gc1symv6d5a8xd8d0dimrqj";
         libName = "jiff_tzdb";
         libPath = "lib.rs";
         authors = [
@@ -18263,9 +18833,9 @@ rec {
       };
       "jiff-tzdb-platform" = rec {
         crateName = "jiff-tzdb-platform";
-        version = "0.1.3";
-        edition = "2021";
-        sha256 = "1s1ja692wyhbv7f60mc0x90h7kn1pv65xkqi2y4imarbmilmlnl7";
+        version = "1.0.0";
+        edition = "2024";
+        sha256 = "03j24mjzbgs8yphn0p4pmfki8lsh0p478wlw337zda6gmy2b4rfw";
         libName = "jiff_tzdb_platform";
         libPath = "lib.rs";
         authors = [
@@ -18889,7 +19459,7 @@ rec {
           {
             name = "gix";
             packageId = "gix";
-            features = [ "parallel" "revision" "blob-diff" "blame" "merge" "worktree-archive" "tree-editor" "sha1" "sha256" ];
+            features = [ "parallel" "revision" "blob-diff" "blame" "merge" "worktree-archive" "sha1" "sha256" ];
           }
           {
             name = "knot-cob";
@@ -18984,7 +19554,7 @@ rec {
           {
             name = "gix";
             packageId = "gix";
-            features = [ "parallel" "revision" "blob-diff" "blame" "merge" "worktree-archive" "tree-editor" "sha1" "sha256" ];
+            features = [ "parallel" "revision" "blob-diff" "blame" "merge" "worktree-archive" "sha1" "sha256" ];
           }
           {
             name = "gix-hash";
@@ -19085,7 +19655,7 @@ rec {
           {
             name = "gix";
             packageId = "gix";
-            features = [ "parallel" "revision" "blob-diff" "blame" "merge" "worktree-archive" "tree-editor" "sha1" "sha256" ];
+            features = [ "parallel" "revision" "blob-diff" "blame" "merge" "worktree-archive" "sha1" "sha256" ];
           }
           {
             name = "knot-git";
@@ -19379,7 +19949,7 @@ rec {
           {
             name = "gix";
             packageId = "gix";
-            features = [ "parallel" "revision" "blob-diff" "blame" "merge" "worktree-archive" "tree-editor" "sha1" "sha256" ];
+            features = [ "parallel" "revision" "blob-diff" "blame" "merge" "worktree-archive" "sha1" "sha256" ];
           }
           {
             name = "gix-archive";
@@ -19388,6 +19958,10 @@ rec {
           {
             name = "gix-commitgraph";
             packageId = "gix-commitgraph";
+          }
+          {
+            name = "gix-error";
+            packageId = "gix-error";
           }
           {
             name = "gix-hash";
@@ -19814,7 +20388,7 @@ rec {
           {
             name = "gix";
             packageId = "gix";
-            features = [ "parallel" "revision" "blob-diff" "blame" "merge" "worktree-archive" "tree-editor" "sha1" "sha256" ];
+            features = [ "parallel" "revision" "blob-diff" "blame" "merge" "worktree-archive" "sha1" "sha256" ];
           }
           {
             name = "gix-hash";
@@ -20056,7 +20630,7 @@ rec {
           {
             name = "gix";
             packageId = "gix";
-            features = [ "parallel" "revision" "blob-diff" "blame" "merge" "worktree-archive" "tree-editor" "sha1" "sha256" ];
+            features = [ "parallel" "revision" "blob-diff" "blame" "merge" "worktree-archive" "sha1" "sha256" ];
           }
           {
             name = "gix-hash";
@@ -20323,6 +20897,10 @@ rec {
             packageId = "gix-diff";
           }
           {
+            name = "gix-error";
+            packageId = "gix-error";
+          }
+          {
             name = "gix-hash";
             packageId = "gix-hash";
             features = [ "sha1" "sha256" ];
@@ -20448,7 +21026,7 @@ rec {
           {
             name = "gix";
             packageId = "gix";
-            features = [ "parallel" "revision" "blob-diff" "blame" "merge" "worktree-archive" "tree-editor" "sha1" "sha256" ];
+            features = [ "parallel" "revision" "blob-diff" "blame" "merge" "worktree-archive" "sha1" "sha256" ];
           }
           {
             name = "iroh-car";
@@ -21293,7 +21871,7 @@ rec {
         devDependencies = [
           {
             name = "parking_lot";
-            packageId = "parking_lot";
+            packageId = "parking_lot 0.12.5";
           }
           {
             name = "proptest";
@@ -21625,7 +22203,7 @@ rec {
           }
           {
             name = "parking_lot";
-            packageId = "parking_lot";
+            packageId = "parking_lot 0.12.5";
           }
           {
             name = "proptest";
@@ -21921,7 +22499,11 @@ rec {
           {
             name = "gix";
             packageId = "gix";
-            features = [ "parallel" "revision" "blob-diff" "blame" "merge" "worktree-archive" "tree-editor" "sha1" "sha256" ];
+            features = [ "parallel" "revision" "blob-diff" "blame" "merge" "worktree-archive" "sha1" "sha256" ];
+          }
+          {
+            name = "gix-error";
+            packageId = "gix-error";
           }
           {
             name = "gix-rebase";
@@ -21971,7 +22553,7 @@ rec {
           {
             name = "gix";
             packageId = "gix";
-            features = [ "parallel" "revision" "blob-diff" "blame" "merge" "worktree-archive" "tree-editor" "sha1" "sha256" ];
+            features = [ "parallel" "revision" "blob-diff" "blame" "merge" "worktree-archive" "sha1" "sha256" ];
           }
           {
             name = "jacquard-common";
@@ -22104,7 +22686,7 @@ rec {
           {
             name = "gix";
             packageId = "gix";
-            features = [ "parallel" "revision" "blob-diff" "blame" "merge" "worktree-archive" "tree-editor" "sha1" "sha256" ];
+            features = [ "parallel" "revision" "blob-diff" "blame" "merge" "worktree-archive" "sha1" "sha256" ];
           }
           {
             name = "knotmirror-db";
@@ -22199,7 +22781,11 @@ rec {
           {
             name = "gix";
             packageId = "gix";
-            features = [ "parallel" "revision" "blob-diff" "blame" "merge" "worktree-archive" "tree-editor" "sha1" "sha256" ];
+            features = [ "parallel" "revision" "blob-diff" "blame" "merge" "worktree-archive" "sha1" "sha256" ];
+          }
+          {
+            name = "gix-error";
+            packageId = "gix-error";
           }
           {
             name = "gix-hash";
@@ -22495,7 +23081,7 @@ rec {
           {
             name = "gix";
             packageId = "gix";
-            features = [ "parallel" "blob-diff" "blame" "merge" "sha1" "sha256" "revision" "tree-editor" "worktree-stream" ];
+            features = [ "parallel" "blob-diff" "blame" "merge" "sha1" "sha256" "revision" "worktree-stream" ];
           }
           {
             name = "gix-pack";
@@ -22726,27 +23312,6 @@ rec {
         ];
 
       };
-      "kstring" = rec {
-        crateName = "kstring";
-        version = "2.0.2";
-        edition = "2021";
-        sha256 = "1lfvqlqkg2x23nglznb7ah6fk3vv3y5i759h5l2151ami98gk2sm";
-        authors = [
-          "Ed Page <eopage@gmail.com>"
-        ];
-        dependencies = [
-          {
-            name = "static_assertions";
-            packageId = "static_assertions";
-          }
-        ];
-        features = {
-          "default" = [ "std" "unsafe" ];
-          "document-features" = [ "dep:document-features" ];
-          "serde" = [ "dep:serde" ];
-        };
-        resolvedDefaultFeatures = [ "default" "std" "unsafe" ];
-      };
       "lasso" = rec {
         crateName = "lasso";
         version = "0.7.3";
@@ -22954,12 +23519,9 @@ rec {
       };
       "libc" = rec {
         crateName = "libc";
-        version = "0.2.186";
+        version = "0.2.191";
         edition = "2021";
-        sha256 = "0rnyhzjyqq9x56skkllbjzzzwym3r61lq3l4hqj64v71gw0r3av8";
-        authors = [
-          "The Rust Project Developers"
-        ];
+        sha256 = "02i4j7pjh129y92rijaia4576131fa2xjsii1dc3c1fnlv4qgkb5";
         features = {
           "default" = [ "std" ];
           "rustc-dep-of-std" = [ "align" "rustc-std-workspace-core" ];
@@ -23108,11 +23670,33 @@ rec {
           "unicode-xid" = [ "dep:unicode-xid" ];
         };
       };
-      "lock_api" = rec {
+      "lock_api 0.4.14" = rec {
         crateName = "lock_api";
         version = "0.4.14";
         edition = "2021";
         sha256 = "0rg9mhx7vdpajfxvdjmgmlyrn20ligzqvn8ifmaz7dc79gkrjhr2";
+        authors = [
+          "Amanieu d'Antras <amanieu@gmail.com>"
+        ];
+        dependencies = [
+          {
+            name = "scopeguard";
+            packageId = "scopeguard";
+            usesDefaultFeatures = false;
+          }
+        ];
+        features = {
+          "default" = [ "atomic_usize" ];
+          "owning_ref" = [ "dep:owning_ref" ];
+          "serde" = [ "dep:serde" ];
+        };
+        resolvedDefaultFeatures = [ "atomic_usize" "default" ];
+      };
+      "lock_api 0.5.0" = rec {
+        crateName = "lock_api";
+        version = "0.5.0";
+        edition = "2024";
+        sha256 = "1bsr9bn8b8fh1nq077l4yris6lizar4q7v6nykf175hpv8i1pnb5";
         authors = [
           "Amanieu d'Antras <amanieu@gmail.com>"
         ];
@@ -23449,35 +24033,6 @@ rec {
         };
         resolvedDefaultFeatures = [ "default" ];
       };
-      "maybe-async" = rec {
-        crateName = "maybe-async";
-        version = "0.2.11";
-        edition = "2021";
-        sha256 = "036anp4dzz7sjgdq3zfwzf52ggblpbx1sivlvg2ssq5dhjip6s3l";
-        procMacro = true;
-        libName = "maybe_async";
-        authors = [
-          "Guoli Lyu <guoli-lv@hotmail.com>"
-        ];
-        dependencies = [
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
-          {
-            name = "syn";
-            packageId = "syn 2.0.118";
-            features = [ "visit-mut" "full" ];
-          }
-        ];
-        features = {
-        };
-        resolvedDefaultFeatures = [ "default" "is_sync" ];
-      };
       "md-5" = rec {
         crateName = "md-5";
         version = "0.11.0";
@@ -23569,9 +24124,9 @@ rec {
       };
       "memmap2" = rec {
         crateName = "memmap2";
-        version = "0.9.10";
+        version = "0.9.12";
         edition = "2021";
-        sha256 = "1qz0n4ch68pz2mp07sdwnk27imdjjqy6aqir3hp9j4g0iw19hh3i";
+        sha256 = "0my158ms3h2akj1l8bzabwjz1v9jkw8klcg82am2bk4yb8as233b";
         authors = [
           "Dan Burkert <dan@danburkert.com>"
           "Yevhenii Reizner <razrfalcon@gmail.com>"
@@ -24149,7 +24704,7 @@ rec {
           }
           {
             name = "parking_lot";
-            packageId = "parking_lot";
+            packageId = "parking_lot 0.12.5";
           }
           {
             name = "portable-atomic";
@@ -25948,7 +26503,7 @@ rec {
           "loom" = [ "dep:loom" ];
         };
       };
-      "parking_lot" = rec {
+      "parking_lot 0.12.5" = rec {
         crateName = "parking_lot";
         version = "0.12.5";
         edition = "2021";
@@ -25959,11 +26514,11 @@ rec {
         dependencies = [
           {
             name = "lock_api";
-            packageId = "lock_api";
+            packageId = "lock_api 0.4.14";
           }
           {
             name = "parking_lot_core";
-            packageId = "parking_lot_core";
+            packageId = "parking_lot_core 0.9.12";
           }
         ];
         features = {
@@ -25975,7 +26530,74 @@ rec {
         };
         resolvedDefaultFeatures = [ "default" ];
       };
-      "parking_lot_core" = rec {
+      "parking_lot 0.13.0" = rec {
+        crateName = "parking_lot";
+        version = "0.13.0";
+        edition = "2024";
+        sha256 = "09njdx4da5163x3h43x0qpkrmhrg89ir0mc4hxbvgl71liy97kx9";
+        authors = [
+          "Amanieu d'Antras <amanieu@gmail.com>"
+        ];
+        dependencies = [
+          {
+            name = "lock_api";
+            packageId = "lock_api 0.5.0";
+          }
+          {
+            name = "parking_lot_core";
+            packageId = "parking_lot_core 0.10.0";
+          }
+        ];
+        features = {
+          "arc_lock" = [ "lock_api/arc_lock" ];
+          "deadlock_detection" = [ "parking_lot_core/deadlock_detection" ];
+          "nightly" = [ "parking_lot_core/nightly" ];
+          "owning_ref" = [ "lock_api/owning_ref" ];
+          "serde" = [ "lock_api/serde" ];
+        };
+        resolvedDefaultFeatures = [ "default" ];
+      };
+      "parking_lot_core 0.10.0" = rec {
+        crateName = "parking_lot_core";
+        version = "0.10.0";
+        edition = "2024";
+        sha256 = "09lqs4hjq55zz70gbiszx2wpz366h2pzq42hh6kqmhcc0rhg1zww";
+        authors = [
+          "Amanieu d'Antras <amanieu@gmail.com>"
+        ];
+        dependencies = [
+          {
+            name = "libc";
+            packageId = "libc";
+            target = { target, features }: (((target."unix" or false) && (!("aix" == target."os" or null))) || ("wasi" == target."os" or null));
+          }
+          {
+            name = "libc";
+            packageId = "libc";
+            target = { target, features }: ("aix" == target."os" or null);
+          }
+          {
+            name = "redox_syscall";
+            packageId = "redox_syscall 0.9.5";
+            target = { target, features }: ("redox" == target."os" or null);
+          }
+          {
+            name = "smallvec";
+            packageId = "smallvec";
+          }
+          {
+            name = "windows-link";
+            packageId = "windows-link";
+            target = { target, features }: (target."windows" or false);
+          }
+        ];
+        features = {
+          "backtrace" = [ "dep:backtrace" ];
+          "deadlock_detection" = [ "petgraph" "backtrace" ];
+          "petgraph" = [ "dep:petgraph" ];
+        };
+      };
+      "parking_lot_core 0.9.12" = rec {
         crateName = "parking_lot_core";
         version = "0.9.12";
         edition = "2021";
@@ -25995,7 +26617,7 @@ rec {
           }
           {
             name = "redox_syscall";
-            packageId = "redox_syscall";
+            packageId = "redox_syscall 0.5.18";
             target = { target, features }: ("redox" == target."os" or null);
           }
           {
@@ -26878,7 +27500,7 @@ rec {
           }
           {
             name = "heapless";
-            packageId = "heapless 0.7.17";
+            packageId = "heapless";
             optional = true;
             usesDefaultFeatures = false;
             features = [ "serde" ];
@@ -27204,9 +27826,9 @@ rec {
       };
       "prodash" = rec {
         crateName = "prodash";
-        version = "31.0.0";
-        edition = "2021";
-        sha256 = "0k304x706f6ykvm313hrvad02x432f2wxzfrjw94alfmszi008ln";
+        version = "31.0.1";
+        edition = "2024";
+        sha256 = "19fb1a3bcs0n64zqqnlmkdbv7iryn7cfgj0afsimlz1451sdhlng";
         authors = [
           "Sebastian Thiel <sebastian.thiel@icloud.com>"
         ];
@@ -27223,7 +27845,7 @@ rec {
           }
           {
             name = "parking_lot";
-            packageId = "parking_lot";
+            packageId = "parking_lot 0.12.5";
             optional = true;
             usesDefaultFeatures = false;
           }
@@ -27238,7 +27860,6 @@ rec {
           "futures-core" = [ "dep:futures-core" ];
           "futures-lite" = [ "dep:futures-lite" ];
           "human_format" = [ "dep:human_format" ];
-          "is-terminal" = [ "dep:is-terminal" ];
           "jiff" = [ "dep:jiff" ];
           "local-time" = [ "jiff" ];
           "log" = [ "dep:log" ];
@@ -27248,7 +27869,6 @@ rec {
           "progress-tree-hp-hashmap" = [ "dashmap" ];
           "progress-tree-log" = [ "log" ];
           "render-line" = [ "crosstermion/color" "jiff" "unicode-width" ];
-          "render-line-autoconfigure" = [ "is-terminal" ];
           "render-line-crossterm" = [ "crosstermion/crossterm" ];
           "render-tui" = [ "tui" "unicode-segmentation" "unicode-width" "crosstermion/input-async" "tui-react" "futures-lite" "futures-core" "async-io" "jiff" ];
           "render-tui-crossterm" = [ "crosstermion/tui-react-crossterm" "crosstermion/input-async-crossterm" ];
@@ -27845,7 +28465,7 @@ rec {
           }
           {
             name = "parking_lot";
-            packageId = "parking_lot";
+            packageId = "parking_lot 0.12.5";
             optional = true;
           }
         ];
@@ -28485,13 +29105,17 @@ rec {
       };
       "rawzip" = rec {
         crateName = "rawzip";
-        version = "0.4.4";
-        edition = "2021";
-        sha256 = "0l11nf104555n9pgbgkj6xssf18dyb6nsrmd8g45py4c9ks7b5cx";
+        version = "0.5.3";
+        edition = "2024";
+        sha256 = "04qkjfi5jx14k7mf2g8pl4s37vajjbc0fvs33m4751q72801gqzb";
         authors = [
           "Nick Babcock <nbabcock19@hotmail.com>"
         ];
-
+        features = {
+          "default" = [ "std" ];
+          "std" = [ "alloc" ];
+        };
+        resolvedDefaultFeatures = [ "alloc" "default" "std" ];
       };
       "rayon" = rec {
         crateName = "rayon";
@@ -28766,11 +29390,33 @@ rec {
         };
         resolvedDefaultFeatures = [ "aio" "bytes" "tokio-comp" ];
       };
-      "redox_syscall" = rec {
+      "redox_syscall 0.5.18" = rec {
         crateName = "redox_syscall";
         version = "0.5.18";
         edition = "2021";
         sha256 = "0b9n38zsxylql36vybw18if68yc9jczxmbyzdwyhb9sifmag4azd";
+        libName = "syscall";
+        authors = [
+          "Jeremy Soller <jackpot51@gmail.com>"
+        ];
+        dependencies = [
+          {
+            name = "bitflags";
+            packageId = "bitflags 2.13.0";
+          }
+        ];
+        features = {
+          "core" = [ "dep:core" ];
+          "default" = [ "userspace" ];
+          "rustc-dep-of-std" = [ "core" "bitflags/rustc-dep-of-std" ];
+        };
+        resolvedDefaultFeatures = [ "default" "userspace" ];
+      };
+      "redox_syscall 0.9.5" = rec {
+        crateName = "redox_syscall";
+        version = "0.9.5";
+        edition = "2021";
+        sha256 = "1zb8g34sfgrbvja7lgay2isggkj461qf86mdchawn7ml8mc8f32q";
         libName = "syscall";
         authors = [
           "Jeremy Soller <jackpot51@gmail.com>"
@@ -29012,7 +29658,7 @@ rec {
           }
           {
             name = "parking_lot";
-            packageId = "parking_lot";
+            packageId = "parking_lot 0.12.5";
           }
           {
             name = "reqwest";
@@ -29393,12 +30039,6 @@ rec {
             packageId = "bytes";
           }
           {
-            name = "encoding_rs";
-            packageId = "encoding_rs";
-            optional = true;
-            target = { target, features }: (!(("wasm32" == target."arch" or null) && (("unknown" == target."os" or null) || ("none" == target."os" or null))));
-          }
-          {
             name = "futures-channel";
             packageId = "futures-channel";
             optional = true;
@@ -29463,12 +30103,6 @@ rec {
           {
             name = "log";
             packageId = "log";
-            target = { target, features }: (!(("wasm32" == target."arch" or null) && (("unknown" == target."os" or null) || ("none" == target."os" or null))));
-          }
-          {
-            name = "mime";
-            packageId = "mime";
-            optional = true;
             target = { target, features }: (!(("wasm32" == target."arch" or null) && (("unknown" == target."os" or null) || ("none" == target."os" or null))));
           }
           {
@@ -29677,7 +30311,7 @@ rec {
           "system-proxy" = [ "hyper-util/client-proxy-system" ];
           "zstd" = [ "tower-http/decompression-zstd" ];
         };
-        resolvedDefaultFeatures = [ "__rustls" "__rustls-aws-lc-rs" "__tls" "blocking" "charset" "gzip" "http2" "json" "query" "rustls" "stream" ];
+        resolvedDefaultFeatures = [ "__rustls" "__rustls-aws-lc-rs" "__tls" "blocking" "gzip" "http2" "json" "query" "rustls" "stream" ];
       };
       "resolv-conf" = rec {
         crateName = "resolv-conf";
@@ -32274,7 +32908,7 @@ rec {
           "sha1-asm" = [ "dep:sha1-asm" ];
           "std" = [ "digest/std" ];
         };
-        resolvedDefaultFeatures = [ "compress" "default" "std" ];
+        resolvedDefaultFeatures = [ "default" "std" ];
       };
       "sha1 0.11.0" = rec {
         crateName = "sha1";
@@ -32314,41 +32948,6 @@ rec {
         };
         resolvedDefaultFeatures = [ "alloc" "default" "oid" ];
       };
-      "sha1-checked" = rec {
-        crateName = "sha1-checked";
-        version = "0.10.0";
-        edition = "2021";
-        sha256 = "08s4h1drgwxzfn1mk11rn0r9i0rbjra1m0l2c0fbngij1jn9kxc9";
-        libName = "sha1_checked";
-        authors = [
-          "RustCrypto Developers"
-        ];
-        dependencies = [
-          {
-            name = "digest";
-            packageId = "digest 0.10.7";
-          }
-          {
-            name = "sha1";
-            packageId = "sha1 0.10.6";
-            usesDefaultFeatures = false;
-            features = [ "compress" ];
-          }
-        ];
-        devDependencies = [
-          {
-            name = "digest";
-            packageId = "digest 0.10.7";
-            features = [ "dev" ];
-          }
-        ];
-        features = {
-          "default" = [ "oid" "std" ];
-          "oid" = [ "digest/oid" "sha1/oid" ];
-          "std" = [ "digest/std" "sha1/std" ];
-          "zeroize" = [ "dep:zeroize" ];
-        };
-      };
       "sha1_smol" = rec {
         crateName = "sha1_smol";
         version = "1.0.1";
@@ -32361,6 +32960,16 @@ rec {
           "serde" = [ "dep:serde" ];
           "std" = [ "alloc" ];
         };
+      };
+      "sha1dc" = rec {
+        crateName = "sha1dc";
+        version = "0.1.5";
+        edition = "2024";
+        sha256 = "0yyzjm76rr4mddf98my7ag4ki5rrsyvfq8bxpfw8sgkyagvfpc65";
+        features = {
+          "default" = [ "std" ];
+        };
+        resolvedDefaultFeatures = [ "std" ];
       };
       "sha2 0.10.9" = rec {
         crateName = "sha2";
@@ -32491,20 +33100,6 @@ rec {
         features = {
           "loom" = [ "dep:loom" ];
         };
-      };
-      "shell-words" = rec {
-        crateName = "shell-words";
-        version = "1.1.1";
-        edition = "2015";
-        sha256 = "0xzd5p53xl0ndnk63r0by52rhdrh6pd37szfxszkg73zb6ffcvyw";
-        libName = "shell_words";
-        authors = [
-          "Tomasz Miąsko <tomasz.miasko@gmail.com>"
-        ];
-        features = {
-          "default" = [ "std" ];
-        };
-        resolvedDefaultFeatures = [ "default" "std" ];
       };
       "shlex" = rec {
         crateName = "shlex";
@@ -32746,6 +33341,29 @@ rec {
           "default" = [ "std" "const-generics" ];
         };
       };
+      "similar" = rec {
+        crateName = "similar";
+        version = "2.7.0";
+        edition = "2018";
+        sha256 = "1aidids7ymfr96s70232s6962v5g9l4zwhkvcjp4c5hlb6b5vfxv";
+        authors = [
+          "Armin Ronacher <armin.ronacher@active-4.com>"
+          "Pierre-Étienne Meunier <pe@pijul.org>"
+          "Brandon Williams <bwilliams.eng@gmail.com>"
+        ];
+        features = {
+          "bstr" = [ "dep:bstr" ];
+          "bytes" = [ "bstr" "text" ];
+          "default" = [ "text" ];
+          "inline" = [ "text" ];
+          "serde" = [ "dep:serde" ];
+          "unicode" = [ "text" "unicode-segmentation" "bstr?/unicode" "bstr?/std" ];
+          "unicode-segmentation" = [ "dep:unicode-segmentation" ];
+          "wasm32_web_time" = [ "web-time" ];
+          "web-time" = [ "dep:web-time" ];
+        };
+        resolvedDefaultFeatures = [ "default" "inline" "text" ];
+      };
       "siphasher" = rec {
         crateName = "siphasher";
         version = "1.0.3";
@@ -32938,7 +33556,7 @@ rec {
         dependencies = [
           {
             name = "lock_api";
-            packageId = "lock_api";
+            packageId = "lock_api 0.4.14";
             rename = "lock_api_crate";
             optional = true;
           }
@@ -32969,7 +33587,7 @@ rec {
         dependencies = [
           {
             name = "lock_api";
-            packageId = "lock_api";
+            packageId = "lock_api 0.4.14";
           }
         ];
         features = {
@@ -34330,17 +34948,6 @@ rec {
         };
         resolvedDefaultFeatures = [ "alloc" "default" "std" ];
       };
-      "static_assertions" = rec {
-        crateName = "static_assertions";
-        version = "1.1.0";
-        edition = "2015";
-        sha256 = "0gsl6xmw10gvn3zs1rv99laj5ig7ylffnh71f9l34js4nr4r7sx2";
-        authors = [
-          "Nikolai Vazquez"
-        ];
-        features = {
-        };
-      };
       "string_cache" = rec {
         crateName = "string_cache";
         version = "0.8.9";
@@ -34356,7 +34963,7 @@ rec {
           }
           {
             name = "parking_lot";
-            packageId = "parking_lot";
+            packageId = "parking_lot 0.12.5";
           }
           {
             name = "phf_shared";
@@ -34491,11 +35098,11 @@ rec {
         };
         resolvedDefaultFeatures = [ "clone-impls" "default" "derive" "extra-traits" "fold" "full" "parsing" "printing" "proc-macro" "visit" "visit-mut" ];
       };
-      "syn 3.0.3" = rec {
+      "syn 3.0.10" = rec {
         crateName = "syn";
-        version = "3.0.3";
+        version = "3.0.10";
         edition = "2021";
-        sha256 = "18srnql3cd39j9q6hf1az02p67rlr1rf6njx9zx4vxj9i3jvmsak";
+        sha256 = "0ygaz8ccgap0vb0faifk1xv1p2sayg490r038fab1c57lfzcrsaa";
         authors = [
           "David Tolnay <dtolnay@gmail.com>"
         ];
@@ -34522,7 +35129,7 @@ rec {
           "proc-macro" = [ "proc-macro2/proc-macro" "quote?/proc-macro" ];
           "test" = [ "syn-test-suite/all-features" ];
         };
-        resolvedDefaultFeatures = [ "clone-impls" "default" "derive" "full" "parsing" "printing" "proc-macro" ];
+        resolvedDefaultFeatures = [ "clone-impls" "default" "derive" "fold" "full" "parsing" "printing" "proc-macro" ];
       };
       "sync_wrapper" = rec {
         crateName = "sync_wrapper";
@@ -37715,7 +38322,7 @@ rec {
           }
           {
             name = "syn";
-            packageId = "syn 3.0.3";
+            packageId = "syn 3.0.10";
             features = [ "full" ];
           }
         ];
@@ -41258,7 +41865,7 @@ rec {
           "Win32_Web" = [ "Win32" ];
           "Win32_Web_InternetExplorer" = [ "Win32_Web" ];
         };
-        resolvedDefaultFeatures = [ "Wdk" "Wdk_Foundation" "Wdk_Storage" "Wdk_Storage_FileSystem" "Wdk_System" "Wdk_System_IO" "Win32" "Win32_Foundation" "Win32_Networking" "Win32_Networking_WinSock" "Win32_Security" "Win32_Security_Authentication" "Win32_Security_Authentication_Identity" "Win32_Security_Authorization" "Win32_Security_Credentials" "Win32_Security_Cryptography" "Win32_Storage" "Win32_Storage_FileSystem" "Win32_System" "Win32_System_Com" "Win32_System_Console" "Win32_System_Diagnostics" "Win32_System_Diagnostics_Debug" "Win32_System_IO" "Win32_System_LibraryLoader" "Win32_System_Memory" "Win32_System_Pipes" "Win32_System_Registry" "Win32_System_SystemInformation" "Win32_System_SystemServices" "Win32_System_Threading" "Win32_System_WindowsProgramming" "Win32_UI" "Win32_UI_Shell" "default" ];
+        resolvedDefaultFeatures = [ "Wdk" "Wdk_Foundation" "Wdk_Storage" "Wdk_Storage_FileSystem" "Wdk_System" "Wdk_System_IO" "Win32" "Win32_Foundation" "Win32_Networking" "Win32_Networking_WinSock" "Win32_Security" "Win32_Security_Authentication" "Win32_Security_Authentication_Identity" "Win32_Security_Authorization" "Win32_Security_Credentials" "Win32_Security_Cryptography" "Win32_Storage" "Win32_Storage_FileSystem" "Win32_System" "Win32_System_Com" "Win32_System_Console" "Win32_System_Diagnostics" "Win32_System_Diagnostics_Debug" "Win32_System_IO" "Win32_System_LibraryLoader" "Win32_System_Memory" "Win32_System_Pipes" "Win32_System_Registry" "Win32_System_SystemInformation" "Win32_System_SystemServices" "Win32_System_Threading" "Win32_System_Time" "Win32_System_WindowsProgramming" "Win32_UI" "Win32_UI_Input" "Win32_UI_Input_KeyboardAndMouse" "Win32_UI_Shell" "default" ];
       };
       "windows-targets 0.42.2" = rec {
         crateName = "windows-targets";
@@ -41578,6 +42185,31 @@ rec {
           "std" = [ "alloc" "memchr?/std" ];
           "unstable-doc" = [ "alloc" "std" "ascii" "binary" "simd" "unstable-recover" ];
           "unstable-recover" = [ "parser" ];
+        };
+      };
+      "winreg" = rec {
+        crateName = "winreg";
+        version = "0.56.0";
+        edition = "2021";
+        sha256 = "046a5jpvc0yzr9c0wgik743k6yalr2f0bchy4c0nz7sazyh34vvx";
+        authors = [
+          "Igor Shaula <gentoo90@gmail.com>"
+        ];
+        dependencies = [
+          {
+            name = "cfg-if";
+            packageId = "cfg-if";
+          }
+          {
+            name = "windows-sys";
+            packageId = "windows-sys 0.61.2";
+            features = [ "Win32_Foundation" "Win32_System_Time" "Win32_System_Registry" "Win32_Security" "Win32_Storage_FileSystem" "Win32_System_Diagnostics_Debug" ];
+          }
+        ];
+        features = {
+          "chrono" = [ "dep:chrono" ];
+          "serde" = [ "dep:serde" ];
+          "serialization-serde" = [ "transactions" "serde" ];
         };
       };
       "wiremock" = rec {

@@ -15,6 +15,7 @@ knot-resource = { workspace = true }
 tangled-axum = { workspace = true }
 
 gix = { workspace = true }
+gix-error = { workspace = true }
 gix-hash = { workspace = true }
 gix-negotiate = { workspace = true }
 gix-object = { workspace = true }

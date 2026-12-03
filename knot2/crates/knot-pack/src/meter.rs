@@ -3,7 +3,7 @@ use std::io::{self, Write};
 
 use flate2::{Decompress, FlushDecompress, Status};
 use gix_pack::data::input;
-use gix_pack::data::{entry::Header, header};
+use gix_pack::data::{Version, entry::Header, header};
 
 use knot_storage::{DeltaDepth, MaxObjectBytes, PackLimits};
 use knot_types::ObjectCount;
@@ -20,9 +20,12 @@ pub(crate) fn pack_object_count(pack: &[u8]) -> Result<ObjectCount, PackError> {
         .get(..12)
         .and_then(|slice| slice.try_into().ok())
         .ok_or_else(|| malformed("packfile header is truncated"))?;
-    header::decode(&head)
-        .map(|(_version, num_objects)| ObjectCount::from(num_objects))
-        .map_err(|error| PackError::Pack(error.to_string()))
+    let (version, num_objects) =
+        header::decode(&head).map_err(|error| PackError::Pack(error.to_string()))?;
+    match version {
+        Version::V2 => Ok(ObjectCount::from(num_objects)),
+        Version::V3 => Err(malformed("packfile version 3 isn't yet accepted!")),
+    }
 }
 
 pub fn meter(pack: &[u8], limits: &PackLimits, kind: gix::hash::Kind) -> Result<(), PackError> {
@@ -43,8 +46,13 @@ pub(crate) fn meter_file(
     limits: &PackLimits,
     kind: gix::hash::Kind,
 ) -> Result<bool, PackError> {
-    let reader = io::BufReader::new(std::fs::File::open(pack.path())?);
-    meter_entries(reader, ObjectCount::from(pack.num_objects()), limits, kind)
+    match pack.version() {
+        Version::V2 => {
+            let reader = io::BufReader::new(std::fs::File::open(pack.path())?);
+            meter_entries(reader, ObjectCount::from(pack.num_objects()), limits, kind)
+        }
+        Version::V3 => Err(malformed("packfile version 3 isn't yet accepted!")),
+    }
 }
 
 fn meter_entries<R: io::BufRead>(
@@ -231,4 +239,20 @@ pub(crate) fn check_depth(
         }
         Ok(())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_version_three_pack_is_rejected_before_any_entry_is_parsed() {
+        let mut pack = b"PACK\x00\x00\x00\x03\x00\x00\x00\x00".to_vec();
+        pack.extend(std::iter::repeat_n(0, gix::hash::Kind::Sha1.len_in_bytes()));
+        let error = meter(&pack, &PackLimits::default(), gix::hash::Kind::Sha1).unwrap_err();
+        assert!(
+            error.to_string().contains("version 3"),
+            "the meter must refuse a version 3 pack:\n{error}"
+        );
+    }
 }

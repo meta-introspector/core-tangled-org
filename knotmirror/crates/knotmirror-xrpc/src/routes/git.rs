@@ -368,17 +368,22 @@ fn get_blame_inner(
     };
     let outcome = gix::blame::file(
         DeadlineObjects::new(repo, Deadline(deadline)),
-        commit_oid,
+        gix::blame::Start::Commit(commit_oid),
         cache,
         &mut resource_cache,
         file_path,
         options,
     )
-    .map_err(|error| match error {
-        gix::blame::Error::FileMissing { file_path, .. } => XrpcError::FileNotFound {
-            path: file_path.to_string(),
-        },
-        error => map_blame_error(&error),
+    .map_err(|error| {
+        if gix::error::classify(&error)
+            .any(|classification| matches!(classification.class(), gix::error::Class::NotFound))
+        {
+            XrpcError::FileNotFound {
+                path: path.to_owned(),
+            }
+        } else {
+            map_blame_error(&error)
+        }
     })?;
     if outcome.entries.len() > MAX_BLAME_RUNS {
         return Err(XrpcError::BlameTooLarge);
@@ -1232,7 +1237,7 @@ fn build_pack(
     new_commit_id: gix::ObjectId,
     hidden: Vec<gix::ObjectId>,
 ) -> anyhow::Result<Option<Vec<u8>>> {
-    use gix::parallel::{InOrderIter, reduce::Finalize as _};
+    use gix::parallel::{Finalize as _, InOrderIter};
     use gix::progress::Discard;
     use gix_pack::data::{Version, output};
 
@@ -1288,10 +1293,11 @@ fn build_pack(
             allow_thin_pack: false,
             chunk_size: CHUNK_SIZE,
             version: Version::V2,
+            compression: Default::default(),
         },
     );
 
-    let mut in_order = InOrderIter::from(counted);
+    let mut in_order = InOrderIter::from(counted?);
     let mut pack = Vec::new();
     let mut writer = output::bytes::FromEntriesIter::new(
         in_order.by_ref(),
@@ -1949,7 +1955,6 @@ mod stat_tests {
         let original = head_stat(&repo);
         assert_eq!(original.files_changed, 1);
         let work = root.path().join("work");
-        git(&work, &["config", "core.useReplaceRefs", "false"]);
         git(&work, &["replace", "HEAD^{tree}", "HEAD~1^{tree}"]);
         assert_eq!(head_stat(&gix::open(work).unwrap()), diff::Stat::default());
         assert_eq!(head_stat(&repo), original);

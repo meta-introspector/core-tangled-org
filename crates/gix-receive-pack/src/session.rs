@@ -2,13 +2,13 @@ use std::ops::ControlFlow;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use futures_lite::{AsyncBufReadExt as _, AsyncWriteExt};
-use gix_features::progress::Progress;
 use gix_object::bstr::{BString, ByteSlice, ByteVec};
 use gix_transport::Service;
 use gix_transport::client::async_io::{
     HandleProgress, ReadlineBufRead, SetServiceResponse, Transport,
 };
 use gix_transport::client::{MessageKind, WriteMode};
+use gix_utils::progress::Progress;
 
 use crate::command::{encode_command_block, select_capabilities};
 use crate::{

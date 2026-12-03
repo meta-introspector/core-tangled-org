@@ -671,7 +671,7 @@ impl Reads {
                     message: tag.message.to_string(),
                     annotated: Some(AnnotatedTag {
                         tagger,
-                        pgp_signature: tag.pgp_signature.map(|signature| signature.to_string()),
+                        pgp_signature: tag.signature.map(|signature| signature.to_string()),
                         target: Oid::from(tag.target()),
                     }),
                 })
@@ -1150,7 +1150,7 @@ fn same_entries(
 }
 
 fn signed_time(
-    signature: Result<gix_actor::SignatureRef<'_>, gix_object::decode::Error>,
+    signature: Result<gix_actor::SignatureRef<'_>, gix_error::Error>,
 ) -> Result<UnixSeconds, ReadsError> {
     signature
         .map_err(|error| ReadsError::Decode(error.to_string()))?

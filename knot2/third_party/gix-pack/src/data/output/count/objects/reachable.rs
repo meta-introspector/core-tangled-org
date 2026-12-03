@@ -15,13 +15,13 @@ use crate::{
 #[allow(missing_docs)]
 pub enum Error {
     #[error(transparent)]
-    FindExisting(#[from] gix_object::find::existing::Error),
+    FindExisting(#[from] gix_error::Error),
     #[error("want {id} could not be peeled to a commit")]
     UnpeelableWant { id: ObjectId },
     #[error(transparent)]
-    Walk(#[from] gix_traverse::commit::simple::Error),
+    Walk(gix_error::Error),
     #[error(transparent)]
-    TreeTraverse(#[from] breadthfirst::Error),
+    TreeTraverse(gix_error::Error),
     #[error("Operation interrupted")]
     Interrupted,
 }
@@ -44,7 +44,7 @@ pub fn reachable<Find>(
     db: Find,
     wants: impl IntoIterator<Item = ObjectId>,
     haves: impl IntoIterator<Item = ObjectId>,
-    progress: &dyn gix_features::progress::Count,
+    progress: &dyn gix_utils::progress::Count,
     should_interrupt: &AtomicBool,
 ) -> Result<(Vec<output::Count>, Outcome), Error>
 where
@@ -72,8 +72,11 @@ where
 
     let mut commits = Vec::new();
     let mut parents = Vec::new();
-    for info in gix_traverse::commit::Simple::new(want_commits, &db).hide(have_commits)? {
-        let info = info?;
+    let walker = gix_traverse::commit::Simple::new(want_commits, &db)
+        .hide(have_commits)
+        .map_err(Error::Walk)?;
+    for info in walker {
+        let info = info.map_err(Error::Walk)?;
         parents.extend(info.parent_ids);
         commits.push(info.id);
     }
@@ -173,7 +176,8 @@ where
         state,
         db,
         collect,
-    )?;
+    )
+    .map_err(Error::TreeTraverse)?;
     Ok(())
 }
 

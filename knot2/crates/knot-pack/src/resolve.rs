@@ -37,11 +37,9 @@ pub fn resolve(
     let mut raws = parse_entries(pack, kind)?;
     let odb = gix::odb::at_opts(
         objects_dir,
+        kind,
         std::iter::empty(),
-        gix::odb::store::init::Options {
-            object_hash: kind,
-            ..Default::default()
-        },
+        gix::odb::store::init::Options::default(),
     )
     .map_err(|error| PackError::Pack(error.to_string()))?;
     let mut done: HashMap<PackOffset, Resolved> = HashMap::new();

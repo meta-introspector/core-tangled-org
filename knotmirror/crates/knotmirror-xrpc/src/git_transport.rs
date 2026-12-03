@@ -88,10 +88,7 @@ impl TransportWithoutIO for HttpTransport {
         false
     }
 
-    fn configure(
-        &mut self,
-        _config: &dyn Any,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync + 'static>> {
+    fn configure(&mut self, _config: &dyn Any) -> Result<(), gix::Error> {
         Ok(())
     }
 }

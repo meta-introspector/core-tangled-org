@@ -224,8 +224,8 @@ impl IntoResponse for XrpcError {
     }
 }
 
-impl From<gix::open::Error> for XrpcError {
-    fn from(error: gix::open::Error) -> Self {
+impl From<gix::Error> for XrpcError {
+    fn from(error: gix::Error) -> Self {
         Self::RepoNotFound {
             detail: error.to_string(),
         }

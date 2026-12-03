@@ -142,7 +142,7 @@ pub fn write_layer(repo: &Repo) -> Result<bool, MaintError> {
         .filter_map(|record| peel_to_commit(&odb, record.target.object_id(), kind, MAX_PEEL_DEPTH))
         .collect();
     let info_dir = repo.objects_dir().join("info");
-    let graph = Graph::from_info_dir(&info_dir).ok();
+    let graph = Graph::from_info_dir(&info_dir, kind).ok();
     let options = write::Options {
         object_hash: kind,
         bloom_settings: write::bloom_filter_settings(

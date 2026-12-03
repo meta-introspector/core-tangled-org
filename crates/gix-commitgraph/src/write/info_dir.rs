@@ -4,7 +4,7 @@ use std::{
     time::SystemTime,
 };
 
-use gix_error::{Exn, Message, ResultExt, message};
+use gix_error::{Result, ResultExt, message};
 use gix_hash::ObjectId;
 use gix_object::Find;
 
@@ -32,7 +32,7 @@ pub fn write_to_info_dir(
     tips: impl IntoIterator<Item = ObjectId>,
     options: Options,
     expire_time: Option<SystemTime>,
-) -> Result<Option<Outcome>, Exn<Message>> {
+) -> Result<Option<Outcome>> {
     let graphs_dir = info_dir.join("commit-graphs");
     let layers: Vec<(PathBuf, ObjectId)> = graph
         .iter()
@@ -40,8 +40,13 @@ pub fn write_to_info_dir(
         .map(|file| (file.path().to_owned(), file.checksum().to_owned()))
         .collect();
     let lock = |path: &Path| {
-        gix_lock::File::acquire_to_update_resource(path, gix_lock::acquire::Fail::Immediately, None)
-            .or_raise(|| message!("Could not lock '{}'", path.display()))
+        gix_lock::File::acquire_to_update_resource(
+            path,
+            gix_lock::acquire::Fail::Immediately,
+            None,
+            gix_fs::SharedPermissions::Umask,
+        )
+        .or_raise(|| message!("Could not lock '{}'", path.display()))
     };
 
     let (outcome, chain) = if options.split == Split::No {
@@ -126,13 +131,13 @@ pub fn write_to_info_dir(
     Ok(Some(outcome))
 }
 
-fn into_inner<T: Write>(out: std::io::BufWriter<T>) -> Result<T, Exn<Message>> {
+fn into_inner<T: Write>(out: std::io::BufWriter<T>) -> Result<T> {
     out.into_inner()
         .map_err(std::io::IntoInnerError::into_error)
         .or_raise(|| message!("Could not write commit-graph"))
 }
 
-fn commit(lock: gix_lock::File) -> Result<(), Exn<Message>> {
+fn commit(lock: gix_lock::File) -> Result<()> {
     let path = lock.resource_path();
     lock.commit()
         .map_err(|err| err.error)
@@ -141,11 +146,7 @@ fn commit(lock: gix_lock::File) -> Result<(), Exn<Message>> {
 }
 
 /// Delete the `.graph` files in `graphs_dir` that aren't in `chain` and weren't modified after `expire_time`.
-fn expire(
-    graphs_dir: &Path,
-    chain: &[PathBuf],
-    expire_time: SystemTime,
-) -> Result<(), Exn<Message>> {
+fn expire(graphs_dir: &Path, chain: &[PathBuf], expire_time: SystemTime) -> Result<()> {
     let Ok(entries) = std::fs::read_dir(graphs_dir) else {
         return Ok(());
     };
@@ -162,7 +163,7 @@ fn expire(
     Ok(())
 }
 
-fn remove(path: &Path) -> Result<(), Exn<Message>> {
+fn remove(path: &Path) -> Result<()> {
     match std::fs::remove_file(path) {
         Err(err) if err.kind() != std::io::ErrorKind::NotFound => {
             Err(err).or_raise(|| message!("Could not remove '{}'", path.display()))

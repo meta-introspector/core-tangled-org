@@ -19,16 +19,14 @@ use knot_storage::{MaxObjectBytes, PackLimits};
 use crate::meter::{self, check_depth};
 use crate::resolve;
 
-type OidStream = Box<dyn Iterator<Item = Result<ObjectId, Box<dyn Error + Send + Sync>>> + Send>;
+type OidStream = Box<dyn Iterator<Item = Result<ObjectId, gix::Error>> + Send>;
 
 fn odb_at(objects_dir: &Path, kind: gix::hash::Kind) -> Result<gix::odb::Handle, PackError> {
     gix::odb::at_opts(
         objects_dir,
+        kind,
         std::iter::empty(),
-        gix::odb::store::init::Options {
-            object_hash: kind,
-            ..Default::default()
-        },
+        gix::odb::store::init::Options::default(),
     )
     .map_err(|error| PackError::Pack(error.to_string()))
 }
@@ -157,16 +155,19 @@ fn write_counts(
             allow_thin_pack,
             chunk_size: 50,
             version: Version::V2,
+            compression: gix::zlib::Compression::BEST_SPEED,
         },
-    );
+    )
+    .map_err(|error| PackError::Pack(error.to_string()))?;
 
     let entries = gix::parallel::InOrderIter::from(counted).map(
-        move |chunk| -> Result<Vec<output::Entry>, PackError> {
-            let entries = chunk.map_err(|error| PackError::Pack(error.to_string()))?;
+        move |chunk| -> Result<Vec<output::Entry>, gix::Error> {
+            let entries = chunk?;
             entries
                 .into_iter()
                 .map(|entry| restrict_thin_base(&odb, permitted_bases.as_ref(), entry))
-                .collect()
+                .collect::<Result<Vec<_>, PackError>>()
+                .map_err(gix::Error::from_error)
         },
     );
 
@@ -225,12 +226,10 @@ impl gix_pack::Find for Interruptible {
         id: &gix::hash::oid,
         buffer: &'a mut Vec<u8>,
         pack_cache: &mut dyn gix_pack::cache::DecodeEntry,
-    ) -> Result<
-        Option<(gix::objs::Data<'a>, Option<gix_pack::data::entry::Location>)>,
-        gix::objs::find::Error,
-    > {
+    ) -> Result<Option<(gix::objs::Data<'a>, Option<gix_pack::data::entry::Location>)>, gix::Error>
+    {
         if self.flag.load(Ordering::Relaxed) {
-            return Err(Box::new(Halted));
+            return Err(gix::Error::from_error(Halted));
         }
         self.inner.try_find_cached(id, buffer, pack_cache)
     }
@@ -239,14 +238,14 @@ impl gix_pack::Find for Interruptible {
         &self,
         id: &gix::hash::oid,
         buf: &mut Vec<u8>,
-    ) -> Option<gix_pack::data::entry::Location> {
+    ) -> Result<Option<gix_pack::data::entry::Location>, gix::Error> {
         self.inner.location_by_oid(id, buf)
     }
 
     fn pack_offsets_and_oid(
         &self,
         pack_id: u32,
-    ) -> Option<Vec<(gix_pack::data::Offset, gix::hash::ObjectId)>> {
+    ) -> Result<Option<Vec<(gix_pack::data::Offset, gix::hash::ObjectId)>>, gix::Error> {
         self.inner.pack_offsets_and_oid(pack_id)
     }
 
@@ -285,10 +284,8 @@ impl<F: gix_pack::Find> gix_pack::Find for WithEmptyTree<F> {
         id: &gix::hash::oid,
         buffer: &'a mut Vec<u8>,
         pack_cache: &mut dyn gix_pack::cache::DecodeEntry,
-    ) -> Result<
-        Option<(gix::objs::Data<'a>, Option<gix_pack::data::entry::Location>)>,
-        gix::objs::find::Error,
-    > {
+    ) -> Result<Option<(gix::objs::Data<'a>, Option<gix_pack::data::entry::Location>)>, gix::Error>
+    {
         if id != self.empty_tree || self.inner.contains(id) {
             return self.inner.try_find_cached(id, buffer, pack_cache);
         }
@@ -307,14 +304,14 @@ impl<F: gix_pack::Find> gix_pack::Find for WithEmptyTree<F> {
         &self,
         id: &gix::hash::oid,
         buf: &mut Vec<u8>,
-    ) -> Option<gix_pack::data::entry::Location> {
+    ) -> Result<Option<gix_pack::data::entry::Location>, gix::Error> {
         self.inner.location_by_oid(id, buf)
     }
 
     fn pack_offsets_and_oid(
         &self,
         pack_id: u32,
-    ) -> Option<Vec<(gix_pack::data::Offset, gix::hash::ObjectId)>> {
+    ) -> Result<Option<Vec<(gix_pack::data::Offset, gix::hash::ObjectId)>>, gix::Error> {
         self.inner.pack_offsets_and_oid(pack_id)
     }
 
@@ -394,7 +391,8 @@ fn restrict_thin_base(
         .find(&entry.id, &mut buf)
         .map_err(|error| PackError::Pack(error.to_string()))?;
     let count = output::Count::from_data(entry.id, None);
-    output::Entry::from_data(&count, &object).map_err(|error| PackError::Pack(error.to_string()))
+    output::Entry::from_data(&count, &object, gix::zlib::Compression::BEST_SPEED)
+        .map_err(|error| PackError::Pack(error.to_string()))
 }
 
 pub(crate) fn open_pack_file(
@@ -488,14 +486,7 @@ fn inline_and_index(
     let pack_cleanup = RemoveOnDrop::arm(&pack_path);
 
     let nodes = scan_offsets(&pack_path, kind)?;
-    let spool = spool_pack(
-        &pack_path,
-        nodes,
-        kind,
-        knot_resource::ingest_base_budget().map(|budget| budget.get() as usize),
-        limits.max_object_bytes,
-        None,
-    )?;
+    let spool = spool_pack(&pack_path, nodes, kind, limits.max_object_bytes, None)?;
     let (_present, idx_cleanup) = persist_index(pack_dir, &pack_hash, spool, kind)?;
     pack_cleanup.disarm();
     idx_cleanup.disarm();
@@ -523,7 +514,11 @@ fn inline_thin_bases(
     )
     .map_err(|error| PackError::Pack(error.to_string()))?;
     let version = entries.version();
-    let lookup = gix_pack::data::input::LookupRefDeltaObjectsIter::new(entries, odb);
+    let lookup = gix_pack::data::input::LookupRefDeltaObjectsIter::new(
+        entries,
+        odb,
+        gix::zlib::Compression::BEST_SPEED,
+    );
     let mut sink = gix_pack::data::input::EntriesToBytesIter::new(lookup, writer, version, kind);
     sink.try_for_each(|entry| {
         entry
@@ -653,6 +648,9 @@ pub(crate) fn admit_ingest(
     if pack.data_len() < 12 + kind.len_in_bytes() {
         return Ok(());
     }
+    if pack.version() == gix_pack::data::Version::V3 {
+        return Err(meter::malformed("packfile version 3 isn't yet accepted!"));
+    }
     if fits_in_memory(ObjectCount::from(pack.num_objects())) {
         Ok(())
     } else {
@@ -685,7 +683,6 @@ pub(crate) fn ingest_and_close(
     pack: &gix_pack::data::File,
     limits: &PackLimits,
     kind: gix::hash::Kind,
-    base_budget: Option<usize>,
     force_external: bool,
 ) -> Result<Option<FreshClosure>, PackError> {
     let hash_len = kind.len_in_bytes();
@@ -790,7 +787,6 @@ pub(crate) fn ingest_and_close(
         &pack_path,
         nodes,
         kind,
-        base_budget,
         limits.max_object_bytes,
         connectivity.as_ref(),
     )?;
@@ -800,13 +796,9 @@ pub(crate) fn ingest_and_close(
 
     let self_contained = match self_contained_in_ram {
         Some(value) => value,
-        None => verify_connectivity_retraverse(
-            &pack_path,
-            &present,
-            kind,
-            base_budget,
-            limits.max_object_bytes,
-        )?,
+        None => {
+            verify_connectivity_retraverse(&pack_path, &present, kind, limits.max_object_bytes)?
+        }
     };
 
     pack_cleanup.disarm();
@@ -821,7 +813,6 @@ fn spool_pack(
     pack_path: &Path,
     nodes: Vec<Node>,
     kind: gix::hash::Kind,
-    base_budget: Option<usize>,
     max_object_bytes: MaxObjectBytes,
     connectivity: Option<&Connectivity>,
 ) -> Result<crate::idxwrite::Spool, PackError> {
@@ -830,10 +821,11 @@ fn spool_pack(
         pack_path,
         nodes.into_iter(),
         &|node: &Node| node.offset.get(),
-        &|_id| None,
+        &|_id| Ok(None),
         &mut Discard,
         &interrupt,
         kind,
+        None,
     )
     .map_err(|error| PackError::Pack(error.to_string()))?;
     let stored = gix_pack::data::File::at(pack_path, kind)
@@ -843,10 +835,11 @@ fn spool_pack(
         tree,
         &stored,
         &interrupt,
-        base_budget,
         max_object_bytes,
         kind,
-        |node: &mut Node, _progress, context| harvest(node, context, kind, connectivity, &spool),
+        |node: &mut Node, _progress, context| {
+            harvest(node, context, kind, connectivity, &spool).map_err(gix::Error::from_error)
+        },
     )?;
     Ok(spool)
 }
@@ -875,17 +868,19 @@ fn harvest(
     connectivity: Option<&Connectivity>,
     spool: &crate::idxwrite::Spool,
 ) -> Result<(), PackError> {
-    let id = gix::objs::compute_hash(kind, context.object_kind, context.decompressed)
+    let object_kind = context
+        .entry
+        .header
+        .as_kind()
+        .expect("a fully resolved object has a base kind");
+    let id = gix::objs::compute_hash(kind, object_kind, context.decompressed)
         .map_err(|error| PackError::Pack(error.to_string()))?;
     spool.push(id, node.crc32, node.offset)?;
     if let Some(connectivity) = connectivity {
         connectivity.mark_present(Oid::from(id));
-        parse_references(
-            context.object_kind,
-            context.decompressed,
-            kind,
-            &mut |reference| connectivity.check(reference),
-        )?;
+        parse_references(object_kind, context.decompressed, kind, &mut |reference| {
+            connectivity.check(reference)
+        })?;
     }
     Ok(())
 }
@@ -949,7 +944,6 @@ fn verify_connectivity_retraverse(
     pack_path: &Path,
     present: &PresentSet,
     kind: gix::hash::Kind,
-    base_budget: Option<usize>,
     max_object_bytes: MaxObjectBytes,
 ) -> Result<bool, PackError> {
     let interrupt = AtomicBool::new(false);
@@ -957,10 +951,11 @@ fn verify_connectivity_retraverse(
         pack_path,
         present.sorted_offsets().into_iter(),
         &|offset: &PackOffset| offset.get(),
-        &|_id| None,
+        &|_id| Ok(None),
         &mut Discard,
         &interrupt,
         kind,
+        None,
     )
     .map_err(|error| PackError::Pack(error.to_string()))?;
     let stored = gix_pack::data::File::at(pack_path, kind)
@@ -971,12 +966,15 @@ fn verify_connectivity_retraverse(
         tree,
         &stored,
         &interrupt,
-        base_budget,
         max_object_bytes,
         kind,
         |_offset: &mut PackOffset, _progress, context| {
             parse_references(
-                context.object_kind,
+                context
+                    .entry
+                    .header
+                    .as_kind()
+                    .expect("a fully resolved object has a base kind"),
                 context.decompressed,
                 kind,
                 &mut |reference| {
@@ -985,6 +983,7 @@ fn verify_connectivity_retraverse(
                     }
                 },
             )
+            .map_err(gix::Error::from_error)
         },
     )?;
     Ok(!missing.load(Ordering::Relaxed))
@@ -994,7 +993,6 @@ fn run_ingest_traverse<T, H>(
     tree: gix_pack::cache::delta::Tree<T>,
     stored: &gix_pack::data::File,
     interrupt: &AtomicBool,
-    base_budget: Option<usize>,
     max_object_bytes: MaxObjectBytes,
     kind: gix::hash::Kind,
     harvest: H,
@@ -1005,20 +1003,13 @@ where
             &mut T,
             &dyn gix::progress::Progress,
             gix_pack::cache::delta::traverse::Context<'_>,
-        ) -> Result<(), PackError>
+        ) -> Result<(), gix::Error>
         + Send
         + Clone,
 {
-    let base_spill = match base_budget {
-        Some(budget) => Some(Arc::new(gix_pack::cache::delta::traverse::BaseSpill::new(
-            tempfile::tempfile()?,
-            budget,
-        ))),
-        None => None,
-    };
     tree.traverse(
-        |range: gix_pack::data::EntryRange, source: &gix_pack::data::File, buf: &mut Vec<u8>| {
-            source.read_into(range, buf)
+        |range: gix_pack::data::EntryRange, source: &gix_pack::data::File| {
+            source.entry_slice(range)
         },
         stored,
         stored.pack_end() as u64,
@@ -1029,9 +1020,7 @@ where
             thread_limit: Some(knot_resource::ingest_thread_limit().get()),
             should_interrupt: interrupt,
             object_hash: kind,
-            base_spill,
-            collect_items: false,
-            max_object_bytes: Some(max_object_bytes.get()),
+            alloc_limit_bytes: Some(usize::try_from(max_object_bytes.get()).unwrap_or(usize::MAX)),
         },
     )
     .map(|_| ())
@@ -1082,7 +1071,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let flag = Arc::new(AtomicBool::new(false));
         let find = Interruptible {
-            inner: gix::odb::at(dir.path()).unwrap(),
+            inner: gix::odb::at(dir.path(), gix_hash::Kind::Sha1).unwrap(),
             flag: Arc::clone(&flag),
         };
         let absent = Oid::null().object_id();

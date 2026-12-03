@@ -10,7 +10,7 @@ pub struct TempRepository {
 }
 
 impl TempRepository {
-    pub fn open(dir: TempDir) -> Result<Self, gix::open::Error> {
+    pub fn open(dir: TempDir) -> Result<Self, gix_error::Error> {
         let repo = gix::open(dir.path())?;
         Ok(Self { repo, _dir: dir })
     }

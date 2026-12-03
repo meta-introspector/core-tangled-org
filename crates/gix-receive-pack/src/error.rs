@@ -13,7 +13,7 @@ pub enum Error {
     #[error(transparent)]
     Transport(#[from] gix_transport::client::Error),
     #[error(transparent)]
-    Decode(#[from] gix_packetline::decode::Error),
+    Decode(#[from] gix_error::Error),
     #[error(transparent)]
     Io(#[from] std::io::Error),
 }

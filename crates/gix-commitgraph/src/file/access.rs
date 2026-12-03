@@ -146,10 +146,6 @@ impl File {
         self.generation_data_offset.is_some()
     }
 
-    pub(crate) fn disable_generation_data(&mut self) {
-        self.read_generation_data = false;
-    }
-
     pub(crate) fn clear_bloom_filters(&mut self) {
         self.bloom_filter_data_len = 0;
         self.bloom_filter_data_offset = None;

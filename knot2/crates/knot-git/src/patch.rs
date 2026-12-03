@@ -455,7 +455,7 @@ impl Repo {
                     )),
                     Change::Rewrite { .. } => {}
                 }
-                Ok::<_, std::convert::Infallible>(std::ops::ControlFlow::Continue(()))
+                Ok::<_, gix::Error>(std::ops::ControlFlow::Continue(()))
             })
             .map_err(backend)?;
 

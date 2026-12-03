@@ -10,6 +10,7 @@ gix-rebase = { workspace = true }
 
 chrono = { workspace = true }
 gix = { workspace = true }
+gix-error = { workspace = true }
 tempfile = { workspace = true }
 thiserror = { workspace = true }
 itertools = { workspace = true }

@@ -34,13 +34,20 @@ impl Deadline {
 #[error("diff exceeds its comparison budget")]
 pub struct ComparisonBudgetExceeded;
 
-// transparent gix errors skip the outer error when reporting their source
 #[derive(Debug, thiserror::Error)]
 enum ObjectLimit {
     #[error("{0}")]
     Deadline(#[from] DeadlineExceeded),
     #[error("{0}")]
     Budget(#[from] ComparisonBudgetExceeded),
+}
+
+fn object_limit(error: impl Into<ObjectLimit>) -> gix_error::Error {
+    match error.into() {
+        ObjectLimit::Deadline(error) => gix_error::cancelled(error.to_string()).cancelled_error(),
+        ObjectLimit::Budget(error) => gix_error::Message::new(error.to_string())
+            .resource_exhaustion_error(gix_error::ResourceExhaustionKind::AllocationLimit),
+    }
 }
 
 pub struct DeadlineObjects<'a> {
@@ -68,8 +75,8 @@ impl gix::objs::FindHeader for DeadlineObjects<'_> {
     fn try_header(
         &self,
         id: &gix::hash::oid,
-    ) -> Result<Option<gix::objs::Header>, gix::objs::find::Error> {
-        self.deadline.check().map_err(ObjectLimit::from)?;
+    ) -> Result<Option<gix::objs::Header>, gix_error::Error> {
+        self.deadline.check().map_err(object_limit)?;
         gix::objs::FindHeader::try_header(self.git, id)
     }
 }
@@ -79,15 +86,15 @@ impl gix::objs::Find for DeadlineObjects<'_> {
         &self,
         id: &gix::hash::oid,
         buffer: &'a mut Vec<u8>,
-    ) -> Result<Option<gix::objs::Data<'a>>, gix::objs::find::Error> {
-        self.deadline.check().map_err(ObjectLimit::from)?;
+    ) -> Result<Option<gix::objs::Data<'a>>, gix_error::Error> {
+        self.deadline.check().map_err(object_limit)?;
         if let Some((blob_bytes, left)) = &self.budget
             && let Some(header) = gix::objs::FindHeader::try_header(self.git, id)?
         {
             if (header.kind == gix::objs::Kind::Blob && header.size > *blob_bytes)
                 || header.size > left.get()
             {
-                return Err(ObjectLimit::Budget(ComparisonBudgetExceeded).into());
+                return Err(object_limit(ObjectLimit::Budget(ComparisonBudgetExceeded)));
             }
             left.set(left.get() - header.size);
         }
@@ -106,13 +113,16 @@ fn caused_by<T: std::error::Error + 'static>(
 }
 
 pub fn allocation_limited(error: &(dyn std::error::Error + 'static)) -> bool {
-    caused_by::<gix_odb::loose::find::Error>(error, |error| {
-        matches!(error, gix_odb::loose::find::Error::OutOfMemory { .. })
-    }) || caused_by::<gix_odb::pack::data::decode::Error>(error, |error| {
-        matches!(error, gix_odb::pack::data::decode::Error::OutOfMemory)
+    gix_error::classify(error).any(|classification| {
+        matches!(
+            classification.class(),
+            gix_error::Class::ResourceExhaustion(_)
+        )
     })
 }
 
 pub fn deadline_exceeded(error: &(dyn std::error::Error + 'static)) -> bool {
     caused_by::<DeadlineExceeded>(error, |_| true)
+        || gix_error::classify(error)
+            .any(|classification| classification.class() == gix_error::Class::Cancelled)
 }

@@ -126,15 +126,8 @@ pub fn bench_ingest_fresh(
 ) -> Result<bool, PackError> {
     let pack = gix_pack::data::File::at(pack_path, kind)
         .map_err(|error| PackError::Pack(error.to_string()))?;
-    objects::ingest_and_close(
-        objects_dir,
-        &pack,
-        &PackLimits::default(),
-        kind,
-        knot_resource::ingest_base_budget().map(|budget| budget.get() as usize),
-        false,
-    )
-    .map(|closure| closure.is_some())
+    objects::ingest_and_close(objects_dir, &pack, &PackLimits::default(), kind, false)
+        .map(|closure| closure.is_some())
 }
 
 #[doc(hidden)]
@@ -146,15 +139,8 @@ pub fn bench_ingest_external(
     let pack = gix_pack::data::File::at(pack_path, kind)
         .map_err(|error| PackError::Pack(error.to_string()))?;
     objects::admit_ingest(&pack, kind)?;
-    objects::ingest_and_close(
-        objects_dir,
-        &pack,
-        &PackLimits::default(),
-        kind,
-        knot_resource::ingest_base_budget().map(|budget| budget.get() as usize),
-        true,
-    )
-    .map(|closure| closure.map(|closure| closure.self_contained))
+    objects::ingest_and_close(objects_dir, &pack, &PackLimits::default(), kind, true)
+        .map(|closure| closure.map(|closure| closure.self_contained))
 }
 
 #[doc(hidden)]
@@ -163,33 +149,11 @@ pub fn bench_admit_and_ingest(
     pack_path: &std::path::Path,
     kind: gix::hash::Kind,
 ) -> Result<bool, PackError> {
-    bench_ingest_with_base_budget(
-        objects_dir,
-        pack_path,
-        kind,
-        knot_resource::ingest_base_budget().map(|budget| budget.get() as usize),
-    )
-}
-
-#[doc(hidden)]
-pub fn bench_ingest_with_base_budget(
-    objects_dir: &std::path::Path,
-    pack_path: &std::path::Path,
-    kind: gix::hash::Kind,
-    base_budget: Option<usize>,
-) -> Result<bool, PackError> {
     let pack = gix_pack::data::File::at(pack_path, kind)
         .map_err(|error| PackError::Pack(error.to_string()))?;
     objects::admit_ingest(&pack, kind)?;
-    objects::ingest_and_close(
-        objects_dir,
-        &pack,
-        &PackLimits::default(),
-        kind,
-        base_budget,
-        false,
-    )
-    .map(|closure| closure.is_some())
+    objects::ingest_and_close(objects_dir, &pack, &PackLimits::default(), kind, false)
+        .map(|closure| closure.is_some())
 }
 
 pub fn receive_pack_guarded(

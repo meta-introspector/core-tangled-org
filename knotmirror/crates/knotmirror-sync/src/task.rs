@@ -54,27 +54,27 @@ pub enum BackfillError {
 #[derive(Debug, Error)]
 pub enum BackfillGitError {
     #[error("init repo: {0}")]
-    Init(#[from] gix::init::Error),
+    Init(gix_error::Error),
     #[error("repo: {0}")]
     Repo(#[from] knot_git::GitError),
     #[error("write: {0}")]
     Write(#[from] knot_resource::FsError),
     #[error("peel: {0}")]
-    Peel(#[from] gix::object::find::existing::Error),
+    Peel(gix_error::Error),
     #[error("decode tag: {0}")]
-    DecodeTag(#[from] gix_object::decode::Error),
+    DecodeTag(gix_error::Error),
     #[error("connect host: {0}")]
-    Connect(#[from] gix_transport::client::blocking_io::connect::Error),
+    Connect(gix_error::Error),
     #[error("configure transport: {0}")]
     Configure(String),
     #[error("authenticate: {0}")]
     Authenticate(#[from] gix_transport::client::Error),
     #[error("handshake host: {0}")]
-    Handshake(#[from] gix_protocol::handshake::Error),
+    Handshake(gix_error::Error),
     #[error("list cob refs: {0}")]
-    LsRefs(#[from] gix_protocol::ls_refs::Error),
+    LsRefs(gix_error::Error),
     #[error("fetch repo: {0}")]
-    Fetch(#[from] gix_protocol::fetch::Error),
+    Fetch(gix_error::Error),
     #[error("unsupported object format: {0}")]
     ObjectFormat(String),
     #[error("object format mismatch: local {local}, knot {remote}")]
@@ -246,11 +246,11 @@ fn fetch_into_with_limits(
             trace: false,
         },
     )
-    .map_err(BackfillGitError::from)?;
+    .map_err(BackfillGitError::Connect)?;
     // a private knot never asks for credentials, so the token goes with the first request
     if let Some(token) = token {
         transport
-            .set_identity(gix_transport::client::Account {
+            .set_credentials(gix_transport::client::Credentials::UsernamePassword {
                 username: "knotmirror".into(),
                 password: token.into(),
                 oauth_refresh_token: None,
@@ -272,6 +272,7 @@ fn fetch_into_with_limits(
                 gix_transport::client::blocking_io::http::options::FollowRedirects::None,
             backend: Some(std::sync::Arc::new(std::sync::Mutex::new(
                 gix_transport::client::blocking_io::http::reqwest::Options {
+                    configure_client: None,
                     configure_request: Some(configure_request),
                 },
             ))),
@@ -291,7 +292,7 @@ fn fetch_into_with_limits(
         Default::default(),
         &mut progress,
     )
-    .map_err(BackfillGitError::from)?;
+    .map_err(BackfillGitError::Handshake)?;
 
     let object_hash = match handshake
         .capabilities
@@ -317,7 +318,7 @@ fn fetch_into_with_limits(
         ("agent", Some(AGENT.into())),
     )
     .invoke_blocking(&mut transport, &mut progress, false)
-    .map_err(BackfillGitError::from)?;
+    .map_err(BackfillGitError::LsRefs)?;
     for remote_ref in &ls_refs {
         let (name, Some(oid), _) = remote_ref.unpack() else {
             continue;
@@ -349,7 +350,7 @@ fn fetch_into_with_limits(
                     ..Default::default()
                 },
             )
-            .map_err(BackfillGitError::from)?;
+            .map_err(BackfillGitError::Init)?;
         }
         let live = knot_git::Repo::open(path.as_ref()).map_err(BackfillGitError::from)?;
         if live.git().object_hash() != object_hash {
@@ -383,20 +384,18 @@ fn fetch_into_with_limits(
     gix_protocol::fetch(
         &mut negotiate,
         |pack, progress, should_interrupt| {
-            let mut pack = LimitedPack::new(pack, limits, started)?;
+            let mut pack =
+                LimitedPack::new(pack, limits, started).map_err(gix_error::Error::from_error)?;
             gix_pack::Bundle::write_to_directory(
                 &mut pack,
                 Some(&pack_dir),
                 progress,
                 should_interrupt,
                 Some(odb.clone()),
-                gix_pack::bundle::write::Options {
-                    object_hash,
-                    ..Default::default()
-                },
+                object_hash,
+                gix_pack::bundle::write::Options::default(),
             )
             .map(|_| true)
-            .map_err(Into::<Box<dyn std::error::Error + Send + Sync>>::into)
         },
         &mut progress,
         &should_interrupt,
@@ -408,12 +407,13 @@ fn fetch_into_with_limits(
         },
         gix_protocol::fetch::Options {
             shallow_file: path.join("shallow"),
+            shared_repository_permissions: Default::default(),
             shallow: &gix_protocol::fetch::Shallow::NoChange,
             tags: gix_protocol::fetch::Tags::None,
             reject_shallow_remote: true,
         },
     )
-    .map_err(BackfillGitError::from)?;
+    .map_err(BackfillGitError::Fetch)?;
 
     let packed_refs = packed_refs(repo, &refs)?;
     let head_file = format!("ref: {}\n", default_branch.as_bstr());
@@ -517,13 +517,21 @@ fn packed_refs(
     let mut out = b"# pack-refs with: peeled fully-peeled sorted \n".to_vec();
     for (oid, name) in refs {
         out.extend_from_slice(format!("{oid} {}\n", name.as_bstr()).as_bytes());
-        if repo.find_header(*oid)?.kind() != gix::object::Kind::Tag {
+        if repo
+            .find_header(*oid)
+            .map_err(BackfillGitError::Peel)?
+            .kind()
+            != gix::object::Kind::Tag
+        {
             continue;
         }
-        let mut object = repo.find_object(*oid)?;
+        let mut object = repo.find_object(*oid).map_err(BackfillGitError::Peel)?;
         while object.kind == gix::object::Kind::Tag {
-            let target = object.to_tag_ref_iter().target_id()?;
-            object = repo.find_object(target)?;
+            let target = object
+                .to_tag_ref_iter()
+                .target_id()
+                .map_err(BackfillGitError::DecodeTag)?;
+            object = repo.find_object(target).map_err(BackfillGitError::Peel)?;
         }
         out.extend_from_slice(format!("^{}\n", object.id).as_bytes());
     }
@@ -541,7 +549,7 @@ struct StoredRefs<'a, 'cache> {
 impl gix_protocol::fetch::Negotiate for StoredRefs<'_, '_> {
     fn mark_complete_and_common_ref(
         &mut self,
-    ) -> Result<gix_protocol::fetch::negotiate::Action, gix_protocol::fetch::negotiate::Error> {
+    ) -> Result<gix_protocol::fetch::negotiate::Action, gix_error::Error> {
         use gix::refs::file::ReferenceExt as _;
         use gix_object::Exists as _;
         use gix_protocol::fetch::negotiate::Action;
@@ -569,7 +577,7 @@ impl gix_protocol::fetch::Negotiate for StoredRefs<'_, '_> {
         let store = &self.live.refs;
         let packed = store.cached_packed_buffer()?;
         let mut tips = Vec::new();
-        for local_ref in store.iter()?.all()? {
+        for local_ref in store.iter()?.all().map_err(gix_error::Error::from_error)? {
             let mut local_ref = local_ref?;
             let id = local_ref.peel_to_id_packed(
                 store,
@@ -610,8 +618,7 @@ impl gix_protocol::fetch::Negotiate for StoredRefs<'_, '_> {
         state: &mut gix_protocol::fetch::negotiate::one_round::State,
         arguments: &mut gix_protocol::fetch::Arguments,
         previous_response: Option<&gix_protocol::fetch::Response>,
-    ) -> Result<(gix_protocol::fetch::negotiate::Round, bool), gix_protocol::fetch::negotiate::Error>
-    {
+    ) -> Result<(gix_protocol::fetch::negotiate::Round, bool), gix_error::Error> {
         gix_protocol::fetch::negotiate::one_round(
             &mut *self.negotiator,
             &mut self.graph,
