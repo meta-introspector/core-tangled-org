@@ -1962,10 +1962,8 @@ async fn handle_frame<S: SearchSink + 'static>(
     search: &S,
     records: &dyn RecordStore,
     resolver: &RepoIdResolver,
-    clock: &dyn Clock,
     now: UnixMicros,
 ) {
-    let _ = clock;
     let identity = IdentityResolver::detached(bobbin_runtime::RuntimeHasher::default());
     let ctx = PipelineCtx {
         resolver,
@@ -2180,10 +2178,6 @@ mod tests {
         SystemClock::new().now_unix_micros()
     }
 
-    fn sys_clock() -> SystemClock {
-        SystemClock::new()
-    }
-
     fn detached_identity() -> IdentityResolver {
         IdentityResolver::detached(RuntimeHasher::default())
     }
@@ -2236,7 +2230,6 @@ mod tests {
             &NoopSearchSink,
             &NoopRecordStore,
             &resolver,
-            &sys_clock(),
             now(),
         )
         .await;
@@ -2272,7 +2265,6 @@ mod tests {
             &NoopSearchSink,
             &NoopRecordStore,
             &resolver,
-            &sys_clock(),
             now(),
         )
         .await;
@@ -2303,7 +2295,6 @@ mod tests {
             &NoopSearchSink,
             &NoopRecordStore,
             &resolver,
-            &sys_clock(),
             now(),
         )
         .await;
@@ -2340,7 +2331,6 @@ mod tests {
             &NoopSearchSink,
             &NoopRecordStore,
             &resolver,
-            &sys_clock(),
             now(),
         )
         .await;
@@ -2352,7 +2342,6 @@ mod tests {
             &NoopSearchSink,
             &NoopRecordStore,
             &resolver,
-            &sys_clock(),
             now(),
         )
         .await;
@@ -2476,7 +2465,6 @@ mod tests {
             &NoopSearchSink,
             &lru,
             &resolver,
-            &sys_clock(),
             now(),
         )
         .await;
@@ -2526,7 +2514,6 @@ mod tests {
             &NoopSearchSink,
             &lru,
             &resolver,
-            &sys_clock(),
             now(),
         )
         .await;
@@ -2572,7 +2559,6 @@ mod tests {
             &NoopSearchSink,
             &lru,
             &resolver,
-            &sys_clock(),
             now(),
         )
         .await;
@@ -2608,7 +2594,6 @@ mod tests {
             &NoopSearchSink,
             &NoopRecordStore,
             &resolver,
-            &sys_clock(),
             now(),
         )
         .await;
@@ -2645,7 +2630,6 @@ mod tests {
             &NoopSearchSink,
             &NoopRecordStore,
             &resolver,
-            &sys_clock(),
             now(),
         )
         .await;
@@ -3029,7 +3013,6 @@ mod tests {
             &NoopSearchSink,
             &NoopRecordStore,
             &resolver,
-            &sys_clock(),
             now(),
         )
         .await;
@@ -3640,7 +3623,6 @@ mod tests {
             &NoopSearchSink,
             &NoopRecordStore,
             &resolver,
-            &sys_clock(),
             now(),
         )
         .await;
@@ -3853,7 +3835,6 @@ mod tests {
             &NoopSearchSink,
             &NoopRecordStore,
             &resolver,
-            &sys_clock(),
             now(),
         )
         .await;
@@ -4758,7 +4739,6 @@ mod tests {
             &NoopSearchSink,
             &NoopRecordStore,
             &resolver,
-            &sys_clock(),
             now(),
         )
         .await;
@@ -4801,7 +4781,6 @@ mod tests {
             &NoopSearchSink,
             &NoopRecordStore,
             &resolver,
-            &sys_clock(),
             now(),
         )
         .await;
@@ -4844,7 +4823,6 @@ mod tests {
             &search,
             &NoopRecordStore,
             &resolver,
-            &sys_clock(),
             now(),
         )
         .await;
@@ -4871,7 +4849,6 @@ mod tests {
             &NoopSearchSink,
             &NoopRecordStore,
             &resolver,
-            &sys_clock(),
             now(),
         )
         .await;
@@ -4887,7 +4864,6 @@ mod tests {
             &NoopSearchSink,
             &NoopRecordStore,
             &resolver,
-            &sys_clock(),
             now(),
         )
         .await;
@@ -4946,7 +4922,6 @@ mod tests {
                     &NoopSearchSink,
                     &NoopRecordStore,
                     &resolver,
-                    &sys_clock(),
                     now(),
                 )
                 .await
@@ -5047,7 +5022,6 @@ mod tests {
             &NoopSearchSink,
             &NoopRecordStore,
             &resolver,
-            &sys_clock(),
             now(),
         )
         .await;
@@ -5097,7 +5071,6 @@ mod tests {
             &NoopSearchSink,
             &NoopRecordStore,
             &resolver,
-            &sys_clock(),
             now(),
         )
         .await;
@@ -5109,7 +5082,6 @@ mod tests {
             &NoopSearchSink,
             &NoopRecordStore,
             &resolver,
-            &sys_clock(),
             now(),
         )
         .await;
@@ -5133,7 +5105,6 @@ mod tests {
             &NoopSearchSink,
             &NoopRecordStore,
             &resolver,
-            &sys_clock(),
             now(),
         )
         .await;
@@ -5161,7 +5132,6 @@ mod tests {
             &NoopSearchSink,
             &NoopRecordStore,
             &resolver,
-            &sys_clock(),
             now(),
         )
         .await;
