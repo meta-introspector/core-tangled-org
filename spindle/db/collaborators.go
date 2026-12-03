@@ -69,37 +69,26 @@ func (d *DB) DeleteRepoCollaboratorsByRepoDid(repoDid syntax.DID) error {
 }
 
 func (d *DB) ListCollaboratorsByRepoDid(repoDid syntax.DID) ([]RepoCollaborator, error) {
-	rows, err := d.Query(
+	return d.listCollaborators(
 		`select owner_did, rkey, subject, repo_did from repo_collaborators where repo_did = ?`,
+		fmt.Sprintf("list collaborators for %s", repoDid),
 		repoDid.String(),
 	)
-	if err != nil {
-		return nil, fmt.Errorf("list collaborators for %s: %w", repoDid, err)
-	}
-	defer rows.Close()
-
-	var out []RepoCollaborator
-	for rows.Next() {
-		c, err := scanCollab(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, *c)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return out, nil
 }
 
 func (d *DB) ListKnotCollaboratorsByRepoDid(repoDid syntax.DID) ([]RepoCollaborator, error) {
-	rows, err := d.Query(
+	return d.listCollaborators(
 		`select owner_did, rkey, subject, repo_did from repo_collaborators
 		 where repo_did = ? and owner_did = ?`,
+		fmt.Sprintf("list knot collaborators for %s", repoDid),
 		repoDid.String(), repoDid.String(),
 	)
+}
+
+func (d *DB) listCollaborators(query, queryError string, args ...any) ([]RepoCollaborator, error) {
+	rows, err := d.Query(query, args...)
 	if err != nil {
-		return nil, fmt.Errorf("list knot collaborators for %s: %w", repoDid, err)
+		return nil, fmt.Errorf("%s: %w", queryError, err)
 	}
 	defer rows.Close()
 
