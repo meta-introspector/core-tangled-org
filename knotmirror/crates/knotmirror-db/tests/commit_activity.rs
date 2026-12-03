@@ -52,6 +52,7 @@ async fn a_commit_counts_once_however_often_it_is_seen() {
         commit(0xbb, "person@example.com", month),
         commit(0xcc, "person@example.com", month),
     ];
+    synced_repo(&db, &commits[0].repo).await;
     assert_eq!(db.save_commit_activity(&commits).await.unwrap(), 3);
     assert_eq!(db.save_commit_activity(&commits).await.unwrap(), 0);
 
@@ -76,6 +77,9 @@ async fn commits_group_by_the_repos_they_were_found_in() {
         repo: Did::new_static(repo).unwrap(),
         ..commit(oid, ACTOR, month)
     };
+    for repo in ["did:plc:core", "did:plc:fork", "did:plc:repo"] {
+        synced_repo(&db, &Did::new_static(repo).unwrap()).await;
+    }
     let saved = db
         .save_commit_activity(&[
             in_repo(1, "did:plc:core"),
@@ -126,6 +130,54 @@ async fn commits_group_by_the_repos_they_were_found_in() {
             ("did:plc:core,did:plc:fork".to_owned(), 2),
         ]
     );
+}
+
+#[tokio::test]
+async fn activity_only_counts_commits_in_existing_repos() {
+    let Some(db) = test_db().await else { return };
+    let month = NaiveDate::from_ymd_opt(2026, 9, 1).unwrap();
+    let before = month + Months::new(1);
+    let authors = [ACTOR.to_owned()];
+    let deleted = commit(1, ACTOR, month);
+    let shared = commit(2, ACTOR, month);
+    let fork = Did::new_static("did:plc:fork").unwrap();
+    synced_repo(&db, &deleted.repo).await;
+    synced_repo(&db, &fork).await;
+    let deleted_repo = deleted.repo.clone();
+    db.save_commit_activity(&[
+        deleted,
+        shared.clone(),
+        CommitActivity {
+            repo: fork.clone(),
+            ..shared
+        },
+    ])
+    .await
+    .unwrap();
+    assert_eq!(
+        db.commit_counts(&authors, month, before, 24).await.unwrap(),
+        [(month, 2)]
+    );
+
+    db.mark_deleted(&deleted_repo).await.unwrap();
+    assert_eq!(
+        db.commit_counts(&authors, month, before, 24).await.unwrap(),
+        [(month, 1)]
+    );
+    let groups = db.commit_groups(&authors, month, before, 10).await.unwrap();
+    assert_eq!(groups.len(), 1);
+    assert_eq!(
+        (groups[0].repos.as_slice(), groups[0].commits),
+        (std::slice::from_ref(&fork), 1)
+    );
+    let recent = db
+        .recent_commits(&authors, month, before, 10)
+        .await
+        .unwrap();
+    assert_eq!(recent.len(), 1);
+    assert_eq!(recent[0].repos, [fork]);
+    assert_eq!(recent[0].oid, vec![2; 20]);
+    assert_eq!(recent[0].subject, "commit 02");
 }
 
 #[tokio::test]

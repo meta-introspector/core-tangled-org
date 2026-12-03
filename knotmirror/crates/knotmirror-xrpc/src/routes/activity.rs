@@ -135,7 +135,7 @@ mod tests {
     use jacquard_common::types::did::Did;
     use jacquard_identity::JacquardResolver;
     use knotmirror_db::test_support::test_db;
-    use knotmirror_db::{ACTIVITY_MONTHS, CommitActivity, Db, MonthWindow};
+    use knotmirror_db::{ACTIVITY_MONTHS, CommitActivity, Db, GitRefs, MonthWindow, RefsUpsert};
     use serde_json::{Value, json};
 
     use crate::{AppState, Deliberi, KnotPolicy, ServiceSigner};
@@ -278,9 +278,20 @@ mod tests {
     async fn seed(db: &Db) -> [String; 2] {
         let window = MonthWindow::ending_at(Utc::now().timestamp_micros(), ACTIVITY_MONTHS);
         let current = window.before - Months::new(1);
+        let repo = Did::new_static("did:plc:repo").unwrap();
+        db.upsert_refs(RefsUpsert {
+            did: &repo,
+            refs_cid: "refs",
+            refs: &GitRefs {
+                default_branch: "main".into(),
+                refs: Default::default(),
+            },
+        })
+        .await
+        .unwrap();
         let commit = |oid: u8, author: &str, months_back| CommitActivity {
             oid: vec![oid; 20],
-            repo: Did::new_static("did:plc:repo").unwrap(),
+            repo: repo.clone(),
             author: author.to_owned(),
             authored_at: (current - Months::new(months_back))
                 .and_hms_opt(0, 0, oid.into())

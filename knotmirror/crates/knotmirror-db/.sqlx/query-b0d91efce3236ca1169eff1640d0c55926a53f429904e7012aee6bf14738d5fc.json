@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select seen_commits.month, count(*) as \"commits!\"\n               from seen_commits\n               where author = any($1) and month >= $2 and month < $3\n                 and exists (\n                     select 1 from commit_repos join repos on repos.did = commit_repos.repo_did\n                     where commit_repos.oid = seen_commits.oid and repos.deleted_at is null\n                 )\n               group by seen_commits.month\n               order by seen_commits.month desc\n               limit $4",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "month",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "seen_commits",
+            "name": "month"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "commits!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "Date",
+        "Date",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "b0d91efce3236ca1169eff1640d0c55926a53f429904e7012aee6bf14738d5fc"
+}

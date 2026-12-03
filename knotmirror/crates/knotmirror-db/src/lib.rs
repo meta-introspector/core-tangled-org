@@ -776,11 +776,15 @@ impl Db {
         limit: i64,
     ) -> Result<Vec<(NaiveDate, i64)>, DbError> {
         let rows = sqlx::query!(
-            r#"select month, sum(commits)::bigint as "commits!"
-               from commit_counts
+            r#"select seen_commits.month, count(*) as "commits!"
+               from seen_commits
                where author = any($1) and month >= $2 and month < $3
-               group by month
-               order by month desc
+                 and exists (
+                     select 1 from commit_repos join repos on repos.did = commit_repos.repo_did
+                     where commit_repos.oid = seen_commits.oid and repos.deleted_at is null
+                 )
+               group by seen_commits.month
+               order by seen_commits.month desc
                limit $4"#,
             authors,
             since,
@@ -808,7 +812,8 @@ impl Db {
                        select seen_commits.month,
                               array_agg(commit_repos.repo_did order by commit_repos.repo_did) as repos
                        from seen_commits join commit_repos using (oid)
-                       where seen_commits.author = any($1)
+                        join repos on repos.did = commit_repos.repo_did
+                       where repos.deleted_at is null and seen_commits.author = any($1)
                          and seen_commits.month >= $2 and seen_commits.month < $3
                        group by seen_commits.oid
                    ) commits
@@ -851,7 +856,8 @@ impl Db {
                               seen_commits.authored_at,
                               array_agg(commit_repos.repo_did order by commit_repos.repo_did) as repos
                        from seen_commits join commit_repos using (oid)
-                       where seen_commits.author = any($1)
+                        join repos on repos.did = commit_repos.repo_did
+                       where repos.deleted_at is null and seen_commits.author = any($1)
                          and seen_commits.month >= $2 and seen_commits.month < $3
                        group by seen_commits.oid
                    ) commits
