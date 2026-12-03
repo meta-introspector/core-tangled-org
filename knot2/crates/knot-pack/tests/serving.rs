@@ -15,16 +15,7 @@ use tempfile::TempDir;
 use tower::ServiceExt;
 
 mod common;
-use common::pkt;
-
-fn serve_dids() -> Arc<dyn RepoResolver> {
-    Arc::new(
-        |target: &RepoTarget, _viewer: &knot_acl::Viewer| match target {
-            RepoTarget::Did(did) => RepoLookup::Hosted(knot_acl::ReadGrant::internal(did.clone())),
-            RepoTarget::OwnerPath(_, _) => RepoLookup::Unhosted,
-        },
-    )
-}
+use common::{pkt, serve_dids};
 
 fn commit_blob(repo: &Repo, path: &str, content: &[u8], parents: Vec<Oid>) -> Oid {
     let base = Oid::from(gix::ObjectId::empty_tree(repo.object_format().kind()));

@@ -20,9 +20,9 @@ pub fn pkt(payload: &[u8]) -> Vec<u8> {
     out
 }
 
-pub fn pack_objects(cwd: &Path, oids: &[String]) -> Vec<u8> {
+fn pack_objects_with(cwd: &Path, oids: &[String], args: &[&str]) -> Vec<u8> {
     let mut child = knot_fixtures::command(cwd)
-        .args(["pack-objects", "--stdout", "-q"])
+        .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -42,6 +42,10 @@ pub fn pack_objects(cwd: &Path, oids: &[String]) -> Vec<u8> {
         String::from_utf8_lossy(&out.stderr)
     );
     out.stdout
+}
+
+pub fn pack_objects(cwd: &Path, oids: &[String]) -> Vec<u8> {
+    pack_objects_with(cwd, oids, &["pack-objects", "--stdout", "-q"])
 }
 
 pub fn pack_objects_tuned(cwd: &Path, oids: &[String], ofs: bool) -> Vec<u8> {
@@ -65,27 +69,7 @@ pub fn pack_objects_tuned(cwd: &Path, oids: &[String], ofs: bool) -> Vec<u8> {
             "--window=250",
         ]
     };
-    let mut child = knot_fixtures::command(cwd)
-        .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn pack-objects");
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(oids.join("\n").as_bytes())
-        .unwrap();
-    let out = child.wait_with_output().unwrap();
-    assert!(
-        out.status.success(),
-        "pack-objects failed ({}): {}",
-        out.status,
-        String::from_utf8_lossy(&out.stderr)
-    );
-    out.stdout
+    pack_objects_with(cwd, oids, args)
 }
 
 pub fn index_into_bare(extra: &[&str], pack: &[u8]) -> bool {

@@ -23,7 +23,7 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 mod common;
-use common::{contains, must, pack_objects, receive_request};
+use common::{contains, must, pack_objects, receive_request, serve_dids};
 
 type Captured = (Method, Uri, HeaderMap, Bytes);
 
@@ -48,15 +48,6 @@ fn object_set(dir: &Path) -> BTreeSet<String> {
     .map(|line| line.trim().to_string())
     .filter(|line| !line.is_empty())
     .collect()
-}
-
-fn serve_dids() -> Arc<dyn RepoResolver> {
-    Arc::new(
-        |target: &RepoTarget, _viewer: &knot_acl::Viewer| match target {
-            RepoTarget::Did(did) => RepoLookup::Hosted(knot_acl::ReadGrant::internal(did.clone())),
-            RepoTarget::OwnerPath(_, _) => RepoLookup::Unhosted,
-        },
-    )
 }
 
 fn free_port() -> u16 {
