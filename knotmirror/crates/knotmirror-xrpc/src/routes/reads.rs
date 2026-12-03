@@ -30,7 +30,7 @@ use crate::history::merge_base_before;
 use crate::routes::git::GixSignature;
 use crate::{
     AppState,
-    blocking::{BlockingKey, BlockingOp, blocking},
+    blocking::{BlockingOp, blocking},
     canonical_path::CanonicalPath,
     error::XrpcError,
     gate::{CheckedCommit, Reader, Source, Watch},
@@ -40,7 +40,7 @@ use crate::{
 use knot_git::limits::allocation_limited;
 
 #[cfg(test)]
-use crate::blocking::BlockingPool;
+use crate::blocking::{BlockingKey, BlockingPool};
 
 const IMMUTABLE: &str = "public, max-age=31536000, immutable";
 const MUTABLE: &str = "private, no-store";
@@ -262,10 +262,7 @@ pub(crate) async fn get_merge_base(
         .source(&state, &args.repos.iter().collect::<Vec<_>>())
         .await;
     let deadline = Instant::now() + MERGE_BASE_BUDGET;
-    let job = BlockingOp::GetMergeBase.on(args
-        .repos
-        .first()
-        .map_or(BlockingKey::Unkeyed, |repo| source.blocking_key(repo)));
+    let job = BlockingOp::GetMergeBase.on(source.blocking_key(&args.repos[0]));
     let task = blocking(&state.blocking, job, move || {
         let repos: Vec<_> = args.repos.iter().collect();
         let repo = source.open_repos(&repos)?;
@@ -1481,7 +1478,9 @@ mod format_patch_tests {
         let held = mirror
             .blocking
             .spawn(
-                super::BlockingOp::GetMergeBase.on(super::BlockingKey::Unkeyed),
+                super::BlockingOp::GetMergeBase.on(super::BlockingKey::Public(
+                    super::Did::new_static(REPO).unwrap(),
+                )),
                 move || wait.blocking_recv(),
             )
             .await
@@ -1535,7 +1534,9 @@ mod format_patch_tests {
         let held = mirror
             .blocking
             .spawn(
-                super::BlockingOp::GetMergeBase.on(super::BlockingKey::Unkeyed),
+                super::BlockingOp::GetMergeBase.on(super::BlockingKey::Public(
+                    super::Did::new_static(REPO).unwrap(),
+                )),
                 move || wait.blocking_recv(),
             )
             .await
@@ -1645,7 +1646,9 @@ mod format_patch_tests {
         let held = mirror
             .blocking
             .spawn(
-                super::BlockingOp::GetMergeBase.on(super::BlockingKey::Unkeyed),
+                super::BlockingOp::GetMergeBase.on(super::BlockingKey::Public(
+                    super::Did::new_static(REPO).unwrap(),
+                )),
                 move || wait.blocking_recv(),
             )
             .await

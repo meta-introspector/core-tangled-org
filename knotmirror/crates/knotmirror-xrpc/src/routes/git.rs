@@ -36,7 +36,7 @@ use crate::history::{merge_base_before, range_walk};
 use crate::routes::reads::validate_repos;
 use crate::{
     AppState,
-    blocking::{BlockingKey, BlockingOp, blocking},
+    blocking::{BlockingOp, blocking},
     diff::{self, DiffLimits},
     error::XrpcError,
     last_commit,
@@ -771,10 +771,7 @@ pub(crate) async fn list_commits(
         .source(&state, &args.repos.iter().collect::<Vec<_>>())
         .await;
     let stats = state.stats.clone();
-    let job = BlockingOp::ListCommits.on(args
-        .repos
-        .first()
-        .map_or(BlockingKey::Unkeyed, |repo| source.blocking_key(repo)));
+    let job = BlockingOp::ListCommits.on(source.blocking_key(&args.repos[0]));
     blocking(&state.blocking, job, move || {
         let deadline = Instant::now() + LIST_COMMITS_BUDGET;
         let repos: Vec<_> = args.repos.iter().collect();

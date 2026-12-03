@@ -115,7 +115,6 @@ impl Drop for SlotTimer {
 pub(crate) enum BlockingKey {
     Public(Did),
     Private(Did),
-    Unkeyed,
 }
 
 pub(crate) struct BlockingJob {
@@ -442,7 +441,7 @@ mod tests {
     #[tokio::test]
     async fn tied_keys_take_turns() {
         let pool = BlockingPool::new(1);
-        let held = pool.acquire(BlockingKey::Unkeyed, false).await.unwrap();
+        let held = pool.acquire(repo("held"), false).await.unwrap();
         let did = Did::new_owned("did:web:both").unwrap();
         let public = BlockingKey::Public(did.clone());
         let private = BlockingKey::Private(did);

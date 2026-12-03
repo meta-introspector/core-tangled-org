@@ -65,6 +65,7 @@ impl SpooledResponse<'_> {
 mod stream_tests {
     use super::*;
     use crate::blocking::{BlockingKey, BlockingOp};
+    use jacquard_common::types::did::Did;
     use std::io::Write as _;
 
     #[tokio::test]
@@ -74,7 +75,9 @@ mod stream_tests {
         let make_body = || {
             spooled(
                 &pool,
-                BlockingOp::GetArchive.on(BlockingKey::Unkeyed),
+                BlockingOp::GetArchive.on(BlockingKey::Public(
+                    Did::new_static("did:web:spool.test").unwrap(),
+                )),
                 slots.clone(),
                 3,
                 |spool| {
