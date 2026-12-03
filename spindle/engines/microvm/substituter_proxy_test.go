@@ -18,6 +18,24 @@ import (
 	"tangled.org/core/spindle/netguard"
 )
 
+func serveCacheProxy(t *testing.T, rawUpstreams []string, guarded bool, target string) *httptest.ResponseRecorder {
+	t.Helper()
+	upstreams, err := parseSubstituterUpstreams(rawUpstreams)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var operator, workflow []*url.URL
+	if guarded {
+		workflow = upstreams
+	} else {
+		operator = upstreams
+	}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, target, nil)
+	cacheProxyHandler(mergeSubstituterUpstreams(operator, workflow), slog.Default()).ServeHTTP(rec, req)
+	return rec
+}
+
 func TestCacheProxyFallsBackOnNotFound(t *testing.T) {
 	first := httptest.NewServer(http.NotFoundHandler())
 	defer first.Close()
@@ -29,14 +47,7 @@ func TestCacheProxyFallsBackOnNotFound(t *testing.T) {
 	}))
 	defer second.Close()
 
-	upstreams, err := parseSubstituterUpstreams([]string{first.URL, second.URL})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	req := httptest.NewRequest(http.MethodGet, "http://guest/00000000000000000000000000000000.narinfo", nil)
-	rec := httptest.NewRecorder()
-	cacheProxyHandler(mergeSubstituterUpstreams(upstreams, nil), slog.Default()).ServeHTTP(rec, req)
+	rec := serveCacheProxy(t, []string{first.URL, second.URL}, false, "http://guest/00000000000000000000000000000000.narinfo")
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status: got %d, want 200; body=%q", rec.Code, rec.Body.String())
@@ -52,14 +63,7 @@ func TestCacheProxyServesNixCacheInfoItself(t *testing.T) {
 	}))
 	defer upstream.Close()
 
-	upstreams, err := parseSubstituterUpstreams([]string{upstream.URL})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	req := httptest.NewRequest(http.MethodGet, "http://guest/nix-cache-info", nil)
-	rec := httptest.NewRecorder()
-	cacheProxyHandler(mergeSubstituterUpstreams(upstreams, nil), slog.Default()).ServeHTTP(rec, req)
+	rec := serveCacheProxy(t, []string{upstream.URL}, false, "http://guest/nix-cache-info")
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status: got %d, want 200; body=%q", rec.Code, rec.Body.String())
@@ -80,14 +84,7 @@ func TestCacheProxyErrorStatusDoesNotWinRace(t *testing.T) {
 	}))
 	defer healthy.Close()
 
-	upstreams, err := parseSubstituterUpstreams([]string{erroring.URL, healthy.URL})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	req := httptest.NewRequest(http.MethodGet, "http://guest/00000000000000000000000000000000.narinfo", nil)
-	rec := httptest.NewRecorder()
-	cacheProxyHandler(mergeSubstituterUpstreams(upstreams, nil), slog.Default()).ServeHTTP(rec, req)
+	rec := serveCacheProxy(t, []string{erroring.URL, healthy.URL}, false, "http://guest/00000000000000000000000000000000.narinfo")
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status: got %d, want 200; body=%q", rec.Code, rec.Body.String())
@@ -113,14 +110,7 @@ func TestCacheProxyJoinsSubpathQueryAndAuth(t *testing.T) {
 	defer upstream.Close()
 
 	upstreamURL := "http://dawn:woof@" + strings.TrimPrefix(upstream.URL, "http://") + "/sub/cache/?token=s3cret"
-	upstreams, err := parseSubstituterUpstreams([]string{upstreamURL})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	req := httptest.NewRequest(http.MethodGet, "http://guest/00000000000000000000000000000000.narinfo", nil)
-	rec := httptest.NewRecorder()
-	cacheProxyHandler(mergeSubstituterUpstreams(upstreams, nil), slog.Default()).ServeHTTP(rec, req)
+	rec := serveCacheProxy(t, []string{upstreamURL}, false, "http://guest/00000000000000000000000000000000.narinfo")
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status: got %d, want 200; body=%q", rec.Code, rec.Body.String())
@@ -144,14 +134,7 @@ func TestCacheProxyGuardedUpstreamCannotReachBlockedRanges(t *testing.T) {
 	}))
 	defer upstream.Close()
 
-	upstreams, err := parseSubstituterUpstreams([]string{upstream.URL})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	req := httptest.NewRequest(http.MethodGet, "http://guest/00000000000000000000000000000000.narinfo", nil)
-	rec := httptest.NewRecorder()
-	cacheProxyHandler(mergeSubstituterUpstreams(nil, upstreams), slog.Default()).ServeHTTP(rec, req)
+	rec := serveCacheProxy(t, []string{upstream.URL}, true, "http://guest/00000000000000000000000000000000.narinfo")
 
 	if rec.Code != http.StatusBadGateway {
 		t.Fatalf("status: got %d, want 502; body=%q", rec.Code, rec.Body.String())
