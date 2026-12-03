@@ -524,6 +524,23 @@ mod tests {
         Datetime::raw_str(format!("2026-05-{day:02}T00:00:00Z"))
     }
 
+    async fn slingshot_responding(
+        response: wiremock::ResponseTemplate,
+    ) -> (wiremock::MockServer, RepoIdResolver) {
+        let server = wiremock::MockServer::start().await;
+        wiremock::Mock::given(wiremock::matchers::method("GET"))
+            .and(wiremock::matchers::path("/xrpc/com.atproto.repo.getRecord"))
+            .respond_with(response)
+            .expect(1)
+            .mount(&server)
+            .await;
+        let client =
+            SlingshotClient::with_default_http(url::Url::parse(&server.uri()).unwrap()).unwrap();
+        let resolver =
+            RepoIdResolver::with_slingshot(client, test_clock(), RuntimeHasher::default());
+        (server, resolver)
+    }
+
     #[tokio::test]
     async fn observation_returns_prior_ident_when_repo_did_moves() {
         let resolver = RepoIdResolver::detached(RuntimeHasher::default());
@@ -1026,18 +1043,7 @@ mod tests {
 
     #[tokio::test]
     async fn slingshot_404_caches_as_unresolvable() {
-        let server = wiremock::MockServer::start().await;
-        wiremock::Mock::given(wiremock::matchers::method("GET"))
-            .and(wiremock::matchers::path("/xrpc/com.atproto.repo.getRecord"))
-            .respond_with(wiremock::ResponseTemplate::new(404))
-            .expect(1)
-            .mount(&server)
-            .await;
-
-        let client =
-            SlingshotClient::with_default_http(url::Url::parse(&server.uri()).unwrap()).unwrap();
-        let resolver =
-            RepoIdResolver::with_slingshot(client, test_clock(), RuntimeHasher::default());
+        let (_server, resolver) = slingshot_responding(wiremock::ResponseTemplate::new(404)).await;
 
         let owner = did("did:plc:nel");
         let key = rkey("abcabcabcabcz");
@@ -1049,22 +1055,10 @@ mod tests {
 
     #[tokio::test]
     async fn slingshot_malformed_envelope_caches_as_unresolvable() {
-        let server = wiremock::MockServer::start().await;
-        wiremock::Mock::given(wiremock::matchers::method("GET"))
-            .and(wiremock::matchers::path("/xrpc/com.atproto.repo.getRecord"))
-            .respond_with(
-                wiremock::ResponseTemplate::new(200)
-                    .insert_header("content-type", "application/json")
-                    .set_body_string("not json"),
-            )
-            .expect(1)
-            .mount(&server)
-            .await;
-
-        let client =
-            SlingshotClient::with_default_http(url::Url::parse(&server.uri()).unwrap()).unwrap();
-        let resolver =
-            RepoIdResolver::with_slingshot(client, test_clock(), RuntimeHasher::default());
+        let response = wiremock::ResponseTemplate::new(200)
+            .insert_header("content-type", "application/json")
+            .set_body_string("not json");
+        let (_server, resolver) = slingshot_responding(response).await;
 
         let owner = did("did:plc:nel");
         let key = rkey("abcabcabcabcz");
@@ -1080,23 +1074,13 @@ mod tests {
 
     #[tokio::test]
     async fn slingshot_uri_mismatch_caches_as_unresolvable() {
-        let server = wiremock::MockServer::start().await;
         let body = serde_json::json!({
             "uri": "at://did:plc:limpet/sh.tangled.repo/elsewhere",
             "cid": "bafyreieqygohnz2zqyvtvktbjpvhutphobcmbsnt4q5lc36ri7vpcmoz4i",
             "value": {"$type": "sh.tangled.repo", "knot": "oyster.cafe", "createdAt": "2026-05-01T00:00:00Z"}
         });
-        wiremock::Mock::given(wiremock::matchers::method("GET"))
-            .and(wiremock::matchers::path("/xrpc/com.atproto.repo.getRecord"))
-            .respond_with(wiremock::ResponseTemplate::new(200).set_body_json(body))
-            .expect(1)
-            .mount(&server)
-            .await;
-
-        let client =
-            SlingshotClient::with_default_http(url::Url::parse(&server.uri()).unwrap()).unwrap();
-        let resolver =
-            RepoIdResolver::with_slingshot(client, test_clock(), RuntimeHasher::default());
+        let response = wiremock::ResponseTemplate::new(200).set_body_json(body);
+        let (_server, resolver) = slingshot_responding(response).await;
 
         let owner = did("did:plc:nel");
         let key = rkey("abcabcabcabcz");
@@ -1108,7 +1092,6 @@ mod tests {
 
     #[tokio::test]
     async fn slingshot_legacy_repo_body_resolves_no_repo_did_not_unresolvable() {
-        let server = wiremock::MockServer::start().await;
         let body = serde_json::json!({
             "uri": "at://did:plc:nel/sh.tangled.repo/abcabcabcabcz",
             "cid": "bafyreieqygohnz2zqyvtvktbjpvhutphobcmbsnt4q5lc36ri7vpcmoz4i",
@@ -1120,17 +1103,8 @@ mod tests {
                 "owner": "did:plc:nel",
             },
         });
-        wiremock::Mock::given(wiremock::matchers::method("GET"))
-            .and(wiremock::matchers::path("/xrpc/com.atproto.repo.getRecord"))
-            .respond_with(wiremock::ResponseTemplate::new(200).set_body_json(body))
-            .expect(1)
-            .mount(&server)
-            .await;
-
-        let client =
-            SlingshotClient::with_default_http(url::Url::parse(&server.uri()).unwrap()).unwrap();
-        let resolver =
-            RepoIdResolver::with_slingshot(client, test_clock(), RuntimeHasher::default());
+        let response = wiremock::ResponseTemplate::new(200).set_body_json(body);
+        let (_server, resolver) = slingshot_responding(response).await;
 
         let owner = did("did:plc:nel");
         let key = rkey("abcabcabcabcz");
@@ -1144,18 +1118,7 @@ mod tests {
 
     #[tokio::test]
     async fn slingshot_transport_error_caches_with_short_ttl() {
-        let server = wiremock::MockServer::start().await;
-        wiremock::Mock::given(wiremock::matchers::method("GET"))
-            .and(wiremock::matchers::path("/xrpc/com.atproto.repo.getRecord"))
-            .respond_with(wiremock::ResponseTemplate::new(503))
-            .expect(1)
-            .mount(&server)
-            .await;
-
-        let client =
-            SlingshotClient::with_default_http(url::Url::parse(&server.uri()).unwrap()).unwrap();
-        let resolver =
-            RepoIdResolver::with_slingshot(client, test_clock(), RuntimeHasher::default());
+        let (_server, resolver) = slingshot_responding(wiremock::ResponseTemplate::new(503)).await;
 
         let owner = did("did:plc:nel");
         let key = rkey("abcabcabcabcz");
@@ -1167,28 +1130,6 @@ mod tests {
             Resolution::Unresolvable,
             "transient TTL must suppress immediate re-hammering of a sick upstream",
         );
-    }
-
-    #[tokio::test]
-    async fn slingshot_transient_recorded_separately_from_unresolvable() {
-        let server = wiremock::MockServer::start().await;
-        wiremock::Mock::given(wiremock::matchers::method("GET"))
-            .and(wiremock::matchers::path("/xrpc/com.atproto.repo.getRecord"))
-            .respond_with(wiremock::ResponseTemplate::new(503))
-            .expect(1)
-            .mount(&server)
-            .await;
-
-        let client =
-            SlingshotClient::with_default_http(url::Url::parse(&server.uri()).unwrap()).unwrap();
-        let resolver =
-            RepoIdResolver::with_slingshot(client, test_clock(), RuntimeHasher::default());
-
-        let owner = did("did:plc:nel");
-        let key = rkey("abcabcabcabcz");
-        resolver.resolve(&owner, &key).await;
-        resolver.resolve(&owner, &key).await;
-
         let snap = resolver.stats();
         assert_eq!(
             snap.misses_transient, 1,
