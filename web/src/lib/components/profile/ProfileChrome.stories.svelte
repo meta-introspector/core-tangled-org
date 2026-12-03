@@ -745,6 +745,32 @@
 	/>
 </Story>
 
+<Story
+	name="Bot account"
+	asChild
+	parameters={{ auth: true }}
+	play={async ({ canvasElement }) => {
+		const link = within(canvasElement).getByRole("link", { name: "About bot accounts" });
+		await expect(link).toHaveAttribute("href", "https://docs.tangled.org/guides/bot-accounts/");
+		link.focus();
+		await waitFor(() =>
+			expect(within(canvasElement).getByRole("tooltip")).toHaveTextContent(
+				"This is a bot account. It runs tasks automatically."
+			)
+		);
+	}}
+>
+	<ProfileChrome
+		identity={sparseIdentity}
+		profile={{ ...sparseProfile, labels: { values: [{ val: "bot" }] } }}
+		loadedCounts={sparseCounts}
+		notJoined={false}
+		bobbinUrl="https://bobbin.example.test"
+		activeTab="overview"
+		content={sparseContent}
+	/>
+</Story>
+
 <Story name="Sparse user" asChild parameters={{ auth: true }}>
 	<ProfileChrome
 		identity={sparseIdentity}

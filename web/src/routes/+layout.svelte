@@ -2,6 +2,7 @@
 	import { page } from "$app/state";
 	import { afterNavigate, goto, refreshAll } from "$app/navigation";
 	import { provideSpaceRecovery } from "#lib/components/repo/spaceRecovery.svelte.ts";
+	import { BOT_LOOKUP, createBotLookup } from "#lib/api/botAccounts.ts";
 	import { endNavigation } from "#lib/api/load.ts";
 	import { resolve } from "$app/paths";
 	import type { Did } from "@atcute/lexicons/syntax";
@@ -18,7 +19,7 @@
 	import { restoreAvatarVersions } from "#lib/avatar.ts";
 	import { attestToPocketAt } from "#lib/api/attestation.ts";
 	import { keepLeasesFor, stopLeases } from "#lib/api/leases.ts";
-	import { createAuthenticatedBobbinClient } from "#lib/api/client.ts";
+	import { createAuthenticatedBobbinClient, createBobbinClient } from "#lib/api/client.ts";
 	import { setBlobUrl } from "#lib/markup/paths.ts";
 	import { setSsrBudget } from "#lib/ssr/render.ts";
 	import { onMount, setContext, untrack } from "svelte";
@@ -32,6 +33,12 @@
 
 	const auth = untrack(() => authFor(data));
 	setContext(AUTH_KEY, auth);
+	setContext(
+		BOT_LOOKUP,
+		untrack(() =>
+			createBotLookup(createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl }))
+		)
+	);
 
 	const notifications = untrack(() =>
 		createNotifications(auth, data.publicConfig.deliberiUrl, data.publicConfig.bobbinUrl)
