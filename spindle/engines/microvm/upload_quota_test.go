@@ -110,6 +110,23 @@ func (m *mockQuotaStore) Release(ctx context.Context, reservationID string) erro
 	return m.releaseErr
 }
 
+func testHTTPStagingWrapper(t *testing.T, staging string, store quota.ReservationStore, srv *httptest.Server) SubstituterUploadBackend {
+	t.Helper()
+	t.Cleanup(srv.Close)
+	u, err := url.Parse(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	backend := newHTTPUploadProxyBackend(u, nil, slog.Default())
+	return NewStagingWrapper(backend, staging, store, "owner-1", "repo-1", srv.URL, slog.Default(), nil)
+}
+
+func putStagedObject(handler http.Handler, path, body string) *httptest.ResponseRecorder {
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, path, strings.NewReader(body)))
+	return rec
+}
+
 func TestQuotaNoBackendPublicationBeforeNarinfo(t *testing.T) {
 	staging := t.TempDir()
 	store := newMockQuotaStore(true, "")
@@ -119,15 +136,9 @@ func TestQuotaNoBackendPublicationBeforeNarinfo(t *testing.T) {
 		httpCalled = true
 		w.WriteHeader(http.StatusOK)
 	}))
-	defer srv.Close()
+	wrapper := testHTTPStagingWrapper(t, staging, store, srv)
 
-	u, _ := url.Parse(srv.URL)
-	backend := newHTTPUploadProxyBackend(u, nil, slog.Default())
-	wrapper := NewStagingWrapper(backend, staging, store, "owner-1", "repo-1", srv.URL, slog.Default(), nil)
-
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPut, "/nar/abc.nar.xz", strings.NewReader("some-nar-data"))
-	wrapper.ServeHTTP(rec, req)
+	rec := putStagedObject(wrapper, "/nar/abc.nar.xz", "some-nar-data")
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d", rec.Code)
@@ -145,14 +156,12 @@ func TestQuotaStagingBytesAreBounded(t *testing.T) {
 	sw := wrapper.(*stagingWrapper)
 	sw.maxStagedBytes = 5
 
-	rec := httptest.NewRecorder()
-	wrapper.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/nar/a.nar", strings.NewReader("four")))
+	rec := putStagedObject(wrapper, "/nar/a.nar", "four")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("first upload status = %d, want 200", rec.Code)
 	}
 
-	rec = httptest.NewRecorder()
-	wrapper.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/nar/b.nar", strings.NewReader("two")))
+	rec = putStagedObject(wrapper, "/nar/b.nar", "two")
 	if rec.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("second upload status = %d, want 413", rec.Code)
 	}
@@ -168,23 +177,15 @@ func TestQuotaExactCompressedByteReservation(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
-	defer srv.Close()
-
-	u, _ := url.Parse(srv.URL)
-	backend := newHTTPUploadProxyBackend(u, nil, slog.Default())
-	wrapper := NewStagingWrapper(backend, staging, store, "owner-1", "repo-1", srv.URL, slog.Default(), nil)
+	wrapper := testHTTPStagingWrapper(t, staging, store, srv)
 
 	narData := "compressed-bytes"
 	expectedSize := int64(len(narData))
 
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPut, "/nar/abc.nar.xz", strings.NewReader(narData))
-	wrapper.ServeHTTP(rec, req)
+	rec := putStagedObject(wrapper, "/nar/abc.nar.xz", narData)
 
 	narinfoBody := validQuotaNarinfo
-	rec = httptest.NewRecorder()
-	req = httptest.NewRequest(http.MethodPut, validQuotaNarinfoPath, strings.NewReader(narinfoBody))
-	wrapper.ServeHTTP(rec, req)
+	rec = putStagedObject(wrapper, validQuotaNarinfoPath, narinfoBody)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d", rec.Code)
@@ -216,20 +217,12 @@ func TestQuotaPublishOrder(t *testing.T) {
 		order = append(order, r.URL.Path)
 		w.WriteHeader(http.StatusOK)
 	}))
-	defer srv.Close()
+	wrapper := testHTTPStagingWrapper(t, staging, store, srv)
 
-	u, _ := url.Parse(srv.URL)
-	backend := newHTTPUploadProxyBackend(u, nil, slog.Default())
-	wrapper := NewStagingWrapper(backend, staging, store, "owner-1", "repo-1", srv.URL, slog.Default(), nil)
-
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPut, "/nar/abc.nar.xz", strings.NewReader("data"))
-	wrapper.ServeHTTP(rec, req)
+	rec := putStagedObject(wrapper, "/nar/abc.nar.xz", "data")
 
 	narinfoBody := validQuotaNarinfo
-	rec = httptest.NewRecorder()
-	req = httptest.NewRequest(http.MethodPut, validQuotaNarinfoPath, strings.NewReader(narinfoBody))
-	wrapper.ServeHTTP(rec, req)
+	rec = putStagedObject(wrapper, validQuotaNarinfoPath, narinfoBody)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d", rec.Code)
@@ -255,20 +248,12 @@ func TestQuotaSkipReturnsSuccessAndCleansStaging(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
-	defer srv.Close()
+	wrapper := testHTTPStagingWrapper(t, staging, store, srv)
 
-	u, _ := url.Parse(srv.URL)
-	backend := newHTTPUploadProxyBackend(u, nil, slog.Default())
-	wrapper := NewStagingWrapper(backend, staging, store, "owner-1", "repo-1", srv.URL, slog.Default(), nil)
-
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPut, "/nar/abc.nar.xz", strings.NewReader("some-nar-data"))
-	wrapper.ServeHTTP(rec, req)
+	rec := putStagedObject(wrapper, "/nar/abc.nar.xz", "some-nar-data")
 
 	narinfoBody := validQuotaNarinfo
-	rec = httptest.NewRecorder()
-	req = httptest.NewRequest(http.MethodPut, validQuotaNarinfoPath, strings.NewReader(narinfoBody))
-	wrapper.ServeHTTP(rec, req)
+	rec = putStagedObject(wrapper, validQuotaNarinfoPath, narinfoBody)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d", rec.Code)
@@ -287,20 +272,12 @@ func TestQuotaSuccessfulCommit(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
-	defer srv.Close()
+	wrapper := testHTTPStagingWrapper(t, staging, store, srv)
 
-	u, _ := url.Parse(srv.URL)
-	backend := newHTTPUploadProxyBackend(u, nil, slog.Default())
-	wrapper := NewStagingWrapper(backend, staging, store, "owner-1", "repo-1", srv.URL, slog.Default(), nil)
-
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPut, "/nar/abc.nar.xz", strings.NewReader("data"))
-	wrapper.ServeHTTP(rec, req)
+	rec := putStagedObject(wrapper, "/nar/abc.nar.xz", "data")
 
 	narinfoBody := validQuotaNarinfo
-	rec = httptest.NewRecorder()
-	req = httptest.NewRequest(http.MethodPut, validQuotaNarinfoPath, strings.NewReader(narinfoBody))
-	wrapper.ServeHTTP(rec, req)
+	rec = putStagedObject(wrapper, validQuotaNarinfoPath, narinfoBody)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d", rec.Code)
@@ -320,20 +297,12 @@ func TestQuotaHTTPFailureRetention(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
 	}))
-	defer srv.Close()
+	wrapper := testHTTPStagingWrapper(t, staging, store, srv)
 
-	u, _ := url.Parse(srv.URL)
-	backend := newHTTPUploadProxyBackend(u, nil, slog.Default())
-	wrapper := NewStagingWrapper(backend, staging, store, "owner-1", "repo-1", srv.URL, slog.Default(), nil)
-
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPut, "/nar/abc.nar.xz", strings.NewReader("data"))
-	wrapper.ServeHTTP(rec, req)
+	_ = putStagedObject(wrapper, "/nar/abc.nar.xz", "data")
 
 	narinfoBody := validQuotaNarinfo
-	rec = httptest.NewRecorder()
-	req = httptest.NewRequest(http.MethodPut, validQuotaNarinfoPath, strings.NewReader(narinfoBody))
-	wrapper.ServeHTTP(rec, req)
+	_ = putStagedObject(wrapper, validQuotaNarinfoPath, narinfoBody)
 
 	store.mu.Lock()
 	if len(store.releaseCalls) != 1 || store.releaseCalls[0] != "res-abc" {
@@ -360,20 +329,12 @@ func TestQuotaUncertainFailureRetention(t *testing.T) {
 			conn.Close()
 		}
 	}))
-	defer srv.Close()
+	wrapper := testHTTPStagingWrapper(t, staging, store, srv)
 
-	u, _ := url.Parse(srv.URL)
-	backend := newHTTPUploadProxyBackend(u, nil, slog.Default())
-	wrapper := NewStagingWrapper(backend, staging, store, "owner-1", "repo-1", srv.URL, slog.Default(), nil)
-
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPut, "/nar/abc.nar.xz", strings.NewReader("data"))
-	wrapper.ServeHTTP(rec, req)
+	_ = putStagedObject(wrapper, "/nar/abc.nar.xz", "data")
 
 	narinfoBody := validQuotaNarinfo
-	rec = httptest.NewRecorder()
-	req = httptest.NewRequest(http.MethodPut, validQuotaNarinfoPath, strings.NewReader(narinfoBody))
-	wrapper.ServeHTTP(rec, req)
+	_ = putStagedObject(wrapper, validQuotaNarinfoPath, narinfoBody)
 
 	store.mu.Lock()
 	if len(store.releaseCalls) != 0 {
@@ -402,14 +363,10 @@ func TestQuotaIdentityPropagation(t *testing.T) {
 	backend := newHTTPUploadProxyBackend(u, nil, slog.Default())
 	wrapper := NewStagingWrapper(backend, staging, store, "owner-xyz", "repo-123", srv.URL, slog.Default(), nil)
 
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPut, "/nar/abc.nar.xz", strings.NewReader("data"))
-	wrapper.ServeHTTP(rec, req)
+	rec := putStagedObject(wrapper, "/nar/abc.nar.xz", "data")
 
 	narinfoBody := validQuotaNarinfo
-	rec = httptest.NewRecorder()
-	req = httptest.NewRequest(http.MethodPut, validQuotaNarinfoPath, strings.NewReader(narinfoBody))
-	wrapper.ServeHTTP(rec, req)
+	rec = putStagedObject(wrapper, validQuotaNarinfoPath, narinfoBody)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d", rec.Code)
@@ -437,30 +394,20 @@ func TestQuotaTraversalAndSizeGuards(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
-	defer srv.Close()
+	wrapper := testHTTPStagingWrapper(t, staging, store, srv)
 
-	u, _ := url.Parse(srv.URL)
-	backend := newHTTPUploadProxyBackend(u, nil, slog.Default())
-	wrapper := NewStagingWrapper(backend, staging, store, "owner-1", "repo-1", srv.URL, slog.Default(), nil)
-
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPut, "/nar/../../evil.nar.xz", strings.NewReader("evil"))
-	wrapper.ServeHTTP(rec, req)
+	rec := putStagedObject(wrapper, "/nar/../../evil.nar.xz", "evil")
 	if rec.Code == http.StatusOK {
 		t.Error("expected traversal nar path to be blocked")
 	}
 
-	rec = httptest.NewRecorder()
-	req = httptest.NewRequest(http.MethodPut, "/../evil.narinfo", strings.NewReader("evil"))
-	wrapper.ServeHTTP(rec, req)
+	rec = putStagedObject(wrapper, "/../evil.narinfo", "evil")
 	if rec.Code == http.StatusOK {
 		t.Error("expected traversal narinfo path to be blocked")
 	}
 
 	oversizedBody := strings.Repeat("a", maxNarinfoSize+10)
-	rec = httptest.NewRecorder()
-	req = httptest.NewRequest(http.MethodPut, validQuotaNarinfoPath, strings.NewReader(oversizedBody))
-	wrapper.ServeHTTP(rec, req)
+	rec = putStagedObject(wrapper, validQuotaNarinfoPath, oversizedBody)
 	if rec.Code == http.StatusOK {
 		t.Error("expected oversized narinfo body to be blocked")
 	}
@@ -483,20 +430,12 @@ func TestQuotaSecondStageFailure(t *testing.T) {
 			w.WriteHeader(http.StatusOK)
 		}
 	}))
-	defer srv.Close()
+	wrapper := testHTTPStagingWrapper(t, staging, store, srv)
 
-	u, _ := url.Parse(srv.URL)
-	backend := newHTTPUploadProxyBackend(u, nil, slog.Default())
-	wrapper := NewStagingWrapper(backend, staging, store, "owner-1", "repo-1", srv.URL, slog.Default(), nil)
-
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPut, "/nar/abc.nar.xz", strings.NewReader("data"))
-	wrapper.ServeHTTP(rec, req)
+	rec := putStagedObject(wrapper, "/nar/abc.nar.xz", "data")
 
 	narinfoBody := validQuotaNarinfo
-	rec = httptest.NewRecorder()
-	req = httptest.NewRequest(http.MethodPut, validQuotaNarinfoPath, strings.NewReader(narinfoBody))
-	wrapper.ServeHTTP(rec, req)
+	rec = putStagedObject(wrapper, validQuotaNarinfoPath, narinfoBody)
 
 	if rec.Code == http.StatusOK {
 		t.Fatal("expected publish to fail but got success")
@@ -522,14 +461,10 @@ func TestQuotaNixStoreSecondStageFailure(t *testing.T) {
 
 	wrapper := NewStagingWrapper(backend, staging, store, "owner-1", "repo-1", "", slog.Default(), nil)
 
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPut, "/nar/abc.nar.xz", strings.NewReader("data"))
-	wrapper.ServeHTTP(rec, req)
+	rec := putStagedObject(wrapper, "/nar/abc.nar.xz", "data")
 
 	narinfoBody := validQuotaNarinfo
-	rec = httptest.NewRecorder()
-	req = httptest.NewRequest(http.MethodPut, validQuotaNarinfoPath, strings.NewReader(narinfoBody))
-	wrapper.ServeHTTP(rec, req)
+	rec = putStagedObject(wrapper, validQuotaNarinfoPath, narinfoBody)
 
 	if rec.Code == http.StatusOK {
 		t.Fatal("expected publish to fail but got success")
@@ -615,14 +550,10 @@ func TestQuotaMetricsRecord(t *testing.T) {
 	backend := newHTTPUploadProxyBackend(u, nil, slog.Default())
 	wrapper := NewStagingWrapper(backend, staging, store, "owner-1", "repo-1", srv.URL, slog.Default(), m)
 
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPut, "/nar/abc.nar.xz", strings.NewReader("data"))
-	wrapper.ServeHTTP(rec, req)
+	rec := putStagedObject(wrapper, "/nar/abc.nar.xz", "data")
 
 	narinfoBody := validQuotaNarinfo
-	rec = httptest.NewRecorder()
-	req = httptest.NewRequest(http.MethodPut, validQuotaNarinfoPath, strings.NewReader(narinfoBody))
-	wrapper.ServeHTTP(rec, req)
+	rec = putStagedObject(wrapper, validQuotaNarinfoPath, narinfoBody)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d", rec.Code)
@@ -670,16 +601,14 @@ func TestQuotaCanceledContext(t *testing.T) {
 		backend := newHTTPUploadProxyBackend(u, nil, slog.Default())
 		wrapper := NewStagingWrapper(backend, staging, store, "owner-1", "repo-1", srv.URL, slog.Default(), nil)
 
-		rec := httptest.NewRecorder()
-		req := httptest.NewRequest(http.MethodPut, "/nar/abc.nar.xz", strings.NewReader("data"))
-		wrapper.ServeHTTP(rec, req)
+		rec := putStagedObject(wrapper, "/nar/abc.nar.xz", "data")
 
 		ctx, cancel := context.WithCancel(context.Background())
 
 		cancel()
 
 		rec = httptest.NewRecorder()
-		req = httptest.NewRequest(http.MethodPut, validQuotaNarinfoPath, strings.NewReader(validQuotaNarinfo))
+		req := httptest.NewRequest(http.MethodPut, validQuotaNarinfoPath, strings.NewReader(validQuotaNarinfo))
 		req = req.WithContext(ctx)
 		wrapper.ServeHTTP(rec, req)
 
@@ -711,12 +640,10 @@ func TestQuotaCanceledContext(t *testing.T) {
 		backend := newHTTPUploadProxyBackend(u, nil, slog.Default())
 		wrapper := NewStagingWrapper(backend, staging, store, "owner-1", "repo-1", srv.URL, slog.Default(), nil)
 
-		rec := httptest.NewRecorder()
-		req := httptest.NewRequest(http.MethodPut, "/nar/abc.nar.xz", strings.NewReader("data"))
-		wrapper.ServeHTTP(rec, req)
+		rec := putStagedObject(wrapper, "/nar/abc.nar.xz", "data")
 
 		rec = httptest.NewRecorder()
-		req = httptest.NewRequest(http.MethodPut, validQuotaNarinfoPath, strings.NewReader(validQuotaNarinfo)).WithContext(ctx)
+		req := httptest.NewRequest(http.MethodPut, validQuotaNarinfoPath, strings.NewReader(validQuotaNarinfo)).WithContext(ctx)
 		wrapper.ServeHTTP(rec, req)
 
 		store.mu.Lock()
@@ -734,15 +661,9 @@ func TestQuotaLocalStagingFailure(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
-	defer srv.Close()
+	wrapper := testHTTPStagingWrapper(t, staging, store, srv)
 
-	u, _ := url.Parse(srv.URL)
-	backend := newHTTPUploadProxyBackend(u, nil, slog.Default())
-	wrapper := NewStagingWrapper(backend, staging, store, "owner-1", "repo-1", srv.URL, slog.Default(), nil)
-
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPut, "/nar/abc.nar.xz", strings.NewReader("data"))
-	wrapper.ServeHTTP(rec, req)
+	rec := putStagedObject(wrapper, "/nar/abc.nar.xz", "data")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("stage nar: got %d, want 200", rec.Code)
 	}
@@ -752,9 +673,7 @@ func TestQuotaLocalStagingFailure(t *testing.T) {
 		t.Fatalf("failed to create directory at destination: %v", err)
 	}
 
-	rec = httptest.NewRecorder()
-	req = httptest.NewRequest(http.MethodPut, validQuotaNarinfoPath, strings.NewReader(validQuotaNarinfo))
-	wrapper.ServeHTTP(rec, req)
+	rec = putStagedObject(wrapper, validQuotaNarinfoPath, validQuotaNarinfo)
 
 	if rec.Code == http.StatusOK {
 		t.Fatal("expected request to fail due to local staging error")
@@ -775,19 +694,11 @@ func TestQuotaBeginCommitFailure(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
-	defer srv.Close()
+	wrapper := testHTTPStagingWrapper(t, staging, store, srv)
 
-	u, _ := url.Parse(srv.URL)
-	backend := newHTTPUploadProxyBackend(u, nil, slog.Default())
-	wrapper := NewStagingWrapper(backend, staging, store, "owner-1", "repo-1", srv.URL, slog.Default(), nil)
+	rec := putStagedObject(wrapper, "/nar/abc.nar.xz", "data")
 
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPut, "/nar/abc.nar.xz", strings.NewReader("data"))
-	wrapper.ServeHTTP(rec, req)
-
-	rec = httptest.NewRecorder()
-	req = httptest.NewRequest(http.MethodPut, validQuotaNarinfoPath, strings.NewReader(validQuotaNarinfo))
-	wrapper.ServeHTTP(rec, req)
+	rec = putStagedObject(wrapper, validQuotaNarinfoPath, validQuotaNarinfo)
 
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("expected 503, got %d", rec.Code)
@@ -818,19 +729,11 @@ func TestQuotaTransientReleaseFailure(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
 	}))
-	defer srv.Close()
+	wrapper := testHTTPStagingWrapper(t, staging, store, srv)
 
-	u, _ := url.Parse(srv.URL)
-	backend := newHTTPUploadProxyBackend(u, nil, slog.Default())
-	wrapper := NewStagingWrapper(backend, staging, store, "owner-1", "repo-1", srv.URL, slog.Default(), nil)
+	rec := putStagedObject(wrapper, "/nar/abc.nar.xz", "data")
 
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPut, "/nar/abc.nar.xz", strings.NewReader("data"))
-	wrapper.ServeHTTP(rec, req)
-
-	rec = httptest.NewRecorder()
-	req = httptest.NewRequest(http.MethodPut, validQuotaNarinfoPath, strings.NewReader(validQuotaNarinfo))
-	wrapper.ServeHTTP(rec, req)
+	rec = putStagedObject(wrapper, validQuotaNarinfoPath, validQuotaNarinfo)
 
 	store.mu.Lock()
 	if len(store.releaseCalls) != 1 || store.releaseCalls[0] != "res-abc" {
@@ -844,7 +747,7 @@ func TestQuotaTransientReleaseFailure(t *testing.T) {
 	store.mu.Unlock()
 
 	rec = httptest.NewRecorder()
-	req = httptest.NewRequest(http.MethodGet, "/nix-cache-info", nil)
+	req := httptest.NewRequest(http.MethodGet, "/nix-cache-info", nil)
 	wrapper.ServeHTTP(rec, req)
 
 	store.mu.Lock()
@@ -892,17 +795,11 @@ func TestQuotaServerErrorPublishKeepsCharge(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadGateway)
 	}))
-	defer srv.Close()
+	wrapper := testHTTPStagingWrapper(t, staging, store, srv)
 
-	u, _ := url.Parse(srv.URL)
-	backend := newHTTPUploadProxyBackend(u, nil, slog.Default())
-	wrapper := NewStagingWrapper(backend, staging, store, "owner-1", "repo-1", srv.URL, slog.Default(), nil)
+	rec := putStagedObject(wrapper, "/nar/abc.nar.xz", "data")
 
-	rec := httptest.NewRecorder()
-	wrapper.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/nar/abc.nar.xz", strings.NewReader("data")))
-
-	rec = httptest.NewRecorder()
-	wrapper.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, validQuotaNarinfoPath, strings.NewReader(validQuotaNarinfo)))
+	rec = putStagedObject(wrapper, validQuotaNarinfoPath, validQuotaNarinfo)
 	if rec.Code != http.StatusBadGateway {
 		t.Fatalf("narinfo status = %d, want 502", rec.Code)
 	}
@@ -930,20 +827,14 @@ func TestQuotaLateReservationDenialSkipsUpload(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
-	defer srv.Close()
+	wrapper := testHTTPStagingWrapper(t, staging, store, srv)
 
-	u, _ := url.Parse(srv.URL)
-	backend := newHTTPUploadProxyBackend(u, nil, slog.Default())
-	wrapper := NewStagingWrapper(backend, staging, store, "owner-1", "repo-1", srv.URL, slog.Default(), nil)
-
-	rec := httptest.NewRecorder()
-	wrapper.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/nar/abc.nar.xz", strings.NewReader("data")))
+	rec := putStagedObject(wrapper, "/nar/abc.nar.xz", "data")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("nar upload status = %d, want 200", rec.Code)
 	}
 
-	rec = httptest.NewRecorder()
-	wrapper.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, validQuotaNarinfoPath, strings.NewReader(validQuotaNarinfo)))
+	rec = putStagedObject(wrapper, validQuotaNarinfoPath, validQuotaNarinfo)
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("failed publishing transition status = %d, want 503", rec.Code)
 	}
@@ -954,8 +845,7 @@ func TestQuotaLateReservationDenialSkipsUpload(t *testing.T) {
 	store.reason = quota.ReasonUserLimit
 	store.mu.Unlock()
 
-	rec = httptest.NewRecorder()
-	wrapper.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, validQuotaNarinfoPath, strings.NewReader(validQuotaNarinfo)))
+	rec = putStagedObject(wrapper, validQuotaNarinfoPath, validQuotaNarinfo)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("denied late reservation status = %d, want 200", rec.Code)
 	}
@@ -994,25 +884,17 @@ func TestQuotaCommitFailureRetriesOnNextRequest(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
-	defer srv.Close()
+	wrapper := testHTTPStagingWrapper(t, staging, store, srv)
 
-	u, _ := url.Parse(srv.URL)
-	backend := newHTTPUploadProxyBackend(u, nil, slog.Default())
-	wrapper := NewStagingWrapper(backend, staging, store, "owner-1", "repo-1", srv.URL, slog.Default(), nil)
+	rec := putStagedObject(wrapper, "/nar/abc.nar.xz", "data")
 
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPut, "/nar/abc.nar.xz", strings.NewReader("data"))
-	wrapper.ServeHTTP(rec, req)
-
-	rec = httptest.NewRecorder()
-	req = httptest.NewRequest(http.MethodPut, validQuotaNarinfoPath, strings.NewReader(validQuotaNarinfo))
-	wrapper.ServeHTTP(rec, req)
+	rec = putStagedObject(wrapper, validQuotaNarinfoPath, validQuotaNarinfo)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("narinfo upload status = %d, want 200", rec.Code)
 	}
 
 	rec = httptest.NewRecorder()
-	req = httptest.NewRequest(http.MethodGet, "/nix-cache-info", nil)
+	req := httptest.NewRequest(http.MethodGet, "/nix-cache-info", nil)
 	wrapper.ServeHTTP(rec, req)
 
 	commitMu.Lock()
@@ -1041,15 +923,9 @@ func TestQuotaPublishingStateOrdering(t *testing.T) {
 		trace = append(trace, "backend_"+r.URL.Path)
 		w.WriteHeader(http.StatusOK)
 	}))
-	defer srv.Close()
+	wrapper := testHTTPStagingWrapper(t, staging, store, srv)
 
-	u, _ := url.Parse(srv.URL)
-	backend := newHTTPUploadProxyBackend(u, nil, slog.Default())
-	wrapper := NewStagingWrapper(backend, staging, store, "owner-1", "repo-1", srv.URL, slog.Default(), nil)
-
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPut, "/nar/abc.nar.xz", strings.NewReader("data"))
-	wrapper.ServeHTTP(rec, req)
+	rec := putStagedObject(wrapper, "/nar/abc.nar.xz", "data")
 
 	store.mu.Lock()
 	store.BeginCommitFunc = func(ctx context.Context, id string) error {
@@ -1073,9 +949,7 @@ func TestQuotaPublishingStateOrdering(t *testing.T) {
 	}
 	store.mu.Unlock()
 
-	rec = httptest.NewRecorder()
-	req = httptest.NewRequest(http.MethodPut, validQuotaNarinfoPath, strings.NewReader(validQuotaNarinfo))
-	wrapper.ServeHTTP(rec, req)
+	rec = putStagedObject(wrapper, validQuotaNarinfoPath, validQuotaNarinfo)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d", rec.Code)
@@ -1134,8 +1008,7 @@ func TestStagingWrapperIdempotentNarReupload(t *testing.T) {
 	wrapper := NewStagingWrapper(newHTTPUploadProxyBackend(target, nil, slog.Default()), staging, store, "owner-1", "repo-1", target.String(), slog.Default(), nil)
 
 	for attempt := range 2 {
-		rec := httptest.NewRecorder()
-		wrapper.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/nar/abc.nar.xz", strings.NewReader("data")))
+		rec := putStagedObject(wrapper, "/nar/abc.nar.xz", "data")
 		if rec.Code != http.StatusOK {
 			t.Fatalf("upload %d status = %d, want 200", attempt, rec.Code)
 		}
