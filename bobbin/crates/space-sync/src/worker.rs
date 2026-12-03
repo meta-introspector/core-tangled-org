@@ -126,6 +126,8 @@ enum SyncError {
     KnotRefused,
     #[error("couldn't look up which knot the space lives on")]
     HomeUnknown,
+    #[error("oplog moved beyond the knot's export window")]
+    Rebuild,
     #[error(transparent)]
     Proxy(#[from] KnotProxyError),
     #[error(transparent)]
@@ -1838,7 +1840,16 @@ impl SyncWorker {
         let needs_ops = if self.index.watermark(repo).is_none() {
             self.bootstrap_space(knot, repo).await? == Bootstrap::Paged
         } else {
-            true
+            match self.pull_ops(knot, repo).await {
+                Err(SyncError::Rebuild) => {
+                    warn!(%repo, "oplog further ahead than the knot's window, re-bootstrapping");
+                    self.bootstrap_space(knot, repo).await? == Bootstrap::Paged
+                }
+                result => {
+                    result?;
+                    false
+                }
+            }
         };
         if self.index.watermark(repo).is_some() {
             if needs_ops {
@@ -2066,7 +2077,7 @@ impl SyncWorker {
                 return Err(error);
             }
             Err(error) if error.error_name() == Some("SinceTooOld") => {
-                return self.rebootstrap(knot, repo).await;
+                return Err(SyncError::Rebuild);
             }
             Err(error) => return Err(error),
         };
@@ -2087,7 +2098,7 @@ impl SyncWorker {
                     Err(error)
                         if matches!(error.error_name(), Some("InvalidRequest" | "SinceTooOld")) =>
                     {
-                        return self.rebootstrap(knot, repo).await;
+                        return Err(SyncError::Rebuild);
                     }
                     Err(error) if error.repo_size_refused() => {
                         self.pull_records(knot, repo, rev, ops).await?;
@@ -2192,11 +2203,6 @@ impl SyncWorker {
             rkey,
             body,
         }))
-    }
-
-    async fn rebootstrap(&self, knot: &Knot, repo: &Did<DefaultStr>) -> Result<(), SyncError> {
-        warn!(%repo, "oplog further ahead than the knot's window, re-bootstrapping");
-        self.bootstrap_space(knot, repo).await.map(|_| ())
     }
 
     async fn list_ops(

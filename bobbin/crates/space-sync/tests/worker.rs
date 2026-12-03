@@ -1183,38 +1183,55 @@ async fn expired_lease_drops_a_space_if_knot_inaccessible() {
 
 #[tokio::test]
 async fn since_being_too_old_should_not_rebuild_w_records_that_were_deleted_during_downtime() {
-    let fixture = fixture(live_space(), json!({"ops": []})).await;
-    seed(&fixture.server).await;
-    fixture.worker.round().await;
-    let repo = did(REPO);
-    assert!(viewed(|| fixture.index.permits(&repo, Some(&did(PEER)))).await);
+    for paged in [false, true] {
+        let fixture = fixture(live_space(), json!({"ops": []})).await;
+        seed(&fixture.server).await;
+        fixture.worker.round().await;
+        let repo = did(REPO);
+        assert!(viewed(|| fixture.index.permits(&repo, Some(&did(PEER)))).await);
 
-    listing(&fixture.server, COLLABORATOR, json!({"records": []}), 2).await;
-    mount_car(
-        &fixture.server,
-        None,
-        snapshot(roster().into_iter().take(1), TIP),
-        1,
-    )
-    .await;
-    over(
-        &fixture.server,
-        LIST_OPS,
-        Some(("space", REPO)),
-        400,
-        json!({"error": "SinceTooOld"}),
-        1,
-    )
-    .await;
-    fixture.worker.round().await;
+        listing(&fixture.server, COLLABORATOR, json!({"records": []}), 2).await;
+        if paged {
+            over(
+                &fixture.server,
+                GET_REPO,
+                None,
+                413,
+                json!({"error": "RequestTooLarge"}),
+                1,
+            )
+            .await;
+        } else {
+            mount_car(
+                &fixture.server,
+                None,
+                snapshot(roster().into_iter().take(1), TIP),
+                1,
+            )
+            .await;
+        }
+        Mock::given(method("GET"))
+            .and(path(LIST_OPS))
+            .and(query_param("space", REPO))
+            .respond_with(ResponseTemplate::new(400).set_body_json(json!({"error": "SinceTooOld"})))
+            .up_to_n_times(1)
+            .with_priority(1)
+            .mount(&fixture.server)
+            .await;
+        fixture.worker.round().await;
 
-    assert!(fixture.index.contains(&repo));
-    assert!(
-        !viewed(|| fixture.index.permits(&repo, Some(&did(PEER)))).await,
-        "this collaborator that was removed while we were behind is now gone after rebuild"
-    );
-    assert!(viewed(|| fixture.index.permits(&repo, Some(&did(OWNER)))).await);
-    assert_eq!(fixture.index.watermark(&repo).unwrap().as_ref(), TIP);
+        assert_eq!(
+            hits(&fixture.server, LIST_OPS).await,
+            1 + usize::from(paged)
+        );
+        assert!(fixture.index.contains(&repo));
+        assert!(
+            !viewed(|| fixture.index.permits(&repo, Some(&did(PEER)))).await,
+            "this collaborator that was removed while we were behind is now gone after rebuild"
+        );
+        assert!(viewed(|| fixture.index.permits(&repo, Some(&did(OWNER)))).await);
+        assert_eq!(fixture.index.watermark(&repo).unwrap().as_ref(), TIP);
+    }
 }
 
 #[tokio::test]
