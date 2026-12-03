@@ -821,6 +821,12 @@ mod tests {
         Outbox::open(dir, limits())
     }
 
+    fn outbox_with(dir: &Path, configure: impl FnOnce(&mut OutboxLimits)) -> Arc<Outbox> {
+        let mut configured = limits();
+        configure(&mut configured);
+        Outbox::open(dir, configured)
+    }
+
     async fn pump(outbox: &Outbox, world: &Spindles, now: Instant) -> Option<Instant> {
         loop {
             let due = outbox.claim_due(now, world.atproto.now().seconds());
@@ -987,13 +993,7 @@ mod tests {
     #[test]
     fn a_full_outbox_drops_its_oldest_event() {
         let dir = tempfile::tempdir().unwrap();
-        let outbox = Outbox::open(
-            dir.path(),
-            OutboxLimits {
-                max_entries: 2,
-                ..limits()
-            },
-        );
+        let outbox = outbox_with(dir.path(), |limits| limits.max_entries = 2);
         for name in ["refs/heads/a", "refs/heads/b", "refs/heads/c"] {
             enqueue(&outbox, SPINDLE, name, START_SECS);
         }
@@ -1180,13 +1180,7 @@ mod tests {
     #[test]
     fn an_unreachable_spindle_holds_all_its_repos_and_gives_up_on_none() {
         let dir = tempfile::tempdir().unwrap();
-        let outbox = Outbox::open(
-            dir.path(),
-            OutboxLimits {
-                give_up_after: 2,
-                ..limits()
-            },
-        );
+        let outbox = outbox_with(dir.path(), |limits| limits.give_up_after = 2);
         enqueue_repo(&outbox, SPINDLE, "did:plc:a", &["refs/heads/a"], START_SECS);
         enqueue(&outbox, OTHER, "refs/heads/elsewhere", START_SECS);
         let (mut now, wall) = (Instant::now(), UnixSeconds::new(START_SECS));
@@ -1211,13 +1205,7 @@ mod tests {
     #[test]
     fn a_spindle_refusing_everything_holds_each_repo_back_alone_and_gives_up_on_none() {
         let dir = tempfile::tempdir().unwrap();
-        let outbox = Outbox::open(
-            dir.path(),
-            OutboxLimits {
-                give_up_after: 2,
-                ..limits()
-            },
-        );
+        let outbox = outbox_with(dir.path(), |limits| limits.give_up_after = 2);
         enqueue_repo(&outbox, SPINDLE, "did:plc:a", &["refs/heads/a"], START_SECS);
         let (t0, wall) = (Instant::now(), UnixSeconds::new(START_SECS));
         let a = outbox.claim_due(t0, wall);
@@ -1245,13 +1233,7 @@ mod tests {
     #[test]
     fn a_push_event_the_spindle_keeps_refusing_while_taking_others_is_given_up() {
         let dir = tempfile::tempdir().unwrap();
-        let outbox = Outbox::open(
-            dir.path(),
-            OutboxLimits {
-                give_up_after: 3,
-                ..limits()
-            },
-        );
+        let outbox = outbox_with(dir.path(), |limits| limits.give_up_after = 3);
         let stuck = "did:plc:stuck";
         enqueue_repo(
             &outbox,
@@ -1293,13 +1275,7 @@ mod tests {
     #[test]
     fn a_repo_the_spindle_times_out_on_doesnt_pause_its_other_repos() {
         let dir = tempfile::tempdir().unwrap();
-        let outbox = Outbox::open(
-            dir.path(),
-            OutboxLimits {
-                give_up_after: 3,
-                ..limits()
-            },
-        );
+        let outbox = outbox_with(dir.path(), |limits| limits.give_up_after = 3);
         enqueue_repo(
             &outbox,
             SPINDLE,
@@ -1335,13 +1311,7 @@ mod tests {
     #[test]
     fn a_repo_isnt_charged_for_the_time_its_spindle_was_down() {
         let dir = tempfile::tempdir().unwrap();
-        let outbox = Outbox::open(
-            dir.path(),
-            OutboxLimits {
-                give_up_after: 2,
-                ..limits()
-            },
-        );
+        let outbox = outbox_with(dir.path(), |limits| limits.give_up_after = 2);
         enqueue_repo(&outbox, SPINDLE, "did:plc:a", &["refs/heads/a"], START_SECS);
         enqueue_repo(&outbox, SPINDLE, "did:plc:b", &["refs/heads/b"], START_SECS);
         let (mut now, wall) = (Instant::now(), UnixSeconds::new(START_SECS));
@@ -1361,13 +1331,7 @@ mod tests {
     #[test]
     fn a_repos_next_event_doesnt_inherit_a_dropped_ones_failures() {
         let dir = tempfile::tempdir().unwrap();
-        let outbox = Outbox::open(
-            dir.path(),
-            OutboxLimits {
-                give_up_after: 3,
-                ..limits()
-            },
-        );
+        let outbox = outbox_with(dir.path(), |limits| limits.give_up_after = 3);
         let stuck = "did:plc:stuck";
         enqueue_repo(
             &outbox,
@@ -1398,13 +1362,7 @@ mod tests {
     #[test]
     fn a_full_repo_evicts_its_oldest_event_that_isnt_in_flight() {
         let dir = tempfile::tempdir().unwrap();
-        let outbox = Outbox::open(
-            dir.path(),
-            OutboxLimits {
-                max_per_repo: 2,
-                ..limits()
-            },
-        );
+        let outbox = outbox_with(dir.path(), |limits| limits.max_per_repo = 2);
         enqueue_all(
             &outbox,
             SPINDLE,
@@ -1449,13 +1407,7 @@ mod tests {
             "refs/heads/4",
         ];
         enqueue_all(&outbox(dir.path()), SPINDLE, &flood, START_SECS);
-        let reopened = Outbox::open(
-            dir.path(),
-            OutboxLimits {
-                max_per_repo: 2,
-                ..limits()
-            },
-        );
+        let reopened = outbox_with(dir.path(), |limits| limits.max_per_repo = 2);
         enqueue(&reopened, SPINDLE, "refs/heads/5", START_SECS);
         assert_eq!(queued_refs(&reopened), ["refs/heads/4", "refs/heads/5"]);
     }
@@ -1479,13 +1431,7 @@ mod tests {
     #[test]
     fn a_spindle_only_gets_so_many_deliveries_at_once() {
         let dir = tempfile::tempdir().unwrap();
-        let outbox = Outbox::open(
-            dir.path(),
-            OutboxLimits {
-                max_in_flight_per_spindle: 2,
-                ..limits()
-            },
-        );
+        let outbox = outbox_with(dir.path(), |limits| limits.max_in_flight_per_spindle = 2);
         for repo in ["did:plc:a", "did:plc:b", "did:plc:c"] {
             enqueue_repo(&outbox, SPINDLE, repo, &["refs/heads/main"], START_SECS);
         }
@@ -1551,13 +1497,7 @@ mod tests {
     #[test]
     fn a_flooding_spindle_only_evicts_its_own_events() {
         let dir = tempfile::tempdir().unwrap();
-        let outbox = Outbox::open(
-            dir.path(),
-            OutboxLimits {
-                max_per_spindle: 3,
-                ..limits()
-            },
-        );
+        let outbox = outbox_with(dir.path(), |limits| limits.max_per_spindle = 3);
         enqueue(&outbox, OTHER, "refs/heads/theirs", START_SECS);
         let flood = [
             "refs/heads/1",
@@ -1581,14 +1521,10 @@ mod tests {
     #[test]
     fn a_flooding_repo_only_evicts_its_own_events() {
         let dir = tempfile::tempdir().unwrap();
-        let outbox = Outbox::open(
-            dir.path(),
-            OutboxLimits {
-                max_per_spindle: 4,
-                max_per_repo: 2,
-                ..limits()
-            },
-        );
+        let outbox = outbox_with(dir.path(), |limits| {
+            limits.max_per_spindle = 4;
+            limits.max_per_repo = 2;
+        });
         enqueue_repo(
             &outbox,
             SPINDLE,
@@ -1649,13 +1585,7 @@ mod tests {
     #[test]
     fn backoff_is_forgotten_when_eviction_takes_a_spindles_last_event() {
         let dir = tempfile::tempdir().unwrap();
-        let outbox = Outbox::open(
-            dir.path(),
-            OutboxLimits {
-                max_entries: 2,
-                ..limits()
-            },
-        );
+        let outbox = outbox_with(dir.path(), |limits| limits.max_entries = 2);
         let (t0, wall) = (Instant::now(), UnixSeconds::new(START_SECS));
         enqueue(&outbox, SPINDLE, "refs/heads/old", START_SECS);
         let entry = outbox.claim_due(t0, wall).remove(0);
