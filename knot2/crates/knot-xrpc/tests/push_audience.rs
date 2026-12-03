@@ -3,12 +3,14 @@ mod common;
 use axum::Router;
 use axum::body::Body;
 use http::{HeaderMap, Request, StatusCode, header};
-use knot_types::{RepoDid, ServiceDid, Visibility};
+use knot_types::{RefName, RepoDid, ServiceDid, Visibility};
 use tower::ServiceExt;
 
-use common::{bearer_headers, ghost, git_router, knot_service_did, nsid, owner};
+use common::{bearer_headers, committed_repo, ghost, git_router, knot_service_did, nsid, owner};
 
 const PUSH: &str = "org.tangled.git.receivePack";
+const ZERO_OID: &str = "0000000000000000000000000000000000000000";
+const EMPTY_PACK: &str = "5041434b0000000200000000029d08823bd8a8eab510ad6ac75c823cfd3ed31e";
 
 fn push_token(audience: &ServiceDid) -> HeaderMap {
     bearer_headers(&nsid(PUSH), &owner(), audience)
@@ -42,6 +44,21 @@ async fn receive(router: &Router, prefix: &str, headers: HeaderMap) -> StatusCod
     status_of(router, post, headers, Body::empty()).await
 }
 
+fn create_ref(head: &str, name: &str) -> Vec<u8> {
+    let line = format!("{ZERO_OID} {head} {name}\0report-status\n");
+    let pack = (0..EMPTY_PACK.len())
+        .step_by(2)
+        .map(|at| u8::from_str_radix(&EMPTY_PACK[at..at + 2], 16).unwrap());
+    [
+        format!("{:04x}{line}", line.len() + 4).into_bytes(),
+        b"0000".to_vec(),
+    ]
+    .concat()
+    .into_iter()
+    .chain(pack)
+    .collect()
+}
+
 async fn upload_batch(router: &Router, prefix: &str, headers: HeaderMap) -> StatusCode {
     let body = serde_json::json!({
         "operation": "upload",
@@ -52,6 +69,39 @@ async fn upload_batch(router: &Router, prefix: &str, headers: HeaderMap) -> Stat
     let post = Request::post(format!("/{prefix}/info/lfs/objects/batch"))
         .header(header::CONTENT_TYPE, "application/vnd.git-lfs+json");
     status_of(router, post, headers, Body::from(body.to_string())).await
+}
+
+#[tokio::test]
+async fn a_push_token_addressed_to_the_repo_lands_a_ref_update() {
+    let world = common::World::new();
+    let (hidden, _work, head) = committed_repo(&world, "hidden", Visibility::Private);
+    let router = git_router(&world);
+    let name = "refs/heads/from-repo-token";
+    let post = Request::post(format!("/{hidden}/git-receive-pack")).header(
+        header::CONTENT_TYPE,
+        "application/x-git-receive-pack-request",
+    );
+
+    assert_eq!(
+        status_of(
+            &router,
+            post,
+            addressed_to(&hidden),
+            Body::from(create_ref(&head, name)),
+        )
+        .await,
+        StatusCode::OK
+    );
+    assert_eq!(
+        world
+            .layout
+            .open(&hidden)
+            .unwrap()
+            .find_ref(&RefName::new(name).unwrap())
+            .unwrap()
+            .map(|oid| oid.to_string()),
+        Some(head)
+    );
 }
 
 #[tokio::test]
