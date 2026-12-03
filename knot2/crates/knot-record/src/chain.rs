@@ -23,6 +23,10 @@ use knot_types::{
 
 pub const CHAIN_REF: &str = "refs/atproto/commit";
 const COMMIT_BLOB: &str = "commit";
+const INTERNAL_REGISTRY_COLLECTIONS: &[&str] = &[
+    "org.tangled.knot.repoRegistry",
+    "sh.tangled.knot.repoRegistry",
+];
 pub const FRAME_BLOB: &str = "frame";
 
 pub const MAX_OPS_PER_COMMIT: usize = 200;
@@ -833,6 +837,16 @@ async fn plan_chunks<S: BlockStore + Sync + 'static>(
     records: &dyn Records,
     ops: Vec<VerifiedWriteOp>,
 ) -> Result<Vec<CommitChunk>, ChainError> {
+    if ops.iter().any(|op| {
+        !matches!(op, VerifiedWriteOp::Delete { .. })
+            && op_key(op)
+                .split_once('/')
+                .is_some_and(|(collection, _)| INTERNAL_REGISTRY_COLLECTIONS.contains(&collection))
+    }) {
+        return Err(ChainError::Malformed(
+            "the knot registry is not a record collection".into(),
+        ));
+    }
     let intended = ops.len().div_ceil(MAX_OPS_PER_COMMIT);
     let mut out = Vec::new();
     let planned = futures::stream::iter(ops)
@@ -1180,6 +1194,39 @@ mod tests {
                 },
             })
             .collect()
+    }
+
+    #[tokio::test]
+    async fn the_knot_registry_stays_out_of_the_record_chain() {
+        let (_dir, repo) = repo();
+        let signer = key();
+        let registry = "org.tangled.knot.repoRegistry";
+        let entries = BTreeMap::from([(
+            MstKey::new(format!("{registry}/registration")).unwrap(),
+            body(0),
+        )]);
+
+        assert!(enable(&repo, &entries, &signer).await.is_err());
+        assert!(tip(&repo).unwrap().is_none());
+
+        let public = records(1);
+        assert_eq!(enable(&repo, &public, &signer).await.unwrap().len(), 1);
+        let before = leaves_of(&repo).await;
+        assert_eq!(before.len(), 1);
+        assert!(before.contains_key(public.keys().next().unwrap()));
+
+        let result = sync(
+            &repo,
+            &repo_did(),
+            &[RecordCollection::new(registry).unwrap()],
+            &in_tree(entries),
+            &signer,
+            &mut Ticker::new(),
+            UnixSeconds::new(2),
+        )
+        .await;
+        assert!(result.is_err());
+        assert_eq!(leaves_of(&repo).await, before);
     }
 
     #[tokio::test]
