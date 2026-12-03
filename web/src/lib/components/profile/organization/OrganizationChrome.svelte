@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { isBotProfile } from "#lib/api/botAccounts.ts";
+	import BotIndicator from "#lib/components/profile/BotIndicator.svelte";
 	import type { Did, Handle } from "@atcute/lexicons/syntax";
 	import { profileIdentifier } from "#lib/api/identity.ts";
 	import { dev } from "$app/env";
@@ -147,6 +149,7 @@
 							/>{identity.handle.slice(0, 1)}</span
 						>{#each handleLabels as label, index (index)}{#if index > 0}.<wbr
 								/>{/if}{label}{/each}
+						{#if isBotProfile(profile) && !gate.masked}<BotIndicator />{/if}
 					</h1>
 
 					{#if gate.masked}

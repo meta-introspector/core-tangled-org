@@ -54,6 +54,9 @@
 </script>
 
 <script lang="ts">
+	import { getContext } from "svelte";
+	import { BOT_LOOKUP, type createBotLookup } from "#lib/api/botAccounts.ts";
+	import BotIndicator from "#lib/components/profile/BotIndicator.svelte";
 	import { isDid, isHandle } from "@atcute/lexicons/syntax";
 	import { profileIdentifier } from "#lib/api/identity.ts";
 	import { resolve } from "$app/paths";
@@ -98,6 +101,21 @@
 	);
 	const linked = $derived(link && actor !== undefined);
 	const slots = $derived(user({ size, link: linked }));
+	const lookup = getContext<ReturnType<typeof createBotLookup> | undefined>(BOT_LOOKUP);
+	let botDid = $state<string>();
+	$effect(() => {
+		const subject = identified;
+		if (!lookup || !subject || !linked || email || !showText || !handle) return;
+		let current = true;
+		void lookup(subject)
+			.then((bot) => {
+				if (current) botDid = bot ? subject : undefined;
+			})
+			.catch(() => {});
+		return () => {
+			current = false;
+		};
+	});
 </script>
 
 {#snippet body()}
@@ -132,6 +150,13 @@
 		<a href="mailto:{email}" class={slots.root({ class: className })}>
 			{@render body()}
 		</a>
+	{:else if identified && botDid === identified && handle && showText}
+		<span class={user({ size }).root({ class: className })}>
+			<a href={resolve(`/${actor}` as "/")} class={slots.root()}>
+				{@render body()}
+			</a>
+			<BotIndicator compact={size !== "header"} />
+		</span>
 	{:else}
 		<a href={resolve(`/${actor}` as "/")} class={slots.root({ class: className })}>
 			{@render body()}

@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { isBotProfile } from "#lib/api/botAccounts.ts";
+	import BotIndicator from "#lib/components/profile/BotIndicator.svelte";
 	import type { Did, Handle } from "@atcute/lexicons/syntax";
 	import { profileIdentifier } from "#lib/api/identity.ts";
 	import type { Snippet } from "svelte";
@@ -198,6 +200,7 @@
 					class="max-w-full truncate px-xl pt-30.75 typography-heading-4 sm:min-w-0 sm:flex-1 sm:px-none sm:pt-none"
 				>
 					{identity.handle}
+					{#if isBotProfile(shown) && !gate.masked}<BotIndicator />{/if}
 					{#if shown?.pronouns && !gate.masked}
 						<span
 							data-testid="profilePronouns"
