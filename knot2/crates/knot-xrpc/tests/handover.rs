@@ -1307,6 +1307,78 @@ async fn a_down_foster_knot_records_every_repo_and_bounds_the_replay() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_held_repo_doesnt_shift_the_rest_of_the_batch() {
+    let asked = Arc::new(Mutex::new(Vec::<String>::new()));
+    let seen = Arc::clone(&asked);
+    let foster_addr = serve_router(
+        axum::Router::new()
+            .fallback(|| async { StatusCode::BAD_GATEWAY })
+            .layer(axum::middleware::from_fn(
+                move |request: axum::http::Request<axum::body::Body>,
+                      next: axum::middleware::Next| {
+                    let seen = Arc::clone(&seen);
+                    async move {
+                        seen.lock().push(request.uri().to_string());
+                        next.run(request).await
+                    }
+                },
+            )),
+    )
+    .await;
+    let upgrade = upgrading();
+    let repos: Vec<_> = ["conch", "scallop", "abalone", "tuna", "winkle", "clam"]
+        .iter()
+        .map(|name| host_extra(&upgrade, &format!("did:plc:{name}"), name))
+        .collect();
+    for repo in &repos {
+        std::fs::write(
+            upgrade
+                .layout
+                .repo_path(repo)
+                .unwrap()
+                .join("tangled.handover.json"),
+            serde_json::json!({
+                "repo": repo.as_str(),
+                "foster": format!("http://{foster_addr}"),
+                "triggered_at": 1100
+            })
+            .to_string(),
+        )
+        .unwrap();
+    }
+    let held = upgrade.state.handover_sessions.acquire(&repos[0]).unwrap();
+
+    knot_xrpc::handover::run_boot(
+        Arc::clone(&upgrade.state),
+        CancellationToken::new(),
+        None,
+        repos.len(),
+    )
+    .await;
+    drop(held);
+
+    let asked = asked.lock();
+    assert!(
+        asked.iter().all(|uri| !uri.contains(repos[0].as_str())),
+        "the held repo never starts another handover"
+    );
+    let attempts: Vec<_> = repos[1..]
+        .iter()
+        .map(|repo| {
+            asked
+                .iter()
+                .filter(|uri| uri.contains(repo.as_str()))
+                .count()
+        })
+        .collect();
+    assert!(attempts[0] > 1, "the failed handovers are retried");
+    assert!(
+        attempts.iter().all(|count| *count == attempts[0]),
+        "every runnable repo keeps its own outcome: {attempts:?}"
+    );
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_boot_width_as_wide_as_the_queue_attempts_every_repo_in_one_pass() {
     let upgrade = upgrading();
     let repos: Vec<_> = ["conch", "scallop", "abalone", "tuna", "winkle", "clam"]

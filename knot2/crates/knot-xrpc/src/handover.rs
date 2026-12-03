@@ -1323,21 +1323,27 @@ async fn drain_batch<H: HttpTransport, C: Clock>(
         .iter()
         .filter_map(|repo| {
             let lease = state.handover_sessions.acquire(repo)?;
-            Some(tokio::spawn(drive(
-                Arc::clone(state),
+            Some((
                 repo.clone(),
-                lease,
-                Arc::clone(identities),
-            )))
+                tokio::spawn(drive(
+                    Arc::clone(state),
+                    repo.clone(),
+                    lease,
+                    Arc::clone(identities),
+                )),
+            ))
         })
         .collect::<Vec<_>>();
-    let folded = batch
-        .iter()
-        .cloned()
-        .zip(futures::future::join_all(running).await)
-        .fold(BatchFold::default(), |fold, (repo, outcome)| {
-            fold.absorbing(repo, outcome)
-        });
+    let folded = futures::future::join_all(
+        running
+            .into_iter()
+            .map(|(repo, task)| async move { (repo, task.await) }),
+    )
+    .await
+    .into_iter()
+    .fold(BatchFold::default(), |fold, (repo, outcome)| {
+        fold.absorbing(repo, outcome)
+    });
     let drain = Drain {
         attempts: drain.attempts + folded.attempts,
         foster_down: drain.foster_down + folded.foster_down,
