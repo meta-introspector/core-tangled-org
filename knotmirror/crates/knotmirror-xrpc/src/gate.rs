@@ -177,9 +177,8 @@ impl Source {
                 .map_err(|_| not_found("no such repo"))?
                 .inspect(|_| Visibility::Public.resolve())
                 .map_err(|_| not_found("no such repo")),
-            Self::Private(source) => {
-                open(source.layout_for(repo)?.repo_path(repo)).map_err(not_found)
-            }
+            Self::Private(source) => open(source.layout_for(repo)?.repo_path(repo))
+                .map_err(|_| not_found("no such repo")),
         }
     }
 
@@ -1224,6 +1223,18 @@ mod tests {
                 clock: w.state.clock.clone(),
             },
         })
+    }
+
+    #[tokio::test]
+    async fn a_private_open_does_not_reveal_its_storage_path() {
+        let w = world(true).await;
+        let source = private_source(&w);
+        std::fs::remove_dir_all(w.private_root.join(PRIVATE)).unwrap();
+        let repo = Did::new_static(PRIVATE).unwrap();
+        match source.open_knot(&repo) {
+            Err(XrpcError::RepoNotFound { detail }) => assert_eq!(detail, "no such repo"),
+            _ => panic!("expected a missing repo"),
+        }
     }
 
     fn many_branches(repo: &Path, count: usize, target: &str) {
