@@ -6,7 +6,7 @@ use gix::bstr::{BStr, ByteSlice as _};
 use gix::object::tree::diff::ChangeDetached;
 use gix::objs::tree::{EntryKind, EntryMode};
 use knot_git::limits::{ComparisonBudgetExceeded, Deadline, DeadlineExceeded, DeadlineObjects};
-use line_numbers::{LineNumber, SingleLineSpan};
+use line_numbers::LineNumber;
 use quick_cache::sync::GuardResult;
 use rustc_hash::FxHashSet;
 use tracing::info;
@@ -34,28 +34,11 @@ pub struct Hunk {
     pub(crate) lines: Vec<(Option<LineNumber>, Option<LineNumber>)>,
 }
 
-/// A matched token (an atom, a delimiter, or a comment word).
-#[derive(PartialEq, Eq, Debug, Clone)]
-pub enum MatchKind {
-    // TBD
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MatchedPos {
-    pub(crate) kind: MatchKind,
-    pub(crate) pos: SingleLineSpan,
-}
-
 #[derive(Debug)]
 pub struct Diff {
     pub(crate) lhs_src: FileContent,
     pub(crate) rhs_src: FileContent,
     pub(crate) hunks: Vec<Hunk>,
-
-    #[allow(unused)]
-    pub(crate) lhs_positions: Vec<MatchedPos>,
-    #[allow(unused)]
-    pub(crate) rhs_positions: Vec<MatchedPos>,
 
     /// If the two files do not have exactly the same bytes, the
     /// number of bytes in each file.
@@ -463,8 +446,6 @@ fn submodule_diff(
         lhs_src: side(old),
         rhs_src: side(new),
         hunks: Vec::new(),
-        lhs_positions: Vec::new(),
-        rhs_positions: Vec::new(),
         has_byte_changes: None,
         has_syntactic_changes: false,
     }
@@ -577,8 +558,6 @@ fn build_diff(
         lhs_src,
         rhs_src,
         hunks,
-        lhs_positions: Vec::new(),
-        rhs_positions: Vec::new(),
         has_byte_changes,
         has_syntactic_changes: false,
     })
