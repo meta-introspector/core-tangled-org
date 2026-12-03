@@ -9443,3 +9443,54 @@ async fn a_read_takes_a_good_token_or_none_and_refuses_a_bad_one() {
     let misbound = repo_status_as(&world, &repo, bearer(&wrong_method)).await;
     assert_eq!(misbound.status(), StatusCode::UNAUTHORIZED);
 }
+
+// git and lfs paths look the repo up again after admission, so that second lookup has to stay on
+// the repo the token was bound to
+#[tokio::test]
+async fn a_git_token_for_one_private_repo_finds_no_other_after_admission() {
+    use axum::extract::FromRequestParts;
+
+    let world = World::new();
+    world.grandfather(MEMBER_HOST);
+    let squid = create_private_repo_helper(&world, "squid").await;
+    let urchin = create_private_repo_helper(&world, "urchin").await;
+    let State(state) = world.state();
+    let (mut parts, _) = http::Request::new(()).into_parts();
+    let peer = knot_pack::SocketPeer::from_request_parts(&mut parts, &())
+        .await
+        .unwrap();
+    let finds = |viewer: &knot_acl::Viewer, repo: &RepoDid| {
+        crate::resolve_repo_did(&*state, &crate::RepoDidSegment(repo.to_string()), viewer)
+            .map(|grant| grant.repo().clone())
+            .map_err(|error| error.status())
+    };
+
+    let fetch = nsid("org.tangled.git.uploadPack");
+    let token = mint_for(
+        &world.member,
+        &fetch,
+        &ServiceDid::new(squid.as_str()).unwrap(),
+    );
+    let bound = state
+        .git_reader(
+            peer,
+            &bearer(&token),
+            &crate::GitTarget::Did(squid.clone()),
+            knot_pack::ReadKind::Fetch,
+        )
+        .await
+        .unwrap();
+    assert_eq!(finds(&bound, &squid), Ok(squid.clone()));
+    assert_eq!(
+        finds(&bound, &urchin),
+        finds(&bound, &ghost()),
+        "the owner's token for squid finds urchin like a missing repo"
+    );
+
+    let push = mint(&world.member, &nsid("org.tangled.git.receivePack"));
+    let (_, knot_wide) = crate::authenticate_pusher(&*state, peer, &bearer(&push))
+        .await
+        .unwrap();
+    assert_eq!(finds(&knot_wide, &squid), Ok(squid));
+    assert_eq!(finds(&knot_wide, &urchin), Ok(urchin));
+}

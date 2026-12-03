@@ -202,10 +202,13 @@ fn reads_private(index: &Index, repo: &RepoDid, viewer: &Viewer) -> bool {
             now,
             ..
         } => admitted.as_ref() == Some(repo) && index.lease_expiry(repo, did, *now).is_some(),
-        Who::Spindle(did) => {
-            matches!(index.spindle_of(repo), Resolved::Ready(Some(named)) if named == *did)
+        Who::Spindle(did, bound) => {
+            bound == repo
+                && matches!(index.spindle_of(repo), Resolved::Ready(Some(named)) if named == *did)
         }
-        Who::Account(who, _) => account_reads_private(index, repo, who),
+        Who::Account(who, _, reach) => {
+            reach.covers(repo) && account_reads_private(index, repo, who)
+        }
         Who::Key(key, now) => {
             let candidates = index.with_access(repo).ready_or_default();
             index

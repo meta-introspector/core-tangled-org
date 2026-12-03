@@ -719,7 +719,7 @@ mod tests {
         };
         use knot_git::{Layout, Repo};
         use knot_runtime::{K256Signer, SeededEntropy};
-        use knot_types::{KnotId, RepoName, RepoRkey, UnixSeconds};
+        use knot_types::{KnotId, RepoName, RepoRkey, ServiceDid, UnixSeconds};
         use std::path::PathBuf;
 
         fn knot_home() -> CobHome {
@@ -1056,6 +1056,80 @@ mod tests {
                     .map(|grant| grant.is_some()),
                 Resolved::Ready(false),
                 "collaborators not loaded yet read as a stranger, never as warming"
+            );
+        }
+
+        #[tokio::test]
+        async fn a_token_bound_to_one_repo_reads_no_other_private_repo() {
+            let (_dir, meta_path, layout, signer) = world();
+            let at = UnixSeconds::new;
+            let meta = Repo::open(&meta_path).unwrap();
+            let store = CobStore::new(&meta);
+            let (squid, urchin, limpet) = (repo("squid"), repo("urchin"), repo("limpet"));
+            let spindle = ServiceDid::from(acc("spindle"));
+            let private = |key: &str, repo: &RepoDid| {
+                Registration::new(
+                    owner("nel"),
+                    RepoRkey::new(key).unwrap(),
+                    RepoName::new(key).unwrap(),
+                    repo.clone(),
+                    at(1),
+                    ContributionPolicy::default(),
+                    knot_types::Visibility::Private,
+                    Some(spindle.clone()),
+                )
+            };
+            let registry = store
+                .create(
+                    &knot_home(),
+                    &RegistryChange::Register(private("anemone", &squid)),
+                    &signer,
+                    at(1),
+                )
+                .unwrap();
+            for change in [
+                RegistryChange::Register(private("barnacle", &urchin)),
+                RegistryChange::Register(registration("nel", "coral", &limpet, 1)),
+            ] {
+                store
+                    .update(&knot_home(), registry.object, &change, &signer, at(1))
+                    .unwrap();
+            }
+            for repo in [&squid, &urchin] {
+                layout.create(repo).unwrap();
+            }
+            let index = Index::new(&meta_path, layout);
+            index.rebuild().unwrap();
+            for repo in [&squid, &urchin] {
+                index.ensure_collaborators(repo).unwrap();
+            }
+            let reads = |repo: &RepoDid, viewer: &Viewer| {
+                read_grant(&index, repo.clone(), viewer).map(|grant| grant.is_some())
+            };
+
+            let bound = Viewer::bound(acc("nel"), squid.clone());
+            assert_eq!(reads(&squid, &bound), Resolved::Ready(true));
+            assert_eq!(
+                reads(&urchin, &bound),
+                reads(&repo("nobody"), &Viewer::anonymous()),
+                "the owner's token for squid reads urchin like a stranger"
+            );
+            assert_eq!(
+                reads(&limpet, &bound),
+                Resolved::Ready(true),
+                "public repos stay open to it"
+            );
+
+            let knot_wide = Viewer::of(acc("nel"));
+            assert_eq!(reads(&squid, &knot_wide), Resolved::Ready(true));
+            assert_eq!(reads(&urchin, &knot_wide), Resolved::Ready(true));
+
+            let ci = Viewer::spindle(spindle.clone(), squid.clone());
+            assert_eq!(reads(&squid, &ci), Resolved::Ready(true));
+            assert_eq!(
+                reads(&urchin, &ci),
+                Resolved::Ready(false),
+                "a spindle bound to squid can't read urchin, though urchin names it too"
             );
         }
 

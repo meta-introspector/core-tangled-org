@@ -9,7 +9,7 @@ pub struct Viewer(Who);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Who {
     Anonymous,
-    Account(AccountDid, UnixSeconds),
+    Account(AccountDid, UnixSeconds, Reach),
     // a key only proves possession and anyone can publish it so each repo decides who it means
     Key(OfferedKey, UnixSeconds),
     // `None` when the repo doesn't list it, and it's never a member anywhere
@@ -19,8 +19,24 @@ pub(crate) enum Who {
         now: UnixSeconds,
         method_allowed: bool,
     },
-    // reads only the repo whose manifest lists it and needs no lease
-    Spindle(ServiceDid),
+    // reads only the repo it was bound to, and only while that repo's manifest lists it
+    Spindle(ServiceDid, RepoDid),
+}
+
+// a token bound to one repo reads no other private repo, even one the account could read
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Reach {
+    Knot,
+    Repo(RepoDid),
+}
+
+impl Reach {
+    pub(crate) fn covers(&self, repo: &RepoDid) -> bool {
+        match self {
+            Self::Knot => true,
+            Self::Repo(bound) => bound == repo,
+        }
+    }
 }
 
 impl Viewer {
@@ -30,7 +46,7 @@ impl Viewer {
 
     // `check-no-forged-viewer` fails if anything but knot-ssh's exec calls this
     pub fn ssh_identified(account: AccountDid, now: UnixSeconds) -> Self {
-        Self(Who::Account(account, now))
+        Self(Who::Account(account, now, Reach::Knot))
     }
 
     pub fn ssh_offered(key: OfferedKey, now: UnixSeconds) -> Self {
@@ -39,7 +55,7 @@ impl Viewer {
 
     pub fn member(member: Member) -> Self {
         let verified_at = member.0.verified_at();
-        Self(Who::Account(member.0.into_did(), verified_at))
+        Self(Who::Account(member.0.into_did(), verified_at, member.1))
     }
 
     pub fn listed_indexer(indexer: ListedIndexer) -> Self {
@@ -52,12 +68,12 @@ impl Viewer {
     }
 
     pub fn repo_spindle(spindle: NamedSpindle) -> Self {
-        Self(Who::Spindle(ServiceDid::from(spindle.0.did())))
+        Self(Who::Spindle(ServiceDid::from(spindle.0.did()), spindle.1))
     }
 
     pub fn account(&self) -> Option<&AccountDid> {
         match &self.0 {
-            Who::Account(account, _) => Some(account),
+            Who::Account(account, ..) => Some(account),
             Who::Anonymous | Who::Key(..) | Who::Indexer { .. } | Who::Spindle(..) => None,
         }
     }
@@ -70,15 +86,27 @@ impl Viewer {
 #[cfg(test)]
 impl Viewer {
     pub(crate) fn of(account: AccountDid) -> Self {
-        Self(Who::Account(account, UnixSeconds::new(0)))
+        Self(Who::Account(account, UnixSeconds::new(0), Reach::Knot))
     }
 
     pub(crate) fn keyed(key: OfferedKey, now: UnixSeconds) -> Self {
         Self::ssh_offered(key, now)
     }
+
+    pub(crate) fn bound(account: AccountDid, repo: RepoDid) -> Self {
+        Self(Who::Account(
+            account,
+            UnixSeconds::new(0),
+            Reach::Repo(repo),
+        ))
+    }
+
+    pub(crate) fn spindle(did: ServiceDid, repo: RepoDid) -> Self {
+        Self(Who::Spindle(did, repo))
+    }
 }
 
-pub struct NamedSpindle(Authenticated);
+pub struct NamedSpindle(Authenticated, RepoDid);
 
 impl NamedSpindle {
     pub fn admit(index: &Index, proof: RepoProof) -> Resolved<Result<Self, RepoProof>> {
@@ -89,7 +117,10 @@ impl NamedSpindle {
         };
         match index.spindle_of(repo) {
             Resolved::Warming if named(&index.registry_spindle_of(repo)) => Resolved::Warming,
-            spindle if named(&spindle) => Resolved::Ready(Ok(Self(proof.into_proof()))),
+            spindle if named(&spindle) => {
+                let repo = repo.clone();
+                Resolved::Ready(Ok(Self(proof.into_proof(), repo)))
+            }
             _ => Resolved::Ready(Err(proof)),
         }
     }
@@ -99,7 +130,7 @@ pub fn knot_indexer(did: &AccountDid, listens: bool, defaults: &Indexers) -> boo
     listens || defaults.get(did).is_some()
 }
 
-pub struct Member(Authenticated);
+pub struct Member(Authenticated, Reach);
 
 impl Member {
     pub fn admit(proof: KnotProof, defaults: &Indexers) -> Result<Self, IndexerRefused> {
@@ -107,7 +138,7 @@ impl Member {
         if knot_indexer(proof.did(), proof.listens_as_indexer(), defaults) {
             Err(IndexerRefused::Listed)
         } else {
-            Ok(Self(proof))
+            Ok(Self(proof, Reach::Knot))
         }
     }
 
@@ -136,7 +167,7 @@ impl Member {
             {
                 Err(IndexerRefused::Unleased)
             }
-            Resolved::Ready(None) | Resolved::Warming => Ok(Self(proof)),
+            Resolved::Ready(None) | Resolved::Warming => Ok(Self(proof, Reach::Repo(repo))),
         }
     }
 
@@ -181,7 +212,7 @@ impl Admitted {
         let repo = proof.repo().clone();
         let proof = proof.into_proof();
         let listed = match index.indexer_on(&repo, proof.did()) {
-            Resolved::Ready(Some(indexer)) => Some((repo, indexer)),
+            Resolved::Ready(Some(indexer)) => Some(indexer),
             Resolved::Ready(None) | Resolved::Warming => None,
         };
         match listed {
@@ -192,8 +223,8 @@ impl Admitted {
                     method_allowed: false,
                 }))
             }
-            None => Ok(Self::Member(Member(proof))),
-            Some((repo, indexer)) => {
+            None => Ok(Self::Member(Member(proof, Reach::Repo(repo)))),
+            Some(indexer) => {
                 let method_allowed = defaults.allows(&indexer, method);
                 if !method_allowed
                     && index
