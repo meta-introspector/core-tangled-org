@@ -1,5 +1,5 @@
 use std::net::{IpAddr, SocketAddr};
-use std::num::{NonZeroU32, NonZeroU64};
+use std::num::NonZeroU32;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -268,6 +268,8 @@ pub(crate) fn apply(router: Router, layers: GuardLayers) -> Router {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use std::num::NonZeroU64;
 
     use axum::body::{Body, Bytes};
     use axum::routing::{get, post};

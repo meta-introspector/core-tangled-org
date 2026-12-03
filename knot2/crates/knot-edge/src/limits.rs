@@ -1,5 +1,4 @@
-use std::num::{NonZeroU32, NonZeroU64};
-use std::time::Duration;
+use std::num::NonZeroU32;
 
 const MAX_CONCURRENT_STREAMS: u32 = 256;
 const STREAM_RECEIVE_WINDOW: u32 = 8 * 1024 * 1024;
