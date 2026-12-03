@@ -773,45 +773,14 @@ func (m *Manager) reserveForWaiter(w *waiter) (Reservation, error) {
 }
 
 func (m *Manager) Release(ctx context.Context, reservationID string) error {
-	m.lifecycleMu.Lock()
-	defer m.lifecycleMu.Unlock()
-	origID, _ := parseID(reservationID)
-	unlock := m.lockID(origID)
-	defer unlock()
-
-	var owned *managerLease
-	m.mu.Lock()
-	if m.activeLeases != nil {
-		activeL, exists := m.activeLeases[origID]
-		owned = activeL
-		if exists && activeL.id != reservationID {
-			m.mu.Unlock()
-			return nil
-		}
-		if exists {
-			delete(m.activeLeases, origID)
-		}
-	}
-	m.mu.Unlock()
-
-	err := m.store.Release(ctx, origID)
-	if err != nil {
-		if owned == nil {
-			owned = &managerLease{id: reservationID, manager: m}
-		}
-		m.mu.Lock()
-		if _, exists := m.activeLeases[origID]; !exists {
-			m.activeLeases[origID] = owned
-		}
-		m.mu.Unlock()
-	}
-	if err == nil {
-		go m.processQueue()
-	}
-	return err
+	return m.finishReservation(ctx, reservationID, m.store.Release)
 }
 
 func (m *Manager) Commit(ctx context.Context, reservationID string) error {
+	return m.finishReservation(ctx, reservationID, m.store.Commit)
+}
+
+func (m *Manager) finishReservation(ctx context.Context, reservationID string, finish func(context.Context, string) error) error {
 	m.lifecycleMu.Lock()
 	defer m.lifecycleMu.Unlock()
 	origID, _ := parseID(reservationID)
@@ -833,7 +802,7 @@ func (m *Manager) Commit(ctx context.Context, reservationID string) error {
 	}
 	m.mu.Unlock()
 
-	err := m.store.Commit(ctx, origID)
+	err := finish(ctx, origID)
 	if err != nil {
 		if owned == nil {
 			owned = &managerLease{id: reservationID, manager: m}
@@ -843,8 +812,7 @@ func (m *Manager) Commit(ctx context.Context, reservationID string) error {
 			m.activeLeases[origID] = owned
 		}
 		m.mu.Unlock()
-	}
-	if err == nil {
+	} else {
 		go m.processQueue()
 	}
 	return err
