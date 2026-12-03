@@ -1232,14 +1232,18 @@ mod tests {
     const POINTER_RKEY: &str = "3jzfcijpj2z2a";
     const POINTER_CID: &str = "bafyreidfayvfuwqa7qlnopdjiqrxzs6blmoeu4rujcjtnci5beludirz2a";
 
-    fn squid_doc(signing: &k256::ecdsa::SigningKey) -> Bytes {
+    fn web_doc(id: &str, signing: &k256::ecdsa::SigningKey, pds: &str) -> Bytes {
         did_doc(DocSpec {
-            id: SQUID,
+            id,
             signing,
             handle: "nel.pet",
-            pds: "https://pds.oyster.cafe",
+            pds,
             method: MethodKind::Multikey,
         })
+    }
+
+    fn squid_doc(signing: &k256::ecdsa::SigningKey) -> Bytes {
+        web_doc(SQUID, signing, "https://pds.oyster.cafe")
     }
 
     fn resolver<T: HttpTransport>(dns: impl DnsTxtResolver, http: T) -> Atproto<T, ManualClock> {
@@ -1728,15 +1732,8 @@ mod tests {
     #[tokio::test]
     async fn a_document_describing_another_did_is_rejected() {
         let doc_key = signer(7);
-        let http = FakeHttp::new(move |_| {
-            Ok(ok(did_doc(DocSpec {
-                id: LIMPET,
-                signing: &doc_key,
-                handle: "nel.pet",
-                pds: "https://pds.oyster.cafe",
-                method: MethodKind::Multikey,
-            })))
-        });
+        let http =
+            FakeHttp::new(move |_| Ok(ok(web_doc(LIMPET, &doc_key, "https://pds.oyster.cafe"))));
         let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
         let error = atproto.resolve_identity(&did(SQUID)).await.unwrap_err();
         assert!(
@@ -1880,13 +1877,7 @@ mod tests {
                 0 => Ok(ok(squid_doc(&signing))),
                 _ => match then {
                     Hosting::Blind => Ok(status(StatusCode::BAD_REQUEST, Bytes::new())),
-                    Hosting::Moved => Ok(ok(did_doc(DocSpec {
-                        id: SQUID,
-                        signing: &signing,
-                        handle: "nel.pet",
-                        pds: "https://pds.anemone.town",
-                        method: MethodKind::Multikey,
-                    }))),
+                    Hosting::Moved => Ok(ok(web_doc(SQUID, &signing, "https://pds.anemone.town"))),
                 },
             },
             Some("pds.anemone.town") => Ok(ok(Bytes::new())),
@@ -2066,13 +2057,7 @@ mod tests {
         let http = FakeHttp::new(move |request| {
             sink.lock().unwrap().push(request.url.clone());
             if request.url.host_str() == Some("plc.directory") {
-                Ok(ok(did_doc(DocSpec {
-                    id: SQUID,
-                    signing: &doc_key,
-                    handle: "nel.pet",
-                    pds: "http://127.0.0.1:6379",
-                    method: MethodKind::Multikey,
-                })))
+                Ok(ok(web_doc(SQUID, &doc_key, "http://127.0.0.1:6379")))
             } else {
                 Ok(ok(list_body(&[], None)))
             }
@@ -2192,13 +2177,7 @@ mod tests {
         let li = limpet_key.clone();
         let http = FakeHttp::new(move |request| {
             if request.url.as_str().ends_with(LIMPET) {
-                Ok(ok(did_doc(DocSpec {
-                    id: LIMPET,
-                    signing: &li,
-                    handle: "nel.pet",
-                    pds: "https://pds.oyster.cafe",
-                    method: MethodKind::Multikey,
-                })))
+                Ok(ok(web_doc(LIMPET, &li, "https://pds.oyster.cafe")))
             } else {
                 Ok(ok(squid_doc(&sq)))
             }
@@ -2446,13 +2425,7 @@ mod tests {
         let http = FakeHttp::new(move |request| {
             let host = request.url.host_str().unwrap().to_string();
             let id = format!("did:web:{host}");
-            Ok(ok(did_doc(DocSpec {
-                id: &id,
-                signing: &doc,
-                handle: "nel.pet",
-                pds: "https://pds.oyster.cafe",
-                method: MethodKind::Multikey,
-            })))
+            Ok(ok(web_doc(&id, &doc, "https://pds.oyster.cafe")))
         });
         let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
         let method = member_method();
@@ -2507,13 +2480,7 @@ mod tests {
                 Ok(ok(squid_doc(&doc)))
             } else {
                 let id = format!("did:web:{host}");
-                Ok(ok(did_doc(DocSpec {
-                    id: &id,
-                    signing: &doc,
-                    handle: "nel.pet",
-                    pds: "https://pds.oyster.cafe",
-                    method: MethodKind::Multikey,
-                })))
+                Ok(ok(web_doc(&id, &doc, "https://pds.oyster.cafe")))
             }
         });
         let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
@@ -2586,13 +2553,7 @@ mod tests {
                 sentinel.fetch_add(1, Ordering::SeqCst);
             }
             let id = format!("did:web:{host}");
-            Ok(ok(did_doc(DocSpec {
-                id: &id,
-                signing: &signing,
-                handle: "nel.pet",
-                pds: "https://pds.oyster.cafe",
-                method: MethodKind::Multikey,
-            })))
+            Ok(ok(web_doc(&id, &signing, "https://pds.oyster.cafe")))
         });
         let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
         let hot_did = did("did:web:hot.oyster.cafe");
@@ -2782,13 +2743,11 @@ mod tests {
                 request.url.as_str(),
                 "https://limpet.olaren.dev/.well-known/did.json"
             );
-            Ok(ok(did_doc(DocSpec {
-                id: "did:web:limpet.olaren.dev",
-                signing: &doc,
-                handle: "nel.pet",
-                pds: "https://knot.oyster.cafe",
-                method: MethodKind::Multikey,
-            })))
+            Ok(ok(web_doc(
+                "did:web:limpet.olaren.dev",
+                &doc,
+                "https://knot.oyster.cafe",
+            )))
         });
         let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
         atproto
@@ -2802,13 +2761,11 @@ mod tests {
 
         let published = signer(9);
         let http = FakeHttp::new(move |_| {
-            Ok(ok(did_doc(DocSpec {
-                id: "did:web:limpet.olaren.dev",
-                signing: &published,
-                handle: "nel.pet",
-                pds: "https://pds.oyster.cafe",
-                method: MethodKind::Multikey,
-            })))
+            Ok(ok(web_doc(
+                "did:web:limpet.olaren.dev",
+                &published,
+                "https://pds.oyster.cafe",
+            )))
         });
         let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
         let error = atproto
@@ -2827,13 +2784,11 @@ mod tests {
         let stray_pds = knot_types::KnotServiceUrl::new("https://elsewhere.example").unwrap();
         let doc = signing.clone();
         let http = FakeHttp::new(move |_| {
-            Ok(ok(did_doc(DocSpec {
-                id: "did:web:limpet.olaren.dev",
-                signing: &doc,
-                handle: "nel.pet",
-                pds: "https://pds.oyster.cafe",
-                method: MethodKind::Multikey,
-            })))
+            Ok(ok(web_doc(
+                "did:web:limpet.olaren.dev",
+                &doc,
+                "https://pds.oyster.cafe",
+            )))
         });
         let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
         let error = atproto
@@ -3013,13 +2968,7 @@ mod tests {
                 Some("plc.directory"),
                 "no request may reach the insecure PDS"
             );
-            Ok(ok(did_doc(DocSpec {
-                id: SQUID,
-                signing: &doc_signer,
-                handle: "nel.pet",
-                pds: "http://pds.oyster.cafe",
-                method: MethodKind::Multikey,
-            })))
+            Ok(ok(web_doc(SQUID, &doc_signer, "http://pds.oyster.cafe")))
         });
         let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
         let rkey = Rkey::new_owned(POINTER_RKEY).unwrap();
