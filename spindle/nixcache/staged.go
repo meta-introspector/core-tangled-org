@@ -12,6 +12,9 @@ import (
 
 // UploadStaged reads an empty compression as bzip2, the way nix stages them
 func (c *Client) UploadStaged(ctx context.Context, token string, info NarInfo, compression string, nar io.Reader) error {
+	if info.NarSize <= 0 {
+		return fmt.Errorf("invalid NarSize %d", info.NarSize)
+	}
 	raw, err := decompress(nar, compression)
 	if err != nil {
 		return err
@@ -45,10 +48,27 @@ type boundedNar struct {
 }
 
 func (b *boundedNar) Read(p []byte) (int, error) {
-	n, err := b.r.Read(p)
-	b.read += int64(n)
-	if b.read > b.size {
-		return n, fmt.Errorf("nar is larger than its NarSize %d", b.size)
+	if len(p) == 0 {
+		return 0, nil
 	}
-	return n, err
+	n, err := b.r.Read(p[:min(int64(len(p)), b.size-b.read)])
+	b.read += int64(n)
+	if b.read < b.size {
+		if err == io.EOF {
+			err = io.ErrUnexpectedEOF
+		}
+		return n, err
+	}
+
+	// once the declared body length is sent, attic can reply before the reader returns an error
+	if err == nil {
+		var extra [1]byte
+		if _, err = io.ReadFull(b.r, extra[:]); err == nil {
+			return 0, fmt.Errorf("nar is larger than its NarSize %d", b.size)
+		}
+	}
+	if err != io.EOF {
+		return 0, err
+	}
+	return n, io.EOF
 }

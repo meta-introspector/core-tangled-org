@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/klauspost/compress/zstd"
@@ -104,6 +105,34 @@ func TestUploadStagedStopsANarLargerThanItsNarSize(t *testing.T) {
 	err := c.UploadStaged(context.Background(), "tok", stagedInfo(len(raw)-1), "zstd", bytes.NewReader(zstdBytes(t, raw)))
 	if err == nil {
 		t.Fatal("upload of a nar past its NarSize succeeded")
+	}
+}
+
+func TestBoundedNarChecksEOFAcrossReads(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		raw  string
+		want string
+		err  string
+	}{
+		{name: "exact", raw: "ab", want: "ab"},
+		{name: "oversized", raw: "abc", want: "a", err: "nar is larger than its NarSize 2"},
+		{name: "short", raw: "a", want: "a", err: "unexpected EOF"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := &boundedNar{r: iotest.OneByteReader(strings.NewReader(tc.raw)), size: 2}
+			got, err := io.ReadAll(r)
+			if string(got) != tc.want {
+				t.Errorf("read %q, want %q", got, tc.want)
+			}
+			var message string
+			if err != nil {
+				message = err.Error()
+			}
+			if message != tc.err {
+				t.Errorf("read error %q, want %q", message, tc.err)
+			}
+		})
 	}
 }
 
