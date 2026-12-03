@@ -100,9 +100,7 @@
 	} from "#lib/components/repo/pulls/PullReviewCommentForm.svelte";
 	import type { Range } from "#lib/components/ui/RangeSelector.svelte";
 	import PullActions from "#lib/components/repo/pulls/PullActions.svelte";
-	import Modal from "#lib/components/ui/Modal.svelte";
-	import GitMerge from "$icon/git-merge";
-	import MergeCompose from "#lib/components/repo/pulls/MergeCompose.svelte";
+	import MergeDialog from "#lib/components/repo/pulls/MergeDialog.svelte";
 	import { MergeDraft } from "#lib/components/repo/pulls/mergeDraft.svelte.ts";
 	import {
 		DISCUSSION_MAX_WIDTH,
@@ -724,10 +722,12 @@
 	);
 	const mergeBlockedReason = $derived(
 		check.data?.isConflicted
-			? "Conflicts with the target branch. Rebase and resubmit the pull request to merge."
-			: waitingForMirror
-				? "Available once this pull is prepared."
-				: undefined
+			? "Resolve the conflicts locally and submit a new version to merge here."
+			: waitingForMirror === "stalled"
+				? "The latest commits are still syncing. Refresh the page to check again."
+				: waitingForMirror === "waiting"
+					? "Merging will be available when the latest commits finish syncing."
+					: undefined
 	);
 
 	const jumpToBottom = () =>
@@ -936,16 +936,15 @@
 			data.publicConfig.fosterKnotUrl
 		);
 		if (readKnot && readKnot !== knot)
-			throw new Error("This repo's knot needs an upgrade, so the pull can't be merged yet.");
+			throw new Error("The repository’s knot needs an upgrade before you can merge here.");
 		// merges can't be undone, but this check and the merge are two calls, so it's still racy
 		try {
 			await readFresh(knot, cobRefOf(pull), agent);
 		} catch (cause) {
 			if (cause instanceof ClientResponseError && httpStatusFor(cause) === 404)
-				throw new Error(
-					"This repo's records are in-flight to the knot which is assumedly mid-upgrade. Please try again shortly!",
-					{ cause }
-				);
+				throw new Error("This pull request is still syncing. Try again in a moment.", {
+					cause
+				});
 			throw cause;
 		}
 		const bobbin = createBobbinClient({
@@ -1145,7 +1144,7 @@
 		loading={setStatus.loading || doMerge.loading || deleteSourceBranch.loading}
 		error={setStatus.error ?? doMerge.error ?? deleteSourceBranch.error}
 	/>
-	{#if notices}
+	{#if notices && !merging}
 		<StaleReload cause={setStatus.cause ?? doMerge.cause} />
 	{/if}
 {/snippet}
@@ -1398,18 +1397,17 @@
 			</Card>
 		</div>
 		{#if pull.state === "open"}
-			<Modal bind:open={merging} title="Merge pull request" titleIcon={GitMerge} size="wider">
-				<MergeCompose
-					draft={mergeDraft}
-					targetBranch={pull.targetBranch}
-					pullId={pull.rkey}
-					loading={setStatus.loading || doMerge.loading}
-					error={setStatus.error ?? doMerge.error}
-					onMerge={doMerge.run}
-					onMarkMerged={() => setStatus.run("completed")}
-					oncancel={() => (merging = false)}
-				/>
-			</Modal>
+			<MergeDialog
+				bind:open={merging}
+				draft={mergeDraft}
+				targetBranch={pull.targetBranch}
+				pullId={pull.rkey}
+				loading={setStatus.loading || doMerge.loading}
+				error={setStatus.error ?? doMerge.error}
+				cause={setStatus.cause ?? doMerge.cause}
+				onMerge={doMerge.run}
+				onMarkMerged={() => setStatus.run("completed")}
+			/>
 		{/if}
 		<SegmentedControl bind:value={tab} label="Section" class="flex w-full sm:hidden">
 			{#each tabs as { id, label, icon } (id)}

@@ -59,7 +59,6 @@
 
 	let deleteConfirmOpen = $state(false);
 	let closeConfirmOpen = $state(false);
-	let mergeHovered = $state(false);
 	let shiftHeld = $state(false);
 	const trackShift = (event: KeyboardEvent | PointerEvent) => (shiftHeld = event.shiftKey);
 
@@ -89,9 +88,9 @@
 			>
 		{/if}
 		{#if canMerge}
-			<Tooltip class="flex-1">
+			<Tooltip class="flex-1" bubbleClass="whitespace-nowrap">
 				{#snippet content()}
-					<Kbd inverted>Shift</Kbd>+click to merge without the form
+					Hold <Kbd inverted>Shift</Kbd> to skip the dialog
 				{/snippet}
 				<Button
 					class="w-full"
@@ -99,15 +98,11 @@
 					icon={GitMerge}
 					{size}
 					disabled={loading}
-					onpointerenter={(event) => {
-						mergeHovered = true;
-						trackShift(event);
-					}}
-					onpointerleave={() => (mergeHovered = false)}
+					onpointerenter={trackShift}
 					onclick={startMerge}
 					data-testid="merge"
 				>
-					{(mergeHovered && shiftHeld && mergeAction(draft.style)) || "Merge"}
+					{(shiftHeld && mergeAction(draft.style)) || "Merge"}
 				</Button>
 			</Tooltip>
 		{/if}
@@ -157,7 +152,7 @@
 {#if notices}
 	<ErrorAlert label={error} />
 {/if}
-<svelte:window onkeydown={trackShift} onkeyup={trackShift} />
+<svelte:window onkeydown={trackShift} onkeyup={trackShift} onblur={() => (shiftHeld = false)} />
 <ConfirmModal
 	bind:open={deleteConfirmOpen}
 	title="Delete branch {branch}?"
