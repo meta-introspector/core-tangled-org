@@ -248,7 +248,6 @@ impl PrivateSpace {
 
     fn release_held(&mut self, settlements: &Settlements, settled: &Notify) {
         if self.settled() {
-            self.gone = false;
             self.held
                 .drain(..)
                 .for_each(|settlement| settlements.settle(settlement));
