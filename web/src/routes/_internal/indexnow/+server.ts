@@ -1,68 +1,50 @@
+import { isDid, isHandle, isRecordKey } from "@atcute/lexicons/syntax";
 import { json } from "@sveltejs/kit";
+import { DEFAULT_INDEXNOW_HOST, submitToIndexNow } from "#lib/server/indexnow.ts";
 import type { RequestHandler } from "./$types";
-import { submitToIndexNow, DEFAULT_INDEXNOW_HOST } from "#lib/server/indexnow.ts";
-import { currentAccount } from "#lib/server/account.ts";
 
-/**
- * Internal proxy endpoint for IndexNow pings.
- * Guards:
- * 1. Require same-origin call or an active authenticated session (current account cookie / authorization).
- * 2. Strict URL validation: every URL must strictly belong to https://tangled.org/ (prevent SSRF & relay).
- */
-export const POST: RequestHandler = async (event) => {
-	const did = currentAccount(event)?.did;
-	const authHeader = event.request.headers.get("authorization");
-	const secFetchSite = event.request.headers.get("sec-fetch-site");
-	const origin = event.request.headers.get("origin");
-	const allowedOrigin = `https://${DEFAULT_INDEXNOW_HOST}`;
-	const isSameOrigin =
-		secFetchSite === "same-origin" || (origin !== null && origin === allowedOrigin);
+const allowedOrigin = `https://${DEFAULT_INDEXNOW_HOST}`;
+const actor = (name: string) => isHandle(name) || isDid(name);
 
-	if (!did && !authHeader && !isSameOrigin) {
-		return json({ error: "unauthorized" }, { status: 401 });
-	}
+const readPath = (path: string): string | undefined => {
+	const parts = path.slice(1).split("/");
+	const [handle, repo = "", kind = "", rkey = ""] = parts;
+	if (handle === "strings" && parts.length === 3 && actor(repo) && isRecordKey(kind))
+		return `${path}/raw`;
+	if (!actor(handle)) return;
+	if (parts.length === 1) return path;
+	if (!isRecordKey(repo)) return;
+	if (parts.length === 2) return path;
+	if (parts.length !== 4 || !isRecordKey(rkey)) return;
+	if (kind === "issues") return path;
+	if (kind === "pulls") return `${path}/latest`;
+};
 
-	let body: { urls?: string[] | string };
-	try {
-		body = await event.request.json();
-	} catch {
-		return json({ error: "invalid json payload" }, { status: 400 });
-	}
+export const POST: RequestHandler = async ({ request, fetch, url }) => {
+	const body: { urls?: unknown } | null = await request.json().catch(() => null);
+	const raw = Array.isArray(body?.urls) ? body.urls : [body?.urls];
+	if (raw.length === 0 || raw.length > 10) return json({ success: false }, { status: 400 });
 
-	const rawUrls = Array.isArray(body.urls)
-		? body.urls
-		: typeof body.urls === "string"
-			? [body.urls]
-			: [];
-
-	if (rawUrls.length === 0) {
-		return json({ error: "missing urls" }, { status: 400 });
-	}
-
-	const validatedUrls: string[] = [];
-	for (const raw of rawUrls) {
-		if (typeof raw !== "string") continue;
-		const trimmed = raw.trim();
-		try {
-			const parsed = new URL(trimmed, allowedOrigin);
-			if (parsed.origin !== allowedOrigin) {
-				return json(
-					{
-						error: `invalid url domain: ${parsed.origin}. Only ${allowedOrigin} is permitted.`
-					},
-					{ status: 400 }
-				);
-			}
-			validatedUrls.push(parsed.href);
-		} catch {
-			return json({ error: `malformed url: ${trimmed}` }, { status: 400 });
-		}
-	}
-
-	if (validatedUrls.length === 0) {
-		return json({ error: "no valid urls found" }, { status: 400 });
-	}
-
-	const result = await submitToIndexNow(validatedUrls);
-	return json(result);
+	const readable = await Promise.all(
+		Array.from(new Set(raw), async (value: unknown) => {
+			if (typeof value !== "string") return;
+			const target = URL.parse(value, allowedOrigin);
+			if (!target || target.origin !== allowedOrigin || target.username || target.password)
+				return;
+			if (target.search || target.hash) return;
+			const path = readPath(target.pathname);
+			if (!path) return;
+			// some pages stream a placeholder before they know the record exists
+			const response = await fetch(new URL(path, url), {
+				method: "HEAD",
+				credentials: "omit",
+				redirect: "manual"
+			}).catch(() => null);
+			if (response?.ok) return target.href;
+		})
+	);
+	const urls = readable.filter((value) => value !== undefined);
+	return urls.length
+		? json(await submitToIndexNow(urls))
+		: json({ success: false }, { status: 404 });
 };
