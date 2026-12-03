@@ -305,26 +305,26 @@ func spaceEvent(space syntax.DID, rev, operation, collection, rkey, cid string, 
 	}, nil
 }
 
-func (s *privateSync) bootstrap(ctx context.Context, space syntax.DID) error {
+func (s *privateSync) bootstrap(ctx context.Context, space syntax.DID) (*org_tangled.SpaceListRepoOps_Output, error) {
 	knot, err := s.mirror.KnotOf(ctx, space)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	// read tip before listing to catch writes that land mid-bootstrap
 	tip, err := s.mirror.Tip(ctx, knot, space)
 	if err != nil {
-		return fmt.Errorf("asking for the tip of %s: %w", space, err)
+		return nil, fmt.Errorf("asking for the tip of %s: %w", space, err)
 	}
 	held, err := s.mirror.Collections(ctx, knot, space)
 	if err != nil {
-		return fmt.Errorf("describing %s: %w", space, err)
+		return nil, fmt.Errorf("describing %s: %w", space, err)
 	}
 	if err := deldb.MarkPrivate(s.ing.db, space.String()); err != nil {
-		return err
+		return nil, err
 	}
 	// clear partial state from any failed bootstrap before re-listing
 	if err := s.lapse(space); err != nil {
-		return err
+		return nil, err
 	}
 	listed := sets.New[string]()
 	for _, collection := range spaceCollections {
@@ -332,12 +332,12 @@ func (s *privateSync) bootstrap(ctx context.Context, space syntax.DID) error {
 			continue
 		}
 		if err := s.list(ctx, knot, space, collection, tip, listed); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	fresh, err := s.createdSince(ctx, knot, space, tip)
+	fresh, page, err := s.createdSince(ctx, knot, space, tip)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	prune := func(x deldb.Execer) error {
 		if deldb.GetRepoOwner(x, space.String()) != "" {
@@ -352,10 +352,10 @@ func (s *privateSync) bootstrap(ctx context.Context, space syntax.DID) error {
 	}
 	err = s.ing.commit(prune, func(x deldb.Execer) error { return deldb.SaveWatermark(x, space.String(), tip) })
 	if err != nil {
-		return err
+		return nil, err
 	}
 	s.claim(ctx, space)
-	return nil
+	return page, nil
 }
 
 func (s *privateSync) fill(ctx context.Context, space syntax.DID) error {
@@ -368,8 +368,10 @@ func (s *privateSync) fill(ctx context.Context, space syntax.DID) error {
 		if err != nil {
 			return err
 		}
+		var page *org_tangled.SpaceListRepoOps_Output
 		if mark == "" {
-			if err := s.bootstrap(ctx, space); errors.Is(err, errSpaceNotFound) {
+			page, err = s.bootstrap(ctx, space)
+			if errors.Is(err, errSpaceNotFound) {
 				return s.lapse(space)
 			} else if err != nil {
 				return err
@@ -379,7 +381,7 @@ func (s *privateSync) fill(ctx context.Context, space syntax.DID) error {
 				return err
 			}
 		}
-		err = s.pull(ctx, space, mark)
+		err = s.pull(ctx, space, mark, page)
 		switch {
 		case errors.Is(err, errSpaceNotFound):
 			return s.lapse(space)
@@ -418,7 +420,7 @@ func (s *privateSync) forget(space syntax.DID, forget func(deldb.Execer, string)
 	return s.ing.commit(func(x deldb.Execer) error { return forget(x, space.String()) }, nil)
 }
 
-func (s *privateSync) pull(ctx context.Context, space syntax.DID, since string) error {
+func (s *privateSync) pull(ctx context.Context, space syntax.DID, since string, page *org_tangled.SpaceListRepoOps_Output) error {
 	knot, err := s.mirror.KnotOf(ctx, space)
 	if err != nil {
 		return err
@@ -432,9 +434,11 @@ func (s *privateSync) pull(ctx context.Context, space syntax.DID, since string) 
 		}
 	}
 	for cursor := ""; ; {
-		page, err := s.ops(ctx, knot, space, since, cursor)
-		if err != nil {
-			return fmt.Errorf("listing the ops of %s since %s: %w", space, since, err)
+		if page == nil {
+			page, err = s.ops(ctx, knot, space, since, cursor)
+			if err != nil {
+				return fmt.Errorf("listing the ops of %s since %s: %w", space, since, err)
+			}
 		}
 		for n, op := range page.Ops {
 			// listRepoOps skips the since rev and returns whole commits
@@ -452,6 +456,7 @@ func (s *privateSync) pull(ctx context.Context, space syntax.DID, since string) 
 			return nil
 		}
 		cursor = *page.Cursor
+		page = nil
 	}
 }
 
@@ -562,12 +567,12 @@ func (s *privateSync) checkClaims(ctx context.Context) {
 }
 
 // the listing saw creates made after tip without notifying, so forget them and let the pull notify
-func (s *privateSync) createdSince(ctx context.Context, knot, space syntax.DID, tip string) ([]string, error) {
+func (s *privateSync) createdSince(ctx context.Context, knot, space syntax.DID, tip string) ([]string, *org_tangled.SpaceListRepoOps_Output, error) {
 	var uris []string
 	for cursor := ""; ; {
 		page, err := s.ops(ctx, knot, space, tip, cursor)
 		if err != nil {
-			return nil, fmt.Errorf("listing the ops of %s since its tip: %w", space, err)
+			return nil, nil, fmt.Errorf("listing the ops of %s since its tip: %w", space, err)
 		}
 		for _, op := range page.Ops {
 			if op.Action == jetstream.CommitOperationCreate && slices.Contains(notifyingCollections, op.Collection) {
@@ -575,7 +580,11 @@ func (s *privateSync) createdSince(ctx context.Context, knot, space syntax.DID, 
 			}
 		}
 		if page.Cursor == nil || *page.Cursor == "" {
-			return uris, nil
+			// keep one page for replay rather than holding all the ops for a busy repo
+			if cursor != "" {
+				page = nil
+			}
+			return uris, page, nil
 		}
 		cursor = *page.Cursor
 	}

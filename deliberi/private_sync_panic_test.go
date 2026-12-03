@@ -56,7 +56,10 @@ func TestANullOpInABootstrapIsAnError(t *testing.T) {
 	w.seed()
 	w.privateSync.mirror = nullOpsMirror{w.mirror}
 
-	if err := withoutPanic(t, "a bootstrap of "+nullOpsPage, func() error { return w.bootstrap(context.Background(), repoDid) }); err == nil {
+	if err := withoutPanic(t, "a bootstrap of "+nullOpsPage, func() error {
+		_, err := w.bootstrap(context.Background(), repoDid)
+		return err
+	}); err == nil {
 		t.Errorf("a bootstrap took a page of %s without an error", nullOpsPage)
 	}
 }

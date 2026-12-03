@@ -265,12 +265,27 @@ func TestPrivateOpAndItsPositionCommitTogether(t *testing.T) {
 	}
 }
 
+func TestBootstrapReadsAnEmptyOplogOnce(t *testing.T) {
+	w := newSpaceWorld(t)
+	w.mirror.put(repoManifestNSID, "self", manifestJSON(ownerDid))
+	w.mirror.tip = nextRev()
+
+	w.fillSpace(t)
+
+	if got := w.mirror.opsCalls; got != 1 {
+		t.Errorf("listRepoOps calls = %d, want 1", got)
+	}
+	if got, _ := deldb.GetWatermark(w.ing.db, repoDid); got != w.mirror.tip {
+		t.Errorf("watermark = %q, want the tip %q", got, w.mirror.tip)
+	}
+}
+
 func TestBootstrapBuildsTheRepoQuietly(t *testing.T) {
 	w := newSpaceWorld(t)
 	w.seed()
 	w.mirror.pageSize = 1
 
-	if err := w.bootstrap(context.Background(), repoDid); err != nil {
+	if _, err := w.bootstrap(context.Background(), repoDid); err != nil {
 		t.Fatal(err)
 	}
 
@@ -310,14 +325,14 @@ func TestHalfListedBootstrapHoldsNothingAndRetries(t *testing.T) {
 	w.seed()
 	w.mirror.failRecordsPage = 3
 
-	if err := w.bootstrap(context.Background(), repoDid); err == nil {
+	if _, err := w.bootstrap(context.Background(), repoDid); err == nil {
 		t.Fatal("a failed page went unnoticed")
 	}
 	if got, _ := deldb.GetWatermark(w.ing.db, repoDid); got != "" {
 		t.Errorf("watermark = %q after a partial listing, want none", got)
 	}
 
-	if err := w.bootstrap(context.Background(), repoDid); err != nil {
+	if _, err := w.bootstrap(context.Background(), repoDid); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := deldb.GetWatermark(w.ing.db, repoDid); got != w.mirror.tip {
@@ -330,14 +345,14 @@ func TestRetryAfterAFailedBootstrapForgetsWhoLeftAndWhatWasDeleted(t *testing.T)
 	w := newSpaceWorld(t)
 	w.seed()
 	w.mirror.failRecordsPage = 3
-	if err := w.bootstrap(context.Background(), repoDid); err == nil {
+	if _, err := w.bootstrap(context.Background(), repoDid); err == nil {
 		t.Fatal("a failed page went unnoticed")
 	}
 
 	w.mirror.drop(collaboratorNSID, collabDid)
 	w.mirror.drop(ticketNSID, "1")
 	w.mirror.tip = nextRev()
-	if err := w.bootstrap(context.Background(), repoDid); err != nil {
+	if _, err := w.bootstrap(context.Background(), repoDid); err != nil {
 		t.Fatal(err)
 	}
 
@@ -382,6 +397,9 @@ func TestAWriteDuringABootstrapIsPulledAfterIt(t *testing.T) {
 
 	w.fillSpace(t)
 
+	if got := w.mirror.opsCalls; got != 1 {
+		t.Errorf("listRepoOps calls = %d, want 1", got)
+	}
 	for _, did := range []string{ownerDid, collabDid} {
 		if n := onlyFor(t, w.ing, did); n.EntityAt != secondTicketUri {
 			t.Errorf("%s got %+v, want the ticket made during the bootstrap", did, n)
@@ -389,6 +407,29 @@ func TestAWriteDuringABootstrapIsPulledAfterIt(t *testing.T) {
 	}
 	if got, _ := deldb.GetWatermark(w.ing.db, repoDid); got != w.mirror.tip {
 		t.Errorf("watermark = %q, want the newest rev", got)
+	}
+}
+
+func TestBootstrapReplaysAllOpsWhenTheySpanPages(t *testing.T) {
+	w := newSpaceWorld(t)
+	w.seed()
+	w.mirror.opsPage = 1
+	w.mirror.onRecords = func(collection string) {
+		if collection == ticketNSID {
+			w.mirror.onRecords = nil
+			for _, key := range []string{"2", "3"} {
+				w.mirror.write(jetstream.CommitOperationCreate, ticketNSID, key, ticketJSON("open", editorDid, ""))
+			}
+		}
+	}
+
+	w.fillSpace(t)
+
+	if got := len(notifsFor(t, w.ing, ownerDid)); got != 2 {
+		t.Errorf("owner has %d notices, want 2", got)
+	}
+	if got, _ := deldb.GetWatermark(w.ing.db, repoDid); got != w.mirror.tip {
+		t.Errorf("watermark = %q, want the newest rev %q", got, w.mirror.tip)
 	}
 }
 
@@ -419,7 +460,7 @@ func (w *spaceWorld) busy(t *testing.T) {
 	t.Helper()
 	ctx := context.Background()
 	w.seed()
-	if err := w.bootstrap(ctx, repoDid); err != nil {
+	if _, err := w.bootstrap(ctx, repoDid); err != nil {
 		t.Fatal(err)
 	}
 	w.mirror.put(ticketNSID, "2", ticketJSON("open", editorDid, ""))
@@ -447,7 +488,7 @@ func TestRebootstrapDropsNoticesOfWhoLeftAndOfWhatWasDeleted(t *testing.T) {
 	w := newSpaceWorld(t)
 	w.busy(t)
 
-	if err := w.bootstrap(context.Background(), repoDid); err != nil {
+	if _, err := w.bootstrap(context.Background(), repoDid); err != nil {
 		t.Fatal(err)
 	}
 
@@ -466,7 +507,7 @@ func TestHalfListedRebootstrapDeletesNothing(t *testing.T) {
 	w.busy(t)
 	w.mirror.failRecordsPage = w.mirror.recordPages + 2
 
-	if err := w.bootstrap(context.Background(), repoDid); err == nil {
+	if _, err := w.bootstrap(context.Background(), repoDid); err == nil {
 		t.Fatal("a failed page went unnoticed")
 	}
 
@@ -478,7 +519,7 @@ func TestHalfListedRebootstrapDeletesNothing(t *testing.T) {
 func (w *spaceWorld) synced(t *testing.T) {
 	t.Helper()
 	w.seed()
-	if err := w.bootstrap(context.Background(), repoDid); err != nil {
+	if _, err := w.bootstrap(context.Background(), repoDid); err != nil {
 		t.Fatal(err)
 	}
 }
