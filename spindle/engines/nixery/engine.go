@@ -169,7 +169,9 @@ func (e *Engine) InitWorkflow(twf workflow.WorkflowSpec, tpl workflow.PipelineSp
 	setup := &setupSteps{}
 
 	setup.addStep(nixConfStep())
-	setup.addStep(models.BuildCloneStep(twf, *tpl.TriggerMetadata, e.cfg.Server.Dev))
+	if clone := models.BuildCloneStep(twf, *tpl.TriggerMetadata, e.cfg.Server.Dev); clone.Command() != "" {
+		setup.addStep(clone)
+	}
 	// this step could be empty
 	if s := dependencyStep(dwf.Dependencies); s != nil {
 		setup.addStep(*s)

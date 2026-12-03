@@ -20,12 +20,14 @@ var workflowEnv = map[string]string{
 	"LD_PRELOAD":               "/tangled/workspace/hook.so",
 }
 
+var trigger = workflow.TriggerMetadata{
+	Kind: string(workflow.TriggerKindPush),
+	Push: &workflow.PushTriggerData{NewSha: strings.Repeat("a", 40)},
+	Repo: &workflow.TriggerRepo{Knot: "knot.example", Did: "did:plc:owner", RepoDid: new("did:plc:repo")},
+}
+
 func cloneStep() models.CloneStep {
-	return models.BuildCloneStep(workflow.WorkflowSpec{}, workflow.TriggerMetadata{
-		Kind: string(workflow.TriggerKindPush),
-		Push: &workflow.PushTriggerData{NewSha: strings.Repeat("a", 40)},
-		Repo: &workflow.TriggerRepo{Knot: "knot.example", Did: "did:plc:owner", RepoDid: new("did:plc:repo")},
-	}, false)
+	return models.BuildCloneStep(workflow.WorkflowSpec{}, trigger, false)
 }
 
 func envMap(envs EnvVars) map[string]string {
@@ -66,5 +68,20 @@ func TestTheCloneRunsWithOnlyItsOwnEnvironment(t *testing.T) {
 	}
 	if step["STEP"] != "yes" || step["REPO_SECRET"] != "s3" || step["DOCKER_HOST"] != "unix:///run/docker.sock" {
 		t.Errorf("a workflow step ran with %v", step)
+	}
+}
+
+// an empty clone step would still get a clone token minted for it
+func TestASkippedCloneAddsNoStep(t *testing.T) {
+	e := &Engine{cfg: &config.Config{}}
+	spec := workflow.WorkflowSpec{Name: "ci", Raw: "steps: [{name: a, command: 'true'}]\n", Clone: &workflow.CloneSpec{Skip: true}}
+	wf, err := e.InitWorkflow(spec, workflow.PipelineSpec{TriggerMetadata: &trigger})
+	if err != nil {
+		t.Fatalf("InitWorkflow: %v", err)
+	}
+	for _, step := range wf.Steps {
+		if _, ok := step.(models.CloneStep); ok || step.Command() == "" {
+			t.Fatalf("steps %v, want no clone step", wf.Steps)
+		}
 	}
 }
