@@ -1,6 +1,8 @@
 //! Mirror `org.tangled.git.refs` records into postgres.
 
-use std::sync::Arc;
+use std::collections::HashSet;
+use std::future::Future;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bobbin_runtime::{Clock, WsConn, WsMessage, WsTransport};
@@ -13,7 +15,7 @@ use lexicons::org_tangled::git::refs::{Refs, RefsRecord};
 use serde::Deserialize;
 use serde_json::value::RawValue;
 use thiserror::Error;
-use tokio::sync::Notify;
+use tokio::sync::{Notify, mpsc};
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, info, warn};
 use url::Url;
@@ -32,10 +34,8 @@ const IDLE_TIMEOUT: Duration = Duration::from_secs(90);
 pub enum IngestError {
     #[error("database: {0}")]
     Db(#[from] DbError),
-    #[error("remove public repo: {0}")]
-    RemoveRepo(#[from] std::io::Error),
-    #[error("repo removal task: {0}")]
-    RemoveTask(#[from] tokio::task::JoinError),
+    #[error("repo visibility task: {0}")]
+    VisibilityTask(#[from] tokio::task::JoinError),
     #[error("invalid hydrant url: {0}")]
     Url(String),
 }
@@ -63,6 +63,73 @@ pub struct IngestRuntime {
     pub ws: Arc<dyn WsTransport>,
     pub cancel: CancellationToken,
     pub sync_notify: Arc<Notify>,
+    pub cleanup: Cleanup,
+}
+
+#[derive(Clone)]
+pub struct Cleanup {
+    queued: Arc<Mutex<HashSet<Did>>>,
+    tx: mpsc::UnboundedSender<Did>,
+}
+
+impl Cleanup {
+    pub fn enqueue(&self, did: Did) {
+        let mut queued = self.queued.lock().unwrap_or_else(|e| e.into_inner());
+        if queued.insert(did.clone()) {
+            let _ = self.tx.send(did);
+        }
+    }
+}
+
+pub fn cleanup_worker(
+    layout: Layout,
+    cancel: CancellationToken,
+) -> (Cleanup, impl Future<Output = ()>) {
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let cleanup = Cleanup {
+        queued: Arc::default(),
+        tx,
+    };
+    let worker_cleanup = cleanup.clone();
+    let worker = async move {
+        loop {
+            let did = tokio::select! {
+                () = cancel.cancelled() => break,
+                did = rx.recv() => match did {
+                    Some(did) => did,
+                    None => break,
+                },
+            };
+            worker_cleanup
+                .queued
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&did);
+            let worker_layout = layout.clone();
+            let worker_did = did.clone();
+            let result =
+                tokio::task::spawn_blocking(move || worker_layout.cleanup_tombstoned(&worker_did))
+                    .await;
+            match result {
+                Ok(Ok(())) => {}
+                Ok(Err(error)) => {
+                    warn!(%did, %error, "public repo cleanup failed, retrying");
+                    tokio::select! {
+                        () = cancel.cancelled() => break,
+                        () = tokio::time::sleep(RECONNECT_DELAY) => worker_cleanup.enqueue(did),
+                    }
+                }
+                Err(error) => {
+                    warn!(%did, %error, "public repo cleanup task failed, retrying");
+                    tokio::select! {
+                        () = cancel.cancelled() => break,
+                        () = tokio::time::sleep(RECONNECT_DELAY) => worker_cleanup.enqueue(did),
+                    }
+                }
+            }
+        }
+    };
+    (cleanup, worker)
 }
 
 #[derive(Debug, Deserialize)]
@@ -289,34 +356,44 @@ async fn handle(frame: Frame, rt: &IngestRuntime) -> Result<(), IngestError> {
     }
 }
 
-pub async fn restore_visibility(db: &Db, layout: &Layout) -> Result<(), IngestError> {
+pub async fn restore_visibility(
+    db: &Db,
+    layout: &Layout,
+    cleanup: &Cleanup,
+) -> Result<(), IngestError> {
     let tombstones = db.repo_tombstones().await?;
-    let layout = layout.clone();
-    tokio::task::spawn_blocking(move || {
-        for row in tombstones {
-            layout.tombstone(&row.did, |t| {
+    let worker_layout = layout.clone();
+    let (tombstones, quarantined) = tokio::task::spawn_blocking(move || {
+        let quarantined = worker_layout.quarantined_repos().unwrap_or_else(|error| {
+            warn!(%error, "public repo quarantine scan failed");
+            Vec::new()
+        });
+        for row in &tombstones {
+            worker_layout.tombstone(&row.did, |t| {
                 *t = Tombstone {
                     refs_deleted: row.refs_deleted,
                     account_inactive: row.account_inactive,
                 }
             });
-            if row.refs_deleted {
-                layout.remove_tombstoned(&row.did)?;
-            }
         }
-        Ok::<_, std::io::Error>(())
+        (tombstones, quarantined)
     })
-    .await??;
+    .await?;
+    for row in tombstones {
+        if row.refs_deleted {
+            cleanup.enqueue(row.did);
+        }
+    }
+    for did in quarantined {
+        cleanup.enqueue(did);
+    }
     Ok(())
 }
 
 async fn remove_repo(rt: &IngestRuntime, did: &Did) -> Result<(), IngestError> {
-    if rt.db.mark_deleted(did).await? || rt.layout.repo_path(did).try_exists()? {
-        rt.layout.tombstone(did, |t| t.refs_deleted = true);
-        let layout = rt.layout.clone();
-        let did = did.clone();
-        tokio::task::spawn_blocking(move || layout.remove_tombstoned(&did)).await??;
-    }
+    rt.db.mark_deleted(did).await?;
+    rt.layout.tombstone(did, |t| t.refs_deleted = true);
+    rt.cleanup.enqueue(did.clone());
     Ok(())
 }
 
@@ -419,13 +496,17 @@ mod tests {
         hydrant: &Arc<Hydrant>,
     ) -> (JoinHandle<Result<(), IngestError>>, CancellationToken) {
         let cancel = CancellationToken::new();
+        let layout = knotmirror_git::layout::Layout::new(std::env::temp_dir());
+        let (cleanup, worker) = cleanup_worker(layout.clone(), cancel.clone());
+        tokio::spawn(worker);
         let runtime = IngestRuntime {
             db: db.clone(),
-            layout: knotmirror_git::layout::Layout::new(std::env::temp_dir()),
+            layout,
             clock: Arc::new(SystemClock::new()),
             ws: MemWsTransport::shared(hydrant.clone()),
             cancel: cancel.clone(),
             sync_notify: Arc::default(),
+            cleanup,
         };
         let config = IngestConfig::new(Url::parse("http://127.0.0.1:1").unwrap());
         (tokio::spawn(run(config, runtime)), cancel)
@@ -471,6 +552,9 @@ mod tests {
             .await
             .unwrap();
         }
+        let cancel = CancellationToken::new();
+        let (cleanup, worker) = cleanup_worker(layout.clone(), cancel.clone());
+        tokio::spawn(worker);
         let rt = IngestRuntime {
             db,
             layout: layout.clone(),
@@ -479,8 +563,9 @@ mod tests {
                 frames: Vec::new(),
                 connects: AtomicUsize::new(0),
             })),
-            cancel: CancellationToken::new(),
+            cancel,
             sync_notify: Arc::default(),
+            cleanup: cleanup.clone(),
         };
         let account = |active, status| {
             serde_json::from_value(serde_json::json!({
@@ -505,7 +590,12 @@ mod tests {
         assert!(layout.open_scratch(&[&sibling, &did]).is_err());
         assert!(layout.open(&sibling).is_ok());
         let restarted = Layout::new(root.path().to_owned());
-        restore_visibility(&rt.db, &restarted).await.unwrap();
+        let (restart_cleanup, restart_worker) =
+            cleanup_worker(restarted.clone(), rt.cancel.clone());
+        tokio::spawn(restart_worker);
+        restore_visibility(&rt.db, &restarted, &restart_cleanup)
+            .await
+            .unwrap();
         assert!(restarted.open(&did).is_err());
         assert!(restarted.repo_path(&did).is_dir());
         assert!(restarted.open(&sibling).is_ok());
@@ -514,7 +604,7 @@ mod tests {
         assert!(layout.open(&did).is_ok());
 
         handle(refs("delete"), &rt).await.unwrap();
-        assert!(!layout.repo_path(&did).exists());
+        eventually(async || !layout.repo_path(&did).exists()).await;
         assert!(layout.open(&did).is_err());
         handle(account(true, ""), &rt).await.unwrap();
         assert!(layout.open(&did).is_err());
@@ -525,8 +615,105 @@ mod tests {
         assert!(layout.open(&did).is_ok());
 
         handle(account(false, "deleted"), &rt).await.unwrap();
-        assert!(!layout.repo_path(&did).exists());
+        eventually(async || !layout.repo_path(&did).exists()).await;
         assert!(layout.open(&sibling).is_ok());
+    }
+
+    #[tokio::test]
+    async fn startup_sweeps_quarantines_left_by_an_earlier_process() {
+        let Some(db) = test_db().await else { return };
+        let root = tempfile::tempdir().unwrap();
+        let did: Did = Did::new_owned(DID).unwrap();
+        let leftover = root
+            .path()
+            .join(".knot-deleted")
+            .join(did.as_str())
+            .join("repo-leftover");
+        std::fs::create_dir_all(leftover.join("repo")).unwrap();
+        let layout = Layout::new(root.path().to_owned());
+        let cancel = CancellationToken::new();
+        let (cleanup, worker) = cleanup_worker(layout.clone(), cancel.clone());
+        let task = tokio::spawn(worker);
+
+        restore_visibility(&db, &layout, &cleanup).await.unwrap();
+        eventually(async || !leftover.exists()).await;
+
+        cancel.cancel();
+        task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_cleanup_error_does_not_stop_the_next_repo_frame() {
+        let Some(db) = test_db().await else { return };
+        let root = tempfile::tempdir().unwrap();
+        let deleted = Did::new_owned(DID).unwrap();
+        let sibling = Did::new_static("did:plc:sibling").unwrap();
+        let refs = GitRefs {
+            default_branch: "main".into(),
+            refs: Bytes::new(),
+        };
+        for did in [&deleted, &sibling] {
+            db.upsert_refs(RefsUpsert {
+                did,
+                refs_cid: "cid",
+                refs: &refs,
+            })
+            .await
+            .unwrap();
+        }
+        let layout = Layout::new(root.path().to_owned());
+        gix::init_bare(layout.repo_path(&deleted)).unwrap();
+        std::fs::write(root.path().join(".knot-deleted"), b"not a directory").unwrap();
+        let cancel = CancellationToken::new();
+        let (cleanup, worker) = cleanup_worker(layout.clone(), cancel.clone());
+        let cleanup_task = tokio::spawn(worker);
+        let rt = IngestRuntime {
+            db: db.clone(),
+            layout: layout.clone(),
+            clock: Arc::new(SystemClock::new()),
+            ws: MemWsTransport::shared(Arc::new(Hydrant {
+                frames: Vec::new(),
+                connects: AtomicUsize::new(0),
+            })),
+            cancel: cancel.clone(),
+            sync_notify: Arc::default(),
+            cleanup,
+        };
+        let frame = |value| serde_json::from_value(value).unwrap();
+        handle(
+            frame(serde_json::json!({
+                "id": 7, "type": "account",
+                "account": { "did": DID, "active": false, "status": "deleted" },
+            })),
+            &rt,
+        )
+        .await
+        .unwrap();
+        handle(
+            frame(serde_json::json!({
+                "id": 8, "type": "record",
+                "record": {
+                    "did": sibling, "collection": "org.tangled.feed.comment",
+                    "rkey": "one", "action": "create", "rev": "3jzfcijpj2z2a",
+                },
+            })),
+            &rt,
+        )
+        .await
+        .unwrap();
+
+        assert!(
+            db.pending_repos(i64::MAX, 10)
+                .await
+                .unwrap()
+                .iter()
+                .any(|r| r.did == sibling)
+        );
+        assert!(layout.repo_path(&deleted).exists());
+        assert!(layout.open(&deleted).is_err());
+
+        cancel.cancel();
+        cleanup_task.await.unwrap();
     }
 
     #[tokio::test]

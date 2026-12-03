@@ -157,18 +157,22 @@ impl Layout {
     }
 
     pub fn tombstone(&self, repo: &Did, update: impl FnOnce(&mut Tombstone)) {
-        let mut tombstones = self.tombstones.write().unwrap_or_else(|e| e.into_inner());
-        update(tombstones.entry(repo.clone()).or_default());
+        self.mutate(repo, || {
+            let mut tombstones = self.tombstones.write().unwrap_or_else(|e| e.into_inner());
+            update(tombstones.entry(repo.clone()).or_default());
+        });
     }
 
     pub fn restore(&self, repo: &Did, update: impl FnOnce(&mut Tombstone)) {
-        let mut tombstones = self.tombstones.write().unwrap_or_else(|e| e.into_inner());
-        if let Some(tombstone) = tombstones.get_mut(repo) {
-            update(tombstone);
-            if !tombstone.refs_deleted && !tombstone.account_inactive {
-                tombstones.remove(repo);
+        self.mutate(repo, || {
+            let mut tombstones = self.tombstones.write().unwrap_or_else(|e| e.into_inner());
+            if let Some(tombstone) = tombstones.get_mut(repo) {
+                update(tombstone);
+                if !tombstone.refs_deleted && !tombstone.account_inactive {
+                    tombstones.remove(repo);
+                }
             }
-        }
+        });
     }
 
     pub fn visible(&self, repo: &Did) -> bool {
@@ -198,25 +202,61 @@ impl Layout {
         f()
     }
 
-    pub fn remove_tombstoned(&self, repo: &Did) -> std::io::Result<()> {
-        let detached = self.mutate(repo, || self.detach(repo))?;
-        if let Some(detached) = detached {
-            remove_directory(&detached)?;
+    pub fn cleanup_tombstoned(&self, repo: &Did) -> std::io::Result<()> {
+        let quarantines = self.mutate(repo, || {
+            if !self.visible(repo) {
+                self.detach(repo)?;
+            }
+            self.quarantines(repo)
+        })?;
+        for quarantine in quarantines {
+            remove_directory(&quarantine)?;
         }
         Ok(())
     }
 
-    fn detach(&self, repo: &Did) -> std::io::Result<Option<PathBuf>> {
-        let root = self.scan_path.join(".knot-deleted");
-        let detached = root.join(repo.as_str());
-        remove_directory(&detached)?;
+    pub fn quarantined_repos(&self) -> std::io::Result<Vec<Did>> {
+        let root = self.quarantine_root();
+        let entries = match std::fs::read_dir(root) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) => return Err(e),
+        };
+        Ok(entries
+            .filter_map(Result::ok)
+            .filter_map(|entry| entry.file_name().into_string().ok())
+            .filter_map(|name| Did::new_owned(name).ok())
+            .collect())
+    }
+
+    fn detach(&self, repo: &Did) -> std::io::Result<()> {
         let live = self.repo_path(repo);
         if !live.try_exists()? {
-            return Ok(None);
+            return Ok(());
         }
-        std::fs::create_dir_all(root)?;
-        std::fs::rename(live, &detached)?;
-        Ok(Some(detached))
+        let root = self.quarantine_root().join(repo.as_str());
+        std::fs::create_dir_all(&root)?;
+        let quarantine = tempfile::Builder::new().prefix("repo-").tempdir_in(root)?;
+        std::fs::rename(live, quarantine.path().join("repo"))?;
+        let _ = quarantine.keep();
+        Ok(())
+    }
+
+    fn quarantines(&self, repo: &Did) -> std::io::Result<Vec<PathBuf>> {
+        let root = self.quarantine_root().join(repo.as_str());
+        let entries = match std::fs::read_dir(root) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) => return Err(e),
+        };
+        Ok(entries
+            .filter_map(Result::ok)
+            .map(|entry| entry.path())
+            .collect())
+    }
+
+    fn quarantine_root(&self) -> PathBuf {
+        self.scan_path.join(".knot-deleted")
     }
 
     pub fn root(&self) -> &Path {
@@ -286,6 +326,30 @@ mod tests {
 
     fn did(s: &str) -> Did {
         Did::new_owned(s).unwrap()
+    }
+
+    #[test]
+    fn repeated_deletes_get_separate_quarantines() {
+        let dir = tempfile::tempdir().unwrap();
+        let layout = Layout::new(dir.path().to_path_buf());
+        let owner = did("did:plc:owner");
+
+        gix::init_bare(layout.repo_path(&owner)).unwrap();
+        layout.tombstone(&owner, |t| t.refs_deleted = true);
+        layout.mutate(&owner, || layout.detach(&owner)).unwrap();
+        let first = layout.quarantines(&owner).unwrap();
+        assert_eq!(first.len(), 1);
+
+        layout.restore(&owner, |t| t.refs_deleted = false);
+        gix::init_bare(layout.repo_path(&owner)).unwrap();
+        layout.tombstone(&owner, |t| t.refs_deleted = true);
+        layout.mutate(&owner, || layout.detach(&owner)).unwrap();
+        let second = layout.quarantines(&owner).unwrap();
+        assert_eq!(second.len(), 2);
+        assert!(second.contains(&first[0]));
+
+        layout.cleanup_tombstoned(&owner).unwrap();
+        assert!(layout.quarantines(&owner).unwrap().is_empty());
     }
 
     #[test]

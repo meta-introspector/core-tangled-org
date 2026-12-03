@@ -308,7 +308,9 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
     let index_notify = Arc::new(tokio::sync::Notify::new());
     let sync_notify = Arc::new(tokio::sync::Notify::new());
     let layout = Layout::new(cfg.repo.scan_path.clone());
-    knotmirror_ingest::restore_visibility(&db, &layout).await?;
+    let (cleanup, cleanup_worker) =
+        knotmirror_ingest::cleanup_worker(layout.clone(), cancel.clone());
+    knotmirror_ingest::restore_visibility(&db, &layout, &cleanup).await?;
 
     let knot_policy = knotmirror_types::KnotPolicy {
         allow_private: cfg.knot.allow_private,
@@ -450,8 +452,13 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
         ws: TungsteniteWs::shared(WsTls::from_native_roots()?),
         cancel: cancel.clone(),
         sync_notify,
+        cleanup,
     };
     let mut tasks = JoinSet::new();
+    tasks.spawn(async move {
+        cleanup_worker.await;
+        ("cleanup", Ok(()))
+    });
     tasks.spawn(async move {
         let res = run_ingest(ingest_cfg, ingest_runtime).await;
         ("ingest", res.map_err(anyhow::Error::from))
