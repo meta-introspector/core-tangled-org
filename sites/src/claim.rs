@@ -202,18 +202,16 @@ impl SitesStore {
                         deleted: r.deleted,
                     }))
             }
-            StoreInner::Mem(mem) => {
-                Ok(mem
-                    .lock()
-                    .claims
-                    .iter()
-                    .find(|c| c.did == did && c.deleted.is_none())
-                    .map(|c| ClaimRow {
-                        did: c.did.clone(),
-                        domain: c.domain.clone(),
-                        deleted: c.deleted.clone(),
-                    }))
-            }
+            StoreInner::Mem(mem) => Ok(mem
+                .lock()
+                .claims
+                .iter()
+                .find(|c| c.did == did && c.deleted.is_none())
+                .map(|c| ClaimRow {
+                    did: c.did.clone(),
+                    domain: c.domain.clone(),
+                    deleted: c.deleted.clone(),
+                })),
         }
     }
 
@@ -1139,7 +1137,10 @@ mod tests {
         assert_eq!(row.did, "did:victim");
         assert_eq!(row.deleted, None);
         assert_eq!(
-            store.select_active_claim_by_did("did:squatter").await.unwrap(),
+            store
+                .select_active_claim_by_did("did:squatter")
+                .await
+                .unwrap(),
             None
         );
     }
