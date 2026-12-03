@@ -22,13 +22,14 @@ func TestArchivedReplayKeepsLinesPast64KB(t *testing.T) {
 	t.Cleanup(func() { d.Close() })
 
 	wid := models.WorkflowId{PipelineId: models.PipelineId("p"), Name: "build.yml"}
-	if err := d.SaveArtifactRef("lease", "did:plc:repo", wid, "p.log", "hash"); err != nil {
+	ref := models.LogArtifactRef("did:plc:repo", "lease")
+	if err := d.SaveArtifactRef("lease", "did:plc:repo", wid, ref, "hash"); err != nil {
 		t.Fatal(err)
 	}
 	long := strings.Repeat("x", 300_000)
-	reader := &recordingReader{contents: map[string]string{"p.log": "first\n" + long + "\nlast\n"}}
+	reader := &recordingReader{contents: map[string]string{ref: "first\n" + long + "\nlast\n"}}
 
-	lines, stop, err := Follow(context.Background(), d, reader, t.TempDir(), wid, true)
+	lines, stop, err := Follow(context.Background(), d, reader, t.TempDir(), "did:plc:repo", wid, true)
 	if err != nil {
 		t.Fatal(err)
 	}

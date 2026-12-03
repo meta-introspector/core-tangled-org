@@ -52,7 +52,7 @@ func TestQueuedWorkflowHasNoLogFileUntilItHoldsASlot(t *testing.T) {
 	}
 	// nothing signals the waiter parked on the slot, this is just a wait
 	time.Sleep(300 * time.Millisecond)
-	if _, err := os.Stat(models.LogFilePath(logDir, models.WorkflowId{PipelineId: pipelineId, Name: waiting})); err == nil {
+	if _, err := os.Stat(models.LogFilePath(logDir, pipeline.RepoDid.String(), models.WorkflowId{PipelineId: pipelineId, Name: waiting})); err == nil {
 		t.Errorf("workflow %q is waiting for a slot and already has a log file open", waiting)
 	}
 	close(release)

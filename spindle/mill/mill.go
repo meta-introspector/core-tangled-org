@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"maps"
 	"os"
-	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -1803,7 +1802,7 @@ func (m *Mill) onEventBatch(sess *millSession, batch *millv1.EventBatch) error {
 						// the ref names an object the mill deletes on wipe;
 						// pin it to the derived log key so an executor cannot
 						// point cleanup at someone else's objects
-						if a.GetRef() != "logs/"+lease.id+".log" {
+						if a.GetRef() != models.LogArtifactRef(lease.repoDID, lease.id) {
 							return batchApply{}, protoErrf("log artifact ref %q does not match lease %s", a.GetRef(), lease.id)
 						}
 						if !strings.HasPrefix(a.GetHash(), "sha256:") {
@@ -1860,7 +1859,7 @@ func (m *Mill) onEventBatch(sess *millSession, batch *millv1.EventBatch) error {
 
 	if m.cfg.LogDir != "" {
 		for _, lease := range applied.artifactLeases {
-			path := models.LogFilePath(m.cfg.LogDir, lease.wid)
+			path := models.LogFilePath(m.cfg.LogDir, lease.repoDID, lease.wid)
 			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 				m.leaseLogger(lease).Warn("failed to remove live log file after artifact recorded", "path", path, "err", err)
 			}
@@ -2099,16 +2098,9 @@ func (m *Mill) onLiveLog(sess *millSession, ll *millv1.LiveLog) error {
 		return nil
 	}
 
-	logPath := models.LogFilePath(m.cfg.LogDir, lease.wid)
+	logPath := models.LogFilePath(m.cfg.LogDir, lease.repoDID, lease.wid)
 	l := m.leaseLogger(lease)
-	if err := os.MkdirAll(filepath.Dir(logPath), 0755); err != nil {
-		l.Warn("failed to create log dir", "path", filepath.Dir(logPath), "err", err)
-		if m.n != nil {
-			m.n.NotifyAll()
-		}
-		return nil
-	}
-	f, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+	f, err := models.OpenLogForAppend(logPath)
 	if err != nil {
 		l.Warn("failed to open log file", "path", logPath, "err", err)
 		if m.n != nil {

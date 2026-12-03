@@ -1,7 +1,6 @@
 package models
 
 import (
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -9,7 +8,7 @@ import (
 func TestDataWriterBoundsPendingWithoutNewlines(t *testing.T) {
 	dir := t.TempDir()
 	wid := testWorkflowId("no-newline")
-	logger, err := NewFileWorkflowLogger(dir, wid, []string{"a-secret-with-a-long-window"})
+	logger, err := NewFileWorkflowLogger(dir, logTestRepo, wid, []string{"a-secret-with-a-long-window"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,7 +29,7 @@ func TestDataWriterBoundsPendingWithoutNewlines(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got := strings.Join(readDataContents(t, filepath.Join(dir, wid.String()+".log")), "")
+	got := strings.Join(readDataContents(t, LogFilePath(dir, logTestRepo, wid)), "")
 	if got != strings.Repeat("x", total) {
 		t.Fatalf("split lines lost or changed output: got %d bytes, want %d", len(got), total)
 	}
@@ -39,7 +38,7 @@ func TestDataWriterBoundsPendingWithoutNewlines(t *testing.T) {
 func TestDataWriterKeepsLinesAfterAVeryLongOne(t *testing.T) {
 	dir := t.TempDir()
 	wid := testWorkflowId("long-line")
-	logger, err := NewFileWorkflowLogger(dir, wid, nil)
+	logger, err := NewFileWorkflowLogger(dir, logTestRepo, wid, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +51,7 @@ func TestDataWriterKeepsLinesAfterAVeryLongOne(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got := readDataContents(t, filepath.Join(dir, wid.String()+".log"))
+	got := readDataContents(t, LogFilePath(dir, logTestRepo, wid))
 	if len(got) < 3 || got[len(got)-2] != "second" || got[len(got)-1] != "third" {
 		t.Fatalf("lines after the long one changed, got %d lines", len(got))
 	}
@@ -65,7 +64,7 @@ func TestDataWriterMasksSecretAcrossForcedSplit(t *testing.T) {
 	dir := t.TempDir()
 	secret := "hunter2-super-secret-token"
 	wid := testWorkflowId("forced-split")
-	logger, err := NewFileWorkflowLogger(dir, wid, []string{secret})
+	logger, err := NewFileWorkflowLogger(dir, logTestRepo, wid, []string{secret})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +79,7 @@ func TestDataWriterMasksSecretAcrossForcedSplit(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got := strings.Join(readDataContents(t, filepath.Join(dir, wid.String()+".log")), "")
+	got := strings.Join(readDataContents(t, LogFilePath(dir, logTestRepo, wid)), "")
 	if strings.Contains(got, secret[:8]) {
 		t.Fatalf("a piece of the secret reached the log")
 	}

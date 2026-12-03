@@ -91,7 +91,7 @@ func TestEndToEndDummyJob(t *testing.T) {
 	}
 	defer slot.Release()
 
-	logPath := models.LogFilePath(millDir, wid)
+	logPath := models.LogFilePath(millDir, wf.RepoDID, wid)
 	ch := bn.Subscribe()
 	defer bn.Unsubscribe(ch)
 
@@ -128,7 +128,7 @@ func TestEndToEndDummyJob(t *testing.T) {
 		t.Fatalf("mill live log file was not removed after terminal artifact was recorded")
 	}
 
-	archived, err := bdb.GetFinishedLog(wid)
+	archived, err := bdb.GetFinishedLog(wf.RepoDID, wid)
 	if err != nil {
 		t.Fatalf("GetFinishedLog: %v", err)
 	}

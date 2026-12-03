@@ -5,6 +5,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"tangled.org/core/spindle/artifactstore"
@@ -21,14 +22,17 @@ func TestArchivedWorkflowLogLeavesLocalDisk(t *testing.T) {
 		t.Fatal(err)
 	}
 	wid := models.WorkflowId{PipelineId: "archived", Name: "build"}
-	path := models.LogFilePath(logDir, wid)
+	path := models.LogFilePath(logDir, "did:plc:repo", wid)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(path, []byte("log line\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
 	archiveWorkflowLog(slog.New(slog.NewTextHandler(io.Discard, nil)), stores, d, logDir, wid, "did:plc:repo")
 
-	fl, err := d.GetFinishedLog(wid)
+	fl, err := d.GetFinishedLog("did:plc:repo", wid)
 	if err != nil {
 		t.Fatalf("no archive row after archiving: %v", err)
 	}

@@ -653,7 +653,7 @@ func TestPendingArtifactWorkflowIdentityMigration(t *testing.T) {
 func TestClearPendingArtifacts(t *testing.T) {
 	d := newTestDB(t)
 	wid := models.WorkflowId{PipelineId: models.PipelineId("rkey1"), Name: "build"}
-	if err := d.SavePendingArtifact("lease-1", wid, "success", "", 0, "ref", "sha256:x", "none", "success", true); err != nil {
+	if err := d.SavePendingArtifact("lease-1", "did:plc:repo", wid, "success", "", 0, "ref", "sha256:x", "none", "success", true); err != nil {
 		t.Fatalf("SavePendingArtifact: %v", err)
 	}
 	rows, err := d.ListPendingArtifacts()

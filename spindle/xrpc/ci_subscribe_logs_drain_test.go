@@ -2,6 +2,7 @@ package xrpc
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -17,7 +18,11 @@ func TestLogStreamDeliversTheWholeLogWhenTheWorkflowFinishesMidStream(t *testing
 	// has to beat both socket buffers, otherwise the tail is done before the flip
 	const lines = 320_000
 	line := strings.Repeat("x", 99) + "\n"
-	if err := os.WriteFile(models.LogFilePath(x.Config.Server.LogDir, wid), []byte(strings.Repeat(line, lines)), 0o644); err != nil {
+	logPath := models.LogFilePath(x.Config.Server.LogDir, repo, wid)
+	if err := os.MkdirAll(filepath.Dir(logPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(logPath, []byte(strings.Repeat(line, lines)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 

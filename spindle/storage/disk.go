@@ -10,16 +10,25 @@ import (
 
 type Disk struct {
 	root string
+	mode os.FileMode
 }
 
 func NewDisk(root string) (*Disk, error) {
+	return newDisk(root, 0o755)
+}
+
+func NewPrivateDisk(root string) (*Disk, error) {
+	return newDisk(root, 0o700)
+}
+
+func newDisk(root string, mode os.FileMode) (*Disk, error) {
 	if root == "" {
 		return nil, fmt.Errorf("storage: disk backend requires a directory")
 	}
-	if err := os.MkdirAll(root, 0o755); err != nil {
+	if err := os.MkdirAll(root, mode); err != nil {
 		return nil, fmt.Errorf("storage: create disk root: %w", err)
 	}
-	return &Disk{root: filepath.Clean(root)}, nil
+	return &Disk{root: filepath.Clean(root), mode: mode}, nil
 }
 
 func (d *Disk) path(key string) (string, error) {
@@ -49,7 +58,7 @@ func (d *Disk) Put(_ context.Context, key string, r io.Reader) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(p), d.mode); err != nil {
 		return fmt.Errorf("storage: put %q: %w", key, err)
 	}
 	// dont let readers see a partial object
@@ -96,7 +105,7 @@ func (d *Disk) PutIfAbsent(_ context.Context, key string, r io.Reader) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(p), d.mode); err != nil {
 		return err
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(p), ".tmp-*")

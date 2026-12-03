@@ -159,7 +159,7 @@ func TestPipelineMigrationSkipsMalformedLegacyRows(t *testing.T) {
 	}
 	pipelineID := models.PipelineId("3mu2xwiorc2xm")
 	oldLog := models.LegacyLogFilePath(logDir, "knot.test", pipelineID, "ci.yml")
-	if err := os.WriteFile(oldLog, []byte("historical log"), 0o600); err != nil {
+	if err := os.WriteFile(oldLog, []byte("historical log"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -209,7 +209,17 @@ func TestPipelineMigrationSkipsMalformedLegacyRows(t *testing.T) {
 	if record.ID != pipelineID || record.Trigger.Push == nil || record.Trigger.Push.Ref != "refs/heads/main" || workflow.Status != "success" || workflow.FinishedAt == nil {
 		t.Fatalf("canonical run = %#v", record)
 	}
-	newLog := models.LogFilePath(logDir, models.WorkflowId{PipelineId: pipelineID, Name: "ci.yml"})
+	if err := upgraded.MigrateRepoLogFiles(logDir); err != nil {
+		t.Fatal(err)
+	}
+	wid := models.WorkflowId{PipelineId: pipelineID, Name: "ci.yml"}
+	newLog := models.LogFilePath(logDir, string(repo), wid)
+	if info, err := os.Stat(newLog); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("log mode after migration: %v, %v", info, err)
+	}
+	if _, err := os.Stat(flatLogPath(logDir, wid)); !os.IsNotExist(err) {
+		t.Fatalf("flat log path remains after migration: %v", err)
+	}
 	if contents, err := os.ReadFile(newLog); err != nil || string(contents) != "historical log" {
 		t.Fatalf("migrated log = %q, %v", contents, err)
 	}
@@ -234,7 +244,7 @@ func TestMigratePipelineLogFilesDoesNotClobberAndResumesHardLink(t *testing.T) {
 		t.Fatal(err)
 	}
 	oldPath := models.LegacyLogFilePath(logDir, "knot.test", pipelineID, "ci.yml")
-	newPath := models.LogFilePath(logDir, models.WorkflowId{PipelineId: pipelineID, Name: "ci.yml"})
+	newPath := flatLogPath(logDir, models.WorkflowId{PipelineId: pipelineID, Name: "ci.yml"})
 	if err := os.WriteFile(oldPath, []byte("old"), 0o600); err != nil {
 		t.Fatal(err)
 	}

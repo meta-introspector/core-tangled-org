@@ -15,7 +15,11 @@ import (
 func TestStopReleasesATailWhoseReaderLeft(t *testing.T) {
 	dir := t.TempDir()
 	wid := models.WorkflowId{PipelineId: models.PipelineId("p"), Name: "build.yml"}
-	logPath := models.LogFilePath(dir, wid)
+	const repoDID = "did:plc:repo"
+	logPath := models.LogFilePath(dir, repoDID, wid)
+	if err := os.MkdirAll(filepath.Dir(logPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	var b strings.Builder
 	for i := range 2000 {
 		fmt.Fprintf(&b, "line %d\n", i)
@@ -24,7 +28,7 @@ func TestStopReleasesATailWhoseReaderLeft(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	lines, stop, err := Follow(context.Background(), nil, nil, dir, wid, false)
+	lines, stop, err := Follow(context.Background(), nil, nil, dir, repoDID, wid, false)
 	if err != nil {
 		t.Fatal(err)
 	}

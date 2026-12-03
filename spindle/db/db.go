@@ -1026,6 +1026,23 @@ func runMigrations(_ context.Context, conn *sql.Conn, logger *slog.Logger) error
 		return err
 	}
 
+	if err := orm.RunMigration(conn, logger, "scope-workflow-logs-by-repo", func(tx *sql.Tx) error {
+		_, err := tx.Exec(`
+			alter table executor_pending_artifacts add column repo_did text not null default '';
+			drop index if exists idx_mill_artifacts_workflow_identity;
+			create index idx_mill_artifacts_workflow_identity
+				on mill_artifacts (repo_did, pipeline_id, workflow, id desc);
+			update mill_artifacts as artifact
+			set repo_did = pipeline.repo_did
+			from pipelines as pipeline
+			where artifact.repo_did = '' and pipeline.repo_did <> ''
+				and artifact.pipeline_id = pipeline.pipeline_id;
+		`)
+		return err
+	}); err != nil {
+		return err
+	}
+
 	if err := orm.RunMigration(conn, logger, "drop-legacy-pipeline-events", func(tx *sql.Tx) error {
 		_, err := tx.Exec(`
 			drop table if exists events;

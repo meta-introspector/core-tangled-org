@@ -260,6 +260,9 @@ func (e *Executor) recoverPendingArtifacts(parent context.Context) error {
 	defer cancel()
 	for _, p := range pending {
 		if p.Ref != "" {
+			if p.RepoDID == "" || p.Ref != models.LogArtifactRef(p.RepoDID, p.LeaseID) {
+				continue
+			}
 			if e.writer == nil || e.authorizeArchive(ctx, p.LeaseID, true) != nil {
 				continue
 			}
@@ -271,7 +274,7 @@ func (e *Executor) recoverPendingArtifacts(parent context.Context) error {
 				PipelineId: models.PipelineId(p.PipelineID),
 				Name:       p.Workflow,
 			}
-			logPath := models.LogFilePath(logDir, wid)
+			logPath := models.LogFilePath(logDir, p.RepoDID, wid)
 			f, openErr := os.Open(logPath)
 			if openErr != nil {
 				continue

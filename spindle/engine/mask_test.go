@@ -281,7 +281,7 @@ func startEchoPipelineRecords(eng models.Engine, pipeline *models.Pipeline, reco
 		cleanup()
 		return "", func() {}, err
 	}
-	return models.LogFilePath(logDir, models.WorkflowId{PipelineId: pipelineId, Name: records[0].Name}), cleanup, nil
+	return models.LogFilePath(logDir, pipeline.RepoDid.String(), models.WorkflowId{PipelineId: pipelineId, Name: records[0].Name}), cleanup, nil
 }
 
 func runEchoPipeline(t *testing.T, eng *echoEngine, pipeline *models.Pipeline, names ...string) string {

@@ -287,7 +287,7 @@ func (a *Access) FollowLogs(ctx context.Context, g LogGrant, name string) (<-cha
 	status, err := a.db.GetStatus(wid)
 	finished := err == nil && status.IsFinish()
 	ctx, cancel := context.WithCancel(ctx)
-	lines, stop, drain, err := logview.FollowDrain(ctx, a.db, a.ops.Artifacts, a.server.LogDir, wid, finished)
+	lines, stop, drain, err := logview.FollowDrain(ctx, a.db, a.ops.Artifacts, a.server.LogDir, g.read.scope.repo.RepoDid.String(), wid, finished)
 	if err != nil {
 		cancel()
 		return nil, nil, err

@@ -60,7 +60,7 @@ func TestFollowKeepsTheLocalLogWhileThereIsNoArchiveRow(t *testing.T) {
 
 func TestFinishedWorkflowWithNoLogAndNoArchiveEndsAtOnce(t *testing.T) {
 	wid := models.WorkflowId{PipelineId: "never-ran", Name: "build"}
-	lines, stop, err := Follow(context.Background(), nil, nil, t.TempDir(), wid, true)
+	lines, stop, err := Follow(context.Background(), nil, nil, t.TempDir(), "did:plc:repo", wid, true)
 	if err != nil {
 		return
 	}

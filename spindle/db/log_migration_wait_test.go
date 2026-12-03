@@ -30,7 +30,7 @@ func TestLogRenamesWaitForALogDirThatIsMissingAtBoot(t *testing.T) {
 	if err := database.MigratePipelineLogFiles(logDir); err != nil {
 		t.Fatal(err)
 	}
-	newPath := models.LogFilePath(logDir, models.WorkflowId{PipelineId: pipelineID, Name: "ci.yml"})
+	newPath := flatLogPath(logDir, models.WorkflowId{PipelineId: pipelineID, Name: "ci.yml"})
 	if data, err := os.ReadFile(newPath); err != nil || string(data) != "old" {
 		t.Fatalf("log after the dir showed up = %q, %v, want it renamed", data, err)
 	}

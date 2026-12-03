@@ -408,6 +408,8 @@ func TestTerminalGuardSurvivesExecutorRestart(t *testing.T) {
 	}
 }
 
+const pendingArtifactRepo = "did:plc:repo"
+
 func TestPendingArtifactRecoveryCompletesWithoutDeadlock(t *testing.T) {
 	d := testDB(t)
 	logDir := t.TempDir()
@@ -415,7 +417,7 @@ func TestPendingArtifactRecoveryCompletesWithoutDeadlock(t *testing.T) {
 		PipelineId: models.PipelineId("3abc"),
 		Name:       "build",
 	}
-	logPath := models.LogFilePath(logDir, wid)
+	logPath := models.LogFilePath(logDir, pendingArtifactRepo, wid)
 	if err := os.MkdirAll(filepath.Dir(logPath), 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -423,8 +425,8 @@ func TestPendingArtifactRecoveryCompletesWithoutDeadlock(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := d.SavePendingArtifact(
-		"lease-1", wid, string(models.StatusKindSuccess), "", 0,
-		"logs/lease-1.log", "sha256:test", string(engine.FailureClassNone),
+		"lease-1", pendingArtifactRepo, wid, string(models.StatusKindSuccess), "", 0,
+		models.LogArtifactRef(pendingArtifactRepo, "lease-1"), "sha256:test", string(engine.FailureClassNone),
 		string(engine.FailureReasonSuccess), true,
 	); err != nil {
 		t.Fatal(err)
@@ -461,7 +463,7 @@ func TestPendingArtifactRecoveryCompletesWithoutDeadlock(t *testing.T) {
 	}
 	select {
 	case ref := <-uploaded:
-		if ref != "logs/lease-1.log" {
+		if ref != models.LogArtifactRef(pendingArtifactRepo, "lease-1") {
 			t.Fatalf("uploaded ref = %q", ref)
 		}
 	default:
@@ -490,8 +492,8 @@ func TestPendingArtifactRecoveryKeepsRowWhenLogIsMissing(t *testing.T) {
 		Name:       "build",
 	}
 	if err := d.SavePendingArtifact(
-		"lease-1", wid, string(models.StatusKindSuccess), "", 0,
-		"logs/lease-1.log", "sha256:test", string(engine.FailureClassNone),
+		"lease-1", pendingArtifactRepo, wid, string(models.StatusKindSuccess), "", 0,
+		models.LogArtifactRef(pendingArtifactRepo, "lease-1"), "sha256:test", string(engine.FailureClassNone),
 		string(engine.FailureReasonSuccess), true,
 	); err != nil {
 		t.Fatal(err)
@@ -538,7 +540,7 @@ func TestPendingArtifactRecoveryUsesAggregateDeadline(t *testing.T) {
 		{PipelineId: models.PipelineId("3def"), Name: "test"},
 	}
 	for i, wid := range wids {
-		logPath := models.LogFilePath(logDir, wid)
+		logPath := models.LogFilePath(logDir, pendingArtifactRepo, wid)
 		if err := os.MkdirAll(filepath.Dir(logPath), 0755); err != nil {
 			t.Fatal(err)
 		}
@@ -547,8 +549,8 @@ func TestPendingArtifactRecoveryUsesAggregateDeadline(t *testing.T) {
 		}
 		leaseID := fmt.Sprintf("lease-%d", i+1)
 		if err := d.SavePendingArtifact(
-			leaseID, wid, string(models.StatusKindSuccess), "", 0,
-			"logs/"+leaseID+".log", "sha256:test", string(engine.FailureClassNone),
+			leaseID, pendingArtifactRepo, wid, string(models.StatusKindSuccess), "", 0,
+			models.LogArtifactRef(pendingArtifactRepo, leaseID), "sha256:test", string(engine.FailureClassNone),
 			string(engine.FailureReasonSuccess), true,
 		); err != nil {
 			t.Fatal(err)
@@ -721,7 +723,7 @@ func TestConnectHandshakesWhilePendingArtifactRecoveryIsBlocked(t *testing.T) {
 		PipelineId: models.PipelineId("3abc"),
 		Name:       "build",
 	}
-	logPath := models.LogFilePath(logDir, wid)
+	logPath := models.LogFilePath(logDir, pendingArtifactRepo, wid)
 	if err := os.MkdirAll(filepath.Dir(logPath), 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -729,8 +731,8 @@ func TestConnectHandshakesWhilePendingArtifactRecoveryIsBlocked(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := e.db.SavePendingArtifact(
-		"lease-1", wid, string(models.StatusKindSuccess), "", 0,
-		"logs/lease-1.log", "sha256:test", string(engine.FailureClassNone),
+		"lease-1", pendingArtifactRepo, wid, string(models.StatusKindSuccess), "", 0,
+		models.LogArtifactRef(pendingArtifactRepo, "lease-1"), "sha256:test", string(engine.FailureClassNone),
 		string(engine.FailureReasonSuccess), true,
 	); err != nil {
 		t.Fatal(err)
@@ -1088,6 +1090,7 @@ func TestFinishJobReportsCancelledReservationAsCancelled(t *testing.T) {
 	res := &reservation{
 		leaseID:   "lease-1",
 		wid:       models.WorkflowId{PipelineId: models.PipelineId("r"), Name: "build"},
+		pipeline:  &models.Pipeline{RepoDid: pendingArtifactRepo},
 		cancelled: true,
 	}
 	e := &Executor{
@@ -1132,7 +1135,8 @@ func TestFinishJobWaitsForEngineCleanup(t *testing.T) {
 			PipelineId: models.PipelineId("r"),
 			Name:       "build",
 		},
-		runDone: make(chan struct{}),
+		pipeline: &models.Pipeline{RepoDid: pendingArtifactRepo},
+		runDone:  make(chan struct{}),
 	}
 	e := &Executor{
 		db:             d,
@@ -1199,6 +1203,7 @@ func TestFinishedStatusGoesOutBeforeEngineCleanup(t *testing.T) {
 	res := &reservation{
 		leaseID:            "lease-1",
 		wid:                models.WorkflowId{PipelineId: models.PipelineId("r"), Name: "build"},
+		pipeline:           &models.Pipeline{RepoDid: pendingArtifactRepo},
 		runDone:            make(chan struct{}),
 		millAcceptsOutcome: true,
 	}
@@ -1241,9 +1246,10 @@ func TestFinishedStatusGoesOutBeforeEngineCleanup(t *testing.T) {
 func TestOlderMillGetsNoOutcome(t *testing.T) {
 	e := testExecutor(t)
 	res := &reservation{
-		leaseID: "lease-1",
-		wid:     models.WorkflowId{PipelineId: models.PipelineId("r"), Name: "build"},
-		runDone: make(chan struct{}),
+		leaseID:  "lease-1",
+		wid:      models.WorkflowId{PipelineId: models.PipelineId("r"), Name: "build"},
+		pipeline: &models.Pipeline{RepoDid: pendingArtifactRepo},
+		runDone:  make(chan struct{}),
 	}
 	e.active[res.leaseID] = res
 
@@ -1866,10 +1872,14 @@ func TestPendingArchiveCannotUploadWithoutCurrentProof(t *testing.T) {
 	d := testDB(t)
 	wid := models.WorkflowId{PipelineId: "private-or-unknown", Name: "build"}
 	logDir := t.TempDir()
-	if err := os.WriteFile(models.LogFilePath(logDir, wid), []byte("retained private output"), 0600); err != nil {
+	logPath := models.LogFilePath(logDir, pendingArtifactRepo, wid)
+	if err := os.MkdirAll(filepath.Dir(logPath), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.SavePendingArtifact("old-lease", wid, "success", "", 0, "logs/old.log", "", "", "", false); err != nil {
+	if err := os.WriteFile(logPath, []byte("retained private output"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.SavePendingArtifact("old-lease", pendingArtifactRepo, wid, "success", "", 0, models.LogArtifactRef(pendingArtifactRepo, "old-lease"), "", "", "", false); err != nil {
 		t.Fatal(err)
 	}
 	uploads := 0

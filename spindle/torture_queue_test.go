@@ -659,7 +659,7 @@ func init() {
 		r.gauge("db_open_conns", dbStat(func(st sql.DBStats) int { return st.OpenConnections }))
 		r.gauge("db_conns_in_use", dbStat(func(st sql.DBStats) int { return st.InUse }))
 		logSize := func(id models.PipelineId) int64 {
-			fi, err := os.Stat(models.LogFilePath(logDir, models.WorkflowId{PipelineId: id, Name: "ci.yaml"}))
+			fi, err := os.Stat(models.LogFilePath(logDir, repo.did.String(), models.WorkflowId{PipelineId: id, Name: "ci.yaml"}))
 			if err != nil {
 				return 0
 			}

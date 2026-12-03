@@ -688,6 +688,9 @@ func Run(ctx context.Context) error {
 	if err := d.MigratePipelineLogFiles(cfg.Server.LogDir); err != nil {
 		return fmt.Errorf("failed to migrate pipeline log files: %w", err)
 	}
+	if err := d.MigrateRepoLogFiles(cfg.Server.LogDir); err != nil {
+		return fmt.Errorf("failed to move workflow logs into their repository directories: %w", err)
+	}
 
 	var qs *db.QuotaStore
 	var qm *quota.Manager

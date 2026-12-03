@@ -43,7 +43,7 @@ type diskStore struct {
 }
 
 func newDiskStore(root string) (*diskStore, error) {
-	backend, err := storage.NewDisk(root)
+	backend, err := storage.NewPrivateDisk(root)
 	if err != nil {
 		return nil, err
 	}

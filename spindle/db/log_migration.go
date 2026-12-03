@@ -3,9 +3,14 @@ package db
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
+	"path/filepath"
+	"strings"
 
+	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/spindle/models"
 )
 
@@ -89,6 +94,10 @@ func stagePipelineLogRenames(tx *sql.Tx) error {
 	return nil
 }
 
+func flatLogPath(logDir string, wid models.WorkflowId) string {
+	return filepath.Join(logDir, wid.String()+".log")
+}
+
 func (d *DB) MigratePipelineLogFiles(logDir string) error {
 	var tableExists int
 	if err := d.QueryRow(`
@@ -142,7 +151,7 @@ func (d *DB) MigratePipelineLogFiles(logDir string) error {
 	destinations := make(map[string]string)
 	for _, rename := range renames {
 		oldPath := models.LegacyLogFilePath(logDir, rename.knot, rename.pipelineID, rename.workflow)
-		newPath := models.LogFilePath(logDir, models.WorkflowId{PipelineId: rename.pipelineID, Name: rename.workflow})
+		newPath := flatLogPath(logDir, models.WorkflowId{PipelineId: rename.pipelineID, Name: rename.workflow})
 		oldInfo, err := os.Stat(oldPath)
 		if err != nil {
 			if os.IsNotExist(err) {
@@ -215,4 +224,73 @@ func (d *DB) clearPipelineLogRename(rename pipelineLogRename) error {
 		rename.knot, rename.pipelineID, rename.workflow,
 	)
 	return err
+}
+
+func (d *DB) MigrateRepoLogFiles(logDir string) error {
+	if logDir == "" {
+		return nil
+	}
+	dir, err := os.Open(logDir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	for {
+		entries, err := dir.ReadDir(128)
+		if err != nil && err != io.EOF {
+			return err
+		}
+		for _, entry := range entries {
+			stem, log := strings.CutSuffix(entry.Name(), ".log")
+			id, _, hasWorkflow := strings.Cut(stem, "-")
+			if !log || !hasWorkflow || !entry.Type().IsRegular() {
+				continue
+			}
+			if _, err := syntax.ParseTID(id); err != nil {
+				continue
+			}
+			oldPath := filepath.Join(logDir, entry.Name())
+			if err := os.Chmod(oldPath, 0o600); err != nil {
+				return err
+			}
+			var repoDID string
+			err := d.QueryRow(`select repo_did from pipelines where pipeline_id = ?`, id).Scan(&repoDID)
+			if errors.Is(err, sql.ErrNoRows) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			if repoDID == "" {
+				continue
+			}
+			newPath := filepath.Join(logDir, filepath.FromSlash(models.LogArtifactRef(repoDID, stem)))
+			if err := moveRepoLog(oldPath, newPath); err != nil {
+				return err
+			}
+		}
+		if err == io.EOF {
+			return nil
+		}
+	}
+}
+
+func moveRepoLog(oldPath, newPath string) error {
+	if err := os.MkdirAll(filepath.Dir(newPath), 0o700); err != nil {
+		return err
+	}
+	if err := os.Link(oldPath, newPath); err != nil {
+		if !errors.Is(err, os.ErrExist) {
+			return err
+		}
+		before, oldErr := os.Stat(oldPath)
+		after, newErr := os.Stat(newPath)
+		if oldErr != nil || newErr != nil || !os.SameFile(before, after) {
+			return err
+		}
+	}
+	return os.Remove(oldPath)
 }

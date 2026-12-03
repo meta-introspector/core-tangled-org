@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"encoding/json"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -19,7 +18,7 @@ func TestLogPastTheCapIsDroppedWithOneMarker(t *testing.T) {
 	dir := t.TempDir()
 	wid := testWorkflowId("capped")
 	const maxBytes = 100 << 10
-	logger, err := NewFileWorkflowLogger(dir, wid, nil, WithMaxLogBytes(maxBytes))
+	logger, err := NewFileWorkflowLogger(dir, logTestRepo, wid, nil, WithMaxLogBytes(maxBytes))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +36,7 @@ func TestLogPastTheCapIsDroppedWithOneMarker(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	path := filepath.Join(dir, wid.String()+".log")
+	path := LogFilePath(dir, logTestRepo, wid)
 	info, err := os.Stat(path)
 	if err != nil {
 		t.Fatal(err)
@@ -72,7 +71,7 @@ func TestLogPastTheCapIsDroppedWithOneMarker(t *testing.T) {
 }
 
 func TestWriterDropsOutputPastTheCapWithoutBufferingIt(t *testing.T) {
-	logger, err := NewFileWorkflowLogger(t.TempDir(), testWorkflowId("cap-buffer"), nil, WithMaxLogBytes(1<<10))
+	logger, err := NewFileWorkflowLogger(t.TempDir(), logTestRepo, testWorkflowId("cap-buffer"), nil, WithMaxLogBytes(1<<10))
 	if err != nil {
 		t.Fatal(err)
 	}

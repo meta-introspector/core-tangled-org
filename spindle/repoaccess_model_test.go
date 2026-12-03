@@ -1570,11 +1570,11 @@ func TestOpenPrivateLogStreamEndsWithMembership(t *testing.T) {
 	}
 	m.seedRun(t)
 	wid := models.WorkflowId{PipelineId: models.PipelineId(fmt.Sprintf("3m%011d", m.sequence)), Name: "ci.yaml"}
-	logDir := m.env.s.cfg.Server.LogDir
-	if err := os.MkdirAll(logDir, 0o755); err != nil {
+	logPath := models.LogFilePath(m.env.s.cfg.Server.LogDir, testRepoDid.String(), wid)
+	if err := os.MkdirAll(filepath.Dir(logPath), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(models.LogFilePath(logDir, wid), nil, 0o644); err != nil {
+	if err := os.WriteFile(logPath, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	server := httptest.NewServer(m.router)

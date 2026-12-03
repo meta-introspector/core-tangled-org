@@ -260,7 +260,7 @@ func (s *Spindle) cancelRepoWorkflows(ctx context.Context, repoDid syntax.DID, r
 				}
 			}
 		}
-		if err := os.Remove(models.LogFilePath(s.cfg.Server.LogDir, wid)); err != nil && !os.IsNotExist(err) {
+		if err := os.Remove(models.LogFilePath(s.cfg.Server.LogDir, repoDid.String(), wid)); err != nil && !os.IsNotExist(err) {
 			errs = append(errs, fmt.Errorf("remove log for %s: %w", wid, err))
 		}
 	}

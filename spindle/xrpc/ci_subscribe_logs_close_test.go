@@ -2,6 +2,7 @@ package xrpc
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -14,7 +15,11 @@ func TestLogStreamSendsANormalCloseFrameOnceEveryWorkflowSettles(t *testing.T) {
 	url, _ := serveLogStream(t, x)
 	wid := models.WorkflowId{PipelineId: id, Name: "ci.yml"}
 
-	if err := os.WriteFile(models.LogFilePath(x.Config.Server.LogDir, wid), []byte("one\ntwo\n"), 0o644); err != nil {
+	logPath := models.LogFilePath(x.Config.Server.LogDir, repo, wid)
+	if err := os.MkdirAll(filepath.Dir(logPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(logPath, []byte("one\ntwo\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := x.Db.StatusSuccess(wid, nil); err != nil {

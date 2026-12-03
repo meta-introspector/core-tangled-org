@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -150,7 +151,8 @@ func (e *Executor) finishJob(res *reservation, st *db.StatusRow) error {
 	if e.cfg != nil {
 		logDir = e.cfg.Server.LogDir
 	}
-	logPath := models.LogFilePath(logDir, res.wid)
+	repoDID := res.pipeline.RepoDid.String()
+	logPath := models.LogFilePath(logDir, repoDID, res.wid)
 
 	var errStr string
 	if st != nil && st.Error != nil {
@@ -172,12 +174,12 @@ func (e *Executor) finishJob(res *reservation, st *db.StatusRow) error {
 	}
 
 	// refs are opaque keys interpreted by the configured artifact store
-	ref := "logs/" + res.leaseID + ".log"
+	ref := models.LogArtifactRef(repoDID, res.leaseID)
 
 	// persist pending artifact state so a restart can retry the upload
 	if e.db != nil && !res.authorizePrivateArchive {
 		_ = e.db.SavePendingArtifact(
-			res.leaseID, res.wid, terminalStatus, errStr, exitCode, ref, hash,
+			res.leaseID, repoDID, res.wid, terminalStatus, errStr, exitCode, ref, hash,
 			failureClass, failureReason, millRecordsTerminalMetrics,
 		)
 	}
@@ -254,7 +256,11 @@ func (e *Executor) SendLiveLog(leaseID string, raw []byte) error {
 }
 
 func (e *Executor) startTail(res *reservation) {
-	path := models.LogFilePath(e.cfg.Server.LogDir, res.wid)
+	path := models.LogFilePath(e.cfg.Server.LogDir, res.pipeline.RepoDid.String(), res.wid)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		e.l.Error("create log directory", "wid", res.wid, "err", err)
+		return
+	}
 	t, err := tail.TailFile(path, tail.Config{
 		Follow:    true,
 		ReOpen:    true,

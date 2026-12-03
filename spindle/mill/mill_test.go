@@ -1482,7 +1482,7 @@ func TestTerminalWithIncompleteIdentityAdvancesCursor(t *testing.T) {
 			Payload: &millv1.Event_AttemptResult{AttemptResult: &millv1.AttemptResult{
 				Status: millv1.TerminalStatus_TERMINAL_STATUS_SUCCESS,
 				LogArtifact: &millv1.LogArtifact{
-					Ref:  "logs/" + lease.id + ".log",
+					Ref:  models.LogArtifactRef(lease.repoDID, lease.id),
 					Hash: "sha256:test",
 				},
 			}},

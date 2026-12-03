@@ -47,12 +47,9 @@ func TestMakeAcceptsPrebackfilledArtifactIdentity(t *testing.T) {
 	t.Cleanup(func() { d.Close() })
 
 	wid := models.WorkflowId{PipelineId: models.PipelineId("rkey"), Name: "build.yml"}
-	log, err := d.GetFinishedLog(wid)
-	if err != nil {
-		t.Fatalf("GetFinishedLog(legacy): %v", err)
-	}
-	if log.LeaseID != "legacy-lease" || log.Ref != "legacy-ref" {
-		t.Fatalf("GetFinishedLog(legacy) = %+v", log)
+	log, err := d.GetFinishedLog("did:plc:legacy-repo", wid)
+	if err != nil || log.Ref != "legacy-ref" {
+		t.Fatalf("legacy artifact for owner = %+v, %v", log, err)
 	}
 
 	newWID := models.WorkflowId{PipelineId: models.PipelineId("new-rkey"), Name: "build.yml"}
@@ -119,7 +116,61 @@ func TestMakeMigratesLegacyMillArtifactsRepoDID(t *testing.T) {
 	}
 }
 
-func TestGetFinishedLogMatchesPipelineAndWorkflow(t *testing.T) {
+func TestOldFinishedLogsFollowThePipelineRepo(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "spindle.db")
+	d, err := Make(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const repo = "did:plc:legacy-repo"
+	wid := models.WorkflowId{PipelineId: "pipeline-1", Name: "build.yml"}
+	if err := d.CreatePipeline(&models.PipelineRecord{ID: wid.PipelineId, RepoDID: repo}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Exec(`
+		delete from migrations where name = 'scope-workflow-logs-by-repo';
+		alter table executor_pending_artifacts drop column repo_did;
+	`); err != nil {
+		t.Fatal(err)
+	}
+	const ref = "logs/legacy-lease.log"
+	if err := d.SaveArtifactRef("legacy-lease", "", wid, ref, "hash"); err != nil {
+		t.Fatal(err)
+	}
+	orphan := models.WorkflowId{PipelineId: "missing-pipeline", Name: wid.Name}
+	if err := d.SaveArtifactRef("orphan", "", orphan, "logs/orphan.log", "hash"); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	for range 2 {
+		d, err := Make(ctx, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		log, err := d.GetFinishedLog(repo, wid)
+		if err != nil || log.Ref != ref {
+			t.Errorf("legacy artifact for owner = %+v, %v", log, err)
+		}
+		if _, err := d.GetFinishedLog("did:plc:other", wid); err != sql.ErrNoRows {
+			t.Errorf("lookup in another repo = %v, want no row", err)
+		}
+		if _, err := d.GetFinishedLog(repo, orphan); err != sql.ErrNoRows {
+			t.Errorf("lookup of artifact with no known repo = %v, want no row", err)
+		}
+		if _, err := d.GetFinishedLog("", orphan); err != sql.ErrNoRows {
+			t.Errorf("lookup without a repo = %v, want no row", err)
+		}
+		if err := d.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestGetFinishedLogMatchesRepoPipelineAndWorkflow(t *testing.T) {
 	d := newTestDB(t)
 	wid := models.WorkflowId{PipelineId: models.PipelineId("pipeline-1"), Name: "build.yml"}
 	otherPipeline := models.WorkflowId{PipelineId: models.PipelineId("pipeline-2"), Name: wid.Name}
@@ -127,23 +178,31 @@ func TestGetFinishedLogMatchesPipelineAndWorkflow(t *testing.T) {
 	for _, artifact := range []struct {
 		leaseID string
 		wid     models.WorkflowId
-		ref     string
+		repoDID string
 	}{
-		{"wanted-old", wid, "wanted-old.log"},
-		{"other-pipeline", otherPipeline, "other-pipeline.log"},
-		{"wanted-new", wid, "wanted-new.log"},
+		{"wanted-old", wid, "did:plc:repo"},
+		{"other-pipeline", otherPipeline, "did:plc:repo"},
+		{"wanted-new", wid, "did:plc:repo"},
+		{"other-repo", wid, "did:plc:other"},
 	} {
-		if err := d.SaveArtifactRef(artifact.leaseID, "did:plc:repo", artifact.wid, artifact.ref, "hash"); err != nil {
+		if err := d.SaveArtifactRef(artifact.leaseID, artifact.repoDID, artifact.wid, models.LogArtifactRef(artifact.repoDID, artifact.leaseID), "hash"); err != nil {
 			t.Fatalf("SaveArtifactRef(%s): %v", artifact.leaseID, err)
 		}
 	}
 
-	log, err := d.GetFinishedLog(wid)
+	log, err := d.GetFinishedLog("did:plc:repo", wid)
 	if err != nil {
 		t.Fatalf("GetFinishedLog: %v", err)
 	}
-	if log.LeaseID != "wanted-new" || log.Ref != "wanted-new.log" {
+	if log.LeaseID != "wanted-new" || log.Ref != models.LogArtifactRef("did:plc:repo", "wanted-new") {
 		t.Fatalf("GetFinishedLog = %+v, want newest artifact for exact workflow identity", log)
+	}
+	ref := models.LogArtifactRef("did:plc:other", "other-repo")
+	if err := d.SaveArtifactRef("other-repo", "did:plc:repo", wid, ref, "hash"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.GetFinishedLog("did:plc:repo", wid); err == nil {
+		t.Fatal("a row for this repo referenced a different repo's object")
 	}
 }
 
@@ -153,7 +212,7 @@ func TestFinishedLogRejectsIncompleteWorkflowIdentity(t *testing.T) {
 		{PipelineId: models.PipelineId(""), Name: "build.yml"},
 		{PipelineId: models.PipelineId("rkey")},
 	} {
-		if _, err := d.GetFinishedLog(wid); err == nil {
+		if _, err := d.GetFinishedLog("did:plc:repo", wid); err == nil {
 			t.Fatalf("GetFinishedLog(%+v) succeeded", wid)
 		}
 		if err := d.SaveArtifactRef("lease", "did:plc:repo", wid, "ref", "hash"); err == nil {

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/hpcloud/tail"
@@ -18,17 +19,17 @@ import (
 // streams a workflow's log lines: tails the log file while running, reads
 // the uploaded artifact once finished, same for every role. stop ends a
 // live follow early, the channel closes when the source drains or ctx ends
-func Follow(ctx context.Context, d *db.DB, reader artifactstore.Reader, logDir string, wid models.WorkflowId, finished bool) (<-chan *tail.Line, func(), error) {
-	lines, stop, _, err := FollowDrain(ctx, d, reader, logDir, wid, finished)
+func Follow(ctx context.Context, d *db.DB, reader artifactstore.Reader, logDir, repoDID string, wid models.WorkflowId, finished bool) (<-chan *tail.Line, func(), error) {
+	lines, stop, _, err := FollowDrain(ctx, d, reader, logDir, repoDID, wid, finished)
 	return lines, stop, err
 }
 
 // drain reads to EOF first and the last lines still come out
-func FollowDrain(ctx context.Context, d *db.DB, reader artifactstore.Reader, logDir string, wid models.WorkflowId, finished bool) (<-chan *tail.Line, func(), func(), error) {
-	logPath := models.LogFilePath(logDir, wid)
+func FollowDrain(ctx context.Context, d *db.DB, reader artifactstore.Reader, logDir, repoDID string, wid models.WorkflowId, finished bool) (<-chan *tail.Line, func(), func(), error) {
+	logPath := models.LogFilePath(logDir, repoDID, wid)
 	var lookup func() (*db.FinishedLog, error)
 	if finished && reader != nil && d != nil {
-		lookup = func() (*db.FinishedLog, error) { return d.GetFinishedLog(wid) }
+		lookup = func() (*db.FinishedLog, error) { return d.GetFinishedLog(repoDID, wid) }
 	}
 	rc, err := archiveOrLocal(ctx, lookup, reader, logPath, finished)
 	if err != nil {
@@ -39,6 +40,11 @@ func FollowDrain(ctx context.Context, d *db.DB, reader artifactstore.Reader, log
 		return ch, cancel, cancel, nil
 	}
 
+	if !finished {
+		if err := os.MkdirAll(filepath.Dir(logPath), 0o700); err != nil {
+			return nil, nil, nil, err
+		}
+	}
 	t, err := tail.TailFile(logPath, tail.Config{
 		Follow:    !finished,
 		ReOpen:    !finished,

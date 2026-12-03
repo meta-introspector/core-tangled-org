@@ -444,7 +444,7 @@ func TestStartWorkflows_FlushesLogBeforeTerminalStatus(t *testing.T) {
 		t.Fatalf("expected failed status, got %s", status)
 	}
 
-	log, err := os.ReadFile(models.LogFilePath(logDir, wid))
+	log, err := os.ReadFile(models.LogFilePath(logDir, pipeline.RepoDid.String(), wid))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -489,7 +489,7 @@ func TestStartWorkflows_EndLinesCarryStepOutcome(t *testing.T) {
 	cfg := &config.Config{Server: config.Server{LogDir: logDir}}
 	startTestWorkflows(logger, emptyVault{}, cfg, nil, nil, testDB, nil, nil, nil, context.Background(), pipeline, pipelineId)
 
-	raw, err := os.ReadFile(models.LogFilePath(logDir, wid))
+	raw, err := os.ReadFile(models.LogFilePath(logDir, pipeline.RepoDid.String(), wid))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -665,7 +665,7 @@ func runCachedWorkflow(t *testing.T, pipelineID models.PipelineId, blockSave boo
 	if err != nil {
 		t.Fatal(err)
 	}
-	log, err := os.ReadFile(models.LogFilePath(cfg.Server.LogDir, wid))
+	log, err := os.ReadFile(models.LogFilePath(cfg.Server.LogDir, pipeline.RepoDid.String(), wid))
 	if err != nil {
 		t.Fatal(err)
 	}

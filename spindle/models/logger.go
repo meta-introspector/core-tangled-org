@@ -2,6 +2,7 @@ package models
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -65,9 +66,8 @@ func (c countingWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-func NewFileWorkflowLogger(baseDir string, wid WorkflowId, secretValues []string, opts ...LogOption) (WorkflowLogger, error) {
-	path := LogFilePath(baseDir, wid)
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+func NewFileWorkflowLogger(baseDir, repoDID string, wid WorkflowId, secretValues []string, opts ...LogOption) (WorkflowLogger, error) {
+	file, err := OpenLogForAppend(LogFilePath(baseDir, repoDID, wid))
 	if err != nil {
 		return nil, fmt.Errorf("creating log file: %w", err)
 	}
@@ -93,9 +93,19 @@ func (l *FileWorkflowLogger) AddSecretValues(values ...string) {
 	l.mask.Store(NewSecretMask(l.secretValues))
 }
 
-func LogFilePath(baseDir string, workflowID WorkflowId) string {
-	logFilePath := filepath.Join(baseDir, fmt.Sprintf("%s.log", workflowID.String()))
-	return logFilePath
+func LogArtifactRef(repoDID, id string) string {
+	return fmt.Sprintf("logs/%x/%s.log", sha256.Sum256([]byte(repoDID)), normalize(id))
+}
+
+func LogFilePath(baseDir, repoDID string, wid WorkflowId) string {
+	return filepath.Join(baseDir, filepath.FromSlash(LogArtifactRef(repoDID, wid.String())))
+}
+
+func OpenLogForAppend(path string) (*os.File, error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, err
+	}
+	return os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 }
 
 func LegacyLogFilePath(baseDir, knot string, pipelineID PipelineId, workflow string) string {

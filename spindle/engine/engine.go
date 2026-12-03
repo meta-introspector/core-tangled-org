@@ -629,7 +629,7 @@ func StartWorkflows(l *slog.Logger, cfg *config.Config, qm *quota.Manager, store
 
 				if p, ok := eng.(workflowLoggerProvider); ok {
 					wfLogger = p.WorkflowLogger(wid)
-				} else if fileLogger, err := models.NewFileWorkflowLogger(cfg.Server.LogDir, wid, secretValues, models.WithMaxLogBytes(cfg.Server.LogMaxBytes)); err != nil {
+				} else if fileLogger, err := models.NewFileWorkflowLogger(cfg.Server.LogDir, repoDID, wid, secretValues, models.WithMaxLogBytes(cfg.Server.LogMaxBytes)); err != nil {
 					wl.WarnContext(wfCtx, "failed to setup step logger; logs will not be persisted", "error", err)
 					wfLogger = models.NullLogger{}
 				} else {
@@ -908,7 +908,7 @@ func archiveWorkflowLog(l *slog.Logger, stores *artifactstore.Stores, database *
 }
 
 func archiveLogTo(l *slog.Logger, stores logStores, database *db.DB, logDir string, wid models.WorkflowId, repoDID string) {
-	logPath := models.LogFilePath(logDir, wid)
+	logPath := models.LogFilePath(logDir, repoDID, wid)
 	file, err := os.Open(logPath)
 	if err != nil {
 		l.Error("open workflow log for archival", "wid", wid, "err", err)
@@ -922,7 +922,7 @@ func archiveLogTo(l *slog.Logger, stores logStores, database *db.DB, logDir stri
 	}
 	_ = file.Close()
 
-	ref := wid.String() + ".log"
+	ref := models.LogArtifactRef(repoDID, wid.String())
 	uploadCtx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	stored, keep := false, false

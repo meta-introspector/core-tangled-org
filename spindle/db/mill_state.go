@@ -374,6 +374,7 @@ func (tx *EventBatchTx) InsertArtifactRef(leaseID, repoDid string, wid models.Wo
 }
 
 type PendingArtifact struct {
+	RepoDID                    string
 	LeaseID                    string
 	PipelineID                 string
 	Workflow                   string
@@ -388,7 +389,7 @@ type PendingArtifact struct {
 }
 
 func (d *DB) SavePendingArtifact(
-	leaseID string,
+	leaseID, repoDID string,
 	wid models.WorkflowId,
 	status, errStr string,
 	exitCode int64,
@@ -397,10 +398,11 @@ func (d *DB) SavePendingArtifact(
 ) error {
 	_, err := d.Exec(
 		`insert into executor_pending_artifacts (
-			lease_id, pipeline_id, workflow, status, error, exit_code, ref, hash,
+			lease_id, repo_did, pipeline_id, workflow, status, error, exit_code, ref, hash,
 			failure_class, failure_reason, mill_records_terminal_metrics
-		) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		 on conflict(lease_id) do update set
+			repo_did = excluded.repo_did,
 			pipeline_id = excluded.pipeline_id,
 			workflow = excluded.workflow,
 			status = excluded.status,
@@ -411,7 +413,7 @@ func (d *DB) SavePendingArtifact(
 			failure_class = excluded.failure_class,
 			failure_reason = excluded.failure_reason,
 			mill_records_terminal_metrics = excluded.mill_records_terminal_metrics`,
-		leaseID, string(wid.PipelineId), wid.Name, status, errStr, exitCode, ref, hash,
+		leaseID, repoDID, string(wid.PipelineId), wid.Name, status, errStr, exitCode, ref, hash,
 		failureClass, failureReason, millRecordsTerminalMetrics,
 	)
 	return err
@@ -424,7 +426,7 @@ func (d *DB) RemovePendingArtifact(leaseID string) error {
 
 func (d *DB) ListPendingArtifacts() ([]PendingArtifact, error) {
 	rows, err := d.Query(`
-		select lease_id, pipeline_id, workflow, status, error, exit_code, ref, hash,
+		select lease_id, repo_did, pipeline_id, workflow, status, error, exit_code, ref, hash,
 			failure_class, failure_reason, mill_records_terminal_metrics
 		from executor_pending_artifacts
 	`)
@@ -437,7 +439,7 @@ func (d *DB) ListPendingArtifacts() ([]PendingArtifact, error) {
 	for rows.Next() {
 		var p PendingArtifact
 		if err := rows.Scan(
-			&p.LeaseID, &p.PipelineID, &p.Workflow, &p.Status, &p.Error, &p.ExitCode, &p.Ref, &p.Hash,
+			&p.LeaseID, &p.RepoDID, &p.PipelineID, &p.Workflow, &p.Status, &p.Error, &p.ExitCode, &p.Ref, &p.Hash,
 			&p.FailureClass, &p.FailureReason, &p.MillRecordsTerminalMetrics,
 		); err != nil {
 			return nil, err

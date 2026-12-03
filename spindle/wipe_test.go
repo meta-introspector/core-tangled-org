@@ -225,7 +225,7 @@ func TestWipeRepoRemovesLocalEngineArtifacts(t *testing.T) {
 	seedWipeRepo(t, s, repoDid, owner)
 
 	wid := models.WorkflowId{PipelineId: models.PipelineId("p1"), Name: "w1"}
-	localRef := "logs/" + wid.String() + ".log"
+	localRef := models.LogArtifactRef(repoDid.String(), wid.String())
 	if err := s.db.SaveArtifactRef(wid.String(), repoDid.String(), wid, localRef, "h"); err != nil {
 		t.Fatal(err)
 	}

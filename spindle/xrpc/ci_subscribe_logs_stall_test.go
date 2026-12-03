@@ -3,6 +3,7 @@ package xrpc
 import (
 	"net"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -17,7 +18,10 @@ func TestLogSubscriberThatStopsReadingReleasesItsHandler(t *testing.T) {
 
 	// backlog has to outrun the socket buffers or the stall never shows
 	line := strings.Repeat("x", 4000) + "\n"
-	logPath := models.LogFilePath(x.Config.Server.LogDir, models.WorkflowId{PipelineId: id, Name: "ci.yml"})
+	logPath := models.LogFilePath(x.Config.Server.LogDir, repo, models.WorkflowId{PipelineId: id, Name: "ci.yml"})
+	if err := os.MkdirAll(filepath.Dir(logPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(logPath, []byte(strings.Repeat(line, 8000)), 0o644); err != nil {
 		t.Fatal(err)
 	}
