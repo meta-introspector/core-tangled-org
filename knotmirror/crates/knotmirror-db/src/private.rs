@@ -191,13 +191,7 @@ impl Db {
         .await?;
         Ok(rows
             .into_iter()
-            .filter_map(|r| {
-                Did::new_owned(&r.did)
-                    .inspect_err(
-                        |e| warn!(did = %r.did, error = %e, "unparseable did in private_repos"),
-                    )
-                    .ok()
-            })
+            .filter_map(|row| private_did(row.did))
             .collect())
     }
 
