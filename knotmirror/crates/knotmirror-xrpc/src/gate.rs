@@ -2104,6 +2104,34 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
+    async fn a_push_token_addressed_to_the_repo_reaches_the_knot_and_no_other_does() {
+        let w = world(true).await;
+        w.branch("feature", &w.head, "new.txt", "new\n");
+        let (knot, _) = w.knot().await;
+        let delete = delete_body(PRIVATE, "feature");
+
+        let elsewhere = w.owner.sign(&w.owner.claims(OTHER_PRIVATE, PUSH));
+        let link = w.token(&w.bobbin, DELETE, PRIVATE);
+        let answer = post(&w, DELETE, &delete, &elsewhere, Some(&link)).await;
+        assert_eq!(answer.status, StatusCode::UNAUTHORIZED, "{answer:?}");
+        assert!(knot.heard.lock().unwrap().is_empty());
+
+        let push = w.owner.sign(&w.owner.claims(PRIVATE, PUSH));
+        let link = w.token(&w.bobbin, DELETE, PRIVATE);
+        let answer = post(&w, DELETE, &delete, &push, Some(&link)).await;
+        assert_eq!(answer.status, StatusCode::OK, "{answer:?}");
+        assert_eq!(git(&knot.repo(), &["branch", "--list", "feature"]), "");
+        let heard = knot.heard.lock().unwrap().clone();
+        assert!(!heard.is_empty());
+        assert!(
+            heard
+                .iter()
+                .all(|bearer| *bearer == format!("Bearer {push}")),
+            "{heard:?}"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
     async fn only_an_admitted_merge_learns_its_conflicts() {
         let w = world(true).await;
         let clash = w.branch("clash", &w.base, "file.txt", "clash\n");

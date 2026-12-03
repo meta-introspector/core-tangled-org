@@ -1215,7 +1215,9 @@ async fn push_remote(state: &AppState, repo: &Did, auth: &Token) -> Result<Strin
 
     let audience = knot_service_did(&knot);
     let aud = &auth.unverified().aud;
-    if aud.split_once('#').map_or(aud.as_str(), |(did, _)| did) != audience {
+    // the push goes to the repo's did route, where the knot also takes a token addressed to the repo
+    let addressed = aud.split_once('#').map_or(aud.as_str(), |(did, _)| did);
+    if addressed != audience && addressed != did {
         return Err(XrpcError::Unauthorized(format!(
             "the token is audienced to {aud}, but {did} is hosted on {audience}"
         )));
