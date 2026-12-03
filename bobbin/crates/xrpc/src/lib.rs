@@ -26,9 +26,9 @@ use axum::{
 pub use bobbin_codesearch::{CodeSearch, CodeSearchError};
 use bobbin_edge_index::{
     AvatarIndex, ClaimIndex, Coverage, CoverageWatch, CursorParseError, EdgeItem, EdgePage,
-    EdgeStore, InviteIndex, InviteScope, Offer, PageCursor, PageLimit, PageOffset, PageStart,
-    PageToken, ParsedCid, Rejection, Settlement, Settlements, SortDir, StateKind, StreamHealth,
-    StreamHealthSnapshot, TicketStateKind, TotalCount, Watch,
+    EdgeStore, InviteIndex, PageCursor, PageLimit, PageOffset, PageStart, PageToken, ParsedCid,
+    Rejection, Settlement, Settlements, SortDir, StateKind, StreamHealth, StreamHealthSnapshot,
+    TicketStateKind, TotalCount, Watch,
 };
 use bobbin_knot_proxy::{FillConfig, KnotProxyError, MirrorProxy, ProxyResponse, TicketAuthors};
 use bobbin_languages::LanguageIndex;
@@ -144,7 +144,6 @@ const ACTOR_TYPEAHEAD_MAX_QUERY_BYTES: usize = 253;
 const FETCH_CONCURRENCY: usize = 8;
 const TANGLED_NSID_PREFIX: &str = "sh.tangled.";
 const ORG_TANGLED_NSID_PREFIX: &str = "org.tangled.";
-const MAX_OUTSTANDING_OFFERS: usize = 128;
 
 pub type Directory = JacquardResolver<ReqwestHttp>;
 
@@ -701,11 +700,6 @@ pub fn router_and_served(state: AppState) -> (Router, Vec<String>) {
             "/xrpc/org.tangled.graph.countFollowsBy",
             get(count_follows_by),
         )
-        // TODO: bring this back once we have collaborator invite acceptance flow
-        // .route(
-        //     "/xrpc/org.tangled.repo.listCollaboratorInvitesBy",
-        //     get(list_collaborator_invites_by),
-        // )
         .route(
             "/xrpc/org.tangled.repo.listArtifactsBy",
             get(list_artifacts_by),
@@ -2799,14 +2793,6 @@ fn list_tickets<F: ListFilter>(
     ))
 }
 
-#[allow(dead_code)]
-async fn list_feed_comments(
-    State(state): State<AppState>,
-    XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
-) -> Result<Response, XrpcError> {
-    list_records::<FeedCommentRecord, FeedComment<DefaultStr>, _>(&state, q).await
-}
-
 // todo: distinctAuthors arent really distinct because right now authors are just the repo
 async fn count_feed_comments(
     Seen(state): Seen,
@@ -3852,90 +3838,6 @@ async fn count_follows_by(
     XrpcQuery(q): XrpcQuery<CountQuery>,
 ) -> Result<Json<CountResponse>, XrpcError> {
     count_mirror::<FollowBy>(&state, q).map(Json)
-}
-
-#[derive(serde::Deserialize)]
-struct InvitesByQuery {
-    subject: Did<DefaultStr>,
-}
-
-#[derive(serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-struct InviteItem {
-    uri: AtUri<DefaultStr>,
-    knot: Did<DefaultStr>,
-    repo: Did<DefaultStr>,
-    added_by: Did<DefaultStr>,
-    created_at: Datetime,
-}
-
-#[derive(serde::Serialize)]
-struct InvitesByOutput {
-    items: Vec<InviteItem>,
-    pending: Vec<Did<DefaultStr>>,
-    truncated: bool,
-}
-
-const COLLABORATOR_INVITE_COLLECTION: &str = "sh.tangled.repo.collaboratorInvite";
-
-fn list_invites_by(
-    state: &AppState,
-    q: InvitesByQuery,
-) -> Result<Json<InvitesByOutput>, XrpcError> {
-    let subject = q.subject;
-    if !state.invites.discovered() {
-        return Err(XrpcError::Warming);
-    }
-
-    let offered: Vec<(InviteScope, Offer)> = state.invites.outstanding(&subject);
-    let truncated = offered.len() > MAX_OUTSTANDING_OFFERS;
-
-    let items = offered
-        .into_iter()
-        .take(MAX_OUTSTANDING_OFFERS)
-        .map(|(scope, offer)| {
-            let created_at = datetime_of(offer.offered_at).ok_or_else(|| {
-                XrpcError::Internal(format!(
-                    "offer to {} has timestamp we can't render, {}",
-                    subject.as_ref(),
-                    offer.offered_at.raw()
-                ))
-            })?;
-            let uri = AtUri::<DefaultStr>::new_owned(format!(
-                "at://{}/{}/{}",
-                scope.repo.as_ref(),
-                COLLABORATOR_INVITE_COLLECTION,
-                subject.as_ref()
-            ))
-            .map_err(|e| {
-                XrpcError::Internal(format!(
-                    "offer to {} won't form record uri, {e}",
-                    subject.as_ref()
-                ))
-            })?;
-            Ok(InviteItem {
-                uri,
-                knot: scope.knot,
-                repo: scope.repo,
-                added_by: offer.invited_by,
-                created_at,
-            })
-        })
-        .collect::<Result<Vec<InviteItem>, XrpcError>>()?;
-
-    Ok(Json(InvitesByOutput {
-        items,
-        pending: state.invites.pending(),
-        truncated,
-    }))
-}
-
-#[allow(dead_code)]
-async fn list_collaborator_invites_by(
-    State(state): State<AppState>,
-    XrpcQuery(q): XrpcQuery<InvitesByQuery>,
-) -> Result<Json<InvitesByOutput>, XrpcError> {
-    list_invites_by(&state, q)
 }
 
 async fn list_artifacts_by(
