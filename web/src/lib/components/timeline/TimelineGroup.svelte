@@ -9,7 +9,12 @@
 	import TimelineCard from "#lib/components/timeline/TimelineCard.svelte";
 	import type { TimelineEvent } from "#lib/components/timeline/group.ts";
 	import { formatCount, pluralize } from "#lib/format.ts";
-	import { CROSSFADE_DURATION, CROSSFADE_EASING, crossfadeEasing } from "#lib/motion/spring.ts";
+	import {
+		CROSSFADE_DURATION,
+		CROSSFADE_EASING,
+		EXIT_DURATION,
+		crossfadeEasing
+	} from "#lib/motion/spring.ts";
 
 	const COLLAPSED_COUNT = 3;
 	const MIN_HIDDEN = 2;
@@ -31,12 +36,14 @@
 	} = $props();
 
 	let expanded = $state(false);
+	let footerInView = $state(true);
 	let card = $state<HTMLElement>();
 
 	const collapsible = $derived(items.length >= COLLAPSED_COUNT + MIN_HIDDEN);
 	const head = $derived(collapsible ? items.slice(0, COLLAPSED_COUNT) : items);
 	const rest = $derived(collapsible ? items.slice(COLLAPSED_COUNT) : []);
 	const total = $derived(pluralize(items.length, singular, plural));
+	const floating = $derived(expanded && !footerInView);
 
 	const toggle = () => {
 		expanded = !expanded;
@@ -55,6 +62,23 @@
 			easing: crossfadeEasing,
 			css: (t) => `overflow: clip; height: ${t * height}px; min-height: 0; opacity: ${t}`
 		};
+	};
+
+	const pop = (node: Element, { duration }: { duration: number }): TransitionConfig =>
+		prefersReducedMotion.current
+			? fade(node, { duration })
+			: {
+					duration,
+					easing: crossfadeEasing,
+					css: (t) => `opacity: ${t}; scale: ${0.95 + 0.05 * t}`
+				};
+
+	const watchFooter: Attachment<HTMLElement> = (node) => {
+		const observer = new IntersectionObserver(([entry]) => {
+			footerInView = entry.isIntersecting;
+		});
+		observer.observe(node);
+		return () => observer.disconnect();
 	};
 
 	const hideWhenWrapping: Attachment<HTMLElement> = (node) => {
@@ -77,6 +101,19 @@
 			{@render row(item.event)}
 		</div>
 	{/each}
+{/snippet}
+
+{#snippet toggleButton(extra: string)}
+	<Button
+		variant="ghost"
+		icon={ChevronDown}
+		iconSide="right"
+		aria-expanded={expanded}
+		class="aria-expanded:bg-transparent aria-expanded:hover:bg-background-inset [&_svg]:transition-[rotate] [&_svg]:duration-(--swap-duration) [&_svg]:ease-(--swap-easing) aria-expanded:[&_svg]:rotate-180 motion-reduce:[&_svg]:transition-none {extra}"
+		onclick={toggle}
+	>
+		{expanded ? "Show less" : "Show all"}
+	</Button>
 {/snippet}
 
 <div
@@ -107,8 +144,23 @@
 		{/if}
 
 		{#if collapsible}
+			<div class="pointer-events-none sticky bottom-sm z-10 h-0">
+				{#if floating}
+					<div
+						class="pointer-events-auto absolute right-sm bottom-0 origin-bottom"
+						in:pop={{ duration: CROSSFADE_DURATION }}
+						out:pop={{ duration: EXIT_DURATION }}
+					>
+						{@render toggleButton(
+							"bg-background-default edge-ring-inset shadow-regular aria-expanded:bg-background-default dark:shadow-none"
+						)}
+					</div>
+				{/if}
+			</div>
+
 			<div
 				class="flex items-center justify-between border-t border-border-default px-sm py-xs typography-paragraph-small text-foreground-muted"
+				{@attach watchFooter}
 			>
 				<span>
 					{#if expanded}
@@ -117,16 +169,7 @@
 						Showing {formatCount(head.length)} of {total}
 					{/if}
 				</span>
-				<Button
-					variant="ghost"
-					icon={ChevronDown}
-					iconSide="right"
-					aria-expanded={expanded}
-					class="aria-expanded:bg-transparent aria-expanded:hover:bg-background-inset [&_svg]:transition-[rotate] [&_svg]:duration-(--swap-duration) [&_svg]:ease-(--swap-easing) aria-expanded:[&_svg]:rotate-180 motion-reduce:[&_svg]:transition-none"
-					onclick={toggle}
-				>
-					{expanded ? "Show less" : "Show all"}
-				</Button>
+				{@render toggleButton("")}
 			</div>
 		{/if}
 	</TimelineCard>
