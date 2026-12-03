@@ -650,12 +650,7 @@ impl PrivateIndex {
     }
 
     pub fn unclaimed(&self) -> Vec<Did<DefaultStr>> {
-        self.spaces
-            .read()
-            .iter()
-            .filter(|(_, space)| space.unclaimed().is_some())
-            .map(|(repo, _)| repo.clone())
-            .collect()
+        self.repos_where(|space| space.unclaimed().is_some())
     }
 
     pub fn unclaimed_manifest(&self, repo: &Did<DefaultStr>) -> Option<(Did<DefaultStr>, String)> {
@@ -983,12 +978,7 @@ impl PrivateIndex {
 
     pub(crate) fn due_for_sync(&self, interval: Duration) -> Vec<Did<DefaultStr>> {
         let now = self.clock.now_instant();
-        self.spaces
-            .read()
-            .iter()
-            .filter(|(_, space)| space.synced_at.is_none_or(|at| at + interval <= now))
-            .map(|(repo, _)| repo.clone())
-            .collect()
+        self.repos_where(|space| space.synced_at.is_none_or(|at| at + interval <= now))
     }
 
     /// no space settles until `hear_again`, because notices may be lost meanwhile
@@ -1014,10 +1004,14 @@ impl PrivateIndex {
 
     /// spaces that still need a pull. a deaf space alone doesn't count
     pub fn unsettled(&self) -> Vec<Did<DefaultStr>> {
+        self.repos_where(|space| !space.pulled())
+    }
+
+    fn repos_where(&self, predicate: impl Fn(&PrivateSpace) -> bool) -> Vec<Did<DefaultStr>> {
         self.spaces
             .read()
             .iter()
-            .filter(|(_, space)| !space.pulled())
+            .filter(|(_, space)| predicate(space))
             .map(|(repo, _)| repo.clone())
             .collect()
     }
@@ -1131,12 +1125,7 @@ impl PrivateIndex {
     }
 
     pub fn spaces_on(&self, host_url: &Url) -> Vec<Did<DefaultStr>> {
-        self.spaces
-            .read()
-            .iter()
-            .filter(|(_, space)| space.origin == *host_url)
-            .map(|(repo, _)| repo.clone())
-            .collect()
+        self.repos_where(|space| space.origin == *host_url)
     }
 
     pub fn space_dids(&self) -> Vec<Did<DefaultStr>> {
