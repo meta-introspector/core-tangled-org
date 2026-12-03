@@ -645,15 +645,7 @@ mod tests {
             .mount(&server)
             .await;
 
-        let cancel = CancellationToken::new();
-        let analytics = Analytics::start(
-            PosthogConfig {
-                api_key: "phc_test".to_owned(),
-                host: Url::parse(&server.uri()).unwrap(),
-                environment: "dev".to_owned(),
-            },
-            cancel.clone(),
-        );
+        let (analytics, cancel) = started(&server);
         let store = MapStore::default();
         let star = upsert(
             "at://did:plc:dawn/org.tangled.feed.star/3kzzzzzzzzzzz",
@@ -665,13 +657,7 @@ mod tests {
         );
         analytics.observe_upsert(&star.source, &star.parsed, None, &rev(), &store);
         cancel.cancel();
-        for _ in 0..100 {
-            if !server.received_requests().await.unwrap().is_empty() {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-        assert_eq!(server.received_requests().await.unwrap().len(), 1);
+        assert_eq!(requests_seen(&server).await, 1);
     }
 
     #[tokio::test]
@@ -694,6 +680,22 @@ mod tests {
             .mount(&server)
             .await;
 
+        let (analytics, cancel) = started(&server);
+        let store = MapStore::default();
+        let follow = follow();
+        let cid: Cid = FOLLOW_CID.parse().unwrap();
+        analytics.observe_upsert(&follow.source, &follow.parsed, Some(&cid), &rev(), &store);
+        cancel.cancel();
+        assert_eq!(requests_seen(&server).await, 1);
+    }
+
+    const FOLLOW_CID: &str = "bafyreibjo4hv5t3sx3bh3j3sqfcd5v2v2eirpdcv3gyp4a3ukfa2cdvwla";
+
+    fn rev() -> Tid {
+        Tid::from_time(1_777_593_600_000_000, 0)
+    }
+
+    fn started(server: &MockServer) -> (Arc<Analytics>, CancellationToken) {
         let cancel = CancellationToken::new();
         let analytics = Analytics::start(
             PosthogConfig {
@@ -703,30 +705,28 @@ mod tests {
             },
             cancel.clone(),
         );
-        let store = MapStore::default();
-        let follow = upsert(
+        (analytics, cancel)
+    }
+
+    async fn requests_seen(server: &MockServer) -> usize {
+        for _ in 0..100 {
+            let count = server.received_requests().await.unwrap().len();
+            if count > 0 {
+                return count;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        0
+    }
+
+    fn follow() -> UpsertFixture {
+        upsert(
             "at://did:plc:dawn/org.tangled.graph.follow/did:plc:other",
             "org.tangled.graph.follow",
             json!({
                 "$type": "org.tangled.graph.follow", "createdAt": "2026-05-01T00:00:00Z",
             }),
-        );
-        let cid: Cid = FOLLOW_CID.parse().unwrap();
-        analytics.observe_upsert(&follow.source, &follow.parsed, Some(&cid), &rev(), &store);
-        cancel.cancel();
-        for _ in 0..100 {
-            if !server.received_requests().await.unwrap().is_empty() {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-        assert_eq!(server.received_requests().await.unwrap().len(), 1);
-    }
-
-    const FOLLOW_CID: &str = "bafyreibjo4hv5t3sx3bh3j3sqfcd5v2v2eirpdcv3gyp4a3ukfa2cdvwla";
-
-    fn rev() -> Tid {
-        Tid::from_time(1_777_593_600_000_000, 0)
+        )
     }
 
     #[tokio::test]
@@ -739,31 +739,12 @@ mod tests {
             .mount(&server)
             .await;
 
-        let cancel = CancellationToken::new();
-        let analytics = Analytics::start(
-            PosthogConfig {
-                api_key: "phc_test".to_owned(),
-                host: Url::parse(&server.uri()).unwrap(),
-                environment: "dev".to_owned(),
-            },
-            cancel.clone(),
-        );
+        let (analytics, cancel) = started(&server);
         let store = MapStore::default();
-        let follow = upsert(
-            "at://did:plc:dawn/org.tangled.graph.follow/did:plc:other",
-            "org.tangled.graph.follow",
-            json!({
-                "$type": "org.tangled.graph.follow", "createdAt": "2026-05-01T00:00:00Z",
-            }),
-        );
+        let follow = follow();
         analytics.observe_upsert(&follow.source, &follow.parsed, None, &rev(), &store);
         cancel.cancel();
-        for _ in 0..100 {
-            if !server.received_requests().await.unwrap().is_empty() {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
+        assert_eq!(requests_seen(&server).await, 1);
         tokio::time::sleep(Duration::from_millis(100)).await;
         assert_eq!(server.received_requests().await.unwrap().len(), 1);
     }
