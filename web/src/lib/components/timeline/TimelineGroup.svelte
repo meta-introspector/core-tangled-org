@@ -103,13 +103,14 @@
 	{/each}
 {/snippet}
 
-{#snippet toggleButton(extra: string)}
+{#snippet toggleButton(floating: boolean)}
 	<Button
 		variant="ghost"
+		size={floating ? "small" : "regular"}
 		icon={ChevronDown}
-		iconSide="right"
+		iconSide={floating ? "left" : "right"}
 		aria-expanded={expanded}
-		class="aria-expanded:bg-transparent aria-expanded:hover:bg-background-inset [&_svg]:transition-[rotate] [&_svg]:duration-(--swap-duration) [&_svg]:ease-(--swap-easing) aria-expanded:[&_svg]:rotate-180 motion-reduce:[&_svg]:transition-none {extra}"
+		class="pointer-events-auto aria-expanded:bg-transparent aria-expanded:hover:bg-background-inset [&_svg]:transition-[rotate] [&_svg]:duration-(--swap-duration) [&_svg]:ease-(--swap-easing) aria-expanded:[&_svg]:rotate-180 motion-reduce:[&_svg]:transition-none"
 		onclick={toggle}
 	>
 		{expanded ? "Show less" : "Show all"}
@@ -144,16 +145,14 @@
 		{/if}
 
 		{#if collapsible}
-			<div class="pointer-events-none sticky bottom-sm z-10 h-0">
+			<div class="pointer-events-none sticky bottom-0 z-10 h-0">
 				{#if floating}
 					<div
-						class="pointer-events-auto absolute right-sm bottom-0 origin-bottom"
+						class="absolute inset-x-0 bottom-0 flex h-16 origin-bottom items-end justify-center bg-linear-to-b from-transparent to-background-default pb-sm"
 						in:pop={{ duration: CROSSFADE_DURATION }}
 						out:pop={{ duration: EXIT_DURATION }}
 					>
-						{@render toggleButton(
-							"bg-background-default edge-ring-inset shadow-regular aria-expanded:bg-background-default dark:shadow-none"
-						)}
+						{@render toggleButton(true)}
 					</div>
 				{/if}
 			</div>
@@ -169,7 +168,7 @@
 						Showing {formatCount(head.length)} of {total}
 					{/if}
 				</span>
-				{@render toggleButton("")}
+				{@render toggleButton(false)}
 			</div>
 		{/if}
 	</TimelineCard>
