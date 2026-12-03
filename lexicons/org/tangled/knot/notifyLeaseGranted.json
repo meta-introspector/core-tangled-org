@@ -21,8 +21,34 @@
                 "format": "did"
               },
               "description": "Private repo DIDs."
+            },
+            "leases": {
+              "type": "array",
+              "maxLength": 1000,
+              "items": {
+                "type": "ref",
+                "ref": "#lease"
+              }
             }
           }
+        }
+      }
+    },
+    "lease": {
+      "type": "object",
+      "required": [
+        "space",
+        "expiresAt"
+      ],
+      "properties": {
+        "space": {
+          "type": "string",
+          "format": "did"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "datetime",
+          "description": "When the recipient's lease expires unless refreshed."
         }
       }
     }

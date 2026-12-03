@@ -16,8 +16,16 @@ const (
 
 // KnotNotifyLeaseGranted_Input is the input argument to a org.tangled.knot.notifyLeaseGranted call.
 type KnotNotifyLeaseGranted_Input struct {
+	Leases []*KnotNotifyLeaseGranted_Lease `json:"leases,omitempty" cborgen:"leases,omitempty"`
 	// spaces: Private repo DIDs.
 	Spaces []string `json:"spaces" cborgen:"spaces"`
+}
+
+// KnotNotifyLeaseGranted_Lease is a "lease" in the org.tangled.knot.notifyLeaseGranted schema.
+type KnotNotifyLeaseGranted_Lease struct {
+	// expiresAt: When the recipient's lease expires unless refreshed.
+	ExpiresAt string `json:"expiresAt" cborgen:"expiresAt"`
+	Space     string `json:"space" cborgen:"space"`
 }
 
 // KnotNotifyLeaseGranted calls the XRPC method "org.tangled.knot.notifyLeaseGranted".

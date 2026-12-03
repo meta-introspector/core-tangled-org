@@ -601,9 +601,26 @@ async fn a_lapse_then_a_new_cover_then_another_lapse_is_reported_twice() {
     lapsed_to_bobbin(&fence(&world).await, &[&hidden]);
 }
 
-fn granted_to(heard: &[Sent], host: &str, repos: &[&RepoDid]) {
-    assert_eq!(bodies(heard), vec![serde_json::json!({ "spaces": repos })]);
+fn granted_to(world: &World, heard: &[Sent], host: &str, repos: &[&RepoDid]) {
+    assert_eq!(heard.len(), 1);
+    assert_eq!(heard[0].body["spaces"], serde_json::json!(repos));
     assert_eq!(heard[0].url.as_str(), endpoint(GRANTED, host));
+    let leases = heard[0].body["leases"].as_array().unwrap();
+    assert_eq!(leases.len(), repos.len());
+    for (lease, repo) in leases.iter().zip(repos) {
+        assert_eq!(lease["space"], repo.as_str());
+        let expiry = chrono::DateTime::parse_from_rfc3339(lease["expiresAt"].as_str().unwrap())
+            .unwrap()
+            .timestamp();
+        assert_eq!(
+            world.state.index.lease_expiry(
+                repo,
+                &ServiceDid::new(bobbin().as_str()).unwrap(),
+                world.state.now(),
+            ),
+            Some(knot_types::UnixSeconds::new(expiry)),
+        );
+    }
 }
 
 async fn refresh(world: &World, repo: &RepoDid) {
@@ -620,7 +637,7 @@ async fn a_lease_granted_by_a_refresh_is_sent_without_waiting_for_a_sweep() {
     let world = lapse_world().await;
     let hidden = private_repo(&world, "hidden");
     refresh(&world, &hidden).await;
-    granted_to(&granted(&world).await, "bobbin.example", &[&hidden]);
+    granted_to(&world, &granted(&world).await, "bobbin.example", &[&hidden]);
 
     sweep(&world, &mut SweepMemory::default()).await;
     assert!(granted(&world).await.is_empty(), "the sweep sent it again");
@@ -635,7 +652,7 @@ async fn a_refresh_that_renews_a_live_lease_sends_no_grant() {
     let world = lapse_world().await;
     let hidden = private_repo(&world, "hidden");
     refresh(&world, &hidden).await;
-    granted_to(&granted(&world).await, "bobbin.example", &[&hidden]);
+    granted_to(&world, &granted(&world).await, "bobbin.example", &[&hidden]);
 
     refresh(&world, &hidden).await;
     assert!(granted(&world).await.is_empty(), "a renewal was granted");
@@ -652,7 +669,7 @@ async fn a_grant_from_a_refresh_that_failed_is_sent_by_the_next_sweep() {
 
     world.set_host_down("bobbin.example", false);
     sweep(&world, &mut SweepMemory::default()).await;
-    granted_to(&world.sent(), "bobbin.example", &[&hidden]);
+    granted_to(&world, &world.sent(), "bobbin.example", &[&hidden]);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -660,7 +677,7 @@ async fn a_grant_from_a_refresh_just_before_a_restart_still_lapses_when_revoked(
     let world = lapse_world().await;
     let hidden = private_repo(&world, "hidden");
     refresh(&world, &hidden).await;
-    granted_to(&granted(&world).await, "bobbin.example", &[&hidden]);
+    granted_to(&world, &granted(&world).await, "bobbin.example", &[&hidden]);
 
     let world = world.restarted().await;
     revoke(&world, &hidden);
@@ -728,7 +745,7 @@ async fn check_owed_grant(sweep_delays: &[u64], recover_at: u64) {
     let mut memory = SweepMemory::default();
     refresh(&world, &hidden).await;
     settled(&world, 1).await;
-    granted_to(&world.sent(), "bobbin.example", &[&hidden]);
+    granted_to(&world, &world.sent(), "bobbin.example", &[&hidden]);
     sweep(&world, &mut memory).await;
     assert!(world.sent().is_empty());
     assert_eq!(stored_covered(&world), vec![hidden.to_string()]);
@@ -764,7 +781,7 @@ async fn check_owed_grant(sweep_delays: &[u64], recover_at: u64) {
     sweep(&world, &mut memory).await;
     let heard = world.sent();
     if recovery < TTL.as_secs() {
-        granted_to(&heard, "bobbin.example", &[&hidden]);
+        granted_to(&world, &heard, "bobbin.example", &[&hidden]);
     } else {
         assert!(
             heard.is_empty(),
@@ -1194,10 +1211,11 @@ async fn a_queued_sweep_grant_omits_only_the_expired_space() {
         knot_xrpc::notify::sweep(&state, &mut SweepMemory::default()).await;
     });
     wait_for_other_lane(&world, |sent| {
-        is_grant(sent) && sent.body == serde_json::json!({"spaces": [&long, &short]})
+        is_grant(sent) && sent.body["spaces"] == serde_json::json!([&long, &short])
     })
     .await;
     world.advance(Duration::from_secs(1));
+    cover(&world, &long);
     drop(held);
     sweep.await.unwrap();
 
@@ -1206,7 +1224,7 @@ async fn a_queued_sweep_grant_omits_only_the_expired_space() {
         .into_iter()
         .filter(|sent| sent.url.host_str() == Some("bobbin.example"))
         .collect();
-    granted_to(&heard, "bobbin.example", &[&long]);
+    granted_to(&world, &heard, "bobbin.example", &[&long]);
     assert!(!stored_pairs(&world).contains(&(short.to_string(), bobbin().to_string())));
 }
 

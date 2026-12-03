@@ -1800,7 +1800,7 @@ async fn notify_registration_runs_at_startup_and_on_the_workers_tick() {
 async fn a_lease_grant_spreads_the_first_space_listing() {
     let (clock, mut sleeps) = frozen_clock();
     let Fixture {
-        server: _knot,
+        server: knot,
         plc: _plc,
         worker,
         index,
@@ -1825,8 +1825,8 @@ async fn a_lease_grant_spreads_the_first_space_listing() {
     notices
         .relay(MirrorNotice::new(
             "org.tangled.knot.notifyLeaseGranted",
-            json!({"spaces": [REPO]}),
-            None,
+            json!({"spaces": [REPO], "leases": [{"space": REPO, "expiresAt": future(3600)}]}),
+            Some(&knot.uri()),
         ))
         .await
         .unwrap();
@@ -1841,6 +1841,126 @@ async fn a_lease_grant_spreads_the_first_space_listing() {
     next_sleep(&mut sleeps).await;
     let repo = did(REPO);
     assert!(viewed(|| index.permits(&repo, Some(&did(OWNER)))).await);
+    stop.cancel();
+    task.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_lease_grant_uses_the_knot_expiry_instead_of_listing_spaces() {
+    for (hint, known_origin, listed, fetched) in [
+        (future(3600), true, 0, 1),
+        (future(3600), false, 1, 1),
+        ("2000-01-01T00:00:00Z".to_owned(), true, 0, 0),
+    ] {
+        let (clock, mut sleeps) = frozen_clock();
+        let Fixture {
+            server: knot,
+            plc: _plc,
+            pocket: _pocket,
+            worker,
+            index,
+            ..
+        } = fixture_using_clock(
+            json!({"spaces": []}),
+            json!({"ops": []}),
+            true,
+            Some(clock.clone()),
+        )
+        .await;
+        let mirror = mirror_holding_the_space().await;
+        over(&mirror, LIST_PRIVATE, None, 200, json!({"spaces": []}), 1).await;
+        let worker = through(&mirror, worker).with_entropy(Arc::new(SeededEntropy::new(1)));
+        let notices = worker.notices();
+        let stop = CancellationToken::new();
+        let _stop_on_panic = stop.clone().drop_guard();
+        let task = worker.spawn(stop.clone());
+        next_sleep(&mut sleeps).await;
+        let body = json!({"spaces": [REPO], "leases": [{"space": REPO, "expiresAt": hint}]});
+        let origin = if known_origin {
+            knot.uri()
+        } else {
+            "http://wrong.example".to_owned()
+        };
+        notices
+            .relay(MirrorNotice::new(
+                "org.tangled.knot.notifyLeaseGranted",
+                body,
+                Some(&origin),
+            ))
+            .await
+            .unwrap();
+        let wake = next_sleep(&mut sleeps).await;
+        clock.now.send_replace(wake);
+        next_sleep(&mut sleeps).await;
+        assert_eq!(hits(&mirror, LIST_SPACES).await, listed);
+        assert_eq!(hits(&mirror, GET_REPO).await, fetched);
+        assert_eq!(
+            viewed(|| index.permits(&did(REPO), Some(&did(OWNER)))).await,
+            fetched != 0
+        );
+        stop.cancel();
+        task.await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn an_expired_grant_cannot_publish_a_late_snapshot() {
+    let (clock, mut sleeps) = frozen_clock();
+    let Fixture {
+        server: knot,
+        plc: _plc,
+        pocket: _pocket,
+        worker,
+        index,
+        ..
+    } = fixture_using_clock(
+        json!({"spaces": []}),
+        json!({"ops": []}),
+        true,
+        Some(clock.clone()),
+    )
+    .await;
+    let mirror = mirror_holding_the_space().await;
+    over(&mirror, LIST_PRIVATE, None, 200, json!({"spaces": []}), 1).await;
+    let pulling = Arc::new(tokio::sync::Notify::new());
+    let started = Arc::clone(&pulling);
+    let car = snapshot(roster(), TIP);
+    Mock::given(method("GET"))
+        .and(path(GET_REPO))
+        .respond_with(move |_: &wiremock::Request| {
+            started.notify_one();
+            ResponseTemplate::new(200)
+                .set_body_bytes(car.clone())
+                .set_delay(Duration::from_millis(500))
+        })
+        .with_priority(1)
+        .mount(&mirror)
+        .await;
+    let worker = through(&mirror, worker).with_entropy(Arc::new(SeededEntropy::new(1)));
+    let notices = worker.notices();
+    let stop = CancellationToken::new();
+    let _stop_on_panic = stop.clone().drop_guard();
+    let task = worker.spawn(stop.clone());
+    next_sleep(&mut sleeps).await;
+    let body = json!({"spaces": [REPO], "leases": [{"space": REPO, "expiresAt": future(5)}]});
+    notices
+        .relay(MirrorNotice::new(
+            "org.tangled.knot.notifyLeaseGranted",
+            body,
+            Some(&knot.uri()),
+        ))
+        .await
+        .unwrap();
+    let wake = next_sleep(&mut sleeps).await;
+    clock.now.send_replace(wake);
+    timeout(Duration::from_secs(5), pulling.notified())
+        .await
+        .unwrap();
+    clock.now.send_replace(wake + Duration::from_secs(6));
+    next_sleep(&mut sleeps).await;
+    assert!(!index.contains(&did(REPO)));
+    assert_eq!(hits(&mirror, LIST_SPACES).await, 0);
+    assert_eq!(hits(&mirror, GET_REPO).await, 1);
     stop.cancel();
     task.await.unwrap();
 }

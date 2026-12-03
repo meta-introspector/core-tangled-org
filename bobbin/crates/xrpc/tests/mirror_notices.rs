@@ -243,7 +243,7 @@ async fn a_notice_from_the_mirror_reaches_the_private_sync() {
         world.post(GRANTED, &world.mirror, GRANTED).await,
         StatusCode::OK
     );
-    assert_eq!(world.heard(), Some(SpaceNotice::LeaseGranted(reef())));
+    assert_eq!(world.heard(), Some(SpaceNotice::Changed(reef())));
     assert_eq!(
         world.post(LAPSED, &world.mirror, LAPSED).await,
         StatusCode::OK
@@ -313,7 +313,18 @@ async fn any_instance_confirms_the_token_another_registered() {
 async fn only_the_mirror_is_heard_and_only_for_the_method_it_signed() {
     let mut world = world().await;
     assert_eq!(
-        world.post(GRANTED, &world.stranger, GRANTED).await,
+        world
+            .post_json(
+                GRANTED,
+                &world.stranger,
+                GRANTED,
+                json!({
+                    "spaces": [REEF],
+                    "leases": [{"space": REEF, "expiresAt": "2031-01-01T00:00:00Z"}],
+                })
+            )
+            .await
+            .status(),
         StatusCode::UNAUTHORIZED
     );
     assert_eq!(

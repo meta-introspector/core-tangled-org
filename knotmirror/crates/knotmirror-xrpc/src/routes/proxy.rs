@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
@@ -85,16 +85,14 @@ const NOTICES: &[(&str, Kind)] = &[
     (NOTIFY_WRITE, PrivateNotice::Changed),
     ("org.tangled.space.notifySpaceDeleted", PrivateNotice::Gone),
     ("org.tangled.knot.notifyLeaseLapsed", PrivateNotice::Gone),
-    (
-        "org.tangled.knot.notifyLeaseGranted",
-        PrivateNotice::Changed,
-    ),
+    (NOTIFY_LEASE_GRANTED, PrivateNotice::Changed),
 ];
 
 const LIST_PRIVATE_REPOS: &str = "org.tangled.temp.repo.listPrivateRepos";
 const DESCRIBE_KNOT: &str = "org.tangled.knot.describeKnot";
 const PROXY_HEADER: &str = "atproto-proxy";
 const KNOT_ORIGIN_HEADER: &str = "x-tangled-knot-origin";
+const NOTIFY_LEASE_GRANTED: &str = "org.tangled.knot.notifyLeaseGranted";
 const NOTIFY_WRITE: &str = "org.tangled.space.notifyWrite";
 const KNOT_SERVICE: &str = "tangled_knot";
 // both run in series inside the knot's 10s notice timeout
@@ -871,6 +869,27 @@ async fn notice(
         Bytes::from(notice.to_string())
     };
 
+    let grant = (method == NOTIFY_LEASE_GRANTED).then(|| {
+        let spaces: Vec<_> = hosted.iter().map(Did::as_str).collect();
+        let hosted: HashSet<_> = spaces.iter().copied().collect();
+        let leases: Vec<_> = notice["leases"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|lease| {
+                let space = lease["space"].as_str()?;
+                let expires_at = lease["expiresAt"].as_str()?;
+                hosted
+                    .contains(space)
+                    .then(|| json!({ "space": space, "expiresAt": expires_at }))
+            })
+            .collect();
+        let mut grant = json!({ "spaces": spaces });
+        if !leases.is_empty() {
+            grant["leases"] = json!(leases);
+        }
+        Bytes::from(grant.to_string())
+    });
     state.host_hints.note(knot.clone());
     if let Some(private) = &state.private_notices {
         private
@@ -884,8 +903,10 @@ async fn notice(
         .notify_registrations(&services)
         .await
         .map_err(|error| XrpcError::Upstream(error.to_string()))?;
-    let origin = (method == NOTIFY_WRITE).then(|| knot.url().as_str());
-    let body = if origin.is_some() {
+    let origin = (method == NOTIFY_WRITE || grant.is_some()).then(|| knot.url().as_str());
+    let body = if let Some(grant) = grant {
+        grant
+    } else if method == NOTIFY_WRITE {
         body
     } else {
         let field = if notice["space"].is_string() {
@@ -2072,10 +2093,27 @@ pub(crate) mod tests {
         let Some(world) = notify_world(false).await else {
             return;
         };
-        let status = world
-            .notify(&world.knot, &[&world.hosted, &world.elsewhere])
-            .await;
+        let expiry = "2031-01-01T00:00:00Z";
+        let status = reqwest::Client::new()
+            .post(format!("{}/xrpc/{GRANTED}", world.url))
+            .bearer_auth(world.knot.token(&world.mirror.did, GRANTED))
+            .header("x-tangled-knot-origin", "https://not-the-knot.example/")
+            .json(&json!({
+                "spaces": [world.hosted, world.elsewhere],
+                "leases": [
+                    { "space": world.hosted, "expiresAt": expiry },
+                    { "space": world.elsewhere, "expiresAt": expiry },
+                ],
+            }))
+            .send()
+            .await
+            .unwrap()
+            .status();
         assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            world.bobbin_heard.1.lock().unwrap().as_slice(),
+            std::slice::from_ref(&world.knot_url),
+        );
         assert_eq!(
             world.host_hints.take(),
             [KnotHost::parse(&world.knot_url).unwrap()].into()
@@ -2085,7 +2123,13 @@ pub(crate) mod tests {
         assert_eq!(heard.len(), 1);
         let (uri, token, body) = &heard[0];
         assert_eq!(uri, &format!("/xrpc/{GRANTED}"));
-        assert_eq!(body, &json!({ "spaces": [world.hosted] }));
+        assert_eq!(
+            body,
+            &json!({
+                "spaces": [world.hosted],
+                "leases": [{ "space": world.hosted, "expiresAt": expiry }],
+            })
+        );
         assert_eq!(
             world.mirror.signed(token),
             (

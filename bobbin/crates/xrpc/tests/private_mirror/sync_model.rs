@@ -146,7 +146,7 @@ impl Landed {
         let heard = (heard == Heard::Now).then(|| notice(vec![Did::new_owned(PRIVATE).unwrap()]));
         if let Some(notice) = &heard {
             match notice {
-                SpaceNotice::LeaseGranted(_) | SpaceNotice::Changed(_) => {}
+                SpaceNotice::LeaseGranted(..) | SpaceNotice::Changed(_) => {}
                 SpaceNotice::Members(repos, rev) => {
                     knot.told_changed();
                     index.notice(repos, rev.as_ref());
@@ -805,7 +805,7 @@ impl Model {
             // until a pull or the resync
             if !matches!(
                 notice,
-                SpaceNotice::LeaseGranted(_) | SpaceNotice::Changed(_)
+                SpaceNotice::LeaseGranted(..) | SpaceNotice::Changed(_)
             ) {
                 self.oldest = self.versions.len() - 1;
             }
@@ -1395,7 +1395,7 @@ async fn private_repo_view_retries_a_rate_limited_space_listing() {
     let _stop_on_panic = stop.clone().drop_guard();
     let task = worker.spawn(stop.clone());
     notices
-        .send(SpaceNotice::LeaseGranted(vec![repo.clone()]))
+        .send(SpaceNotice::Changed(vec![repo.clone()]))
         .unwrap();
 
     let first = tokio::time::timeout(Duration::from_secs(10), attempts.recv())
@@ -1454,7 +1454,7 @@ async fn repo_name_misses_wait_for_the_instance_bootstrapping_after_a_429() {
     let worker = worker.with_entropy(Arc::new(bobbin_runtime::SeededEntropy::new(1)));
     let task = worker.spawn(stop.clone());
     let repo = bobbin_testkit::did(PRIVATE);
-    notices.send(SpaceNotice::LeaseGranted(vec![repo])).unwrap();
+    notices.send(SpaceNotice::Changed(vec![repo])).unwrap();
     tokio::time::timeout(Duration::from_secs(5), attempts.recv())
         .await
         .unwrap()
@@ -1521,7 +1521,7 @@ async fn a_knot_that_keeps_refusing_stops_delaying_misses_after_the_notice_windo
     let task = worker.spawn(stop.clone());
     let expiry = clock.now_instant() + Duration::from_secs(10);
     let repo = bobbin_testkit::did(PRIVATE);
-    notices.send(SpaceNotice::LeaseGranted(vec![repo])).unwrap();
+    notices.send(SpaceNotice::Changed(vec![repo])).unwrap();
     tokio::time::timeout(Duration::from_secs(5), attempts.recv())
         .await
         .unwrap()

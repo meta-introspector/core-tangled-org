@@ -208,9 +208,7 @@ impl Payload {
                 let spaces: Vec<_> = repos.iter().map(|(repo, _)| repo).collect();
                 DeliveryBody::Lapse(encode(&json!({ "spaces": spaces }))?, repos)
             }
-            Self::LeaseGranted(repos) => {
-                DeliveryBody::Grant(encode(&json!({ "spaces": repos }))?, repos)
-            }
+            Self::LeaseGranted(repos) => DeliveryBody::Grant(repos),
         };
         Ok(Delivery { method, payload })
     }
@@ -383,7 +381,7 @@ struct Delivery {
 enum DeliveryBody {
     Write(RepoDid, WriteBodies),
     Delete(Bytes, UnixSeconds),
-    Grant(Bytes, Vec<RepoDid>),
+    Grant(Vec<RepoDid>),
     Lapse(Bytes, Vec<(RepoDid, UnixSeconds)>),
 }
 
@@ -429,13 +427,33 @@ impl Delivery {
             DeliveryBody::Delete(body, expiry) if *expiry > now => {
                 Some((body.clone(), Delivered::Yes))
             }
-            DeliveryBody::Grant(body, repos) => Self::filtered_spaces(
-                body,
-                repos.len(),
-                repos.iter().filter(|repo| {
-                    private(repo) && live(repo) && read_scope(state, repo, &did).is_some()
-                }),
-            ),
+            DeliveryBody::Grant(repos) => {
+                let eligible: Vec<_> = repos
+                    .iter()
+                    .filter_map(|repo| {
+                        if !private(repo) || read_scope(state, repo, &did).is_none() {
+                            return None;
+                        }
+                        let expiry = state.index.lease_expiry(repo, indexer, now)?;
+                        Some((repo, crate::out::datetime_of(expiry)))
+                    })
+                    .collect();
+                if eligible.is_empty() {
+                    return None;
+                }
+                let spaces: Vec<_> = eligible.iter().map(|(repo, _)| *repo).collect();
+                let leases: Vec<_> = eligible
+                    .iter()
+                    .map(|(repo, expiry)| json!({ "space": repo, "expiresAt": expiry }))
+                    .collect();
+                let body = encode(&json!({ "spaces": spaces, "leases": leases })).ok()?;
+                let delivered = if eligible.len() == repos.len() {
+                    Delivered::Yes
+                } else {
+                    Delivered::Partial(spaces.into_iter().cloned().collect())
+                };
+                Some((body, delivered))
+            }
             DeliveryBody::Lapse(body, repos) => Self::filtered_spaces(
                 body,
                 repos.len(),

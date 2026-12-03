@@ -973,6 +973,15 @@ impl PrivateIndex {
         }
     }
 
+    pub(crate) fn lease_expired(&self, repo: &Did<DefaultStr>) -> bool {
+        let now = self.now();
+        self.spaces
+            .read()
+            .get(repo)
+            .and_then(|space| space.expires_at)
+            .is_some_and(|expiry| expiry <= now)
+    }
+
     pub(crate) fn due_for_sync(&self, interval: Duration) -> Vec<Did<DefaultStr>> {
         let now = self.clock.now_instant();
         self.spaces

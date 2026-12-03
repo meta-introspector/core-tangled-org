@@ -320,13 +320,19 @@ struct Undeclared {
 /// a knot notice the mirror passed on, by what it means for the spaces it mentions
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SpaceNotice {
-    LeaseGranted(Vec<Did<DefaultStr>>),
+    LeaseGranted(Vec<Did<DefaultStr>>, Box<LeaseGrant>),
     Changed(Vec<Did<DefaultStr>>),
     /// a commit that touched the manifest or collaborators. this and `Gone` lock the space
     /// as soon as they're heard
     Members(Vec<Did<DefaultStr>>, Option<Tid>),
     Gone(Vec<Did<DefaultStr>>),
     Write(Box<WriteNotice>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LeaseGrant {
+    origin: Url,
+    expiries: HashMap<Did<DefaultStr>, DateTime<Utc>>,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -407,7 +413,7 @@ impl Mutation {
 impl SpaceNotice {
     fn bootstrap_candidates(&self) -> &[Did<DefaultStr>] {
         match self {
-            Self::LeaseGranted(repos) | Self::Changed(repos) | Self::Members(repos, _) => repos,
+            Self::LeaseGranted(repos, _) | Self::Changed(repos) | Self::Members(repos, _) => repos,
             Self::Write(write) => std::slice::from_ref(&write.repo),
             Self::Gone(_) => &[],
         }
@@ -495,11 +501,32 @@ impl MirrorNotice {
         .collect()
     }
 
+    fn lease_granted(&self, repos: Vec<Did<DefaultStr>>) -> SpaceNotice {
+        let Some(origin) = self.origin.as_deref().and_then(|raw| Url::parse(raw).ok()) else {
+            return SpaceNotice::Changed(repos);
+        };
+        let expiries: HashMap<_, _> = self.body["leases"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|lease| {
+                let repo = Did::new_owned(lease["space"].as_str()?).ok()?;
+                let expiry = DateTime::parse_from_rfc3339(lease["expiresAt"].as_str()?).ok()?;
+                Some((repo, expiry.to_utc()))
+            })
+            .collect();
+        if expiries.is_empty() {
+            SpaceNotice::Changed(repos)
+        } else {
+            SpaceNotice::LeaseGranted(repos, Box::new(LeaseGrant { origin, expiries }))
+        }
+    }
+
     fn decode(&self) -> SpaceNotice {
         let spaces = self.spaces();
         match self.method.as_str() {
             NOTIFY_WRITE => SpaceNotice::write(spaces, &self.body, self.origin.as_deref()),
-            NOTIFY_LEASE_GRANTED => SpaceNotice::LeaseGranted(spaces),
+            NOTIFY_LEASE_GRANTED => self.lease_granted(spaces),
             NOTIFY_SPACE_DELETED | NOTIFY_LEASE_LAPSED => SpaceNotice::Gone(spaces),
             // unknown methods come from a newer instance and count as a roster change
             _ => SpaceNotice::Members(spaces, None),
@@ -585,7 +612,7 @@ impl Notices {
                     .notice(std::slice::from_ref(&write.repo), Some(&write.rev));
             }
             SpaceNotice::Gone(repos) => self.index.gone(repos),
-            SpaceNotice::LeaseGranted(_) | SpaceNotice::Changed(_) | SpaceNotice::Write(_) => {}
+            SpaceNotice::LeaseGranted(..) | SpaceNotice::Changed(_) | SpaceNotice::Write(_) => {}
         }
         let Ok(permit) = self.inbox.try_reserve() else {
             return Err(notice);
@@ -627,6 +654,7 @@ type Manifest = (Did<DefaultStr>, String);
 struct Dirty {
     retry: Option<Retry>,
     pending: Option<Arc<BootstrapPending>>,
+    lease: Option<(Url, DateTime<Utc>)>,
 }
 
 #[derive(Clone, Copy)]
@@ -908,7 +936,7 @@ impl SyncWorker {
     fn note(&self, notice: SpaceNotice, pending: Option<Arc<BootstrapPending>>) {
         let pending = pending.as_ref();
         match notice {
-            SpaceNotice::LeaseGranted(repos) => self.mark_granted(repos, pending),
+            SpaceNotice::LeaseGranted(repos, grant) => self.mark_granted(repos, pending, &grant),
             SpaceNotice::Changed(repos) | SpaceNotice::Members(repos, _) => {
                 self.mark_noticed(repos, pending)
             }
@@ -1017,7 +1045,7 @@ impl SyncWorker {
     }
 
     fn finish_batch(&self, repo: &Did<DefaultStr>, rev: Tid) -> Result<(), SyncError> {
-        if self.claims.repo(repo).is_some() {
+        if self.claims.repo(repo).is_some() || self.index.lease_expired(repo) {
             self.retire(repo);
         } else {
             self.index.set_watermark(repo, rev);
@@ -1048,12 +1076,24 @@ impl SyncWorker {
         });
     }
 
-    fn mark_granted(&self, repos: Vec<Did<DefaultStr>>, pending: Option<&Arc<BootstrapPending>>) {
+    fn mark_granted(
+        &self,
+        repos: Vec<Did<DefaultStr>>,
+        pending: Option<&Arc<BootstrapPending>>,
+        grant: &LeaseGrant,
+    ) {
         let mut dirty = self.dirty.lock();
         let mut scheduled = None;
         for repo in repos {
             let bootstrapped = self.index.watermark(&repo).is_some();
+            let lease = grant
+                .expiries
+                .get(&repo)
+                .map(|&expiry| (grant.origin.clone(), expiry));
             let entry = dirty.entry(repo).or_default();
+            if lease.is_some() {
+                entry.lease = lease;
+            }
             if !bootstrapped && entry.pending.is_none() {
                 entry.pending = pending.cloned();
             }
@@ -1326,21 +1366,44 @@ impl SyncWorker {
         }
         let mut taken = Vec::new();
         for (host, mut wanted) in by_knot {
-            let spaces = match self.knot(host).await {
-                Ok(knot) => self.list_spaces(&knot).await.map(|spaces| (knot, spaces)),
-                Err(error) => Err(error),
-            };
-            let (knot, spaces) = match spaces {
-                Ok(listed) => listed,
+            let knot = match self.knot(host).await {
+                Ok(knot) => knot,
                 Err(error) => {
-                    let cause = RetryCause::Bootstrap(error.retry_after());
-                    for repo in wanted.keys() {
-                        self.schedule_retry(repo, cause);
-                        info!(%repo, %error, "couldn't list spaces");
-                    }
+                    self.retry_bootstraps(wanted.keys(), &error);
                     continue;
                 }
             };
+            let mut grants: HashMap<_, _> = {
+                let dirty = self.dirty.lock();
+                wanted
+                    .keys()
+                    .filter_map(|repo| {
+                        let (origin, expiry) = dirty.get(repo)?.lease.as_ref()?;
+                        (origin == knot.host.url()).then_some((repo.clone(), *expiry))
+                    })
+                    .collect()
+            };
+            let mut spaces = Vec::new();
+            if grants.len() < wanted.len() {
+                match self.list_spaces(&knot).await {
+                    Ok(listed) => spaces.extend(
+                        listed
+                            .into_iter()
+                            .filter(|space| !grants.contains_key(&space.did)),
+                    ),
+                    Err(error) => {
+                        self.retry_bootstraps(
+                            wanted.keys().filter(|repo| !grants.contains_key(*repo)),
+                            &error,
+                        );
+                        wanted.retain(|repo, _| grants.contains_key(repo));
+                    }
+                }
+            }
+            spaces.extend(grants.drain().map(|(did, expiry)| SpaceView {
+                did,
+                expires_at: Some(expiry),
+            }));
             for space in &spaces {
                 let Some(doc) = wanted.remove(&space.did) else {
                     continue;
@@ -1358,6 +1421,18 @@ impl SyncWorker {
             }
         }
         taken
+    }
+
+    fn retry_bootstraps<'a>(
+        &self,
+        repos: impl Iterator<Item = &'a Did<DefaultStr>>,
+        error: &SyncError,
+    ) {
+        let cause = RetryCause::Bootstrap(error.retry_after());
+        for repo in repos {
+            self.schedule_retry(repo, cause);
+            info!(%repo, %error, "couldn't discover space");
+        }
     }
 
     fn sync_failed(&self, repo: &Did<DefaultStr>, error: &SyncError) {

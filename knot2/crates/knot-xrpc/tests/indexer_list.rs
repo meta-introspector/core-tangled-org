@@ -874,11 +874,11 @@ async fn a_refresh_after_a_block_whose_grant_failed_is_granted_by_the_sweep() {
         .sent()
         .into_iter()
         .filter(|sent| sent.url.path() == format!("/xrpc/{GRANTED}"))
-        .map(|sent| sent.body)
+        .map(|mut sent| sent.body["spaces"].take())
         .collect();
     assert_eq!(
         granted,
-        vec![json!({ "spaces": [hidden] })],
+        vec![json!([hidden])],
         "bobbin's last notice was the block's lapse, so the sweep sends the grant the refresh couldn't"
     );
 }
@@ -911,11 +911,11 @@ async fn a_refused_grant_after_a_block_in_the_same_sweep_interval_is_granted() {
         .sent()
         .into_iter()
         .filter(|sent| sent.url.path() == format!("/xrpc/{GRANTED}"))
-        .map(|sent| sent.body)
+        .map(|mut sent| sent.body["spaces"].take())
         .collect();
     assert_eq!(
         granted,
-        vec![json!({ "spaces": [hidden] })],
+        vec![json!([hidden])],
         "bobbin heard the first grant and then the block, so the refused grant is owed"
     );
 }
