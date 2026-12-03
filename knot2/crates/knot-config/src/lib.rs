@@ -669,7 +669,7 @@ impl KnotConfig {
                 .fork_max_pack_bytes
                 .saturating_add(self.xrpc.fork_max_pack_bytes / 64)
                 .saturating_add(1_048_576),
-            block_private_addresses: self.http.block_private_addresses,
+            block_private_addresses: true,
         }
     }
 
@@ -2276,11 +2276,11 @@ mod tests {
     }
 
     #[test]
-    fn private_addresses_can_be_allowed_for_every_outbound_client() {
+    fn fork_fetch_always_blocks_private_addresses() {
         let mut config = sample();
         config.http.block_private_addresses = false;
         assert!(!config.http_limits().block_private_addresses);
-        assert!(!config.fork_http_limits().block_private_addresses);
+        assert!(config.fork_http_limits().block_private_addresses);
     }
 
     #[test]
