@@ -20,7 +20,7 @@
 	const repo = $derived(items[0].event.repo);
 </script>
 
-<TimelineGroup {items}>
+<TimelineGroup {items} singular="repository" plural="repositories">
 	{#snippet title()}
 		<TimelineActorHeader {actor} verb="starred" count={items.length} plural="repositories">
 			<a href={repoHref(repo)} class="text-foreground-default hover:underline"

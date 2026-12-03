@@ -21,7 +21,7 @@
 	const subject = $derived(items[0].event.subject);
 </script>
 
-<TimelineGroup {items}>
+<TimelineGroup {items} singular="user" plural="users">
 	{#snippet title()}
 		<TimelineActorHeader {actor} verb="followed" count={items.length} plural="users">
 			<User
