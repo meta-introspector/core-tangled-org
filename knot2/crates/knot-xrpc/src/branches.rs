@@ -99,9 +99,12 @@ pub(crate) async fn delete_branch<H: HttpTransport, C: Clock>(
     method: crate::Method,
     body: Bytes,
 ) -> Result<Response, XrpcError> {
-    let (actor, viewer) =
-        crate::actor_and_viewer(state.authenticate_write(&headers, &method).await?);
     let input: DeleteBranchInput = decode(&body)?;
+    let (actor, viewer) = crate::actor_and_viewer(
+        state
+            .authenticate_write_naming_repo(&headers, &method, &input.repo)
+            .await?,
+    );
     let hosted = require_hosted(&state, input.repo, &viewer)?;
     let pushing = crate::authorize_push(&state, &actor, &hosted, BRANCH_DENIED).await?;
     let refname = input.branch.head_ref();

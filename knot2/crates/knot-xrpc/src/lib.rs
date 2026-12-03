@@ -411,6 +411,17 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
         Ok(actor)
     }
 
+    pub(crate) async fn authenticate_write_naming_repo(
+        &self,
+        headers: &HeaderMap,
+        method: &Method,
+        repo: &RepoDid,
+    ) -> Result<Member, XrpcError> {
+        let actor = self.authenticate_naming_repo(headers, method, repo).await?;
+        admit_write(self, actor.did())?;
+        Ok(actor)
+    }
+
     pub(crate) async fn authenticate_write_for_repo(
         &self,
         headers: &HeaderMap,

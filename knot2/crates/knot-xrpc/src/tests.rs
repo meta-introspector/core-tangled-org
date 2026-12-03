@@ -236,6 +236,21 @@ where
     )
 }
 
+async fn with_token<F, Fut>(
+    world: &World,
+    handler: F,
+    method: &str,
+    token: &str,
+    value: serde_json::Value,
+) -> StatusCode
+where
+    F: FnOnce(State<SharedState>, HeaderMap, crate::Method, Bytes) -> Fut,
+    Fut: std::future::Future<Output = Result<Response, crate::XrpcError>>,
+{
+    let method = crate::Method::from_nsid(method);
+    into_response(handler(world.state(), bearer(token), method, body(value)).await).status()
+}
+
 async fn as_member<F, Fut>(
     world: &World,
     handler: F,
@@ -4619,6 +4634,116 @@ async fn delete_branch_removes_a_branch_and_refuses_the_default() {
         StatusCode::BAD_REQUEST,
         "the current default branch cannot be deleted"
     );
+}
+
+#[tokio::test]
+async fn a_delete_token_addressed_to_the_repo_works_once_and_for_that_repo_only() {
+    use knot_cob::CobStore;
+    use knot_git::RefUpdate;
+    use knot_types::RefName;
+
+    let world = World::new();
+    world.grandfather(MEMBER_HOST);
+    let repo = create_registered_repo(&world, "cowrie").await;
+    let other = create_registered_repo(&world, "conch").await;
+    let git = world.layout.open(&repo).unwrap();
+    let now = world.state.now();
+    let signer = world.state.secrets.signer(&world.state.knot_did).unwrap();
+    let created = CobStore::new(&git)
+        .create(
+            &knot_cob::CobHome::from(&repo),
+            &CollaboratorsChange::Add(Grant {
+                subject: account("olaren.dev"),
+                added_by: account("olaren.dev"),
+                created_at: now,
+            }),
+            &signer,
+            now,
+        )
+        .unwrap();
+    ["refs/heads/main", "refs/heads/trunk"]
+        .into_iter()
+        .for_each(|name| {
+            git.update_ref(&RefUpdate::Create {
+                name: RefName::new(name).unwrap(),
+                new: created.tip.oid(),
+            })
+            .unwrap();
+        });
+    git.set_head(&knot_types::BranchName::new("main").unwrap())
+        .unwrap();
+    let addressed_to = |repo: &RepoDid, method: &str| {
+        mint_for(
+            &world.member,
+            &nsid(method),
+            &ServiceDid::new(repo.as_str()).unwrap(),
+        )
+    };
+    let trunk = json!({ "repo": repo, "branch": "trunk" });
+
+    let elsewhere = addressed_to(&other, DELETE_BRANCH);
+    assert_eq!(
+        with_token(
+            &world,
+            crate::branches::delete_branch,
+            DELETE_BRANCH,
+            &elsewhere,
+            trunk.clone()
+        )
+        .await,
+        StatusCode::UNAUTHORIZED,
+        "a token addressed to another repo deletes nothing here"
+    );
+    let token = addressed_to(&repo, DELETE_BRANCH);
+    assert_eq!(
+        with_token(
+            &world,
+            crate::branches::delete_branch,
+            DELETE_BRANCH,
+            &token,
+            trunk.clone()
+        )
+        .await,
+        StatusCode::OK
+    );
+    assert!(
+        git.find_ref(&RefName::new("refs/heads/trunk").unwrap())
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        with_token(
+            &world,
+            crate::branches::delete_branch,
+            DELETE_BRANCH,
+            &token,
+            trunk
+        )
+        .await,
+        StatusCode::UNAUTHORIZED,
+        "the same token can't be sent twice"
+    );
+
+    let token = addressed_to(&repo, DELETE);
+    assert_eq!(
+        with_token(
+            &world,
+            crate::repos::delete_repo,
+            DELETE,
+            &token,
+            json!({ "repo": repo })
+        )
+        .await,
+        StatusCode::OK
+    );
+    assert!(!matches!(
+        world.state.index.owner_of(&repo),
+        Resolved::Ready(Some(_))
+    ));
+    assert!(matches!(
+        world.state.index.owner_of(&other),
+        Resolved::Ready(Some(_))
+    ));
 }
 
 #[tokio::test]

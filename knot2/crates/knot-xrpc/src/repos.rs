@@ -828,12 +828,15 @@ pub(crate) async fn delete_repo<H: HttpTransport, C: Clock>(
     method: crate::Method,
     body: Bytes,
 ) -> Result<Response, XrpcError> {
-    let (actor, viewer) =
-        crate::actor_and_viewer(state.authenticate_write(&headers, &method).await?);
     let DeleteInput {
         repo: requested,
         force,
     } = decode(&body)?;
+    let (actor, viewer) = crate::actor_and_viewer(
+        state
+            .authenticate_write_naming_repo(&headers, &method, &requested)
+            .await?,
+    );
 
     let grant = match knot_acl::read_grant(&state.index, requested, &viewer) {
         Resolved::Ready(Some(grant)) => grant,
