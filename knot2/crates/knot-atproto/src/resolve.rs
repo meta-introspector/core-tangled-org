@@ -234,6 +234,18 @@ fn web_document_url(rest: &str) -> Option<Url> {
     Url::parse(&format!("https://{host}/{tail}")).ok()
 }
 
+fn document_claiming(id: &str, body: &[u8]) -> Result<DidDocument, ResolveError> {
+    let document: DidDocument =
+        serde_json::from_slice(body).map_err(|error| ResolveError::Malformed(error.to_string()))?;
+    if document.id.as_str() != id {
+        return Err(ResolveError::IdMismatch {
+            requested: id.to_string(),
+            document: document.id.as_str().to_string(),
+        });
+    }
+    Ok(document)
+}
+
 fn account_document(did: &AccountDid, body: &[u8]) -> Result<DidDocument, ResolveError> {
     let document: DidDocument =
         serde_json::from_slice(body).map_err(|error| ResolveError::Malformed(error.to_string()))?;
@@ -290,14 +302,7 @@ pub(crate) fn identity_from_document(
 
 /// The `#tangled_spindle` service endpoint of a spindle's DID document.
 pub(crate) fn spindle_endpoint(did: &ServiceDid, body: &[u8]) -> Result<Url, ResolveError> {
-    let document: DidDocument =
-        serde_json::from_slice(body).map_err(|error| ResolveError::Malformed(error.to_string()))?;
-    if document.id.as_str() != did.as_str() {
-        return Err(ResolveError::IdMismatch {
-            requested: did.as_str().to_string(),
-            document: document.id.as_str().to_string(),
-        });
-    }
+    let document = document_claiming(did.as_str(), body)?;
     let endpoint = document
         .service
         .iter()
@@ -314,14 +319,7 @@ pub(crate) fn spindle_endpoint(did: &ServiceDid, body: &[u8]) -> Result<Url, Res
 }
 
 pub(crate) fn knot_endpoint(did: &RepoDid, body: &[u8]) -> Result<Url, ResolveError> {
-    let document: DidDocument =
-        serde_json::from_slice(body).map_err(|error| ResolveError::Malformed(error.to_string()))?;
-    if document.id.as_str() != did.as_str() {
-        return Err(ResolveError::IdMismatch {
-            requested: did.as_str().to_string(),
-            document: document.id.as_str().to_string(),
-        });
-    }
+    let document = document_claiming(did.as_str(), body)?;
     let absolute = format!("{}{KNOT_SERVICE_ID}", did.as_str());
     let endpoint = document
         .service
@@ -345,14 +343,7 @@ pub(crate) fn document_publishes_account_shape(
     expected: &PublicKeyBytes,
     expected_pds: &knot_types::KnotServiceUrl,
 ) -> Result<(), ResolveError> {
-    let document: DidDocument =
-        serde_json::from_slice(body).map_err(|error| ResolveError::Malformed(error.to_string()))?;
-    if document.id.as_str() != did.as_str() {
-        return Err(ResolveError::IdMismatch {
-            requested: did.as_str().to_string(),
-            document: document.id.as_str().to_string(),
-        });
-    }
+    let document = document_claiming(did.as_str(), body)?;
     let methods = document
         .verification_method
         .as_ref()
