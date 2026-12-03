@@ -384,7 +384,6 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
             clock: clock.clone(),
             cancel: cancel.clone(),
             directory,
-            http: http.clone(),
             layout: layout.clone(),
             knot_policy,
             index_notify: index_notify.clone(),

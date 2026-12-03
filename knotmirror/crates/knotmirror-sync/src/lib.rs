@@ -69,7 +69,6 @@ pub struct SyncRuntime {
     pub db: Db,
     pub clock: Arc<dyn Clock>,
     pub cancel: CancellationToken,
-    pub http: reqwest::Client,
     pub directory: Arc<Directory>,
     pub layout: Layout,
     pub knot_policy: KnotPolicy,
@@ -90,7 +89,6 @@ pub struct BackfillWorker {
 
 struct PublicQueue {
     db: Db,
-    http: reqwest::Client,
     directory: Arc<Directory>,
     layout: Layout,
     knot_policy: KnotPolicy,
@@ -101,7 +99,6 @@ impl BackfillWorker {
     pub fn new(rt: SyncRuntime, config: SyncConfig) -> Self {
         let queue = PublicQueue {
             db: rt.db,
-            http: rt.http,
             directory: rt.directory,
             layout: rt.layout,
             knot_policy: rt.knot_policy,
@@ -146,7 +143,6 @@ impl Queue for PublicQueue {
         permit: OwnedSemaphorePermit,
     ) -> Result<Outcome<Option<ObjectId>>, task::BackfillError> {
         let disposition = task::did_task(
-            &self.http,
             &self.directory,
             &self.layout,
             self.knot_policy,
@@ -363,7 +359,6 @@ mod tests {
                 db: db.clone(),
                 clock: Arc::new(SystemClock::new()),
                 cancel: cancel.clone(),
-                http: http.clone(),
                 directory: Arc::new(
                     JacquardResolver::new(ReqwestHttp::new(http), Default::default())
                         .with_plc_source(PlcSource::PlcDirectory { base: plc }),

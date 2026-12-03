@@ -86,7 +86,6 @@ pub enum BackfillGitError {
 
 /// syncs git repository
 pub async fn did_task(
-    _http: &reqwest::Client,
     directory: &Directory,
     layout: &Layout,
     policy: KnotPolicy,
