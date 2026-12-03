@@ -37,9 +37,7 @@
 	let confirmSkip = $state(false);
 	let lostBlobs = $state<LostBlob[]>([]);
 	let migrated = $state(false);
-	// a retry skips whatever already went through
-	let imported = false;
-	let unmarked = false;
+	let readyToUnmark = false;
 
 	const migrate = createAction(async (skip: boolean = false) => {
 		const agent = auth.agent;
@@ -51,25 +49,22 @@
 			const fetch = config.liarMock
 				? (await import("#lib/migration/mock.ts")).mockLiarFetch
 				: undefined;
-			if (!imported && !skip) {
+			if (!readyToUnmark && !skip) {
 				({ lostBlobs } = await importFromLiar(agent, {
 					liarPdsUrl: config.liarPdsUrl,
 					bobbinUrl: config.bobbinUrl,
 					fetch,
 					onProgress: (next) => (progress = next)
 				}));
-				imported = true;
 			}
-			if (!unmarked) {
-				progress = {
-					phase: "finalizing",
-					done: 0,
-					total: 0,
-					overall: { done: 1, total: 1 }
-				};
-				await unmarkLiarAccount(agent, config.bobbinUrl, { fetch });
-				unmarked = true;
-			}
+			readyToUnmark = true;
+			progress = {
+				phase: "finalizing",
+				done: 0,
+				total: 0,
+				overall: { done: 1, total: 1 }
+			};
+			await unmarkLiarAccount(agent, config.bobbinUrl, { fetch });
 
 			progress = null;
 			waiting = true;
