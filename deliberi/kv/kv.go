@@ -57,51 +57,36 @@ func (c *Client) DeletePrimaryEmail(did string) {
 }
 
 func (c *Client) write(action, key, value string) {
-	if c == nil {
-		return
-	}
-	target := c.baseURL + "values/" + url.PathEscape(key)
-	req, err := http.NewRequest(http.MethodPut, target, strings.NewReader(value))
-	if err != nil {
-		c.logger.Warn("kv "+action+" failed to build request", "err", err, "key", key)
-		return
-	}
-	req.Header.Set("Authorization", "Bearer "+c.apiToken)
-	req.Header.Set("Content-Type", "text/plain")
-	resp, err := c.client.Do(req)
-	if err != nil {
-		c.logger.Warn("kv "+action+" request failed", "err", err, "key", key)
-		return
-	}
-	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		c.logger.Warn("kv "+action+" rejected", "status", resp.Status, "key", key, "body", string(body))
-		return
-	}
-	c.logger.Info("kv "+action+" ok", "key", key)
+	c.send(action, http.MethodPut, key, strings.NewReader(value), "text/plain")
 }
 
 func (c *Client) delete(action, key string) {
+	c.send(action, http.MethodDelete, key, nil, "")
+}
+
+func (c *Client) send(action, method, key string, body io.Reader, contentType string) {
 	if c == nil {
 		return
 	}
 	target := c.baseURL + "values/" + url.PathEscape(key)
-	req, err := http.NewRequest(http.MethodDelete, target, nil)
+	req, err := http.NewRequest(method, target, body)
 	if err != nil {
 		c.logger.Warn("kv "+action+" failed to build request", "err", err, "key", key)
 		return
 	}
 	req.Header.Set("Authorization", "Bearer "+c.apiToken)
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
 	resp, err := c.client.Do(req)
 	if err != nil {
 		c.logger.Warn("kv "+action+" request failed", "err", err, "key", key)
 		return
 	}
 	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+	responseBody, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		c.logger.Warn("kv "+action+" rejected", "status", resp.Status, "key", key, "body", string(body))
+		c.logger.Warn("kv "+action+" rejected", "status", resp.Status, "key", key, "body", string(responseBody))
 		return
 	}
 	c.logger.Info("kv "+action+" ok", "key", key)
