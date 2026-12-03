@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-use crate::{Addressed, Authenticated, Verified};
+use crate::{Authenticated, Verified};
 use knot_runtime::{Entropy, OsEntropy, PublicKeyBytes, SignatureScheme, Signer};
 use knot_types::crypto::{KeyCodec, PublicKey as CryptoKey};
 use knot_types::service_auth::{PublicKey as VerifyKey, ServiceAuthClaims};
@@ -137,11 +137,8 @@ pub struct LinkedRead {
 }
 
 impl LinkedRead {
-    pub fn repo(&self) -> Option<&RepoDid> {
-        match &self.proof.1 {
-            Addressed::Repo(repo) => Some(repo),
-            Addressed::Knot => None,
-        }
+    pub fn repo(&self) -> &RepoDid {
+        &self.proof.1
     }
 }
 
@@ -176,7 +173,7 @@ pub fn verify_link(
     let proof = Authenticated(AccountDid::new(&linked.sub).ok()?, now, false);
     let repo = RepoDid::new(&linked.repo).ok()?;
     Some(LinkedRead {
-        proof: Verified(proof, Addressed::Repo(repo)),
+        proof: Verified(proof, repo),
         download: linked.download,
     })
 }

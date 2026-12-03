@@ -70,15 +70,9 @@ pub struct KnotProof(Authenticated);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RepoProof(Authenticated, RepoDid);
 
-// a token checked against whatever it names, so it has to be bound before it's used
+// a git read link, which only reads the repo it was minted for
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Verified(Authenticated, Addressed);
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum Addressed {
-    Knot,
-    Repo(RepoDid),
-}
+pub struct Verified(Authenticated, RepoDid);
 
 impl KnotProof {
     pub fn did(&self) -> &AccountDid {
@@ -110,11 +104,7 @@ impl RepoProof {
 
 impl Verified {
     pub fn bind(self, repo: &RepoDid) -> Option<RepoProof> {
-        let bound = match &self.1 {
-            Addressed::Knot => true,
-            Addressed::Repo(named) => named == repo,
-        };
-        bound.then(|| RepoProof(self.0, repo.clone()))
+        (self.1 == *repo).then_some(RepoProof(self.0, self.1))
     }
 }
 
@@ -828,28 +818,6 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
         self.verify_addressed(token, method, repo, replay)
             .await
             .map(|proof| RepoProof(proof, repo.clone()))
-    }
-
-    // checks the token against the audience it names, so the work doesn't depend on which repo
-    // the caller hoped for
-    pub async fn verify_service_jwt_as_addressed(
-        &self,
-        token: &ServiceJwt,
-        method: &Nsid,
-        replay: ReplayGuard,
-    ) -> Result<Verified, AtprotoError> {
-        match jwt::token_audience(token) {
-            Ok(repo) if repo.as_str() != self.knot_did.as_str() => {
-                let proof = self.verify_addressed(token, method, &repo, replay).await?;
-                Ok(Verified(proof, Addressed::Repo(repo)))
-            }
-            _ => {
-                let proof = self
-                    .verify_addressed(token, method, &self.knot_did, replay)
-                    .await?;
-                Ok(Verified(proof, Addressed::Knot))
-            }
-        }
     }
 
     async fn verify_addressed(

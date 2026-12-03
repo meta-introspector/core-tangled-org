@@ -515,11 +515,9 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
         let proof = match target {
             GitTarget::Did(repo) => self.verify_reusable(&token, &method, repo).await.map(Some),
             GitTarget::Path(resolved) => self
-                .atproto
-                .verify_service_jwt_as_addressed(&token, &method, REUSABLE)
+                .verify_reusable_for_knot(&token, &method)
                 .await
-                .map(|verified| resolved.as_ref().and_then(|repo| verified.bind(repo)))
-                .map_err(map_verify_error),
+                .map(|proof| resolved.as_ref().map(|repo| proof.bind(repo))),
         };
         if proof.is_ok() {
             guard.refund();
@@ -590,8 +588,8 @@ pub(crate) fn has(kv: &dyn RepoKv, key: RepoKvKey) -> bool {
 
 pub(crate) enum GitTarget {
     Did(RepoDid),
-    // owner/path urls verify against the token's own audience and bind after, so neither the
-    // answer nor the work done tells a prober which did a path is
+    // owner/path urls only take tokens for the knot, so a token is refused or bound the same way
+    // whichever repo the path names, or none
     Path(Option<RepoDid>),
 }
 

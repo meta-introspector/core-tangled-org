@@ -536,7 +536,7 @@ impl Viewer {
     fn missing_answer(self, by_path: bool) -> &'static [StatusCode] {
         match self {
             Viewer::Anonymous => &[StatusCode::UNAUTHORIZED, StatusCode::NOT_FOUND],
-            _ if self.addresses_elsewhere() && by_path => &[StatusCode::NOT_FOUND],
+            _ if self.skips_the_knot() && by_path => &[StatusCode::UNAUTHORIZED],
             Viewer::GarbageToken
             | Viewer::WrongMethodToken
             | Viewer::ExpiredToken
@@ -546,10 +546,15 @@ impl Viewer {
         }
     }
 
-    fn addresses_elsewhere(self) -> bool {
+    // owner/name urls only take tokens addressed to the knot
+    fn skips_the_knot(self) -> bool {
         matches!(
             self,
-            Viewer::WrongAudienceToken | Viewer::AnotherReposAudience
+            Viewer::WrongAudienceToken
+                | Viewer::AnotherReposAudience
+                | Viewer::StrangerWithRepoAudience
+                | Viewer::BlockedCollaboratorWithRepoAudience
+                | Viewer::RepoTokenForAnotherRepo
         )
     }
 }
@@ -639,6 +644,16 @@ fn forms_of(route: &RouteSpec) -> Vec<Form> {
         form(".git suffix", &owner_did, ".git", false),
         form("trailing slash", &owner_did, "", true),
     ]
+}
+
+fn readable_forms(route: &RouteSpec) -> Vec<Form> {
+    forms_of(route)
+        .into_iter()
+        .filter(|form| {
+            let lfs_by_handle = route.kind == RouteKind::Lfs && form.label == "owner handle";
+            !(form.trailing_slash || lfs_by_handle)
+        })
+        .collect()
 }
 
 fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
@@ -907,13 +922,6 @@ fn lfs_probes(route: &RouteSpec, facts: &Facts) -> Vec<Probe> {
     }
 }
 
-// pushes only take knot-addressed tokens, so any other audience fails before a lookup
-fn pushes(route: &RouteSpec, probe: &Probe) -> bool {
-    route.lxm == Some(PUSH)
-        || route.method == "PUT"
-        || ["push advert", "upload"].contains(&probe.label.as_str())
-}
-
 fn probes_of(route: &RouteSpec, facts: &Facts) -> Vec<Probe> {
     match route.kind {
         RouteKind::Read => get_probes(route, facts),
@@ -995,11 +1003,6 @@ async fn sweep(rig: &Rig, phase: Phase, mode: Mode, tally: &mut Tally) {
                     } else {
                         assert_eq!(private, absent, "{who} vs a missing repo");
                     }
-                    if viewer.addresses_elsewhere() && by_path && !pushes(route, &probe) {
-                        let stranger = Viewer::Stranger.token(lxm, &here.did);
-                        let plain = send(&rig.router, &probe, &form, &here, stranger).await;
-                        assert_eq!(private, plain, "{who} vs a stranger");
-                    }
                     if probe.label == "valid" || probe.label.starts_with("fetch advert") {
                         if mode == Mode::Full && !form.trailing_slash {
                             assert!(
@@ -1038,10 +1041,7 @@ async fn control(
             .into_iter()
             .filter(|probe| probe.control)
         {
-            for form in forms_of(route).into_iter().filter(|form| {
-                let lfs_by_handle = route.kind == RouteKind::Lfs && form.label == "owner handle";
-                !(form.trailing_slash || lfs_by_handle)
-            }) {
+            for form in readable_forms(route) {
                 let target = Target::of(&site.did, site.name, form.name_suffix);
                 let auth = audience.map(|audience| jwt(lxm, who, audience, LIVE));
                 let answer = send(&rig.router, &probe, &form, &target, auth).await;
@@ -1194,12 +1194,6 @@ async fn a_private_repo_reads_like_a_missing_one_on_every_route_to_every_viewer_
         the_controlled_surface(),
         "the owner reads every route"
     );
-    let addressed = control(&rig, &owner(), Some(rig.hidden.did.as_str()), &rig.hidden).await;
-    assert_eq!(
-        addressed,
-        the_controlled_surface(),
-        "the owner reads every route with a token for the repo"
-    );
     let helped = control(&rig, &helper(), Some(&knot), &rig.hidden).await;
     assert_eq!(
         helped,
@@ -1254,7 +1248,52 @@ async fn a_collaborator_gets_the_owners_answer_on_every_route() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_token_for_another_audience_reads_a_public_repo_by_path_like_a_stranger() {
+async fn a_token_for_the_repo_reads_it_by_did_and_is_refused_by_path() {
+    let rig = rig(Mode::Full, Depth::Rich).await;
+    let hidden = &rig.hidden;
+    let mut by_did = BTreeSet::new();
+    let mut by_path = BTreeSet::new();
+    for route in ROUTES.iter().filter(is_read_surface) {
+        if !the_controlled_surface().contains(&(route.method, route.path)) {
+            continue;
+        }
+        let lxm = route.lxm.unwrap();
+        for probe in probes_of(route, &hidden.facts)
+            .into_iter()
+            .filter(|probe| probe.control)
+        {
+            for form in readable_forms(route) {
+                let who = format!(
+                    "{} {} ({}, {})",
+                    route.method, route.path, probe.label, form.label
+                );
+                let own = Target::of(&hidden.did, hidden.name, form.name_suffix);
+                let token = |target: &Target| Some(jwt(lxm, &owner(), &target.did, LIVE));
+                let answer = send(&rig.router, &probe, &form, &own, token(&own)).await;
+                if !route.path.contains("{name}") {
+                    assert_eq!(answer.0, StatusCode::OK, "{who}: {}", answer.2);
+                    by_did.insert((route.method, route.path));
+                    continue;
+                }
+                assert_eq!(answer.0, StatusCode::UNAUTHORIZED, "{who}: {}", answer.2);
+                let missing = Target::of(&ghost(), "ghost", form.name_suffix);
+                let absent = send(&rig.router, &probe, &form, &missing, token(&missing)).await;
+                assert_eq!(answer, absent, "{who} vs a missing repo");
+                let elsewhere = Viewer::AnotherReposAudience.token(lxm, &own.did);
+                let elsewhere = send(&rig.router, &probe, &form, &own, elsewhere).await;
+                assert_eq!(elsewhere.0, answer.0, "{who} vs another repo's token");
+                by_path.insert((route.method, route.path));
+            }
+        }
+    }
+    assert!(
+        !by_did.is_empty() && !by_path.is_empty(),
+        "{by_did:?} {by_path:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_token_for_another_audience_is_refused_by_path_even_on_a_public_repo() {
     let rig = rig(Mode::Full, Depth::Rich).await;
     let open = &rig.open;
     let mut compared = BTreeSet::new();
@@ -1272,16 +1311,22 @@ async fn a_token_for_another_audience_reads_a_public_repo_by_path_like_a_strange
             let form = &forms_of(route)[0];
             let target = Target::of(&open.did, open.name, form.name_suffix);
             let stranger = Viewer::Stranger.token(lxm, &target.did);
-            send(&rig.router, &probe, form, &target, stranger.clone()).await;
             let plain = send(&rig.router, &probe, form, &target, stranger).await;
             assert_eq!(plain.0, StatusCode::OK, "{} {}", route.method, route.path);
-            for viewer in [Viewer::WrongAudienceToken, Viewer::AnotherReposAudience] {
+            for viewer in [
+                Viewer::WrongAudienceToken,
+                Viewer::AnotherReposAudience,
+                Viewer::StrangerWithRepoAudience,
+            ] {
                 let auth = viewer.token(lxm, &target.did);
                 let answer = send(&rig.router, &probe, form, &target, auth).await;
                 assert_eq!(
-                    answer, plain,
-                    "{viewer:?} on {} {} ({}) vs a stranger",
-                    route.method, route.path, probe.label
+                    answer.0,
+                    StatusCode::UNAUTHORIZED,
+                    "{viewer:?} on {} {} ({})",
+                    route.method,
+                    route.path,
+                    probe.label
                 );
             }
             compared.insert((route.method, route.path));
@@ -1307,24 +1352,21 @@ async fn a_spindles_clone_token_for_one_repo_opens_no_other_repo_naming_that_spi
             .into_iter()
             .filter(|probe| probe.control)
         {
-            for form in forms_of(route).into_iter().filter(|form| {
-                let lfs_by_handle = route.kind == RouteKind::Lfs && form.label == "owner handle";
-                !(form.trailing_slash || lfs_by_handle)
-            }) {
+            for form in readable_forms(route) {
                 let who = format!(
                     "{} {} ({}, {})",
                     route.method, route.path, probe.label, form.label
                 );
                 let own = Target::of(&hidden.did, hidden.name, form.name_suffix);
-                let answer = send(&rig.router, &probe, &form, &own, token()).await;
-                assert_eq!(answer.0, StatusCode::OK, "{who}: {}", answer.2);
+                let own = send(&rig.router, &probe, &form, &own, token()).await;
                 let other = Target::of(&attic, "attic", form.name_suffix);
-                let answer = send(&rig.router, &probe, &form, &other, token()).await;
-                assert_ne!(answer.0, StatusCode::OK, "{who}");
+                let other = send(&rig.router, &probe, &form, &other, token()).await;
                 if route.path.contains("{name}") {
-                    let stranger = Viewer::Stranger.token(FETCH, &other.did);
-                    let plain = send(&rig.router, &probe, &form, &other, stranger).await;
-                    assert_eq!(answer, plain, "{who} vs a stranger");
+                    assert_eq!(own.0, StatusCode::UNAUTHORIZED, "{who}: {}", own.2);
+                    assert_eq!(other.0, StatusCode::UNAUTHORIZED, "{who}: {}", other.2);
+                } else {
+                    assert_eq!(own.0, StatusCode::OK, "{who}: {}", own.2);
+                    assert_ne!(other.0, StatusCode::OK, "{who}");
                 }
                 compared.insert((route.method, route.path));
             }
