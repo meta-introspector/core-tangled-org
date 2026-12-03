@@ -19,19 +19,19 @@ func (d *DB) GetFinishedLog(repoDID string, wid models.WorkflowId) (*FinishedLog
 		return nil, err
 	}
 	var fl FinishedLog
+	var archiveRepoDID string
 	err := d.QueryRow(
-		`select lease_id, workflow, ref, hash
-		 from mill_artifacts
-		 where repo_did = ? and repo_did <> '' and pipeline_id = ? and workflow = ?
-		 order by id desc limit 1`,
+		`select a.lease_id, a.workflow, a.ref, a.hash, a.repo_did
+		 from mill_artifacts a join pipelines p on p.pipeline_id = a.pipeline_id
+		 where p.repo_did = ? and p.repo_did <> '' and a.pipeline_id = ? and a.workflow = ?
+		 order by a.id desc limit 1`,
 		repoDID, string(wid.PipelineId), wid.Name,
-	).Scan(&fl.LeaseID, &fl.Workflow, &fl.Ref, &fl.Hash)
+	).Scan(&fl.LeaseID, &fl.Workflow, &fl.Ref, &fl.Hash, &archiveRepoDID)
 	if err != nil {
 		return nil, err
 	}
-	// old keys have no repo segment, so their row is the only binding
 	if strings.HasPrefix(fl.Ref, "logs/") && strings.Count(fl.Ref, "/") > 1 &&
-		fl.Ref != models.LogArtifactRef(repoDID, fl.LeaseID) {
+		(archiveRepoDID == "" || fl.Ref != models.LogArtifactRef(archiveRepoDID, fl.LeaseID)) {
 		return nil, errors.New("archived log key does not match the repository")
 	}
 	return &fl, nil

@@ -78,6 +78,9 @@ func TestEndToEndDummyJob(t *testing.T) {
 		t.Fatalf("InitWorkflow: %v", err)
 	}
 	wid := models.WorkflowId{PipelineId: models.PipelineId("rkey1"), Name: "build"}
+	if err := bdb.CreatePipeline(&models.PipelineRecord{ID: wid.PipelineId, RepoDID: wf.RepoDID}); err != nil {
+		t.Fatal(err)
+	}
 	if err := bdb.StatusPending(wid, &bn); err != nil {
 		t.Fatal(err)
 	}

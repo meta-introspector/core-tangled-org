@@ -22,6 +22,9 @@ func TestArchivedReplayKeepsLinesPast64KB(t *testing.T) {
 	t.Cleanup(func() { d.Close() })
 
 	wid := models.WorkflowId{PipelineId: models.PipelineId("p"), Name: "build.yml"}
+	if err := d.CreatePipeline(&models.PipelineRecord{ID: wid.PipelineId, RepoDID: "did:plc:repo"}); err != nil {
+		t.Fatal(err)
+	}
 	ref := models.LogArtifactRef("did:plc:repo", "lease")
 	if err := d.SaveArtifactRef("lease", "did:plc:repo", wid, ref, "hash"); err != nil {
 		t.Fatal(err)

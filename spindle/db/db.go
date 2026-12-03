@@ -1043,6 +1043,17 @@ func runMigrations(_ context.Context, conn *sql.Conn, logger *slog.Logger) error
 		return err
 	}
 
+	if err := orm.RunMigration(conn, logger, "archived-log-pipeline-index", func(tx *sql.Tx) error {
+		_, err := tx.Exec(`
+			drop index if exists idx_mill_artifacts_workflow_identity;
+			create index idx_mill_artifacts_workflow_identity
+				on mill_artifacts (pipeline_id, workflow, id desc);
+		`)
+		return err
+	}); err != nil {
+		return err
+	}
+
 	if err := orm.RunMigration(conn, logger, "drop-legacy-pipeline-events", func(tx *sql.Tx) error {
 		_, err := tx.Exec(`
 			drop table if exists events;

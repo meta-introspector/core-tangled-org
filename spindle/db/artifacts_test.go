@@ -47,6 +47,9 @@ func TestMakeAcceptsPrebackfilledArtifactIdentity(t *testing.T) {
 	t.Cleanup(func() { d.Close() })
 
 	wid := models.WorkflowId{PipelineId: models.PipelineId("rkey"), Name: "build.yml"}
+	if err := d.CreatePipeline(&models.PipelineRecord{ID: wid.PipelineId, RepoDID: "did:plc:legacy-repo"}); err != nil {
+		t.Fatal(err)
+	}
 	log, err := d.GetFinishedLog("did:plc:legacy-repo", wid)
 	if err != nil || log.Ref != "legacy-ref" {
 		t.Fatalf("legacy artifact for owner = %+v, %v", log, err)
@@ -174,6 +177,11 @@ func TestGetFinishedLogMatchesRepoPipelineAndWorkflow(t *testing.T) {
 	d := newTestDB(t)
 	wid := models.WorkflowId{PipelineId: models.PipelineId("pipeline-1"), Name: "build.yml"}
 	otherPipeline := models.WorkflowId{PipelineId: models.PipelineId("pipeline-2"), Name: wid.Name}
+	for _, id := range []models.PipelineId{wid.PipelineId, otherPipeline.PipelineId} {
+		if err := d.CreatePipeline(&models.PipelineRecord{ID: id, RepoDID: "did:plc:repo"}); err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	for _, artifact := range []struct {
 		leaseID string
@@ -183,7 +191,7 @@ func TestGetFinishedLogMatchesRepoPipelineAndWorkflow(t *testing.T) {
 		{"wanted-old", wid, "did:plc:repo"},
 		{"other-pipeline", otherPipeline, "did:plc:repo"},
 		{"wanted-new", wid, "did:plc:repo"},
-		{"other-repo", wid, "did:plc:other"},
+		{"other-workflow", models.WorkflowId{PipelineId: wid.PipelineId, Name: "test.yml"}, "did:plc:repo"},
 	} {
 		if err := d.SaveArtifactRef(artifact.leaseID, artifact.repoDID, artifact.wid, models.LogArtifactRef(artifact.repoDID, artifact.leaseID), "hash"); err != nil {
 			t.Fatalf("SaveArtifactRef(%s): %v", artifact.leaseID, err)
@@ -203,6 +211,28 @@ func TestGetFinishedLogMatchesRepoPipelineAndWorkflow(t *testing.T) {
 	}
 	if _, err := d.GetFinishedLog("did:plc:repo", wid); err == nil {
 		t.Fatal("a row for this repo referenced a different repo's object")
+	}
+}
+
+func TestFinishedLogFollowsPipelineOwnerWhenArtifactRepoDiffers(t *testing.T) {
+	d := newTestDB(t)
+	const owner = "did:plc:owner"
+	const archiveRepo = "did:plc:archive-repo"
+	wid := models.WorkflowId{PipelineId: "pipeline-1", Name: "build.yml"}
+	if err := d.CreatePipeline(&models.PipelineRecord{ID: wid.PipelineId, RepoDID: owner}); err != nil {
+		t.Fatal(err)
+	}
+	for _, ref := range []string{"logs/lease.log", models.LogArtifactRef(archiveRepo, "lease")} {
+		if err := d.SaveArtifactRef("lease", archiveRepo, wid, ref, "hash"); err != nil {
+			t.Fatal(err)
+		}
+		log, err := d.GetFinishedLog(owner, wid)
+		if err != nil || log.Ref != ref {
+			t.Errorf("finished log for the pipeline owner = %+v, %v", log, err)
+		}
+		if _, err := d.GetFinishedLog(archiveRepo, wid); err != sql.ErrNoRows {
+			t.Errorf("finished log granted to the archive repo: %v", err)
+		}
 	}
 }
 

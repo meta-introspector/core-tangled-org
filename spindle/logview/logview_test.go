@@ -33,6 +33,9 @@ func TestFollowDoesNotUseAnotherRepoArtifact(t *testing.T) {
 	t.Cleanup(func() { d.Close() })
 
 	target := models.WorkflowId{PipelineId: models.PipelineId("target"), Name: "build.yml"}
+	if err := d.CreatePipeline(&models.PipelineRecord{ID: target.PipelineId, RepoDID: "did:plc:other"}); err != nil {
+		t.Fatal(err)
+	}
 	otherRef := models.LogArtifactRef("did:plc:other", "other-lease")
 	if err := d.SaveArtifactRef("other-lease", "did:plc:other", target, otherRef, "hash"); err != nil {
 		t.Fatal(err)
@@ -61,6 +64,9 @@ func TestFollowReadsExactPipelineArtifact(t *testing.T) {
 			t.Cleanup(func() { d.Close() })
 
 			target := models.WorkflowId{PipelineId: models.PipelineId("target"), Name: "build.yml"}
+			if err := d.CreatePipeline(&models.PipelineRecord{ID: target.PipelineId, RepoDID: "did:plc:target"}); err != nil {
+				t.Fatal(err)
+			}
 			other := models.WorkflowId{PipelineId: models.PipelineId("other"), Name: target.Name}
 			otherRef := models.LogArtifactRef("did:plc:other", "other-lease")
 			if err := d.SaveArtifactRef("other-lease", "did:plc:other", other, otherRef, "hash"); err != nil {

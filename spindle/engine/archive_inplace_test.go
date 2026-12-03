@@ -51,6 +51,9 @@ func TestLogThatIsItsOwnArchiveStays(t *testing.T) {
 				t.Fatal(err)
 			}
 			wid := models.WorkflowId{PipelineId: "in-place", Name: "build"}
+			if err := d.CreatePipeline(&models.PipelineRecord{ID: wid.PipelineId, RepoDID: "did:plc:repo"}); err != nil {
+				t.Fatal(err)
+			}
 			path := models.LogFilePath(logDir, "did:plc:repo", wid)
 			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 				t.Fatal(err)

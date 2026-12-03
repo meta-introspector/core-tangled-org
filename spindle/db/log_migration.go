@@ -238,6 +238,18 @@ func (d *DB) MigrateRepoLogFiles(logDir string) error {
 		return err
 	}
 	defer dir.Close()
+	info, err := dir.Stat()
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("log directory is not a directory: %s", logDir)
+	}
+	if info.Mode().Perm() != 0o700 {
+		if err := dir.Chmod(0o700); err != nil {
+			return err
+		}
+	}
 	for {
 		entries, err := dir.ReadDir(128)
 		if err != nil && err != io.EOF {
@@ -245,19 +257,28 @@ func (d *DB) MigrateRepoLogFiles(logDir string) error {
 		}
 		for _, entry := range entries {
 			stem, log := strings.CutSuffix(entry.Name(), ".log")
+			if !log || !entry.Type().IsRegular() {
+				continue
+			}
+			oldPath := filepath.Join(logDir, entry.Name())
+			info, err := entry.Info()
+			if err != nil {
+				return err
+			}
+			if info.Mode().Perm() != 0o600 {
+				if err := os.Chmod(oldPath, 0o600); err != nil {
+					return err
+				}
+			}
 			id, _, hasWorkflow := strings.Cut(stem, "-")
-			if !log || !hasWorkflow || !entry.Type().IsRegular() {
+			if !hasWorkflow {
 				continue
 			}
 			if _, err := syntax.ParseTID(id); err != nil {
 				continue
 			}
-			oldPath := filepath.Join(logDir, entry.Name())
-			if err := os.Chmod(oldPath, 0o600); err != nil {
-				return err
-			}
 			var repoDID string
-			err := d.QueryRow(`select repo_did from pipelines where pipeline_id = ?`, id).Scan(&repoDID)
+			err = d.QueryRow(`select repo_did from pipelines where pipeline_id = ?`, id).Scan(&repoDID)
 			if errors.Is(err, sql.ErrNoRows) {
 				continue
 			}
