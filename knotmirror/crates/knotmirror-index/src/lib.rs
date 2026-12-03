@@ -343,18 +343,12 @@ mod tests {
             notify: Arc::default(),
         };
 
-        sqlx::query("alter table repos rename to repos_away")
-            .execute(db.pool())
-            .await
-            .unwrap();
+        knotmirror_db::test_support::rename_table(&db, "repos", "repos_away").await;
         let mut task = tokio::spawn(run(config, runtime));
         let exited = tokio::time::timeout(Duration::from_millis(300), &mut task).await;
         assert!(exited.is_err(), "the worker exited with {exited:?}");
 
-        sqlx::query("alter table repos_away rename to repos")
-            .execute(db.pool())
-            .await
-            .unwrap();
+        knotmirror_db::test_support::rename_table(&db, "repos_away", "repos").await;
         let retried = async {
             loop {
                 let retries: i32 = sqlx::query_scalar("select index_retry_count from repos")

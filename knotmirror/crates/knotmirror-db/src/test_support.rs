@@ -5,6 +5,15 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::{Db, DbError};
 
+pub async fn rename_table(db: &Db, from: &str, to: &str) {
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "alter table {from} rename to {to}"
+    )))
+    .execute(db.pool())
+    .await
+    .unwrap();
+}
+
 pub async fn test_db() -> Option<Db> {
     let Ok(url) = std::env::var("KNOTMIRROR_TEST_DATABASE_URL") else {
         assert_ne!(

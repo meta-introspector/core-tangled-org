@@ -1878,19 +1878,15 @@ async fn a_database_error_in_a_pass_leaves_the_loop_running_for_the_next_pass() 
     world.notify(changed("reef")).await;
     world.worker.poll_interval = std::time::Duration::from_millis(10);
 
-    sqlx::query("alter table private_repos rename to private_repos_away")
-        .execute(world.db.pool())
-        .await
-        .unwrap();
+    knotmirror_db::test_support::rename_table(&world.db, "private_repos", "private_repos_away")
+        .await;
     let running = tokio::time::timeout(std::time::Duration::from_secs(10), world.worker.step())
         .await
         .expect("the loop is stuck");
     assert!(running);
 
-    sqlx::query("alter table private_repos_away rename to private_repos")
-        .execute(world.db.pool())
-        .await
-        .unwrap();
+    knotmirror_db::test_support::rename_table(&world.db, "private_repos_away", "private_repos")
+        .await;
     let layout = world.layout.clone();
     drive(&mut world.worker, || layout.open(&reef).is_ok()).await;
 }
@@ -2272,15 +2268,11 @@ async fn a_retire_whose_db_drop_fails_retries_on_the_next_tick() {
     assert_eq!(world.db.private_repos().await.unwrap().len(), 1);
 
     world.knot.unlease(&plc("reef"));
-    sqlx::query("alter table private_repos rename to private_repos_hidden")
-        .execute(world.db.pool())
-        .await
-        .unwrap();
+    knotmirror_db::test_support::rename_table(&world.db, "private_repos", "private_repos_hidden")
+        .await;
     world.worker.handle(gone("reef")).await;
-    sqlx::query("alter table private_repos_hidden rename to private_repos")
-        .execute(world.db.pool())
-        .await
-        .unwrap();
+    knotmirror_db::test_support::rename_table(&world.db, "private_repos_hidden", "private_repos")
+        .await;
 
     world.worker.tick().await;
     assert!(
@@ -2298,16 +2290,12 @@ async fn a_failed_startup_host_round_retries_on_the_next_tick() {
     };
     let (reef, _, tip) = world.leased("reef");
 
-    sqlx::query("alter table private_repos rename to private_repos_hidden")
-        .execute(world.db.pool())
-        .await
-        .unwrap();
+    knotmirror_db::test_support::rename_table(&world.db, "private_repos", "private_repos_hidden")
+        .await;
     world.worker.start().await;
     world.worker.settled().await;
-    sqlx::query("alter table private_repos_hidden rename to private_repos")
-        .execute(world.db.pool())
-        .await
-        .unwrap();
+    knotmirror_db::test_support::rename_table(&world.db, "private_repos_hidden", "private_repos")
+        .await;
     assert!(world.db.private_repos().await.unwrap().is_empty());
 
     world.worker.tick().await;

@@ -512,15 +512,6 @@ mod tests {
         (tokio::spawn(run(config, runtime)), cancel)
     }
 
-    async fn rename(db: &Db, from: &str, to: &str) {
-        sqlx::query(sqlx::AssertSqlSafe(format!(
-            "alter table {from} rename to {to}"
-        )))
-        .execute(db.pool())
-        .await
-        .unwrap();
-    }
-
     async fn eventually(done: impl AsyncFn() -> bool) {
         let wait = async {
             while !done().await {
@@ -740,12 +731,12 @@ mod tests {
             connects: AtomicUsize::new(0),
         });
 
-        rename(&db, "repos", "repos_away").await;
+        knotmirror_db::test_support::rename_table(&db, "repos", "repos_away").await;
         let (mut task, cancel) = start(&db, &hydrant);
         let exited = tokio::time::timeout(Duration::from_millis(300), &mut task).await;
         assert!(exited.is_err(), "ingest exited with {exited:?}");
 
-        rename(&db, "repos_away", "repos").await;
+        knotmirror_db::test_support::rename_table(&db, "repos_away", "repos").await;
         eventually(async || {
             sqlx::query_scalar("select deleted_at is not null from repos")
                 .fetch_one(db.pool())
@@ -767,13 +758,15 @@ mod tests {
             connects: AtomicUsize::new(0),
         });
 
-        rename(&db, "hydrant_cursor", "hydrant_cursor_away").await;
+        knotmirror_db::test_support::rename_table(&db, "hydrant_cursor", "hydrant_cursor_away")
+            .await;
         let (mut task, cancel) = start(&db, &hydrant);
         let exited = tokio::time::timeout(Duration::from_millis(300), &mut task).await;
         assert!(exited.is_err(), "ingest exited with {exited:?}");
         assert_eq!(hydrant.connects.load(Ordering::SeqCst), 0);
 
-        rename(&db, "hydrant_cursor_away", "hydrant_cursor").await;
+        knotmirror_db::test_support::rename_table(&db, "hydrant_cursor_away", "hydrant_cursor")
+            .await;
         eventually(async || hydrant.connects.load(Ordering::SeqCst) > 0).await;
         cancel.cancel();
         task.await.unwrap().unwrap();
