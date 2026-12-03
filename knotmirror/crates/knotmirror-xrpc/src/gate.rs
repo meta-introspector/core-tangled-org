@@ -442,9 +442,7 @@ fn bound_to(token: &Token, now: i64, needs_ref: bool, repo: &Did, rev: Option<&s
 #[cfg(test)]
 mod tests {
     use std::collections::{BTreeMap, HashMap};
-    use std::io::Write as _;
     use std::path::{Path, PathBuf};
-    use std::process::{Command, Stdio};
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -465,6 +463,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
+    use crate::test_git::{self, git};
 
     mod leak;
 
@@ -482,22 +481,6 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_secs()
-    }
-
-    fn git(dir: &Path, args: &[&str]) -> String {
-        let out = Command::new("git")
-            .args(args)
-            .current_dir(dir)
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_AUTHOR_NAME", "t")
-            .env("GIT_AUTHOR_EMAIL", "t@t")
-            .env("GIT_COMMITTER_NAME", "t")
-            .env("GIT_COMMITTER_EMAIL", "t@t")
-            .output()
-            .expect("run git");
-        assert!(out.status.success(), "git {args:?} failed");
-        String::from_utf8(out.stdout).unwrap().trim().to_owned()
     }
 
     struct Actor {
@@ -1238,20 +1221,13 @@ mod tests {
     }
 
     fn many_branches(repo: &Path, count: usize, target: &str) {
-        let mut child = Command::new("git")
-            .args(["update-ref", "--stdin"])
-            .current_dir(repo)
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .stdin(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let mut stdin = child.stdin.take().unwrap();
-        for n in 0..count {
-            writeln!(stdin, "create refs/heads/many/{n:05} {target}").unwrap();
-        }
-        drop(stdin);
-        assert!(child.wait().unwrap().success());
+        let input = (0..count)
+            .map(|n| format!("create refs/heads/many/{n:05} {target}\n"))
+            .collect::<String>();
+        test_git::stdout(
+            &mut test_git::command(repo, &["update-ref", "--stdin"]),
+            input.as_bytes(),
+        );
         git(repo, &["pack-refs", "--all"]);
     }
 
@@ -1926,19 +1902,7 @@ mod tests {
     }
 
     fn git_with(dir: &Path, args: &[&str], input: &[u8]) -> Vec<u8> {
-        let mut child = Command::new("git")
-            .args(args)
-            .current_dir(dir)
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .expect("run git");
-        child.stdin.take().unwrap().write_all(input).unwrap();
-        let out = child.wait_with_output().unwrap();
-        assert!(out.status.success(), "git {args:?} failed");
-        out.stdout
+        test_git::stdout(&mut test_git::command(dir, args), input)
     }
 
     #[derive(Clone)]
