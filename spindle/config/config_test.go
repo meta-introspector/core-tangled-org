@@ -27,6 +27,14 @@ func mustLoad(t *testing.T) *Config {
 	return cfg
 }
 
+func rejectSetting(t *testing.T, key, value string) {
+	t.Helper()
+	t.Setenv(key, value)
+	if _, err := Load(context.Background()); err == nil {
+		t.Fatalf("Load accepted %s=%s", key, value)
+	}
+}
+
 func TestLoadAllowsUnconfiguredMicroVMEngine(t *testing.T) {
 	standaloneEnv(t)
 	t.Setenv("SPINDLE_MICROVM_PIPELINES_IMAGE_DIR", "")
@@ -83,16 +91,10 @@ func TestLoadRequiresTheOIDCFieldsTogether(t *testing.T) {
 	standaloneEnv(t)
 
 	t.Setenv("SPINDLE_OIDC_KEY_PATH", "")
-	t.Setenv("SPINDLE_OIDC_KEY_ID", "spindle-oidc")
-	if _, err := Load(context.Background()); err == nil {
-		t.Fatal("Load accepted a key id without a key path")
-	}
+	rejectSetting(t, "SPINDLE_OIDC_KEY_ID", "spindle-oidc")
 
 	t.Setenv("SPINDLE_OIDC_KEY_PATH", "/keys/oidc.pem")
-	t.Setenv("SPINDLE_OIDC_ISSUER", "")
-	if _, err := Load(context.Background()); err == nil {
-		t.Fatal("Load accepted a key path without an issuer")
-	}
+	rejectSetting(t, "SPINDLE_OIDC_ISSUER", "")
 
 	t.Setenv("SPINDLE_OIDC_ISSUER", "https://tokens.spindle.tangled.sh")
 	cfg := mustLoad(t)
@@ -118,10 +120,7 @@ func TestLoadRejectsNonPositiveDrainTimeout(t *testing.T) {
 
 	for _, timeout := range []string{"0s", "-1s"} {
 		t.Run(timeout, func(t *testing.T) {
-			t.Setenv("SPINDLE_MILL_DRAIN_TIMEOUT", timeout)
-			if _, err := Load(context.Background()); err == nil {
-				t.Fatalf("Load accepted drain timeout %s", timeout)
-			}
+			rejectSetting(t, "SPINDLE_MILL_DRAIN_TIMEOUT", timeout)
 		})
 	}
 }
@@ -136,10 +135,7 @@ func TestLoadRejectsInvalidScheduleLimits(t *testing.T) {
 		{"negative workers", "SPINDLE_SCHEDULE_CONCURRENCY", "-1"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv(tc.key, tc.value)
-			if _, err := Load(context.Background()); err == nil {
-				t.Fatalf("Load accepted %s=%s", tc.key, tc.value)
-			}
+			rejectSetting(t, tc.key, tc.value)
 		})
 	}
 }
@@ -147,22 +143,14 @@ func TestLoadRejectsInvalidScheduleLimits(t *testing.T) {
 func TestLoadRequiresJumpHostKey(t *testing.T) {
 	standaloneEnv(t)
 	t.Setenv("SPINDLE_ROLE", "mill")
-	t.Setenv("SPINDLE_MILL_JUMP_LISTEN_ADDR", "0.0.0.0:22")
-
-	if _, err := Load(context.Background()); err == nil {
-		t.Fatal("Load accepted a jump listener without a host key path")
-	}
+	rejectSetting(t, "SPINDLE_MILL_JUMP_LISTEN_ADDR", "0.0.0.0:22")
 }
 
 func TestLoadRejectsJumpListenerOutsideMill(t *testing.T) {
 	standaloneEnv(t)
 	t.Setenv("SPINDLE_ROLE", "standalone")
 	t.Setenv("SPINDLE_MILL_JUMP_LISTEN_ADDR", "0.0.0.0:22")
-	t.Setenv("SPINDLE_MILL_JUMP_HOST_KEY_PATH", "/tmp/jump-host-key")
-
-	if _, err := Load(context.Background()); err == nil {
-		t.Fatal("Load accepted a mill jump listener in standalone mode")
-	}
+	rejectSetting(t, "SPINDLE_MILL_JUMP_HOST_KEY_PATH", "/tmp/jump-host-key")
 }
 
 func TestLoadValidatesMaxJumpConnections(t *testing.T) {
@@ -170,11 +158,7 @@ func TestLoadValidatesMaxJumpConnections(t *testing.T) {
 	t.Setenv("SPINDLE_ROLE", "mill")
 	t.Setenv("SPINDLE_MILL_JUMP_LISTEN_ADDR", "0.0.0.0:22")
 	t.Setenv("SPINDLE_MILL_JUMP_HOST_KEY_PATH", "/tmp/jump-host-key")
-	t.Setenv("SPINDLE_MILL_MAX_JUMP_CONNECTIONS", "0")
-
-	if _, err := Load(context.Background()); err == nil {
-		t.Fatal("Load accepted a non-positive jump connection limit")
-	}
+	rejectSetting(t, "SPINDLE_MILL_MAX_JUMP_CONNECTIONS", "0")
 
 	t.Setenv("SPINDLE_MILL_MAX_JUMP_CONNECTIONS", "17")
 	cfg := mustLoad(t)
@@ -224,20 +208,11 @@ func TestLoadTracingConfig(t *testing.T) {
 func TestLoadTracingConfigValidation(t *testing.T) {
 	standaloneEnv(t)
 
-	t.Setenv("SPINDLE_TRACING_SAMPLE_RATIO", "1.5")
-	if _, err := Load(context.Background()); err == nil {
-		t.Fatal("expected error for SampleRatio > 1")
-	}
+	rejectSetting(t, "SPINDLE_TRACING_SAMPLE_RATIO", "1.5")
 
-	t.Setenv("SPINDLE_TRACING_SAMPLE_RATIO", "-0.1")
-	if _, err := Load(context.Background()); err == nil {
-		t.Fatal("expected error for SampleRatio < 0")
-	}
+	rejectSetting(t, "SPINDLE_TRACING_SAMPLE_RATIO", "-0.1")
 
-	t.Setenv("SPINDLE_TRACING_SAMPLE_RATIO", "NaN")
-	if _, err := Load(context.Background()); err == nil {
-		t.Fatal("expected error for NaN SampleRatio")
-	}
+	rejectSetting(t, "SPINDLE_TRACING_SAMPLE_RATIO", "NaN")
 }
 
 func TestLoadQuotaLimitsValidation(t *testing.T) {
@@ -314,11 +289,7 @@ func TestLoadLoggingConfig(t *testing.T) {
 func TestLoadLoggingConfigValidation(t *testing.T) {
 	standaloneEnv(t)
 	t.Setenv("SPINDLE_LOGGING_ENDPOINT", "loki:4318")
-	t.Setenv("SPINDLE_LOGGING_SERVICE_NAME", "")
-
-	if _, err := Load(context.Background()); err == nil {
-		t.Fatal("expected error for empty ServiceName when logging endpoint is configured")
-	}
+	rejectSetting(t, "SPINDLE_LOGGING_SERVICE_NAME", "")
 }
 
 func TestUserCacheStorageDefaultsToFiveGiB(t *testing.T) {
@@ -424,10 +395,7 @@ func TestLoadCacheMaxBytes(t *testing.T) {
 	if cfg := mustLoad(t); cfg.Cache.MaxBytes != 100000000000 {
 		t.Fatalf("cache max bytes = %d, want 100000000000", cfg.Cache.MaxBytes)
 	}
-	t.Setenv("SPINDLE_CACHE_MAX_BYTES", "-1")
-	if _, err := Load(context.Background()); err == nil {
-		t.Fatal("negative cache max bytes accepted")
-	}
+	rejectSetting(t, "SPINDLE_CACHE_MAX_BYTES", "-1")
 }
 
 func TestLoadRequiresSigningKeyForCoordinatorRoles(t *testing.T) {
@@ -524,10 +492,7 @@ func TestLoadRejectsUnknownAdmission(t *testing.T) {
 	standaloneEnv(t)
 
 	for _, value := range []string{"Open", "everyone", "true", "yes"} {
-		t.Setenv("SPINDLE_SERVER_ADMISSION", value)
-		if _, err := Load(context.Background()); err == nil {
-			t.Fatalf("Load accepted SPINDLE_SERVER_ADMISSION=%s", value)
-		}
+		rejectSetting(t, "SPINDLE_SERVER_ADMISSION", value)
 	}
 }
 
@@ -539,10 +504,7 @@ func TestLoadLogsAddrNeedsHostAndPort(t *testing.T) {
 		t.Fatalf("logs addr = %q", cfg.Server.LogsAddr)
 	}
 	for _, value := range []string{"logs.example.com", ":3333", "logs.example.com:0", "logs.example.com:ssh", "ssh://logs.example.com:3333"} {
-		t.Setenv("SPINDLE_SERVER_LOGS_ADDR", value)
-		if _, err := Load(context.Background()); err == nil {
-			t.Fatalf("Load accepted SPINDLE_SERVER_LOGS_ADDR=%s", value)
-		}
+		rejectSetting(t, "SPINDLE_SERVER_LOGS_ADDR", value)
 	}
 }
 
@@ -574,11 +536,7 @@ func TestLoadAdminsDefaultToJustTheOwner(t *testing.T) {
 
 func TestLoadRejectsAdminsThatAreNotDids(t *testing.T) {
 	standaloneEnv(t)
-	t.Setenv("SPINDLE_SERVER_ADMINS", "did:plc:nel,alice.example.com")
-
-	if _, err := Load(context.Background()); err == nil {
-		t.Fatal("Load accepted a handle in SPINDLE_SERVER_ADMINS")
-	}
+	rejectSetting(t, "SPINDLE_SERVER_ADMINS", "did:plc:nel,alice.example.com")
 }
 
 func TestLoadRepoJobWorkersDefaultsAndIsRead(t *testing.T) {
@@ -596,10 +554,7 @@ func TestLoadRepoJobWorkersDefaultsAndIsRead(t *testing.T) {
 		t.Fatalf("repo job workers = %d, %v, want the configured 12", cfg.Server.RepoJobWorkers, err)
 	}
 
-	t.Setenv("SPINDLE_SERVER_REPO_JOB_WORKERS", "0")
-	if _, err := Load(context.Background()); err == nil {
-		t.Fatal("Load accepted no repo job workers")
-	}
+	rejectSetting(t, "SPINDLE_SERVER_REPO_JOB_WORKERS", "0")
 }
 
 func TestLoadNotifySlotsDefaultsAndIsRead(t *testing.T) {
@@ -617,10 +572,7 @@ func TestLoadNotifySlotsDefaultsAndIsRead(t *testing.T) {
 		t.Fatalf("notify slots = %d, %v, want the configured 8", cfg.Server.NotifySlots, err)
 	}
 
-	t.Setenv("SPINDLE_SERVER_NOTIFY_SLOTS", "0")
-	if _, err := Load(context.Background()); err == nil {
-		t.Fatal("Load accepted no notify slots")
-	}
+	rejectSetting(t, "SPINDLE_SERVER_NOTIFY_SLOTS", "0")
 }
 
 func TestLoadPriorityKnotsAndTheirWorkersAreRead(t *testing.T) {
@@ -641,10 +593,7 @@ func TestLoadPriorityKnotsAndTheirWorkersAreRead(t *testing.T) {
 		t.Fatalf("priority workers = %d, want 9", cfg.Server.PriorityRepoJobWorkers)
 	}
 
-	t.Setenv("SPINDLE_SERVER_PRIORITY_REPO_JOB_WORKERS", "-1")
-	if _, err := Load(context.Background()); err == nil {
-		t.Fatal("Load accepted a negative number of priority workers")
-	}
+	rejectSetting(t, "SPINDLE_SERVER_PRIORITY_REPO_JOB_WORKERS", "-1")
 }
 
 func TestLoadPriorityNotifySlotsDefaultsAndIsRead(t *testing.T) {
@@ -661,10 +610,7 @@ func TestLoadPriorityNotifySlotsDefaultsAndIsRead(t *testing.T) {
 		t.Fatalf("priority notify slots = %d, %v, want the configured 6", cfg.Server.PriorityNotifySlots, err)
 	}
 
-	t.Setenv("SPINDLE_SERVER_PRIORITY_NOTIFY_SLOTS", "-1")
-	if _, err := Load(context.Background()); err == nil {
-		t.Fatal("Load accepted a negative number of priority notify slots")
-	}
+	rejectSetting(t, "SPINDLE_SERVER_PRIORITY_NOTIFY_SLOTS", "-1")
 }
 
 func TestLoadValidatesAtticCache(t *testing.T) {
@@ -732,10 +678,7 @@ func TestLoadChecksTheNamespaceWorkflowTimeout(t *testing.T) {
 		mustLoad(t)
 	}
 	for _, value := range []string{"30", "0s", "-5m", "7h"} {
-		t.Setenv("SPINDLE_NAMESPACE_PIPELINES_WORKFLOW_TIMEOUT", value)
-		if _, err := Load(context.Background()); err == nil {
-			t.Fatalf("Load accepted SPINDLE_NAMESPACE_PIPELINES_WORKFLOW_TIMEOUT=%s", value)
-		}
+		rejectSetting(t, "SPINDLE_NAMESPACE_PIPELINES_WORKFLOW_TIMEOUT", value)
 	}
 }
 
