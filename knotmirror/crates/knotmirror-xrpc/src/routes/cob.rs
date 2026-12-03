@@ -49,23 +49,9 @@ pub(crate) async fn list_cob_versions(
         Some("desc") => true,
         Some(_) => return Err(invalid("order must be 'asc' or 'desc'")),
     };
-    let limit = args.limit.unwrap_or(DEFAULT_LIMIT);
-    if !(1..=MAX_LIMIT).contains(&limit) {
-        return Err(XrpcError::InvalidRequest(format!(
-            "limit must be between 1 and {MAX_LIMIT}"
-        )));
-    }
+    let limit = super::checked_limit(args.limit, DEFAULT_LIMIT, MAX_LIMIT)?;
     let limit = limit as usize;
-    let offset = args
-        .cursor
-        .as_deref()
-        .map(|cursor| {
-            cursor
-                .parse::<usize>()
-                .map_err(|_| XrpcError::InvalidRequest(format!("invalid cursor {cursor:?}")))
-        })
-        .transpose()?
-        .unwrap_or(0);
+    let offset = super::parse_offset(args.cursor.as_deref())?;
     let source = reader.source(&state, &[&did]).await;
     let job = BlockingOp::ListCobVersions.on(source.blocking_key(&did));
     blocking(&state.blocking, job, move || {
@@ -116,12 +102,7 @@ pub(crate) async fn list_record_origins(
     let did = Did::new_owned(args.repo.as_str())
         .map_err(|_| XrpcError::InvalidRequest("invalid DID".to_owned()))?;
     let type_name = versioned_type(args.collection.as_str())?;
-    let limit = args.limit.unwrap_or(DEFAULT_ORIGINS_LIMIT);
-    if !(1..=MAX_ORIGINS_LIMIT).contains(&limit) {
-        return Err(XrpcError::InvalidRequest(format!(
-            "limit must be between 1 and {MAX_ORIGINS_LIMIT}"
-        )));
-    }
+    let limit = super::checked_limit(args.limit, DEFAULT_ORIGINS_LIMIT, MAX_ORIGINS_LIMIT)?;
     let after = args
         .cursor
         .as_deref()

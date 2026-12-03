@@ -676,12 +676,7 @@ impl CommitPage {
         skip: Option<i64>,
         include_stats: Option<bool>,
     ) -> Result<Self, XrpcError> {
-        let limit = limit.unwrap_or(DEFAULT_LIMIT);
-        if !(1..=MAX_LIMIT).contains(&limit) {
-            return Err(XrpcError::InvalidRequest(format!(
-                "limit must be between 1 and {MAX_LIMIT}"
-            )));
-        }
+        let limit = super::checked_limit(limit, DEFAULT_LIMIT, MAX_LIMIT)?;
         let skip = skip.unwrap_or(0);
         if skip < 0 {
             return Err(XrpcError::InvalidRequest(

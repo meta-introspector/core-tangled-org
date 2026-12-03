@@ -656,20 +656,8 @@ fn internal(e: impl std::fmt::Display) -> XrpcError {
 }
 
 fn page(limit: Option<i64>, cursor: Option<&str>) -> Result<(usize, usize), XrpcError> {
-    let limit = limit.unwrap_or(DEFAULT_REFS_LIMIT);
-    if !(1..=MAX_REFS_LIMIT).contains(&limit) {
-        return Err(XrpcError::InvalidRequest(format!(
-            "limit must be between 1 and {MAX_REFS_LIMIT}"
-        )));
-    }
-    let offset = cursor
-        .map(|cursor| {
-            cursor
-                .parse::<usize>()
-                .map_err(|_| XrpcError::InvalidRequest(format!("invalid cursor {cursor:?}")))
-        })
-        .transpose()?
-        .unwrap_or(0);
+    let limit = super::checked_limit(limit, DEFAULT_REFS_LIMIT, MAX_REFS_LIMIT)?;
+    let offset = super::parse_offset(cursor)?;
     Ok((offset, limit as usize))
 }
 
@@ -1265,12 +1253,11 @@ pub(crate) async fn list_indexed_languages(
     State(state): State<AppState>,
     ExtractXrpc(args): ExtractXrpc<list_indexed_languages::ListIndexedLanguagesRequest>,
 ) -> Result<XrpcResponse<list_indexed_languages::ListIndexedLanguagesRequest>, XrpcError> {
-    let limit = args.limit.unwrap_or(DEFAULT_INDEXED_LANGUAGES_LIMIT);
-    if !(1..=MAX_INDEXED_LANGUAGES_LIMIT).contains(&limit) {
-        return Err(XrpcError::InvalidRequest(format!(
-            "limit must be between 1 and {MAX_INDEXED_LANGUAGES_LIMIT}"
-        )));
-    }
+    let limit = super::checked_limit(
+        args.limit,
+        DEFAULT_INDEXED_LANGUAGES_LIMIT,
+        MAX_INDEXED_LANGUAGES_LIMIT,
+    )?;
     let page = state
         .db
         .indexed_languages_page(args.cursor.as_deref(), limit)
