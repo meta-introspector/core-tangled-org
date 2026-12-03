@@ -121,7 +121,7 @@
 		/>
 	</div>
 {:else}
-	<div class="mx-auto flex w-full max-w-page flex-col gap-xl py-xl">
+	<div class="mx-auto flex w-full max-w-page flex-col gap-xl pt-sm pb-xl sm:pt-xl">
 		{#if removeAction.error ?? startEdit.error}
 			<ErrorAlert label={removeAction.error ?? startEdit.error} />
 		{/if}

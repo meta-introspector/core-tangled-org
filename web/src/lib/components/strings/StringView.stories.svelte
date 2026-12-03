@@ -98,6 +98,13 @@ fn main() -> io::Result<()> {
 		lastCommit: null
 	};
 
+	const longWord = "unbroken".repeat(32);
+	const longDescription =
+		"Notes from the architecture review and follow-up discussion. ".repeat(12) + longWord;
+	const longNote = Array.from(
+		{ length: 100 },
+		(_, i) => `## Review note ${i + 1}\n\n${longDescription}\n\n\`\`\`text\n${longWord}\n\`\`\``
+	).join("\n\n");
 	const { Story } = defineMeta({
 		title: "Strings/StringView",
 		component: StringView,
@@ -134,3 +141,26 @@ fn main() -> io::Result<()> {
 />
 
 <Story name="NonOwner" args={{ isOwner: false }} />
+
+<Story
+	name="LongNote"
+	parameters={{ layout: "fullscreen" }}
+	args={{
+		string: {
+			...markdownRecord,
+			description: longDescription,
+			snippet: textFile(
+				"architecture-review-notes.md",
+				markdownRecord.snippet.content.ref.$link,
+				longNote.length
+			)
+		},
+		blob: {
+			...markdownBlob,
+			path: "architecture-review-notes.md",
+			contents: longNote,
+			lines: longNote.split("\n").length,
+			sizeLabel: `${(longNote.length / 1000).toFixed(1)} kB`
+		}
+	}}
+/>

@@ -29,7 +29,7 @@
 		subject: StarSubject;
 		initialCount?: number | RepoCounts | Promise<number> | Promise<RepoCounts>;
 		initialRkey?: string | null | Promise<string | null>;
-		count?: "always" | "wide" | "never";
+		count?: "always" | "wide" | "never" | "adaptive";
 		size?: "small" | "regular";
 		onAdjust?: (delta: number) => void;
 		onCommit?: (change: StarChange) => void;
@@ -162,7 +162,11 @@
 
 <div class={["flex flex-col items-start font-normal", className]}>
 	<Tooltip content="Something went wrong. Try again." disabled={!failed} class="w-full">
-		<ButtonGroup class="w-full">
+		<ButtonGroup
+			class="w-full {count === 'adaptive'
+				? 'max-sm:@max-[6.5rem]/star:bg-transparent! max-sm:@max-[6.5rem]/star:after:hidden'
+				: ''}"
+		>
 			<Button
 				data-testid="star"
 				data-starred={starred}
@@ -173,11 +177,22 @@
 				aria-busy={relation.loading}
 				onclick={signedIn ? toggle : undefined}
 				{size}
-				class="flex-1 {size === 'small' ? 'min-w-19' : 'min-w-22'} {count === 'wide'
+				class="{count === 'adaptive'
+					? 'max-sm:@max-[6.5rem]/star:w-7 max-sm:@max-[6.5rem]/star:min-w-7! max-sm:@max-[6.5rem]/star:px-0 max-sm:@max-[6.5rem]/star:[--btn-radius-r:var(--btn-radius)]!'
+					: ''} flex-1 {size === 'small' ? 'min-w-19' : 'min-w-22'} {count === 'wide'
 					? 'max-sm:[--btn-radius-r:var(--btn-radius)]!'
 					: ''}"
 			>
-				<ToggleFaces on={starred} {failed} size="small" offLabel="Star" onLabel="Starred">
+				<ToggleFaces
+					labelClass={count === "adaptive"
+						? "max-sm:@max-[6.5rem]/star:hidden"
+						: undefined}
+					on={starred}
+					{failed}
+					size="small"
+					offLabel="Star"
+					onLabel="Starred"
+				>
 					{#snippet off(cls)}
 						<Star class={cls} />
 					{/snippet}
@@ -195,7 +210,9 @@
 					variant="ghost"
 					size="small"
 					title="Starred by"
-					class="{starsHref ? '' : 'pointer-events-none'} {count === 'wide'
+					class="{count === 'adaptive'
+						? 'max-sm:@max-[6.5rem]/star:hidden'
+						: ''} {starsHref ? '' : 'pointer-events-none'} {count === 'wide'
 						? 'max-sm:hidden'
 						: ''}"
 					tabindex={starsHref ? undefined : -1}
