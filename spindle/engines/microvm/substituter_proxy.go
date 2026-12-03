@@ -222,6 +222,10 @@ func operatorSubstituterUpstreams(upstreams []SubstituterUpstream) []Substituter
 }
 
 func listenRandomVsockPort(ctx context.Context) (*vsock.Listener, uint32, error) {
+	return listenRandomVsockPortFor(ctx, "random vsock port")
+}
+
+func listenRandomVsockPortFor(ctx context.Context, description string) (*vsock.Listener, uint32, error) {
 	var lastErr error
 	for range 32 {
 		port, err := randomVsockPort()
@@ -240,7 +244,7 @@ func listenRandomVsockPort(ctx context.Context) (*vsock.Listener, uint32, error)
 		default:
 		}
 	}
-	return nil, 0, fmt.Errorf("listen on random vsock port: %w", lastErr)
+	return nil, 0, fmt.Errorf("listen on %s: %w", description, lastErr)
 }
 
 func randomVsockPort() (uint32, error) {

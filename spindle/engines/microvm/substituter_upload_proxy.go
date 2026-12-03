@@ -184,23 +184,5 @@ func (p *SubstituterUploadProxy) Close() error {
 }
 
 func listenRandomVsockUploadPort(ctx context.Context) (*vsock.Listener, uint32, error) {
-	var lastErr error
-	for range 32 {
-		port, err := randomVsockPort()
-		if err != nil {
-			return nil, 0, err
-		}
-		ln, err := vsock.ListenContextID(vsock.Host, port, nil)
-		if err == nil {
-			return ln, port, nil
-		}
-		lastErr = err
-
-		select {
-		case <-ctx.Done():
-			return nil, 0, ctx.Err()
-		default:
-		}
-	}
-	return nil, 0, fmt.Errorf("listen on random vsock upload port: %w", lastErr)
+	return listenRandomVsockPortFor(ctx, "random vsock upload port")
 }
