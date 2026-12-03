@@ -22,3 +22,7 @@ export const requireAuth = (event: AccountEvent): CurrentAccount => {
 	if (!account) redirect(302, loginWithReturn(event.url.pathname + event.url.search));
 	return account;
 };
+
+export const requireAuthLoad = (event: AccountEvent): void => {
+	requireAuth(event);
+};
