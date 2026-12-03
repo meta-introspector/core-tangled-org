@@ -420,16 +420,22 @@ describe("deleteRepo", () => {
 		deleteRecord.mockImplementationOnce(async () => {
 			order.push("declaration");
 		});
-		call.mockImplementationOnce(async () => {
+		knotProcedure.mockImplementationOnce(async () => {
 			order.push("knot");
-			return { ok: true, data: undefined };
+			return refsWritten;
 		});
 
 		await api.deleteRepo(agent, bobbin, location);
 
 		expect(order).toEqual(["declaration", "knot"]);
 		expect(deleteRecord).toHaveBeenCalledWith(agent, "org.tangled.repo.declaration", "core");
-		expect(call.mock.calls[0][1]).toEqual({ input: { repo: "did:plc:repo" } });
+		expect(knotProcedure).toHaveBeenCalledWith(
+			agent,
+			"knot.test",
+			"did:plc:repo",
+			"org.tangled.repo.deleteRepo",
+			{}
+		);
 		expect(awaitDeletedRecord).toHaveBeenCalledWith(
 			expect.anything(),
 			"at://did:plc:owner/org.tangled.repo.declaration/core"
@@ -446,7 +452,7 @@ describe("deleteRepo", () => {
 
 		await api.deleteRepo(agent, bobbin, location);
 
-		expect(call).toHaveBeenCalled();
+		expect(knotProcedure).toHaveBeenCalled();
 	});
 
 	it("stops when the pds refuses for another reason", async () => {
@@ -457,11 +463,11 @@ describe("deleteRepo", () => {
 		await expect(api.deleteRepo(agent, bobbin, location)).rejects.toThrow(
 			/InternalServerError/
 		);
-		expect(call).not.toHaveBeenCalled();
+		expect(knotProcedure).not.toHaveBeenCalled();
 	});
 
 	it("reports a knot that refuses after the declaration is gone", async () => {
-		call.mockRejectedValueOnce(
+		knotProcedure.mockRejectedValueOnce(
 			new Error("only repository owner or a knot admin may delete it")
 		);
 
@@ -520,9 +526,9 @@ describe("deleteRepo", () => {
 
 		it("goes from the knot first and then from pocket, touching neither the pds nor search engines", async () => {
 			const order: string[] = [];
-			call.mockImplementationOnce(async () => {
+			knotProcedure.mockImplementationOnce(async () => {
 				order.push("knot");
-				return { ok: true, data: undefined };
+				return refsWritten;
 			});
 			deletePocketRecord.mockImplementationOnce(async () => {
 				order.push("declaration");
@@ -597,7 +603,7 @@ describe("deleteRepo", () => {
 		});
 
 		it("keeps the declaration while the knot still has the repo", async () => {
-			call.mockRejectedValueOnce(new Error("only the owner may delete it"));
+			knotProcedure.mockRejectedValueOnce(new Error("only the owner may delete it"));
 
 			await expect(api.deleteRepo(agent, bobbin, secret)).rejects.toThrow(/did not delete/);
 
