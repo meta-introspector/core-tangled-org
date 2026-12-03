@@ -1,0 +1,40 @@
+[data-search-icon] > svg:has(use[href="#diffs-editor-icon-case"]) {
+	--editor-icon: url("@tangled/icons/svg/match-case.svg?inline");
+}
+
+[data-search-icon] > svg:has(use[href="#diffs-editor-icon-whole-word"]) {
+	--editor-icon: url("@tangled/icons/svg/match-whole-word.svg?inline");
+}
+
+[data-search-icon] > svg:has(use[href="#diffs-editor-icon-regex"]) {
+	--editor-icon: url("@tangled/icons/svg/regex.svg?inline");
+}
+
+[data-search-icon] > svg:has(use[href="#diffs-editor-icon-replace"]) {
+	--editor-icon: url("@tangled/icons/svg/replace.svg?inline");
+}
+
+[data-search-icon] > svg:has(use[href="#diffs-editor-icon-replace-all"]) {
+	--editor-icon: url("@tangled/icons/svg/replace-all.svg?inline");
+}
+
+[data-search-icon] > svg:has(use[href="#diffs-editor-icon-arrow-up"]) {
+	--editor-icon: url("@tangled/icons/svg/arrow-up.svg?inline");
+}
+
+[data-search-icon] > svg:has(use[href="#diffs-editor-icon-arrow-down"]) {
+	--editor-icon: url("@tangled/icons/svg/arrow-down.svg?inline");
+}
+
+[data-search-icon] > svg:has(use[href="#diffs-editor-icon-close"]) {
+	--editor-icon: url("@tangled/icons/svg/cross.svg?inline");
+}
+
+[data-search-icon] > svg {
+	background-color: currentColor;
+	mask: var(--editor-icon) center / contain no-repeat;
+}
+
+[data-search-icon] > svg > use {
+	display: none;
+}

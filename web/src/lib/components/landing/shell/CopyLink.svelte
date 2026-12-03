@@ -5,14 +5,9 @@ SPDX-License-Identifier: LicenseRef-Tangled-Brand
 
 <script lang="ts">
 	import { MediaQuery } from "svelte/reactivity";
-	import { prefersReducedMotion } from "svelte/motion";
 	import Copy from "$icon/copy";
-	import {
-		CROSSFADE_DURATION,
-		CROSSFADE_EASING,
-		DRAW_DURATION,
-		DRAW_EASING
-	} from "#lib/motion/spring.ts";
+	import { CROSSFADE_DURATION, CROSSFADE_EASING } from "#lib/motion/spring.ts";
+	import CopyConfirmationIcon from "#lib/components/ui/CopyConfirmationIcon.svelte";
 	import type { SiteLink } from "#lib/components/landing/shell/links.ts";
 
 	/*
@@ -45,14 +40,12 @@ SPDX-License-Identifier: LicenseRef-Tangled-Brand
 	}
 
 	$effect(() => () => clearTimeout(timer));
-
-	const draw = $derived(prefersReducedMotion.current ? 0 : DRAW_DURATION);
 </script>
 
 <span
 	class="cl"
 	class:copied
-	style="--swap-duration: {CROSSFADE_DURATION}ms; --swap-easing: {CROSSFADE_EASING}; --cl-draw: {draw}ms; --cl-draw-ease: {DRAW_EASING}"
+	style="--swap-duration: {CROSSFADE_DURATION}ms; --swap-easing: {CROSSFADE_EASING}"
 >
 	<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- a mailto: link -->
 	<a href={link.href} {onclick} aria-describedby={mouse.current ? id : undefined}>{link.label}</a>
@@ -62,21 +55,10 @@ SPDX-License-Identifier: LicenseRef-Tangled-Brand
 			<span class={["swap-layer", copied && "swap-label-out"]}>Copy email address</span>
 		</span>
 		<span class="cl-row" aria-hidden="true">
-			<svg
-				class={["cl-icon swap-layer", !copied && "swap-icon-out"]}
-				viewBox="0 0 16 16"
-				fill="none"
-				stroke="currentColor"
-				stroke-width="1"
-				stroke-linecap="round"
-				stroke-linejoin="round"
-			>
-				<path
-					class="cl-check"
-					pathLength="1"
-					d="M3 8.33 5.6 10.94C6.02 11.36 6.62 11.36 7.04 10.92L13 4.66"
-				/>
-			</svg>
+			<CopyConfirmationIcon
+				shown={copied}
+				class="cl-icon swap-layer {copied ? '' : 'swap-icon-out'}"
+			/>
 			<span class={["swap-layer", !copied && "swap-label-out"]}>Email address copied</span>
 		</span>
 	</span>
@@ -130,14 +112,6 @@ SPDX-License-Identifier: LicenseRef-Tangled-Brand
 	.cl-row > :global(.cl-icon) {
 		width: 14px;
 		height: 14px;
-	}
-	.cl-check {
-		stroke-dasharray: 1;
-		stroke-dashoffset: 1;
-		transition: stroke-dashoffset var(--cl-draw) var(--cl-draw-ease);
-	}
-	.cl.copied .cl-check {
-		stroke-dashoffset: 0;
 	}
 	@media (hover: hover) and (pointer: fine) {
 		.cl-tip {

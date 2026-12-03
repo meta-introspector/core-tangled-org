@@ -1,0 +1,59 @@
+---
+interface Props {
+  name: string;
+  label?: string;
+  color?: string;
+  size?: string;
+  class?: string;
+}
+
+const names: Record<string, string> = {
+  bars: "menu",
+  blueSky: "bluesky",
+  close: "cross",
+  "down-caret": "chevron-down",
+  error: "octagon-alert",
+  external: "arrow-up-right",
+  information: "info",
+  laptop: "monitor",
+  "left-arrow": "arrow-left",
+  magnifier: "magnifying-glass",
+  "right-arrow": "arrow-right",
+  "right-caret": "chevron-right",
+  rocket: "deploy",
+  translate: "globe",
+  warning: "triangle-alert",
+  "x.com": "x",
+};
+const icons = import.meta.glob<string>("../../../icons/svg/*.svg", {
+  eager: true,
+  import: "default",
+  query: "?raw",
+});
+const { name, label, color, size = "1em", class: className } = Astro.props;
+const svg = icons["../../../icons/svg/" + (names[name] ?? name) + ".svg"];
+if (!svg) throw new Error("No Tangled icon for Starlight's " + name);
+const paths = svg.slice(svg.indexOf(">") + 1, svg.lastIndexOf("</svg>"));
+---
+
+<svg
+  class={className}
+  width="16"
+  height="16"
+  viewBox="0 0 16 16"
+  fill="currentColor"
+  aria-label={label}
+  aria-hidden={label ? undefined : "true"}
+  set:html={paths}
+/>
+
+<style define:vars={{ "sl-icon-color": color, "sl-icon-size": size }}>
+  @layer starlight.components {
+    svg {
+      color: var(--sl-icon-color);
+      font-size: var(--sl-icon-size, 1em);
+      width: 1em;
+      height: 1em;
+    }
+  }
+</style>

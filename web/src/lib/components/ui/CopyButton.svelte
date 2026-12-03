@@ -8,15 +8,10 @@
 	import type { SvelteHTMLElements } from "svelte/elements";
 	import Copy from "$icon/copy";
 	import Cross from "$icon/cross";
-	import {
-		CROSSFADE_DURATION,
-		CROSSFADE_EASING,
-		DRAW_DURATION,
-		DRAW_EASING
-	} from "#lib/motion/spring.ts";
-	import { prefersReducedMotion } from "svelte/motion";
+	import { CROSSFADE_DURATION, CROSSFADE_EASING } from "#lib/motion/spring.ts";
 	import type { Snippet } from "svelte";
 	import Button, { buttonIcon, type ButtonVariants } from "#lib/components/ui/Button.svelte";
+	import CopyConfirmationIcon from "#lib/components/ui/CopyConfirmationIcon.svelte";
 
 	interface Props {
 		// a function gets called on click, not when the button renders
@@ -82,7 +77,6 @@
 	};
 
 	const iconSize = $derived(buttonIcon({ size }));
-	const draw = $derived(prefersReducedMotion.current ? 0 : DRAW_DURATION);
 	const layer = (key: CopyStatus) =>
 		`swap-layer ${iconSize}${key === status ? "" : " swap-icon-out"}`;
 	const labels = $derived<[CopyStatus, string][]>([
@@ -101,21 +95,7 @@
 {/snippet}
 
 {#snippet check()}
-	<svg
-		class={layer("copied")}
-		viewBox="0 0 16 16"
-		fill="none"
-		stroke="currentColor"
-		stroke-width="1"
-		stroke-linecap="round"
-		stroke-linejoin="round"
-	>
-		<path
-			class="check"
-			pathLength="1"
-			d="M3 8.33 5.6 10.94C6.02 11.36 6.62 11.36 7.04 10.92L13 4.66"
-		/>
-	</svg>
+	<CopyConfirmationIcon shown={status === "copied"} class={layer("copied")} />
 {/snippet}
 
 <Button
@@ -130,7 +110,7 @@
 		event.preventDefault();
 		void copy();
 	}}
-	style="--swap-duration: {CROSSFADE_DURATION}ms; --swap-easing: {CROSSFADE_EASING}; --copy-draw: {draw}ms; --copy-draw-ease: {DRAW_EASING}"
+	style="--swap-duration: {CROSSFADE_DURATION}ms; --swap-easing: {CROSSFADE_EASING}"
 >
 	{#if children && feedback === "icon"}
 		<span class="flex items-center">
@@ -201,15 +181,3 @@
 		{status === "copied" ? copiedLabel : status === "error" ? errorLabel : ""}
 	</span>
 </Button>
-
-<style>
-	.check {
-		stroke-dasharray: 1;
-		stroke-dashoffset: 1;
-		transition: stroke-dashoffset var(--copy-draw) var(--copy-draw-ease);
-	}
-
-	.cell[data-status="copied"] .check {
-		stroke-dashoffset: 0;
-	}
-</style>

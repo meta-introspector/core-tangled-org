@@ -15,7 +15,17 @@ import { fontsBase } from "../web/src/fontsBase.mjs";
 // source rather than published as a package
 const webLib = fileURLToPath(new URL("../web/src/lib", import.meta.url));
 const iconDir = fileURLToPath(new URL("../icons/svg", import.meta.url));
+const starlightIcon = fileURLToPath(new URL("./src/components/StarlightIcon.astro", import.meta.url));
 const base = "/docs";
+
+const starlightIcons = {
+	name: "tangled-starlight-icons",
+	enforce: "pre",
+	resolveId(source, importer) {
+		if (importer?.includes("/@astrojs/starlight/") && source.endsWith("/Icon.astro"))
+			return starlightIcon;
+	},
+};
 
 const svelteStyleFallback = {
 	name: "svelte-style-fallback",
@@ -205,6 +215,7 @@ export default defineConfig({
 	],
 	vite: {
 		plugins: [
+			starlightIcons,
 			svelteStyleFallback,
 			tailwindcss(),
 			Icons({ compiler: "svelte", customCollections: { tangled: FileSystemIconLoader(iconDir) } }),

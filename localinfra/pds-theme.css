@@ -263,7 +263,7 @@ button[data-slot="button"][type="submit"].bg-primary::after {
 	height: 0.875rem;
 	flex-shrink: 0;
 	background-color: currentColor;
-	mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12h14'/%3E%3Cpath d='m12 5 7 7-7 7'/%3E%3C/svg%3E") center / contain no-repeat;
+	mask: url("tangled-icon:arrow-right") center / contain no-repeat;
 }
 
 form:has([data-slot="avatar"]) button[data-slot="button"][type="submit"].bg-primary {
@@ -273,7 +273,7 @@ form:has([data-slot="avatar"]) button[data-slot="button"][type="submit"].bg-prim
 
 form:has([data-slot="avatar"]) button[data-slot="button"][type="submit"].bg-primary::after {
 	order: -1;
-	mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
+	mask-image: url("tangled-icon:check");
 }
 
 button[data-slot="button"].bg-secondary {

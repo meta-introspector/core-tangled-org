@@ -1,6 +1,6 @@
 # @tangled/icons
 
-Tangled's icon set: 230 icons drawn on a 16 px grid, shipped as one SVG file per icon in `svg/`. Every icon is a filled outline. The strokes are converted to shapes before export, so an icon looks the same at any size and needs no stroke settings. Each file uses `fill="currentColor"`, so an icon takes the text colour of its parent.
+Tangled's icon set: 237 icons drawn on a 16 px grid, shipped as one SVG file per icon in `svg/`. Every icon is a filled outline. The strokes are converted to shapes before export, so an icon looks the same at any size and needs no stroke settings. Each file uses `fill="currentColor"`, so an icon takes the text colour of its parent.
 
 `manifest.json` lists every icon with its file name, its Figma name, its search tags, `"brand": true` for logos and `"alternative": true` for alternative drawings kept for later use.
 

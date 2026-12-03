@@ -83,6 +83,7 @@
             import pkg from" \
               --replace-fail "onCreated: (pds) => {" "onCreated: (pds) => {
                 mountPreauthorize(pds)"
+            node ${./localinfra/pds-patch.mjs} $out/lib/pds ${./icons/svg}
           '';
         # a pds bump that drops what the route calls fails the build, not the pds at startup
         doInstallCheck = true;
@@ -101,7 +102,7 @@
         postInstall =
           old.postInstall
           + ''
-            node ${./localinfra/pds-patch.mjs} $out/lib/pds ${./localinfra/pds-theme.css} ${timeless-fonts-src}/Sans-Grotesk/TimelessSansVF.woff2
+            node ${./localinfra/pds-patch.mjs} $out/lib/pds ${./icons/svg} ${./localinfra/pds-theme.css} ${timeless-fonts-src}/Sans-Grotesk/TimelessSansVF.woff2
           '';
       });
     # go 1.26.10 refuses chains through the leaked emudhra intermediates, and nixpkgs

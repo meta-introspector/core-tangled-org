@@ -1060,6 +1060,26 @@
     ]
   },
   {
+    "name": "match-case",
+    "title": "Match case",
+    "tags": [
+      "find",
+      "case sensitive",
+      "uppercase",
+      "lowercase"
+    ]
+  },
+  {
+    "name": "match-whole-word",
+    "title": "Match whole word",
+    "tags": [
+      "find",
+      "whole word",
+      "word boundary",
+      "exact word"
+    ]
+  },
+  {
     "name": "megaphone",
     "title": "Announcement",
     "tags": [
@@ -1107,6 +1127,17 @@
     "title": "Theme system",
     "tags": [
       "system theme"
+    ]
+  },
+  {
+    "name": "monitor-phone",
+    "title": "Computer and phone",
+    "tags": [
+      "devices",
+      "desktop",
+      "phone",
+      "mobile",
+      "sessions"
     ]
   },
   {
@@ -1429,6 +1460,16 @@
     "alternative": true
   },
   {
+    "name": "regex",
+    "title": "Regular expression",
+    "tags": [
+      "regex",
+      "regexp",
+      "pattern",
+      "find"
+    ]
+  },
+  {
     "name": "reload",
     "title": "Reload",
     "tags": [
@@ -1444,6 +1485,24 @@
     "tags": [
       "reopen",
       "open again"
+    ]
+  },
+  {
+    "name": "replace",
+    "title": "Replace",
+    "tags": [
+      "find and replace",
+      "edit text",
+      "replace one"
+    ]
+  },
+  {
+    "name": "replace-all",
+    "title": "Replace all",
+    "tags": [
+      "find and replace",
+      "edit text",
+      "bulk replace"
     ]
   },
   {
@@ -1539,6 +1598,16 @@
     "tags": [
       "vouch",
       "trust"
+    ]
+  },
+  {
+    "name": "shield-alert",
+    "title": "Shield, alert",
+    "tags": [
+      "security",
+      "shield",
+      "warning",
+      "alert"
     ]
   },
   {

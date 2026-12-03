@@ -4,6 +4,7 @@
 	import { File } from "@pierre/diffs";
 	import { Editor, type EditorChangeEvent } from "@pierre/diffs/edit";
 	import { clearPierreRender, pierreFileOptions } from "#lib/components/repo/pierre.ts";
+	import editorCSS from "#lib/components/editor/pierreEditor.css?inline";
 
 	interface Props {
 		name?: string;
@@ -40,7 +41,7 @@
 		// pierre hands its re-renders (a finished highlight) to the owner; it renders
 		// itself while an edit session is attached
 		const created: File<undefined, undefined> = new File<undefined, undefined>(
-			pierreFileOptions(initialWrap),
+			{ ...pierreFileOptions(initialWrap), unsafeCSS: editorCSS },
 			undefined,
 			() =>
 				created.render({

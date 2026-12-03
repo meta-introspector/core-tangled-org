@@ -3,7 +3,7 @@
 import type { FileDiffOptions, FileOptions, VirtualFileMetrics } from "@pierre/diffs";
 import { browser } from "$app/env";
 import { canRenderInPage, renderedInPage, textCheck, type RepoBlobView } from "#lib/api/blob.ts";
-import diffShadowCSS from "#lib/components/repo/pierreDiff.css?raw";
+import diffShadowCSS from "#lib/components/repo/pierreDiff.css?inline";
 import { remToPx } from "#lib/rem.ts";
 import { baseName } from "#lib/components/repo/urls.ts";
 import { freshBudget, renderOnServer, type SsrBudget } from "#lib/ssr/render.ts";

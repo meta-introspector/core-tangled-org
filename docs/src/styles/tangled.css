@@ -206,6 +206,7 @@ site-search dialog::backdrop {
   width: 0.875rem;
   height: 0.875rem;
   background-color: var(--color-foreground-subtle);
+  mask-image: url("../../../icons/svg/magnifying-glass.svg");
 }
 
 #starlight__search .pagefind-ui__search-clear {
@@ -222,6 +223,7 @@ site-search dialog::backdrop {
 
 #starlight__search .pagefind-ui__search-clear::before {
   background-color: var(--color-foreground-muted);
+  mask-image: url("../../../icons/svg/cross.svg");
   mask-size: 0.875rem;
   -webkit-mask-size: 0.875rem;
 }
@@ -548,7 +550,13 @@ starlight-menu-button button:focus-visible {
 }
 
 .markup .sl-anchor-link::before {
-  content: "#";
+  content: "";
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  vertical-align: -0.125em;
+  background-color: currentColor;
+  mask: url("../../../icons/svg/hash.svg") center / contain no-repeat;
 }
 
 /* asides, styled like tangled.org's github alerts */

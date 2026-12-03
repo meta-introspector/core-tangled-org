@@ -1754,5 +1754,67 @@
       "zoom",
       "shrink"
     ]
+  },
+  "Match case": {
+    "name": "match-case",
+    "tags": [
+      "find",
+      "case sensitive",
+      "uppercase",
+      "lowercase"
+    ]
+  },
+  "Match whole word": {
+    "name": "match-whole-word",
+    "tags": [
+      "find",
+      "whole word",
+      "word boundary",
+      "exact word"
+    ]
+  },
+  "Regular expression": {
+    "name": "regex",
+    "tags": [
+      "regex",
+      "regexp",
+      "pattern",
+      "find"
+    ]
+  },
+  "Replace": {
+    "name": "replace",
+    "tags": [
+      "find and replace",
+      "edit text",
+      "replace one"
+    ]
+  },
+  "Replace all": {
+    "name": "replace-all",
+    "tags": [
+      "find and replace",
+      "edit text",
+      "bulk replace"
+    ]
+  },
+  "Computer and phone": {
+    "name": "monitor-phone",
+    "tags": [
+      "devices",
+      "desktop",
+      "phone",
+      "mobile",
+      "sessions"
+    ]
+  },
+  "Shield, alert": {
+    "name": "shield-alert",
+    "tags": [
+      "security",
+      "shield",
+      "warning",
+      "alert"
+    ]
   }
 }
