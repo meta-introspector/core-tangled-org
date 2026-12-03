@@ -40,11 +40,10 @@ type fakeSpaceMirror struct {
 	listPage  int
 	gone      bool
 	goneErr   error
-	goneAsked int
 	opsCalls  int
 	opsDown   error
 
-	knotErr, opsErr error
+	opsErr          error
 	opsPage         int
 	recordErr       map[string]error
 	onRecords       func(collection string)
@@ -100,7 +99,7 @@ func (m *fakeSpaceMirror) write(action, collection, rkey, value string) string {
 }
 
 func (m *fakeSpaceMirror) KnotOf(context.Context, syntax.DID) (syntax.DID, error) {
-	return spaceKnot, m.knotErr
+	return spaceKnot, nil
 }
 
 func (m *fakeSpaceMirror) Tip(context.Context, syntax.DID, syntax.DID) (string, error) {
@@ -194,7 +193,6 @@ func (m *fakeSpaceMirror) PrivateRepos(_ context.Context, cursor string) (*org_t
 }
 
 func (m *fakeSpaceMirror) RepoGone(context.Context, syntax.DID) (bool, error) {
-	m.goneAsked++
 	return m.gone, m.goneErr
 }
 
@@ -997,30 +995,19 @@ func TestALapseOrDeleteNoticeForgetsTheBackoff(t *testing.T) {
 	}
 }
 
-func TestARenameStartsItsBackoffOverFromAMinute(t *testing.T) {
-	w := newSpaceWorld(t)
-	delete(w.pocket.declared, ownerDid+"/my-repo")
-	w.synced(t)
-	ctx := context.Background()
-	for range 8 {
-		w.now = w.now.Add(time.Hour + time.Second)
-		w.checkClaims(ctx)
-	}
-
-	w.mirror.write(jetstream.CommitOperationUpdate, repoManifestNSID, "self", manifestNamed(ownerDid, "new-name"))
-	w.fillSpace(t)
-	asked := w.pocket.asked
-	w.now = w.now.Add(time.Minute + time.Second)
-	w.checkClaims(ctx)
-
-	if w.pocket.asked != asked+1 {
-		t.Errorf("pocket was asked %d times a minute after the new name missed, want 1", w.pocket.asked-asked)
-	}
-}
-
-func TestASpaceThatComesBackStartsItsClaimBackoffOverFromAMinute(t *testing.T) {
-	for kind, notice := range map[string]delxrpc.SpaceNoticeKind{"lapse": delxrpc.SpaceLapsed, "delete": delxrpc.SpaceDeleted} {
-		t.Run(kind, func(t *testing.T) {
+func TestAChangedSpaceStartsItsClaimBackoffOverFromAMinute(t *testing.T) {
+	for name, change := range map[string]func(*spaceWorld){
+		"rename": func(w *spaceWorld) {
+			w.mirror.write(jetstream.CommitOperationUpdate, repoManifestNSID, "self", manifestNamed(ownerDid, "new-name"))
+		},
+		"lapse": func(w *spaceWorld) {
+			w.handle(delxrpc.SpaceNotice{Kind: delxrpc.SpaceLapsed, Spaces: []syntax.DID{repoDid}})
+		},
+		"delete": func(w *spaceWorld) {
+			w.handle(delxrpc.SpaceNotice{Kind: delxrpc.SpaceDeleted, Spaces: []syntax.DID{repoDid}})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
 			w := newSpaceWorld(t)
 			delete(w.pocket.declared, ownerDid+"/my-repo")
 			w.synced(t)
@@ -1030,14 +1017,14 @@ func TestASpaceThatComesBackStartsItsClaimBackoffOverFromAMinute(t *testing.T) {
 				w.checkClaims(ctx)
 			}
 
-			w.handle(delxrpc.SpaceNotice{Kind: notice, Spaces: []syntax.DID{repoDid}})
+			change(w)
 			w.fillSpace(t)
 			asked := w.pocket.asked
 			w.now = w.now.Add(time.Minute + time.Second)
 			w.checkClaims(ctx)
 
 			if w.pocket.asked != asked+1 {
-				t.Errorf("pocket was asked %d times a minute after the space came back and missed, want 1", w.pocket.asked-asked)
+				t.Errorf("pocket was asked %d times a minute after the change missed, want 1", w.pocket.asked-asked)
 			}
 		})
 	}
