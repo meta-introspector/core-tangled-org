@@ -226,10 +226,7 @@ async fn pruning_drops_months_before_the_window() {
         .await
         .unwrap();
 
-    for query in [
-        "select count(*) from seen_commits",
-        "select count(*) from commit_counts",
-    ] {
+    for query in ["select count(*) from seen_commits"] {
         let rows: i64 = sqlx::query_scalar(query)
             .fetch_one(db.pool())
             .await

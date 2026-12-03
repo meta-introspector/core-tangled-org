@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "with input as (\n                   select oid, repo_did, author, authored_at, month, subject\n                   from unnest($1::bytea[], $2::text[], $3::text[], $4::timestamptz[], $5::date[], $6::text[])\n                       as t(oid, repo_did, author, authored_at, month, subject)\n               ), inserted as (\n                   insert into seen_commits (oid, month, author, authored_at, subject)\n                   select distinct on (oid) oid, month, author, authored_at, subject from input\n                   on conflict (oid) do nothing\n                   returning oid\n               ), linked as (\n                   insert into commit_repos (oid, repo_did)\n                   select distinct oid, repo_did from input\n                   on conflict do nothing\n               )\n               select count(*) as \"count!\" from inserted",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "ByteaArray",
+        "TextArray",
+        "TextArray",
+        "TimestamptzArray",
+        "DateArray",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "2daf1dae496e85d234d945cf98e59d70bd528f1bebdecde244497998a88ae8be"
+}

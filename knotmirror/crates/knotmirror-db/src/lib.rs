@@ -728,18 +728,11 @@ impl Db {
                    insert into seen_commits (oid, month, author, authored_at, subject)
                    select distinct on (oid) oid, month, author, authored_at, subject from input
                    on conflict (oid) do nothing
-                   returning oid, author, month
+                   returning oid
                ), linked as (
                    insert into commit_repos (oid, repo_did)
                    select distinct oid, repo_did from input
                    on conflict do nothing
-               ), counted as (
-                   insert into commit_counts (author, month, commits)
-                   select author, month, count(*)
-                   from inserted
-                   group by author, month
-                   on conflict (author, month) do update
-                       set commits = commit_counts.commits + excluded.commits
                )
                select count(*) as "count!" from inserted"#,
             &oids as &[&[u8]],
@@ -803,9 +796,6 @@ impl Db {
     pub async fn prune_commit_activity(&self, before: NaiveDate) -> Result<(), DbError> {
         let mut tx = self.0.begin().await?;
         sqlx::query!("delete from seen_commits where month < $1", before)
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query!("delete from commit_counts where month < $1", before)
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;
