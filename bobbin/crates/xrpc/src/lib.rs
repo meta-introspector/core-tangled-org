@@ -521,7 +521,7 @@ impl AppState {
     /// for internal xrpc dispatch [`enrich`]
     pub fn self_router(&self) -> Router {
         self.enrich_router
-            .get_or_init(|| router(self.clone()))
+            .get_or_init(|| router(self.anonymous()))
             .clone()
     }
 
@@ -833,6 +833,11 @@ pub fn router_and_served(state: AppState) -> (Router, Vec<String>) {
             .router
             .layer(middleware::from_fn(track_visibility))
             .layer(trace),
+    );
+    #[cfg(test)]
+    let router = router.route(
+        "/__test/viewers",
+        axum::routing::get(vouch_pagination_tests::viewers),
     );
     (router.with_state(state), served)
 }
@@ -3635,6 +3640,62 @@ mod vouch_pagination_tests {
             Arc::new(RepoIdResolver::detached(RuntimeHasher::default())),
             Arc::new(crate::default_directory()),
         )
+    }
+
+    pub(super) async fn viewers(
+        State(state): State<AppState>,
+        Seen(seen): Seen,
+    ) -> Json<(bool, bool)> {
+        Json((
+            state.edges.viewer().is_some(),
+            seen.edges.viewer().is_some(),
+        ))
+    }
+
+    #[tokio::test]
+    async fn the_inner_router_uses_the_viewer_from_each_request() {
+        let mut key = vec![0x81, 0x26];
+        key.extend([5; 32]);
+        let signer = Arc::new(
+            ServiceSigner::new(
+                did("did:web:bobbin.example"),
+                &format!("z{}", bs58::encode(key).into_string()),
+                None,
+                &bobbin_runtime::OsEntropy,
+            )
+            .unwrap(),
+        );
+        let state = vouch_state(Arc::new(EdgeStore::new(RuntimeHasher::default())))
+            .with_signer(Some(signer.clone()));
+        let token = signer.viewer_token(
+            &did("did:plc:viewer"),
+            state.clock.now_unix_micros().raw() / 1_000_000,
+            60,
+        );
+        let verified = auth::signed_viewer(&state, &token).unwrap();
+        let first = state.clone().seen_by(Some(&verified)).self_router();
+
+        for (router, token, expected) in [
+            (first, Some(token), (false, true)),
+            (state.self_router(), None, (false, false)),
+        ] {
+            let mut request = axum::http::Request::get("/__test/viewers");
+            if let Some(token) = token {
+                request = request.header(viewer::X_TANGLED_VIEWER, token);
+            }
+            let response = router
+                .oneshot(request.body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            let body = axum::body::to_bytes(response.into_body(), 1024)
+                .await
+                .unwrap();
+            assert_eq!(
+                serde_json::from_slice::<(bool, bool)>(&body).unwrap(),
+                expected
+            );
+        }
     }
 
     fn cache_vouch(
