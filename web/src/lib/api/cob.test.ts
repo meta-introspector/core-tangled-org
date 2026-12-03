@@ -60,6 +60,17 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 
+describe("knotProcedure", () => {
+	it("mints for the caller-selected audience", async () => {
+		const { cob, minted } = await load();
+		const audience = didOf("did:web:knot.example.com");
+
+		await cob.knotProcedure(agent, knot, repo, collection, {}, { audience });
+
+		expect(minted).toEqual([{ aud: audience, lxm: collection }]);
+	});
+});
+
 describe("cob writes go to the repo's knot", () => {
 	it("creates without an rkey and returns what the knot minted", async () => {
 		const { cob, minted, calls, sent } = await load();

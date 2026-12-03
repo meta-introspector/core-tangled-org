@@ -9,10 +9,12 @@ import {
 	type KnotOrigin
 } from "#lib/api/syntax.ts";
 import { fetchPublic } from "#lib/publicFetch.ts";
+import { serviceDidForHost } from "#lib/auth/agent.ts";
 
 export const SOCIAL_WRITES_CAPABILITY = capabilityOf("knot-social-writes");
 export const TFM_CAPABILITY = capabilityOf("tfm");
 export const PRIVATE_REPOS_CAPABILITY = capabilityOf("knot-private-repos");
+export const REPO_WRITE_TOKENS_CAPABILITY = capabilityOf("knot-repo-write-tokens");
 
 const DESCRIBE_KNOT_NSID = "org.tangled.knot.describeKnot";
 export const CAPABILITY_TTL_MS = 5 * 60_000;
@@ -66,6 +68,11 @@ export const knotCapabilities = async (
 	probes.set(knot, { at: now(), capabilities });
 	return capabilities;
 };
+
+export const writeTokenAudience = async (knot: KnotOrigin, repo: Did): Promise<Did> =>
+	(await knotCapabilities(knot))?.includes(REPO_WRITE_TOKENS_CAPABILITY)
+		? repo
+		: serviceDidForHost(knot);
 
 export const mentionsSupported = async (knot: KnotOrigin): Promise<boolean> =>
 	(await knotCapabilities(knot))?.includes(TFM_CAPABILITY) ?? false;

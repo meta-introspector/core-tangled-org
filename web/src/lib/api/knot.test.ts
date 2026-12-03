@@ -54,6 +54,21 @@ describe("knotCapabilities", () => {
 	});
 });
 
+describe("writeTokenAudience", () => {
+	it.each([
+		["an older knot", () => knotPage(["knot-acl"]), "did:web:knot.test"],
+		["an advertising knot", () => knotPage(["knot-repo-write-tokens"]), repoDid],
+		["a failed probe", () => new Response(null, { status: 500 }), "did:web:knot.test"]
+	])("uses the expected audience for %s", async (_, page, expected) => {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => page())
+		);
+		const served = await load("knot.test");
+		expect(await served.writeTokenAudience(knotOf("knot.test"), repoDid)).toBe(expected);
+	});
+});
+
 describe("mentionsSupported", () => {
 	it.each([
 		["advertises tfm", () => knotPage(["tfm"]), true],

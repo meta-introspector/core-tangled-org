@@ -1,6 +1,8 @@
 import { parseCanonicalResourceUri } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import { mintServiceAuth, serviceDidForHost } from "#lib/auth/agent.ts";
+import { mintServiceAuth } from "#lib/auth/agent.ts";
+import { writeTokenAudience } from "#lib/api/knot.ts";
+import { knotFor } from "#lib/api/repo.ts";
 import {
 	attested,
 	knotProcedure,
@@ -87,12 +89,13 @@ const mirrorPush = async (
 	agent: OAuthUserAgent,
 	bobbin: string,
 	knot: string,
+	repo: Did,
 	nsid: Nsid,
 	body: unknown,
 	fetch: Fetch
 ): Promise<void> => {
 	const token = await mintServiceAuth(agent, {
-		aud: serviceDidForHost(knot),
+		aud: await writeTokenAudience(knotFor(knot), repo),
 		// knotmirror forwards this token to the knot's receive-pack
 		lxm: PUSH_NSID
 	});
@@ -119,6 +122,7 @@ export const mergeCommit = (
 		agent,
 		bobbin,
 		knot,
+		didOf(input.target.repo),
 		MERGE_COMMIT_NSID,
 		{
 			target: { $type: `${MERGE_COMMIT_NSID}#target`, ...input.target },
@@ -138,4 +142,5 @@ export const deleteBranch = (
 	knot: string,
 	input: { repo: string; branch: string },
 	fetch: Fetch = globalThis.fetch
-): Promise<void> => mirrorPush(agent, bobbin, knot, DELETE_BRANCH_NSID, input, fetch);
+): Promise<void> =>
+	mirrorPush(agent, bobbin, knot, didOf(input.repo), DELETE_BRANCH_NSID, input, fetch);

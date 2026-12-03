@@ -51,10 +51,9 @@ const knotPost = async <T>(
 	nsid: Nsid,
 	body: BodyInit,
 	contentType?: string,
-	init?: { signal?: AbortSignal; invalidate?: boolean }
+	init?: { signal?: AbortSignal; invalidate?: boolean; audience?: Did }
 ): Promise<T> => {
-	// the knot checks aud against the repo did, not its own did:web
-	const token = await mintServiceAuth(agent, { aud: repo, lxm: nsid });
+	const token = await mintServiceAuth(agent, { aud: init?.audience ?? repo, lxm: nsid });
 	const response = await fetch(buildUrl(`https://${knot}`, nsid), {
 		method: "POST",
 		headers: {
@@ -76,7 +75,7 @@ export const knotProcedure = async <T>(
 	repo: Did,
 	nsid: Nsid,
 	input: Record<string, unknown>,
-	init?: { signal?: AbortSignal; invalidate?: boolean }
+	init?: { signal?: AbortSignal; invalidate?: boolean; audience?: Did }
 ): Promise<T> =>
 	knotPost<T>(
 		agent,

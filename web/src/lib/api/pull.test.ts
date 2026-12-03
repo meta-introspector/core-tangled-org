@@ -13,17 +13,19 @@ const patchUri = atUriOf("at://did:plc:barnacle/org.tangled.review.patch/bafypat
 const range = { base: gitOidOf("a".repeat(40)), head: gitOidOf("b".repeat(40)) };
 const source = { repo, branch: "feat/kelp" };
 
-const load = async (responses: (() => Response)[]) => {
+const load = async (responses: (() => Response)[], audience = `did:web:${knot}`) => {
 	vi.resetModules();
-	const minted: string[] = [];
+	const minted: { aud: string; lxm: string }[] = [];
 	vi.doMock("$app/env", () => ({ browser: true }));
-	vi.doMock("#lib/api/knot.ts", () => ({ mentionsSupported: async () => true }));
+	vi.doMock("#lib/api/knot.ts", () => ({
+		mentionsSupported: async () => true,
+		writeTokenAudience: async () => audience
+	}));
 	vi.doMock("#lib/auth/agent.ts", () => ({
-		mintServiceAuth: async (_agent: unknown, { lxm }: { lxm: string }) => {
-			minted.push(lxm);
+		mintServiceAuth: async (_agent: unknown, { aud, lxm }: { aud: string; lxm: string }) => {
+			minted.push({ aud, lxm });
 			return "token";
-		},
-		serviceDidForHost: (host: string) => `did:web:${host}`
+		}
 	}));
 	const pull = (await import("#lib/api/pull.ts")) as typeof Pull;
 	const calls: { url: string; body?: Record<string, unknown> }[] = [];
@@ -60,7 +62,7 @@ describe("pull writes on the knot", () => {
 			source: { $type: "sh.tangled.git.mergeCommit#source", repo, commit: range.head },
 			style: "rebase"
 		});
-		expect(minted).toEqual(["org.tangled.git.receivePack"]);
+		expect(minted).toEqual([{ aud: `did:web:${knot}`, lxm: "org.tangled.git.receivePack" }]);
 		const wanted = [
 			{
 				resource: "rpc",
@@ -69,6 +71,32 @@ describe("pull writes on the knot", () => {
 			}
 		] as const;
 		expect(missingPermissions(oauthMetadata.scope, wanted)).toEqual([]);
+	});
+
+	it("merges with a receive-pack token for the repo when the knot advertises support", async () => {
+		const { pull, minted } = await load([], repo);
+
+		await pull.mergeCommit(agent, "https://bobbin.example.com", knot, {
+			target: { repo, branch: "main", commit: range.base },
+			source: { repo, commit: range.head },
+			style: "rebase"
+		});
+
+		expect(minted).toEqual([{ aud: repo, lxm: "org.tangled.git.receivePack" }]);
+	});
+
+	it.each([
+		["an older knot", `did:web:${knot}`],
+		["an advertising knot", repo]
+	])("deletes a branch with the expected audience for %s", async (_, audience) => {
+		const { pull, minted } = await load([], audience);
+
+		await pull.deleteBranch(agent, "https://bobbin.example.com", knot, {
+			repo,
+			branch: "feat/kelp"
+		});
+
+		expect(minted).toEqual([{ aud: audience, lxm: "org.tangled.git.receivePack" }]);
 	});
 
 	it("opens a pull as a ticket on the target branch plus a patch naming it", async () => {
