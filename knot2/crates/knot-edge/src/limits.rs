@@ -49,31 +49,8 @@ impl ConnectionBudget {
 // a bunch of `NonZeroU64` in a row.
 // Swapping them would incorrectly compile and
 // gave the conn the wrong deadline.
-#[derive(Debug, Clone, Copy)]
-pub struct HeaderTimeout(Duration);
-
-impl HeaderTimeout {
-    pub fn from_millis(millis: NonZeroU64) -> Self {
-        Self(Duration::from_millis(millis.get()))
-    }
-
-    pub fn get(self) -> Duration {
-        self.0
-    }
-}
-
-#[derive(Debug, Clone, Copy)]
-pub struct IdleTimeout(Duration);
-
-impl IdleTimeout {
-    pub fn from_millis(millis: NonZeroU64) -> Self {
-        Self(Duration::from_millis(millis.get()))
-    }
-
-    pub fn get(self) -> Duration {
-        self.0
-    }
-}
+millis_newtype!(HeaderTimeout, get);
+millis_newtype!(IdleTimeout, get);
 
 #[derive(Debug, Clone, Copy)]
 pub struct ListenLimits {

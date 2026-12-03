@@ -1,3 +1,25 @@
+macro_rules! millis_newtype {
+    ($name:ident) => {
+        #[derive(Debug, Clone, Copy)]
+        pub struct $name(std::time::Duration);
+
+        impl $name {
+            pub fn from_millis(millis: std::num::NonZeroU64) -> Self {
+                Self(std::time::Duration::from_millis(millis.get()))
+            }
+        }
+    };
+    ($name:ident, get) => {
+        millis_newtype!($name);
+
+        impl $name {
+            pub fn get(self) -> std::time::Duration {
+                self.0
+            }
+        }
+    };
+}
+
 mod acme;
 mod altsvc;
 mod compression;

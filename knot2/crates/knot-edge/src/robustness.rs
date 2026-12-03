@@ -47,32 +47,9 @@ knot_types::scalar_newtype! {
     pub struct MaxInflightRequests(NonZeroU32);
 }
 
-#[derive(Debug, Clone, Copy)]
-pub struct RequestTimeout(Duration);
-
-impl RequestTimeout {
-    pub fn from_millis(millis: NonZeroU64) -> Self {
-        Self(Duration::from_millis(millis.get()))
-    }
-}
-
-#[derive(Debug, Clone, Copy)]
-pub struct BodyInactivityTimeout(Duration);
-
-impl BodyInactivityTimeout {
-    pub fn from_millis(millis: NonZeroU64) -> Self {
-        Self(Duration::from_millis(millis.get()))
-    }
-}
-
-#[derive(Debug, Clone, Copy)]
-pub struct WriteRequestTimeout(Duration);
-
-impl WriteRequestTimeout {
-    pub fn from_millis(millis: NonZeroU64) -> Self {
-        Self(Duration::from_millis(millis.get()))
-    }
-}
+millis_newtype!(RequestTimeout);
+millis_newtype!(BodyInactivityTimeout);
+millis_newtype!(WriteRequestTimeout);
 
 pub struct EdgeGuards {
     rate: RequestsPerSecond,
