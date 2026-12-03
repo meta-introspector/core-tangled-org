@@ -119,16 +119,25 @@ fn not_found(detail: impl ToString) -> XrpcError {
     }
 }
 
-/// a private stream checks this between chunks, and a lapsed or revoked lease ends it
+/// a stream checks this between chunks so it can stop when the repo goes away
 #[derive(Clone)]
-pub(crate) struct Watch {
-    lease: Lease,
-    clock: Arc<dyn bobbin_runtime::Clock>,
+pub(crate) enum Watch {
+    Public {
+        layout: Arc<Layout>,
+        repo: Did,
+    },
+    Private {
+        lease: Lease,
+        clock: Arc<dyn bobbin_runtime::Clock>,
+    },
 }
 
 impl Watch {
     pub(crate) fn live(&self) -> bool {
-        self.lease.live(now(self.clock.as_ref()))
+        match self {
+            Self::Public { layout, repo } => layout.visible(repo),
+            Self::Private { lease, clock } => lease.live(now(clock.as_ref())),
+        }
     }
 }
 
@@ -147,48 +156,50 @@ impl Source {
         Revisions::new(self, git)
     }
 
-    pub(crate) fn watch(&self) -> Option<Watch> {
+    pub(crate) fn watch(&self, repo: &Did) -> Watch {
         match self {
-            Self::Public(_) => None,
-            Self::Private(source) => Some(source.watch.clone()),
+            Self::Public(layout) => Watch::Public {
+                layout: layout.clone(),
+                repo: repo.clone(),
+            },
+            Self::Private(source) => source.watch.clone(),
         }
     }
 
-    pub(crate) fn repo_path(&self, repo: &Did) -> Result<PathBuf, XrpcError> {
-        Ok(match self {
-            Self::Public(layout) => layout.repo_path(repo),
-            Self::Private(source) => source.layout_for(repo)?.repo_path(repo),
-        })
+    fn open_at<T, E: ToString>(
+        &self,
+        repo: &Did,
+        open: impl FnOnce(PathBuf) -> Result<T, E>,
+    ) -> Result<T, XrpcError> {
+        match self {
+            Self::Public(layout) => layout
+                .while_visible(&[repo], || open(layout.repo_path(repo)))
+                .map_err(|_| not_found("no such repo"))?
+                .inspect(|_| Visibility::Public.resolve())
+                .map_err(|_| not_found("no such repo")),
+            Self::Private(source) => {
+                open(source.layout_for(repo)?.repo_path(repo)).map_err(not_found)
+            }
+        }
     }
 
     pub(crate) fn open_knot(&self, repo: &Did) -> Result<knot_git::Repo, XrpcError> {
-        knot_git::Repo::open(self.repo_path(repo)?)
-            .inspect(|_| self.resolve_visibility())
-            .map_err(not_found)
-    }
-
-    fn resolve_visibility(&self) {
-        if matches!(self, Self::Public(_)) {
-            Visibility::Public.resolve();
-        }
+        self.open_at(repo, knot_git::Repo::open)
     }
 
     pub(crate) fn open(&self, repo: &Did) -> Result<gix::Repository, XrpcError> {
-        match self {
-            Self::Public(layout) => layout.open(repo).inspect(|_| Visibility::Public.resolve()),
-            Self::Private(source) => source.layout_for(repo)?.open(repo),
-        }
-        .map_err(not_found)
+        self.open_at(repo, gix::open)
     }
 
     pub(crate) fn open_capped(&self, repo: &Did, limit: u64) -> Result<gix::Repository, XrpcError> {
-        gix::open_opts(
-            self.repo_path(repo)?,
-            gix::open::Options::default()
-                .config_overrides([format!("gitoxide.objects.allocLimit={limit}")]),
-        )
-        .inspect(|_| self.resolve_visibility())
-        .map_err(not_found)
+        self.open_at(repo, |path| {
+            gix::open_opts(
+                path,
+                gix::open::Options::default()
+                    .config_overrides([format!("gitoxide.objects.allocLimit={limit}")]),
+            )
+            .map_err(Box::new)
+        })
     }
 
     pub(crate) fn open_scratch(&self, repos: &[&Did]) -> Result<TempRepository, XrpcError> {
@@ -334,7 +345,7 @@ impl Reader {
                 return Source::Private(PrivateSource {
                     layout: private.clone(),
                     repo: repo.clone(),
-                    watch: Watch {
+                    watch: Watch::Private {
                         lease,
                         clock: state.clock.clone(),
                     },
@@ -886,6 +897,41 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn every_public_open_respects_repo_tombstones() {
+        let w = world(true).await;
+        let repo = Did::new_static(PUBLIC).unwrap();
+        let source = Source::Public(w.state.layout.clone());
+        let watch = source.watch(&repo);
+        assert!(source.open(&repo).is_ok());
+        assert!(source.open_knot(&repo).is_ok());
+        assert!(source.open_capped(&repo, 1024 * 1024).is_ok());
+        assert!(source.open_scratch(&[&repo]).is_ok());
+        assert!(watch.live());
+
+        w.state
+            .layout
+            .tombstone(&repo, |t| t.account_inactive = true);
+        assert!(w.state.layout.repo_path(&repo).exists());
+        assert!(matches!(
+            source.open(&repo),
+            Err(XrpcError::RepoNotFound { .. })
+        ));
+        assert!(matches!(
+            source.open_knot(&repo),
+            Err(XrpcError::RepoNotFound { .. })
+        ));
+        assert!(matches!(
+            source.open_capped(&repo, 1024 * 1024),
+            Err(XrpcError::RepoNotFound { .. })
+        ));
+        assert!(matches!(
+            source.open_scratch(&[&repo]),
+            Err(XrpcError::RepoNotFound { .. })
+        ));
+        assert!(!watch.live());
+    }
+
+    #[tokio::test]
     async fn exported_request_logs_label_repo_visibility() {
         use opentelemetry::logs::AnyValue;
         use opentelemetry_appender_tracing::layer::{
@@ -942,7 +988,8 @@ mod tests {
                 .expect("request completion exported");
             if repo == PRIVATE {
                 assert!(!completed.record.attributes_iter().any(|(key, value)| {
-                    matches!(key.as_str(), "repo" | "base_repo") || *value == AnyValue::from(PRIVATE)
+                    matches!(key.as_str(), "repo" | "base_repo")
+                        || *value == AnyValue::from(PRIVATE)
                 }));
             }
             let tags: Vec<_> = completed
@@ -1172,7 +1219,7 @@ mod tests {
         Source::Private(PrivateSource {
             layout,
             repo,
-            watch: Watch {
+            watch: Watch::Private {
                 lease,
                 clock: w.state.clock.clone(),
             },

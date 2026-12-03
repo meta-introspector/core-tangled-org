@@ -1004,17 +1004,14 @@ fn content_disposition(filename: &str) -> String {
     format!("attachment; filename=\"{fallback}\"; filename*=utf-8''{encoded}")
 }
 
-fn lease_body(body: Body, watch: Option<Watch>) -> Body {
-    let Some(watch) = watch else {
-        return body;
-    };
+fn watched_body(body: Body, watch: Watch) -> Body {
     Body::from_stream(futures_lite::stream::unfold(
         Some((body.into_data_stream(), watch)),
         |state| async move {
             let (mut stream, watch) = state?;
             let chunk = stream.next().await?;
             if !watch.live() {
-                let expired = std::io::Error::other("private repo lease ended");
+                let expired = std::io::Error::other("repo is no longer available");
                 return Some((Err(axum::Error::new(expired)), None));
             }
             Some((chunk, Some((stream, watch))))
@@ -1029,7 +1026,6 @@ pub(crate) async fn get_archive(
     ExtractXrpc(args): ExtractXrpc<get_archive::GetArchiveRequest>,
 ) -> Result<Response, XrpcError> {
     use knot_git::{ArchiveFormat, ArchivePrefix, GitError};
-
 
     let ext = args.format.as_deref().unwrap_or("tar.gz").to_owned();
     let (format, content_type) = match ext.as_str() {
@@ -1057,7 +1053,7 @@ pub(crate) async fn get_archive(
     let filename = format!("{}.{ext}", prefix.as_str().replace(['/', '\\'], "-"));
     let did = args.repo;
     let source = reader.source_at(&state, &[&did], Some(&refspec)).await;
-    let watch = source.watch();
+    let watch = source.watch(&did);
     spool::spooled(
         &state.blocking,
         BlockingOp::GetArchive.on(source.blocking_key(&did)),
@@ -1105,7 +1101,7 @@ pub(crate) async fn get_archive(
                     (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_owned()),
                     (header::CONTENT_SECURITY_POLICY, SANDBOX_CSP.to_owned()),
                 ],
-                lease_body(body, watch),
+                watched_body(body, watch),
             )
                 .into_response())
         },
@@ -1144,7 +1140,7 @@ pub(crate) async fn format_patch(
     let limit = state.max_archive_bytes;
     let did = args.repo;
     let source = reader.source(&state, &[&did]).await;
-    let watch = source.watch();
+    let watch = source.watch(&did);
     let deadline = Instant::now() + crate::format_patch::PATCH_RANGE_BUDGET;
     let task = spool::spooled(
         &state.blocking,
@@ -1199,7 +1195,7 @@ pub(crate) async fn format_patch(
             (header::CONTENT_TYPE, "text/plain; charset=utf-8"),
             (header::CACHE_CONTROL, cache),
         ],
-        lease_body(body, watch),
+        watched_body(body, watch),
     )
         .into_response())
 }

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update repos\n             set account_inactive = not $2,\n                 deleted_at = case\n                     when $2 and not refs_deleted then null\n                     else coalesce(deleted_at, now())\n                 end\n             where did = $1 and account_inactive is distinct from not $2\n               and (account_inactive or refs_deleted or deleted_at is null)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "43b3eec2c7dc6502747c31d71650659c5e2f946642295dbf5a51eecc4429dfe6"
+}

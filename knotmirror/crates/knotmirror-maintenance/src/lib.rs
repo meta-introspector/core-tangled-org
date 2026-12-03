@@ -78,19 +78,23 @@ pub async fn maintain(
     options: knot_maintenance::Options,
 ) -> Option<Report> {
     let now = UnixSeconds::new((clock.now_unix_micros().raw() / 1_000_000) as i64);
-    let path = layout.repo_path(&did);
+    let layout = layout.clone();
+    let repo = did.clone();
     let outcome = tokio::task::spawn_blocking(move || {
-        knot_git::Repo::open(&path)
-            .map_err(knot_maintenance::MaintError::from)
-            .and_then(|repo| knot_maintenance::run_repo(&repo, now, &options))
+        layout.while_writable(&repo, || {
+            knot_git::Repo::open(layout.repo_path(&repo))
+                .map_err(knot_maintenance::MaintError::from)
+                .and_then(|repo| knot_maintenance::run_repo(&repo, now, &options))
+        })
     })
     .await;
     match outcome {
-        Ok(Ok(report)) => {
+        Ok(None) => None,
+        Ok(Some(Ok(report))) => {
             report_skips(&did, &report);
             Some(report)
         }
-        Ok(Err(error)) => {
+        Ok(Some(Err(error))) => {
             error!(repo = %did, %error, "maintenance run failed");
             None
         }

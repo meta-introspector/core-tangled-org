@@ -6051,12 +6051,15 @@ name = "knotmirror-ingest"
 version = "0.0.1"
 dependencies = [
  "bobbin-runtime",
+ "gix",
  "jacquard-common",
  "knotmirror-db",
+ "knotmirror-git",
  "lexicons",
  "serde",
  "serde_json",
  "sqlx",
+ "tempfile",
  "thiserror 2.0.18",
  "tokio",
  "tokio-util",

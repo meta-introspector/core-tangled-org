@@ -1,0 +1,50 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select did, refs_deleted, account_inactive from repos where deleted_at is not null",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "did",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "repos",
+            "name": "did"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "refs_deleted",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "repos",
+            "name": "refs_deleted"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "account_inactive",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "repos",
+            "name": "account_inactive"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "76ca76a0074f4ee443e72502d923f83c885aee286ca01d26ed55fabeaeabfd85"
+}

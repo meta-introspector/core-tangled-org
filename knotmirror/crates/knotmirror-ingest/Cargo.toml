@@ -8,6 +8,7 @@ rust-version.workspace = true
 [dependencies]
 bobbin-runtime = { workspace = true }
 knotmirror-db = { workspace = true }
+knotmirror-git = { workspace = true }
 lexicons = { workspace = true }
 
 jacquard-common = { workspace = true }
@@ -20,6 +21,8 @@ tracing = { workspace = true }
 url = { workspace = true }
 
 [dev-dependencies]
+gix = { workspace = true }
+tempfile = { workspace = true }
 knotmirror-db = { workspace = true, features = ["test-support"] }
 sqlx = { workspace = true }
 

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update repos set deleted_at = coalesce(deleted_at, now()), refs_deleted = true\n             where did = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4071e5ecbb167e66ad87ba083d5fb2f08aa4e66419bf2d6c4a469e1071e26d5b"
+}

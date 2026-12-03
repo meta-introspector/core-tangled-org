@@ -308,6 +308,7 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
     let index_notify = Arc::new(tokio::sync::Notify::new());
     let sync_notify = Arc::new(tokio::sync::Notify::new());
     let layout = Layout::new(cfg.repo.scan_path.clone());
+    knotmirror_ingest::restore_visibility(&db, &layout).await?;
 
     let knot_policy = knotmirror_types::KnotPolicy {
         allow_private: cfg.knot.allow_private,
@@ -410,7 +411,7 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
         db: db.clone(),
         clock: clock.clone(),
         cancel: cancel.clone(),
-        layout,
+        layout: layout.clone(),
     };
     let maintenance = cfg.maintenance.enabled.then(|| {
         knotmirror_maintenance::MaintenanceWorker::new(
@@ -418,7 +419,7 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
                 db: db.clone(),
                 clock: clock.clone(),
                 cancel: cancel.clone(),
-                layout: Layout::new(cfg.repo.scan_path.clone()),
+                layout: layout.clone(),
             },
             knotmirror_maintenance::MaintenanceConfig {
                 interval: Duration::from_secs(cfg.maintenance.interval_secs),
@@ -444,6 +445,7 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
     });
     let ingest_runtime = IngestRuntime {
         db: db.clone(),
+        layout: layout.clone(),
         clock: clock.clone(),
         ws: TungsteniteWs::shared(WsTls::from_native_roots()?),
         cancel: cancel.clone(),
@@ -490,6 +492,7 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
         max_blob_bytes,
         max_archive_bytes,
     )
+    .with_layout(layout)
     .with_slots(Slots {
         requests_per_core: cfg.server.request_slots_per_core,
         git_workers_per_core: cfg.server.git_workers_per_core,

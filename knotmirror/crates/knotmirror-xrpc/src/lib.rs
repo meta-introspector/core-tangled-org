@@ -114,6 +114,11 @@ impl AppState {
         }
     }
 
+    pub fn with_layout(mut self, layout: Layout) -> Self {
+        self.layout = Arc::new(layout);
+        self
+    }
+
     pub fn with_slots(mut self, slots: Slots) -> Self {
         (self.requests, self.blocking, self.walks) = slots.pools();
         self

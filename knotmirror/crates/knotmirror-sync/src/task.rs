@@ -45,6 +45,8 @@ pub enum BackfillError {
     MalformedRefs(String),
     #[error("git: {0}")]
     Git(#[from] BackfillGitError),
+    #[error("public repo: {0}")]
+    Layout(#[from] knotmirror_git::layout::Error),
     #[error("fetch task panicked")]
     Panicked,
 }
@@ -112,10 +114,21 @@ pub async fn did_task(
         .map_err(|e| BackfillError::MalformedRefs(e.to_string()))?;
 
     let url = knot.repo_url(repo.did.as_str());
-    let path = layout.repo_path(&repo.did);
+    let layout = layout.clone();
+    let did = repo.did.clone();
     let refs = repo.refs.refs.clone();
     let default_branch_commit = tokio::task::spawn_blocking(move || {
-        fetch_into(&url, &path, Some(&refs), default_branch, None)
+        fetch_into_with_limits(
+            &url,
+            &Target::Public {
+                layout: &layout,
+                did: &did,
+            },
+            Some(&refs),
+            default_branch,
+            None,
+            &PACK_LIMITS,
+        )
     })
     .await
     .map_err(|_| BackfillError::Panicked)??;
@@ -181,12 +194,45 @@ pub(crate) fn fetch_into(
     default_branch: FullName,
     token: Option<&str>,
 ) -> Result<Option<ObjectId>, BackfillError> {
-    fetch_into_with_limits(url, path, refs, default_branch, token, &PACK_LIMITS)
+    fetch_into_with_limits(
+        url,
+        &Target::Private(path),
+        refs,
+        default_branch,
+        token,
+        &PACK_LIMITS,
+    )
+}
+
+enum Target<'a> {
+    Public { layout: &'a Layout, did: &'a Did },
+    Private(&'a Path),
+}
+
+impl Target<'_> {
+    fn path(&self) -> std::borrow::Cow<'_, Path> {
+        match self {
+            Self::Public { layout, did } => layout.repo_path(did).into(),
+            Self::Private(path) => (*path).into(),
+        }
+    }
+
+    fn while_writable<T>(
+        &self,
+        run: impl FnOnce() -> Result<T, BackfillError>,
+    ) -> Result<T, BackfillError> {
+        match self {
+            Self::Public { layout, did } => layout
+                .while_writable(did, run)
+                .ok_or(knotmirror_git::layout::Error::RepoNotFound)?,
+            Self::Private(_) => run(),
+        }
+    }
 }
 
 fn fetch_into_with_limits(
     url: &str,
-    path: &Path,
+    target: &Target<'_>,
     refs: Option<&[u8]>,
     default_branch: FullName,
     token: Option<&str>,
@@ -293,26 +339,34 @@ fn fetch_into_with_limits(
         .find(|(_, name)| *name == default_branch)
         .map(|(oid, _)| *oid);
 
-    if !path.join("HEAD").exists() {
-        gix::ThreadSafeRepository::init(
-            path,
-            gix::create::Kind::Bare,
-            gix::create::Options {
-                object_hash: Some(object_hash),
-                ..Default::default()
-            },
-        )
-        .map_err(BackfillGitError::from)?;
-    }
-    let live = knot_git::Repo::open(path).map_err(BackfillGitError::from)?;
-    if live.git().object_hash() != object_hash {
-        return Err(BackfillGitError::ObjectFormatMismatch {
-            local: live.git().object_hash(),
-            remote: object_hash,
+    let path = target.path();
+    let (live, staging) = target.while_writable(|| {
+        if !path.join("HEAD").exists() {
+            gix::ThreadSafeRepository::init(
+                path.as_ref(),
+                gix::create::Kind::Bare,
+                gix::create::Options {
+                    object_hash: Some(object_hash),
+                    ..Default::default()
+                },
+            )
+            .map_err(BackfillGitError::from)?;
         }
-        .into());
-    }
-    let staging = knot_git::Staging::new(&live).map_err(BackfillGitError::from)?;
+        let live = knot_git::Repo::open(path.as_ref()).map_err(BackfillGitError::from)?;
+        if live.git().object_hash() != object_hash {
+            return Err(BackfillGitError::ObjectFormatMismatch {
+                local: live.git().object_hash(),
+                remote: object_hash,
+            }
+            .into());
+        }
+        let staging = match target {
+            Target::Public { layout, .. } => knot_git::Staging::in_directory(&live, layout.root()),
+            Target::Private(_) => knot_git::Staging::new(&live),
+        }
+        .map_err(BackfillGitError::from)?;
+        Ok((live, staging))
+    })?;
     let repo = staging.repo().git();
 
     let pack_dir = staging.repo().objects_dir().join("pack");
@@ -364,13 +418,19 @@ fn fetch_into_with_limits(
 
     let packed_refs = packed_refs(repo, &refs)?;
     let head_file = format!("ref: {}\n", default_branch.as_bstr());
-    live.with_ref_lock(|| {
-        staging.migrate_into(&live)?;
-        let git_dir = live.git().git_dir();
-        let mode = knot_resource::FileMode::Inherited;
-        knot_resource::atomic_write_bytes(&git_dir.join("packed-refs"), &packed_refs, mode)?;
-        knot_resource::atomic_write_bytes(&git_dir.join("HEAD"), head_file.as_bytes(), mode)?;
-        Ok::<_, BackfillGitError>(())
+    target.while_writable(|| {
+        if matches!(target, Target::Public { .. }) && !path.join("HEAD").is_file() {
+            return Err(knotmirror_git::layout::Error::RepoNotFound.into());
+        }
+        live.with_ref_lock(|| {
+            staging.migrate_into(&live)?;
+            let git_dir = live.git().git_dir();
+            let mode = knot_resource::FileMode::Inherited;
+            knot_resource::atomic_write_bytes(&git_dir.join("packed-refs"), &packed_refs, mode)?;
+            knot_resource::atomic_write_bytes(&git_dir.join("HEAD"), head_file.as_bytes(), mode)?;
+            Ok::<_, BackfillGitError>(())
+        })?;
+        Ok(())
     })?;
 
     debug!(refs = refs.len(), "fetched and updated refs");
@@ -685,7 +745,7 @@ mod tests {
         };
         fetch_into_with_limits(
             url,
-            &dir.path().join("limpet.git"),
+            &Target::Private(&dir.path().join("limpet.git")),
             None,
             main,
             Some("test-token"),

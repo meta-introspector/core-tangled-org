@@ -179,6 +179,13 @@ pub struct RecentCommit {
 }
 
 #[derive(Debug)]
+pub struct RepoTombstone {
+    pub did: Did,
+    pub refs_deleted: bool,
+    pub account_inactive: bool,
+}
+
+#[derive(Debug, Clone)]
 pub struct RepoRow {
     pub did: Did,
     pub refs_cid: String,
@@ -244,14 +251,16 @@ impl Db {
                  refs_cid       = excluded.refs_cid,
                  default_branch = excluded.default_branch,
                  refs           = excluded.refs,
-                 deleted_at     = null,
+                 deleted_at     = case when repos.account_inactive then repos.deleted_at end,
+                 refs_deleted   = false,
                  state          = 'pending',
                  error_msg      = null,
                  retry_count    = 0,
                  retry_after_us = null,
                  updated_at     = now()
              where repos.refs_cid is distinct from excluded.refs_cid
-                or repos.deleted_at is not null",
+                 or repos.refs_deleted
+                 or (repos.deleted_at is not null and not repos.account_inactive)",
             r.did.as_str(),
             r.refs_cid,
             r.refs.default_branch.as_str(),
@@ -279,15 +288,50 @@ impl Db {
         Ok(done.rows_affected() > 0)
     }
 
-    pub async fn mark_deleted(&self, did: &Did) -> Result<(), DbError> {
-        sqlx::query!(
-            "update repos set deleted_at = now(), updated_at = now()
-             where did = $1 and deleted_at is null",
+    pub async fn mark_deleted(&self, did: &Did) -> Result<bool, DbError> {
+        let done = sqlx::query!(
+            "update repos set deleted_at = coalesce(deleted_at, now()), refs_deleted = true
+             where did = $1",
             did.as_str(),
         )
         .execute(&self.0)
         .await?;
-        Ok(())
+        Ok(done.rows_affected() > 0)
+    }
+
+    pub async fn set_account_active(&self, did: &Did, active: bool) -> Result<bool, DbError> {
+        let done = sqlx::query!(
+            "update repos
+             set account_inactive = not $2,
+                 deleted_at = case
+                     when $2 and not refs_deleted then null
+                     else coalesce(deleted_at, now())
+                 end
+             where did = $1 and account_inactive is distinct from not $2
+               and (account_inactive or refs_deleted or deleted_at is null)",
+            did.as_str(),
+            active,
+        )
+        .execute(&self.0)
+        .await?;
+        Ok(done.rows_affected() > 0)
+    }
+
+    pub async fn repo_tombstones(&self) -> Result<Vec<RepoTombstone>, DbError> {
+        let rows = sqlx::query!(
+            "select did, refs_deleted, account_inactive from repos where deleted_at is not null"
+        )
+        .fetch_all(&self.0)
+        .await?;
+        rows.into_iter()
+            .map(|row| {
+                Ok(RepoTombstone {
+                    did: Did::new_owned(&row.did).map_err(|e| DbError::Other(e.to_string()))?,
+                    refs_deleted: row.refs_deleted,
+                    account_inactive: row.account_inactive,
+                })
+            })
+            .collect()
     }
 
     /// Repos due for a git resync, longest-waiting first.

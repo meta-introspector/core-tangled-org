@@ -16,7 +16,11 @@ pub struct Staging {
 
 impl Staging {
     pub fn new(live: &Repo) -> Result<Self, GitError> {
-        let dir = incoming_path(live.path());
+        Self::in_directory(live, live.path())
+    }
+
+    pub fn in_directory(live: &Repo, parent: &Path) -> Result<Self, GitError> {
+        let dir = incoming_path(parent);
         let _ = std::fs::remove_dir_all(&dir);
         init_bare_with_format(&dir, live.object_format())
             .map_err(|error| GitError::Staging(format!("init: {error}")))?;

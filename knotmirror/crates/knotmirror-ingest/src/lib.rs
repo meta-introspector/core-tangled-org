@@ -8,6 +8,7 @@ use jacquard_common::types::collection::Collection as _;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::tid::Tid;
 use knotmirror_db::{Db, DbError, GitRefs, RefsUpsert};
+use knotmirror_git::layout::{Layout, Tombstone};
 use lexicons::org_tangled::git::refs::{Refs, RefsRecord};
 use serde::Deserialize;
 use serde_json::value::RawValue;
@@ -31,6 +32,10 @@ const IDLE_TIMEOUT: Duration = Duration::from_secs(90);
 pub enum IngestError {
     #[error("database: {0}")]
     Db(#[from] DbError),
+    #[error("remove public repo: {0}")]
+    RemoveRepo(#[from] std::io::Error),
+    #[error("repo removal task: {0}")]
+    RemoveTask(#[from] tokio::task::JoinError),
     #[error("invalid hydrant url: {0}")]
     Url(String),
 }
@@ -53,6 +58,7 @@ impl IngestConfig {
 
 pub struct IngestRuntime {
     pub db: Db,
+    pub layout: Layout,
     pub clock: Arc<dyn Clock>,
     pub ws: Arc<dyn WsTransport>,
     pub cancel: CancellationToken,
@@ -97,6 +103,7 @@ struct RecordFrame {
 struct AccountFrame {
     did: Did,
     active: bool,
+    status: Option<String>,
 }
 
 fn stream_url(base: &Url, cursor: u64) -> Result<Url, IngestError> {
@@ -264,16 +271,53 @@ async fn handle(frame: Frame, rt: &IngestRuntime) -> Result<(), IngestError> {
             rt.sync_notify.notify_one();
         }
         Ok(())
-    } else if let Some(account) = frame.account
-        && !account.active
-    {
+    } else if let Some(account) = frame.account {
         let did = &account.did;
-        rt.db.mark_deleted(did).await?;
-        info!(%did, cursor, "account inactive, tombstoned row");
+        if !account.active && account.status.as_deref() == Some("deleted") {
+            remove_repo(rt, did).await?;
+        } else if rt.db.set_account_active(did, account.active).await? {
+            if account.active {
+                rt.layout.restore(did, |t| t.account_inactive = false);
+                rt.sync_notify.notify_one();
+            } else {
+                rt.layout.tombstone(did, |t| t.account_inactive = true);
+            }
+        }
         Ok(())
     } else {
         Ok(())
     }
+}
+
+pub async fn restore_visibility(db: &Db, layout: &Layout) -> Result<(), IngestError> {
+    let tombstones = db.repo_tombstones().await?;
+    let layout = layout.clone();
+    tokio::task::spawn_blocking(move || {
+        for row in tombstones {
+            layout.tombstone(&row.did, |t| {
+                *t = Tombstone {
+                    refs_deleted: row.refs_deleted,
+                    account_inactive: row.account_inactive,
+                }
+            });
+            if row.refs_deleted {
+                layout.remove_tombstoned(&row.did)?;
+            }
+        }
+        Ok::<_, std::io::Error>(())
+    })
+    .await??;
+    Ok(())
+}
+
+async fn remove_repo(rt: &IngestRuntime, did: &Did) -> Result<(), IngestError> {
+    if rt.db.mark_deleted(did).await? || rt.layout.repo_path(did).try_exists()? {
+        rt.layout.tombstone(did, |t| t.refs_deleted = true);
+        let layout = rt.layout.clone();
+        let did = did.clone();
+        tokio::task::spawn_blocking(move || layout.remove_tombstoned(&did)).await??;
+    }
+    Ok(())
 }
 
 async fn handle_refs(
@@ -312,6 +356,7 @@ async fn handle_refs(
                 })
                 .await?;
             if changed {
+                rt.layout.restore(did, |t| t.refs_deleted = false);
                 debug!(%did, cursor, "stored refs");
                 rt.sync_notify.notify_one();
             } else {
@@ -320,8 +365,8 @@ async fn handle_refs(
             Ok(())
         }
         "delete" => {
-            rt.db.mark_deleted(did).await?;
-            info!(%did, cursor, "refs record deleted, tombstoned row");
+            remove_repo(rt, did).await?;
+            debug!(%did, cursor, "refs record deleted");
             Ok(())
         }
         other => {
@@ -376,6 +421,7 @@ mod tests {
         let cancel = CancellationToken::new();
         let runtime = IngestRuntime {
             db: db.clone(),
+            layout: knotmirror_git::layout::Layout::new(std::env::temp_dir()),
             clock: Arc::new(SystemClock::new()),
             ws: MemWsTransport::shared(hydrant.clone()),
             cancel: cancel.clone(),
@@ -403,6 +449,84 @@ mod tests {
         tokio::time::timeout(Duration::from_secs(10), wait)
             .await
             .expect("the ingest never recovered");
+    }
+
+    #[tokio::test]
+    async fn public_git_follows_account_and_refs_events() {
+        let Some(db) = test_db().await else { return };
+        let root = tempfile::tempdir().unwrap();
+        let did = Did::new_owned(DID).unwrap();
+        let sibling = Did::new_static("did:plc:sibling").unwrap();
+        let layout = knotmirror_git::layout::Layout::new(root.path().to_owned());
+        for repo in [&did, &sibling] {
+            gix::init_bare(layout.repo_path(repo)).unwrap();
+            db.upsert_refs(RefsUpsert {
+                did: repo,
+                refs_cid: "cid",
+                refs: &GitRefs {
+                    default_branch: "main".into(),
+                    refs: Bytes::new(),
+                },
+            })
+            .await
+            .unwrap();
+        }
+        let rt = IngestRuntime {
+            db,
+            layout: layout.clone(),
+            clock: Arc::new(SystemClock::new()),
+            ws: MemWsTransport::shared(Arc::new(Hydrant {
+                frames: Vec::new(),
+                connects: AtomicUsize::new(0),
+            })),
+            cancel: CancellationToken::new(),
+            sync_notify: Arc::default(),
+        };
+        let account = |active, status| {
+            serde_json::from_value(serde_json::json!({
+            "id": 7, "type": "account", "account": { "did": DID, "active": active, "status": status },
+        })).unwrap()
+        };
+        assert!(layout.open(&did).is_ok());
+
+        let refs = |action| {
+            serde_json::from_value(serde_json::json!({
+                "id": 8, "type": "record", "record": {
+                    "did": DID, "collection": REFS_COLLECTION, "rkey": REFS_RKEY, "action": action,
+                    "record": { "defaultBranch": "main", "refs": {"$bytes": ""} }, "cid": "next"
+                },
+            }))
+            .unwrap()
+        };
+        handle(account(false, "suspended"), &rt).await.unwrap();
+        handle(refs("update"), &rt).await.unwrap();
+        assert!(layout.repo_path(&did).is_dir());
+        assert!(layout.open(&did).is_err());
+        assert!(layout.open_scratch(&[&sibling, &did]).is_err());
+        assert!(layout.open(&sibling).is_ok());
+        let restarted = Layout::new(root.path().to_owned());
+        restore_visibility(&rt.db, &restarted).await.unwrap();
+        assert!(restarted.open(&did).is_err());
+        assert!(restarted.repo_path(&did).is_dir());
+        assert!(restarted.open(&sibling).is_ok());
+
+        handle(account(true, ""), &rt).await.unwrap();
+        assert!(layout.open(&did).is_ok());
+
+        handle(refs("delete"), &rt).await.unwrap();
+        assert!(!layout.repo_path(&did).exists());
+        assert!(layout.open(&did).is_err());
+        handle(account(true, ""), &rt).await.unwrap();
+        assert!(layout.open(&did).is_err());
+
+        handle(refs("create"), &rt).await.unwrap();
+        assert!(!layout.repo_path(&did).exists());
+        gix::init_bare(layout.repo_path(&did)).unwrap();
+        assert!(layout.open(&did).is_ok());
+
+        handle(account(false, "deleted"), &rt).await.unwrap();
+        assert!(!layout.repo_path(&did).exists());
+        assert!(layout.open(&sibling).is_ok());
     }
 
     #[tokio::test]
