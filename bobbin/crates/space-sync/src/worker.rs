@@ -23,6 +23,7 @@ use bytes::Bytes;
 use chrono::{DateTime, TimeDelta, Utc};
 use futures::{StreamExt, TryStreamExt};
 use http::HeaderMap;
+use jacquard_common::DefaultStr;
 use jacquard_common::deps::fluent_uri::Uri;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::did_doc::DidDocument;
@@ -33,7 +34,6 @@ use jacquard_common::types::string::Cid;
 use jacquard_common::types::string::Handle;
 use jacquard_common::types::tid::Tid;
 use jacquard_common::types::value::Data;
-use jacquard_common::{DefaultStr, IntoStatic};
 use jacquard_identity::JacquardResolver;
 use jacquard_identity::resolver::{DidStep, IdentityError, PlcSource, ResolverOptions};
 use parking_lot::Mutex;
@@ -1957,7 +1957,7 @@ impl SyncWorker {
         self.prove_bootstrap(repo).await;
         for collection in described.collections {
             if !MEMBERSHIP.contains(&collection.as_str()) {
-                self.list_collection(knot, repo, collection.as_str(), |_, _, body| {
+                self.list_collection(knot, repo, collection.as_str(), |body| {
                     self.put_record(repo, body)
                 })
                 .await?;
@@ -1970,7 +1970,7 @@ impl SyncWorker {
         let mut records = Vec::new();
         let mut remaining = MAX_BODY_BYTES;
         for collection in MEMBERSHIP {
-            self.list_collection(knot, repo, collection, |_, _, body| {
+            self.list_collection(knot, repo, collection, |body| {
                 remaining = remaining
                     .checked_sub(body.value.len())
                     .ok_or_else(|| self.over_capacity(repo))?;
@@ -2023,7 +2023,7 @@ impl SyncWorker {
         knot: &Knot,
         repo: &Did<DefaultStr>,
         collection: &str,
-        mut record: impl FnMut(Nsid<DefaultStr>, Rkey<DefaultStr>, RecordBody) -> Result<(), SyncError>,
+        mut record: impl FnMut(RecordBody) -> Result<(), SyncError>,
     ) -> Result<(), SyncError> {
         let mut cursor: Option<String> = None;
         for _ in 0..PAGE_LIMIT {
@@ -2039,21 +2039,19 @@ impl SyncWorker {
                 .call_json::<RecordsPage>(&knot.host, LIST_RECORDS, Some(knot.auth(repo)), &query)
                 .await?;
             for entry in &page.records {
-                let Some(nsid) = entry
+                if entry
                     .uri
                     .collection()
-                    .filter(|nsid| nsid.as_str() == collection)
-                else {
+                    .is_none_or(|nsid| nsid.as_str() != collection)
+                    || entry.uri.rkey().is_none()
+                {
                     continue;
-                };
-                let Some(rkey) = entry.uri.rkey().map(|rkey| rkey.convert::<DefaultStr>()) else {
-                    continue;
-                };
+                }
                 if entry.uri.authority().as_str() != repo.as_str() {
                     continue;
                 }
                 if let Some(body) = record_body(&entry.uri, &entry.cid, &entry.value) {
-                    record(nsid.into_static(), rkey, body)?;
+                    record(body)?;
                 }
             }
             cursor = page.cursor;
