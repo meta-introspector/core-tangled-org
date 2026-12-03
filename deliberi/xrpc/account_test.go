@@ -155,9 +155,7 @@ func TestAccountAddEmailCanonicalizesAndInsertsUnverified(t *testing.T) {
 
 	emitted := captureStdout(t, func() {
 		rec := postJSON(t, router, "org.tangled.temp.account.addEmail", `{"email":" Alice@Example.com "}`, sign)
-		if rec.Code != http.StatusOK {
-			t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
-		}
+		wantStatus(t, rec, http.StatusOK)
 	})
 
 	row := emailByAddress(t, d, testActor, "alice@example.com")
@@ -184,9 +182,7 @@ func TestAccountAddEmailRejectsRegisteredElsewhere(t *testing.T) {
 	}
 
 	rec := postJSON(t, router, "org.tangled.temp.account.addEmail", `{"email":"taken@example.com"}`, sign)
-	if rec.Code != http.StatusConflict {
-		t.Fatalf("status = %d, want 409; body=%s", rec.Code, rec.Body.String())
-	}
+	wantStatus(t, rec, http.StatusConflict)
 
 	exists, err := db.CheckEmailExists(d, testActor, "taken@example.com")
 	if err != nil {
@@ -206,9 +202,7 @@ func TestAccountAddEmailRejectsVerifiedOwnAddress(t *testing.T) {
 	}
 
 	rec := postJSON(t, router, "org.tangled.temp.account.addEmail", `{"email":"mine@example.com"}`, sign)
-	if rec.Code != http.StatusConflict {
-		t.Fatalf("status = %d, want 409; body=%s", rec.Code, rec.Body.String())
-	}
+	wantStatus(t, rec, http.StatusConflict)
 
 	code, err := db.GetVerificationCodeForEmail(d, testActor, "mine@example.com")
 	if err != nil {
@@ -360,9 +354,7 @@ func TestAccountVerifyEmailFirstBecomesPrimaryAndWritesKV(t *testing.T) {
 	}
 
 	rec := postOpen(t, router, "org.tangled.temp.account.verifyEmail", `{"token":"`+verifTokenA+`"}`)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
-	}
+	wantStatus(t, rec, http.StatusOK)
 	var out tangled.TempAccountVerifyEmail_Output
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 		t.Fatalf("decode: %v; body=%s", err, rec.Body.String())
@@ -402,9 +394,7 @@ func TestAccountVerifyEmailKeepsExistingPrimary(t *testing.T) {
 	}
 
 	rec := postOpen(t, router, "org.tangled.temp.account.verifyEmail", `{"token":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}`)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
-	}
+	wantStatus(t, rec, http.StatusOK)
 
 	row := emailByAddress(t, d, testActor, "second@example.com")
 	if !row.Verified {
@@ -437,9 +427,7 @@ func TestAccountVerifyEmailBadToken(t *testing.T) {
 	}
 
 	rec := postOpen(t, router, "org.tangled.temp.account.verifyEmail", `{"token":"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"}`)
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want 400; body=%s", rec.Code, rec.Body.String())
-	}
+	wantStatus(t, rec, http.StatusBadRequest)
 
 	row := emailByAddress(t, d, testActor, "bob@example.com")
 	if row.Verified {
@@ -519,9 +507,7 @@ func TestAccountSetPrimaryEmailWritesKV(t *testing.T) {
 	seedVerifiedSecondary(t, d, testActor, newPrimary)
 
 	rec := postJSON(t, router, "org.tangled.temp.account.setPrimaryEmail", `{"email":"secondary@example.com"}`, sign)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
-	}
+	wantStatus(t, rec, http.StatusOK)
 
 	emailDids, primaries, _ := kvRec.snapshot()
 	if len(emailDids) != 1 || emailDids[0] != newPrimary+"|"+testActor {
@@ -551,9 +537,7 @@ func TestAccountDeleteEmailWritesKV(t *testing.T) {
 	seedVerifiedSecondary(t, d, testActor, secondary)
 
 	rec := postJSON(t, router, "org.tangled.temp.account.deleteEmail", `{"email":"secondary@example.com"}`, sign)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
-	}
+	wantStatus(t, rec, http.StatusOK)
 
 	_, _, deletes := kvRec.snapshot()
 	if len(deletes) != 1 || deletes[0] != secondary {
@@ -582,9 +566,7 @@ func TestAccountDeleteUnverifiedEmail(t *testing.T) {
 	}
 
 	rec := postJSON(t, router, "org.tangled.temp.account.deleteEmail", `{"email":"pending@example.com"}`, sign)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
-	}
+	wantStatus(t, rec, http.StatusOK)
 
 	emails, err := db.GetAllEmails(d, testActor)
 	if err != nil {
@@ -607,9 +589,7 @@ func TestAccountDeletePrimaryRejected(t *testing.T) {
 	}
 
 	rec := postJSON(t, router, "org.tangled.temp.account.deleteEmail", `{"email":"primary@example.com"}`, sign)
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want 400; body=%s", rec.Code, rec.Body.String())
-	}
+	wantStatus(t, rec, http.StatusBadRequest)
 
 	row := emailByAddress(t, d, testActor, "primary@example.com")
 	if !row.Primary {
