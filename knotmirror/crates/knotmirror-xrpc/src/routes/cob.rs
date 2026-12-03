@@ -15,7 +15,7 @@ use std::collections::btree_map::Entry;
 use crate::{
     AppState,
     blocking::{BlockingOp, blocking},
-    error::XrpcError,
+    error::{XrpcError, internal},
     gate::Reader,
 };
 
@@ -23,10 +23,6 @@ const DEFAULT_LIMIT: i64 = 100;
 const MAX_LIMIT: i64 = 500;
 const DEFAULT_ORIGINS_LIMIT: i64 = 500;
 const MAX_ORIGINS_LIMIT: i64 = 1000;
-
-fn internal(e: impl std::fmt::Display) -> XrpcError {
-    XrpcError::Internal(e.to_string())
-}
 
 pub(crate) async fn list_cob_versions(
     State(state): State<AppState>,

@@ -6,7 +6,7 @@ use knot_git::CommitOid;
 use knot_types::Oid;
 
 use super::Source;
-use crate::error::XrpcError;
+use crate::error::{XrpcError, internal};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct CheckedCommit(ObjectId);
@@ -214,8 +214,4 @@ impl<'repo> Revisions<'repo> {
 fn parse_sha(sha: &str) -> Result<ObjectId, XrpcError> {
     ObjectId::from_hex(sha.as_bytes())
         .map_err(|error| XrpcError::InvalidRequest(format!("bad commit sha {sha:?}: {error}")))
-}
-
-fn internal(error: impl ToString) -> XrpcError {
-    XrpcError::Internal(error.to_string())
 }

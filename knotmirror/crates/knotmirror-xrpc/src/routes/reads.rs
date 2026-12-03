@@ -32,7 +32,7 @@ use crate::{
     AppState,
     blocking::{BlockingOp, blocking},
     canonical_path::CanonicalPath,
-    error::XrpcError,
+    error::{XrpcError, internal},
     gate::{CheckedCommit, Reader, Source, Watch},
     last_commit, sniff,
     walk_cache::{WalkKey, WalkKind, WalkResult},
@@ -649,10 +649,6 @@ pub(crate) async fn get_blob(
         contents,
     )
         .into_response())
-}
-
-fn internal(e: impl std::fmt::Display) -> XrpcError {
-    XrpcError::Internal(e.to_string())
 }
 
 fn page(limit: Option<i64>, cursor: Option<&str>) -> Result<(usize, usize), XrpcError> {

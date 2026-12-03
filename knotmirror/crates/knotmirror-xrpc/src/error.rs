@@ -45,6 +45,10 @@ pub(crate) enum XrpcError {
     Internal(String),
 }
 
+pub(crate) fn internal(error: impl ToString) -> XrpcError {
+    XrpcError::Internal(error.to_string())
+}
+
 impl IntoResponse for XrpcError {
     fn into_response(self) -> Response {
         let (status, error, message) = match self {
