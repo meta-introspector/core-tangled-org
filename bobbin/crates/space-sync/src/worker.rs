@@ -666,7 +666,6 @@ struct Retry {
 
 #[derive(Clone, Copy)]
 enum RetryCause {
-    LeaseGrant,
     Home,
     Bootstrap(Option<Duration>),
 }
@@ -936,14 +935,16 @@ impl SyncWorker {
     fn note(&self, notice: SpaceNotice, pending: Option<Arc<BootstrapPending>>) {
         let pending = pending.as_ref();
         match notice {
-            SpaceNotice::LeaseGranted(repos, grant) => self.mark_granted(repos, pending, &grant),
+            SpaceNotice::LeaseGranted(repos, grant) => {
+                self.mark_noticed(repos, pending, Some(&grant))
+            }
             SpaceNotice::Changed(repos) | SpaceNotice::Members(repos, _) => {
-                self.mark_noticed(repos, pending)
+                self.mark_noticed(repos, pending, None)
             }
             SpaceNotice::Write(write) => {
                 let repo = write.repo.clone();
                 if !self.try_write(*write) {
-                    self.mark_noticed(std::iter::once(repo), pending);
+                    self.mark_noticed(std::iter::once(repo), pending, None);
                 }
             }
             SpaceNotice::Gone(repos) => repos.iter().for_each(|repo| {
@@ -1076,53 +1077,25 @@ impl SyncWorker {
         });
     }
 
-    fn mark_granted(
-        &self,
-        repos: Vec<Did<DefaultStr>>,
-        pending: Option<&Arc<BootstrapPending>>,
-        grant: &LeaseGrant,
-    ) {
-        let mut dirty = self.dirty.lock();
-        let mut scheduled = None;
-        for repo in repos {
-            let bootstrapped = self.index.watermark(&repo).is_some();
-            let lease = grant
-                .expiries
-                .get(&repo)
-                .map(|&expiry| (grant.origin.clone(), expiry));
-            let entry = dirty.entry(repo).or_default();
-            if lease.is_some() {
-                entry.lease = lease;
-            }
-            if !bootstrapped && entry.pending.is_none() {
-                entry.pending = pending.cloned();
-            }
-            if entry
-                .retry
-                .is_some_and(|retry| !matches!(retry.cause, RetryCause::Home))
-            {
-                continue;
-            }
-            entry.retry = (!bootstrapped).then(|| {
-                *scheduled.get_or_insert_with(|| Retry {
-                    at: self.clock.now_instant()
-                        + Duration::from_millis(self.entropy.next_u64() % 2_001),
-                    backoff: Duration::ZERO,
-                    cause: RetryCause::LeaseGrant,
-                })
-            });
-        }
-    }
-
     fn mark_noticed(
         &self,
         repos: impl IntoIterator<Item = Did<DefaultStr>>,
         pending: Option<&Arc<BootstrapPending>>,
+        grant: Option<&LeaseGrant>,
     ) {
         let mut dirty = self.dirty.lock();
         for repo in repos {
             let pending = pending.filter(|_| self.index.watermark(&repo).is_none());
+            let lease = grant.and_then(|grant| {
+                grant
+                    .expiries
+                    .get(&repo)
+                    .map(|&expiry| (grant.origin.clone(), expiry))
+            });
             let entry = dirty.entry(repo).or_default();
+            if lease.is_some() {
+                entry.lease = lease;
+            }
             if entry.pending.is_none() {
                 entry.pending = pending.cloned();
             }
@@ -1451,7 +1424,7 @@ impl SyncWorker {
             (last.backoff * 2).clamp(RETRY_FIRST, RETRY_MAX)
         });
         let (retry_after, jitter) = match cause {
-            RetryCause::Home | RetryCause::LeaseGrant => (Duration::ZERO, Duration::ZERO),
+            RetryCause::Home => (Duration::ZERO, Duration::ZERO),
             RetryCause::Bootstrap(after) => (
                 after.unwrap_or_default(),
                 Duration::from_millis(self.entropy.next_u64() % 1000),

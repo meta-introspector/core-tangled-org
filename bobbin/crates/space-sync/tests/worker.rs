@@ -8,8 +8,7 @@ use bobbin_edge_index::ClaimIndex;
 use bobbin_knot_proxy::{KnotHttpConfig, KnotProxy, KnotProxyConfig, MirrorProxy, Scheme};
 use bobbin_resolver::HydrantClient;
 use bobbin_runtime::{
-    Clock, Entropy, OsEntropy, ReqwestHttp, RuntimeHasher, SeededEntropy, SleepFuture, SystemClock,
-    UnixMicros,
+    Clock, OsEntropy, ReqwestHttp, RuntimeHasher, SleepFuture, SystemClock, UnixMicros,
 };
 use bobbin_space_sync::{
     Admission, MirrorNotice, NotifyRegistration, PrivateHit, PrivateIndex, ServiceSigner,
@@ -1797,7 +1796,7 @@ async fn notify_registration_runs_at_startup_and_on_the_workers_tick() {
 }
 
 #[tokio::test]
-async fn a_lease_grant_spreads_the_first_space_listing() {
+async fn a_lease_grant_bootstraps_without_waiting_for_a_deadline() {
     let (clock, mut sleeps) = frozen_clock();
     let Fixture {
         server: knot,
@@ -1816,7 +1815,7 @@ async fn a_lease_grant_spreads_the_first_space_listing() {
     let mirror = mirror_holding_the_space().await;
     over(&mirror, LIST_PRIVATE, None, 200, json!({"spaces": []}), 1).await;
 
-    let worker = through(&mirror, worker).with_entropy(Arc::new(SeededEntropy::new(1)));
+    let worker = through(&mirror, worker);
     let notices = worker.notices();
     let stop = CancellationToken::new();
     let _stop_on_panic = stop.clone().drop_guard();
@@ -1830,15 +1829,9 @@ async fn a_lease_grant_spreads_the_first_space_listing() {
         ))
         .await
         .unwrap();
-    let wake = next_sleep(&mut sleeps).await;
+    assert_eq!(next_sleep(&mut sleeps).await, tick);
     assert_eq!(hits(&mirror, LIST_SPACES).await, 0);
-    assert_eq!(
-        wake - clock.now_instant(),
-        Duration::from_millis(SeededEntropy::new(1).next_u64() % 2_001)
-    );
-    assert!(wake < tick);
-    clock.now.send_replace(wake);
-    next_sleep(&mut sleeps).await;
+    assert_eq!(hits(&mirror, GET_REPO).await, 1);
     let repo = did(REPO);
     assert!(viewed(|| index.permits(&repo, Some(&did(OWNER)))).await);
     stop.cancel();
@@ -1869,7 +1862,7 @@ async fn a_lease_grant_uses_the_knot_expiry_instead_of_listing_spaces() {
         .await;
         let mirror = mirror_holding_the_space().await;
         over(&mirror, LIST_PRIVATE, None, 200, json!({"spaces": []}), 1).await;
-        let worker = through(&mirror, worker).with_entropy(Arc::new(SeededEntropy::new(1)));
+        let worker = through(&mirror, worker);
         let notices = worker.notices();
         let stop = CancellationToken::new();
         let _stop_on_panic = stop.clone().drop_guard();
@@ -1889,8 +1882,6 @@ async fn a_lease_grant_uses_the_knot_expiry_instead_of_listing_spaces() {
             ))
             .await
             .unwrap();
-        let wake = next_sleep(&mut sleeps).await;
-        clock.now.send_replace(wake);
         next_sleep(&mut sleeps).await;
         assert_eq!(hits(&mirror, LIST_SPACES).await, listed);
         assert_eq!(hits(&mirror, GET_REPO).await, fetched);
@@ -1936,7 +1927,7 @@ async fn an_expired_grant_cannot_publish_a_late_snapshot() {
         .with_priority(1)
         .mount(&mirror)
         .await;
-    let worker = through(&mirror, worker).with_entropy(Arc::new(SeededEntropy::new(1)));
+    let worker = through(&mirror, worker);
     let notices = worker.notices();
     let stop = CancellationToken::new();
     let _stop_on_panic = stop.clone().drop_guard();
@@ -1951,12 +1942,12 @@ async fn an_expired_grant_cannot_publish_a_late_snapshot() {
         ))
         .await
         .unwrap();
-    let wake = next_sleep(&mut sleeps).await;
-    clock.now.send_replace(wake);
     timeout(Duration::from_secs(5), pulling.notified())
         .await
         .unwrap();
-    clock.now.send_replace(wake + Duration::from_secs(6));
+    clock
+        .now
+        .send_replace(clock.now_instant() + Duration::from_secs(6));
     next_sleep(&mut sleeps).await;
     assert!(!index.contains(&did(REPO)));
     assert_eq!(hits(&mirror, LIST_SPACES).await, 0);

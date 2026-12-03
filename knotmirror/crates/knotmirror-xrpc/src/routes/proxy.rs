@@ -970,6 +970,7 @@ pub(crate) mod tests {
     use crate::{AppState, ServiceSigner};
 
     const GET_RECORD: &str = "com.atproto.repo.getRecord";
+    const GET_REPO: &str = "com.atproto.sync.getRepo";
     const LIST_REPO_OPS: &str = "org.tangled.space.listRepoOps";
     const BURST: usize = 8;
     const GRANTED: &str = "org.tangled.knot.notifyLeaseGranted";
@@ -1428,15 +1429,29 @@ pub(crate) mod tests {
             proxy: Option<&str>,
             rkey: &str,
         ) -> reqwest::Response {
-            let url = reqwest::Url::parse_with_params(
-                &format!("{}/xrpc/{GET_RECORD}", self.url),
-                [
+            self.read_query(
+                token,
+                proxy,
+                GET_RECORD,
+                &[
                     ("repo", self.hosted.as_str()),
                     ("collection", "a.b.c"),
                     ("rkey", rkey),
                 ],
             )
-            .unwrap();
+            .await
+        }
+
+        async fn read_query(
+            &self,
+            token: &str,
+            proxy: Option<&str>,
+            method: &str,
+            query: &[(&str, &str)],
+        ) -> reqwest::Response {
+            let url =
+                reqwest::Url::parse_with_params(&format!("{}/xrpc/{method}", self.url), query)
+                    .unwrap();
             let mut request = reqwest::Client::new().get(url).bearer_auth(token);
             if let Some(proxy) = proxy {
                 request = request.header("atproto-proxy", proxy);
@@ -1710,15 +1725,23 @@ pub(crate) mod tests {
             &self,
             knot: &Actor,
             heard: &Heard,
+            method: &str,
             reads: &[(&Actor, &str)],
         ) -> Vec<Reply> {
             let held = heard.2.write().await;
             let proxy = format!("{}#tangled_knot", knot.did);
             let answers = futures::future::join_all(reads.iter().map(|(caller, rkey)| {
-                let token = caller.token(&self.mirror.did, GET_RECORD);
-                let proxy = proxy.as_str();
+                let token = caller.token(&self.mirror.did, method);
+                let proxy = Some(proxy.as_str());
                 async move {
-                    let response = self.read_rkey(&token, Some(proxy), rkey).await;
+                    let response = match method {
+                        GET_RECORD => self.read_rkey(&token, proxy, rkey).await,
+                        GET_REPO => {
+                            self.read_query(&token, proxy, method, &[("did", self.hosted.as_str())])
+                                .await
+                        }
+                        _ => unreachable!(),
+                    };
                     let retry_after = response
                         .headers()
                         .get("retry-after")
@@ -1746,6 +1769,7 @@ pub(crate) mod tests {
             .held_reads(
                 &world.knot,
                 &world.knot_heard,
+                GET_RECORD,
                 &[(&world.bobbin, "self"); BURST],
             )
             .await;
@@ -1759,13 +1783,30 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn ten_initial_snapshots_share_one_get_repo_at_the_knot() {
+        let world = world().await;
+        let answers = world
+            .held_reads(
+                &world.knot,
+                &world.knot_heard,
+                GET_REPO,
+                &[(&world.bobbin, ""); 10],
+            )
+            .await;
+        assert!(answers.iter().all(|answer| answer.0 == StatusCode::OK));
+        let requests = world.knot_heard.take();
+        assert_eq!(requests.len(), 1);
+        assert!(requests[0].0.starts_with(&format!("/xrpc/{GET_REPO}?")));
+    }
+
+    #[tokio::test]
     async fn a_knots_refusal_reaches_every_read_waiting_on_it() {
         let world = world().await;
         let (busy, heard) = world
             .knot_answering("busyknot", 8, StatusCode::TOO_MANY_REQUESTS)
             .await;
         let answers = world
-            .held_reads(&busy, &heard, &[(&world.bobbin, "self"); BURST])
+            .held_reads(&busy, &heard, GET_RECORD, &[(&world.bobbin, "self"); BURST])
             .await;
         assert_eq!(heard.count(), 1);
         assert_eq!(answers[0].0, StatusCode::TOO_MANY_REQUESTS);
@@ -1784,6 +1825,7 @@ pub(crate) mod tests {
             .held_reads(
                 &world.knot,
                 &world.knot_heard,
+                GET_RECORD,
                 &[
                     (&world.bobbin, "self"),
                     (&listed, "self"),
