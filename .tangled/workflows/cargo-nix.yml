@@ -14,8 +14,12 @@ image: nixos
 dependencies:
   - git
 
+environment:
+  CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+
 steps:
   - name: nix/Cargo.nix matches Cargo.lock
     command: |
+      set -e
       nix run .#cargo-nix
       git diff --exit-code -- nix/Cargo.nix nix/crate-hashes.json
