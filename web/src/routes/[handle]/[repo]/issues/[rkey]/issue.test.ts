@@ -1,19 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { load } from "./+page.server";
-import type { LabelsDescriptor, Sidecar } from "#lib/api/enrich.ts";
+import type { Sidecar } from "#lib/api/enrich.ts";
+import { labeled } from "#lib/testing/labels.ts";
 import { ACCOUNT_MODERATION, recordModeration } from "#lib/api/moderationLabels.ts";
 import { TICKET_COLLECTION } from "#lib/api/ticket.ts";
 import type { Fetch } from "#lib/fetch.ts";
-
-const labeled = (ref: string, of: LabelsDescriptor, val: string): Sidecar => ({
-	[ref]: {
-		[of.source]: {
-			[of.type]: {
-				labels: [{ src: "did:plc:labeler", uri: ref, val, cts: "2026-10-01T00:00:00.000Z" }]
-			}
-		}
-	}
-});
 
 const REPO_DID = "did:plc:j5hmlfdrwkvtxm7cjmu7j2is";
 const AUTHOR_DID = "did:plc:2zcfjzyocp6kapg6jc4eacok";
