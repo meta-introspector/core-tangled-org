@@ -17,6 +17,15 @@ pub mod test_support;
 pub use notify::{NotifyRegistration, NotifySave};
 pub use private::PrivateRepoRow;
 
+// postgres text rejects nul, and error messages can carry one
+fn postgres_text(text: &str) -> Cow<'_, str> {
+    if text.contains('\0') {
+        Cow::Owned(text.replace('\0', ""))
+    } else {
+        Cow::Borrowed(text)
+    }
+}
+
 #[derive(Debug, Error)]
 pub enum DbError {
     #[error("query failed: {0}")]
@@ -467,12 +476,7 @@ impl Db {
         retry_after_us: i64,
     ) -> Result<(), DbError> {
         let (did, refs_cid) = (&row.did, &row.refs_cid);
-        // postgres `text` rejects NUL
-        let error = if error.contains('\0') {
-            Cow::Owned(error.replace('\0', ""))
-        } else {
-            Cow::Borrowed(error)
-        };
+        let error = postgres_text(error);
         let done = sqlx::query!(
             "update repos
              set state = 'error', error_msg = $3, retry_count = retry_count + 1,
@@ -574,11 +578,7 @@ impl Db {
         error: &str,
         retry_after_us: i64,
     ) -> Result<(), DbError> {
-        let error = if error.contains('\0') {
-            Cow::Owned(error.replace('\0', ""))
-        } else {
-            Cow::Borrowed(error)
-        };
+        let error = postgres_text(error);
         let done = sqlx::query!(
             "update repos
              set index_error = $3, index_retry_count = index_retry_count + 1,
@@ -773,11 +773,7 @@ impl Db {
         error: &str,
         retry_after_us: i64,
     ) -> Result<(), DbError> {
-        let error = if error.contains('\0') {
-            Cow::Owned(error.replace('\0', ""))
-        } else {
-            Cow::Borrowed(error)
-        };
+        let error = postgres_text(error);
         sqlx::query!(
             "update repos
              set activity_error = $2, activity_retry_count = activity_retry_count + 1,

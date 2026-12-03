@@ -1,10 +1,8 @@
-use std::borrow::Cow;
-
 use chrono::{DateTime, Utc};
 use jacquard_common::types::did::Did;
 use tracing::{debug, warn};
 
-use crate::{Db, DbError, IndexRow};
+use crate::{Db, DbError, IndexRow, postgres_text};
 
 /// separate from `repos` so the public workers never pick these up
 #[derive(Debug, Clone)]
@@ -315,11 +313,7 @@ impl Db {
         error: &str,
         retry_after_us: i64,
     ) -> Result<(), DbError> {
-        let error = if error.contains('\0') {
-            Cow::Owned(error.replace('\0', ""))
-        } else {
-            Cow::Borrowed(error)
-        };
+        let error = postgres_text(error);
         let done = sqlx::query!(
             "update private_repos
              set index_error = $3, index_retry_count = index_retry_count + 1,
@@ -387,12 +381,7 @@ impl Db {
         error: &str,
         retry_after_us: i64,
     ) -> Result<(), DbError> {
-        // postgres text rejects nul, and an error message can carry one
-        let error = if error.contains('\0') {
-            Cow::Owned(error.replace('\0', ""))
-        } else {
-            Cow::Borrowed(error)
-        };
+        let error = postgres_text(error);
         let done = sqlx::query!(
             "update private_repos
              set state = 'error', error_msg = $3, retry_count = retry_count + 1,
