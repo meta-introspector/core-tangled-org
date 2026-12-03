@@ -30,7 +30,12 @@
 	>
 {/snippet}
 
-<TimelineGroup {items} trailing={first.source && items.length === 1 ? forkTarget : undefined}>
+<TimelineGroup
+	{items}
+	singular="repository"
+	plural="repositories"
+	trailing={first.source && items.length === 1 ? forkTarget : undefined}
+>
 	{#snippet title()}
 		<TimelineActorHeader
 			{actor}

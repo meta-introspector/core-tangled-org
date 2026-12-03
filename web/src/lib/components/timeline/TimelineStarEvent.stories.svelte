@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import { expect, within } from "storybook/test";
+	import { expect, userEvent, within } from "storybook/test";
 	import TimelineStarEvent from "#lib/components/timeline/TimelineStarEvent.svelte";
 	import type { TimelineEvent } from "#lib/components/timeline/group.ts";
 	import type { StarEvent } from "#lib/api/lexicons/types/org/tangled/feed/getTimeline.ts";
@@ -35,6 +35,8 @@
 		star("bobbin", "The API server behind the web frontend.", 5)
 	];
 
+	const moreItems = [...items, star("knot", "The git server that hosts repositories.", 3)];
+
 	const { Story } = defineMeta({
 		title: "Timeline/TimelineStarEvent",
 		component: TimelineStarEvent,
@@ -51,6 +53,18 @@
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await expect(canvas.getByText("4 repositories")).toBeInTheDocument();
-		await expect(canvas.queryByRole("button", { name: /more/ })).toBeNull();
+		await expect(canvas.queryByRole("button", { name: "Show all" })).toBeNull();
+	}}
+/>
+
+<Story
+	name="Collapsed stars"
+	args={{ items: moreItems }}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await expect(canvas.getByText("Showing 3 of 5 repositories")).toBeInTheDocument();
+		await expect(canvas.queryByText("tangled.org/bobbin")).toBeNull();
+		await userEvent.click(canvas.getByRole("button", { name: "Show all", expanded: false }));
+		await expect(canvas.getByText("tangled.org/knot")).toBeInTheDocument();
 	}}
 />

@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import { expect, within } from "storybook/test";
+	import { expect, userEvent, within } from "storybook/test";
 	import TimelineFollowEvent from "#lib/components/timeline/TimelineFollowEvent.svelte";
 	import type { TimelineEvent } from "#lib/components/timeline/group.ts";
 	import type { FollowEvent } from "#lib/api/lexicons/types/org/tangled/feed/getTimeline.ts";
@@ -56,7 +56,7 @@
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await expect(canvas.getByText("2 users")).toBeInTheDocument();
-		await expect(canvas.queryByRole("button", { name: /more/ })).toBeNull();
+		await expect(canvas.queryByRole("button", { name: "Show all" })).toBeNull();
 	}}
 />
 
@@ -66,7 +66,7 @@
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await expect(canvas.getByText("3 users")).toBeInTheDocument();
-		await expect(canvas.queryByRole("button", { name: /more/ })).toBeNull();
+		await expect(canvas.queryByRole("button", { name: "Show all" })).toBeNull();
 	}}
 />
 
@@ -76,7 +76,12 @@
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await expect(canvas.getByText("7 users")).toBeInTheDocument();
+		await expect(canvas.queryByText("heidi.tngl.sh")).toBeNull();
+		await expect(canvas.getByText("Showing 3 of 7 users")).toBeInTheDocument();
+		await userEvent.click(canvas.getByRole("button", { name: "Show all", expanded: false }));
 		await expect(canvas.getByText("david.tngl.sh")).toBeInTheDocument();
-		await expect(canvas.queryByRole("button", { name: /more/ })).toBeNull();
+		await expect(canvas.getByText("Showing all 7 users")).toBeInTheDocument();
+		await userEvent.click(canvas.getByRole("button", { name: "Show less", expanded: true }));
+		await expect(canvas.queryByText("heidi.tngl.sh")).toBeNull();
 	}}
 />
