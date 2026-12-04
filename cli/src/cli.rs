@@ -967,6 +967,61 @@ pub enum RepoCommand {
         visible_alias = "rm"
     )]
     Delete(RepoDeleteArgs),
+    #[command(
+        about = "Work with the collaborators of the repository",
+        long_about = "Work with the collaborators of the repository.\n\nA collaborator can push to the repository, and maintain its issues, pull requests and CI secrets. The repository's knot stores the collaborators. Adding and removing require logging in as the owner; listing doesn't require logging in.\n\nExamples:\n\n    tangled repo collaborator add bob.tngl.sh\n\n    tangled repo collaborator list\n\n    # Remove by handle or by DID\n    tangled repo collaborator remove bob.tngl.sh\n    tangled repo collaborator remove did:plc:z72i7hdynmk6r22z27h6tvur",
+        visible_alias = "collab",
+        alias = "collaborators"
+    )]
+    Collaborator(CollaboratorArgs),
+}
+
+#[derive(Debug, clap::Args)]
+pub struct CollaboratorArgs {
+    #[command(subcommand)]
+    pub command: CollaboratorCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+pub enum CollaboratorCommand {
+    #[command(
+        about = "List collaborators, newest first",
+        long_about = "List collaborators, newest first.\n\nThe owner of the repository is not listed.",
+        visible_alias = "ls"
+    )]
+    List(ListArgs),
+    #[command(
+        about = "Add a collaborator",
+        long_about = "Add a collaborator.\n\nThe collaborator can push to the repository as soon as the knot writes the record.",
+        aliases = ["create", "new"]
+    )]
+    Add(CollaboratorAddArgs),
+    #[command(
+        about = "Remove a collaborator",
+        long_about = "Remove a collaborator.\n\nThe account can't push to the repository any more. Its issues, pull requests and comments stay.",
+        visible_alias = "rm",
+        alias = "delete"
+    )]
+    Remove(CollaboratorRemoveArgs),
+}
+
+#[derive(Debug, clap::Args)]
+pub struct CollaboratorAddArgs {
+    #[arg(value_name = "USER", help = "Account to add: a handle or a DID")]
+    pub user: String,
+    #[command(flatten)]
+    pub write: WriteArgs,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct CollaboratorRemoveArgs {
+    #[arg(
+        value_name = "USER",
+        help = "Collaborator to remove: a handle or a DID"
+    )]
+    pub user: String,
+    #[command(flatten)]
+    pub write: WriteArgs,
 }
 
 #[derive(Debug, clap::Args)]

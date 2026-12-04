@@ -189,6 +189,11 @@ pub fn schema() -> Schema {
                 .field("created_by", account(), "who added it"),
         )
         .with(
+            ObjectType::new("Collaborator", "a collaborator of the repository")
+                .field("user", account(), "the collaborator")
+                .field("since", Type::Timestamp, "when they could start to push"),
+        )
+        .with(
             ObjectType::new("Artifact", "a file attached to a tag of the repository")
                 .field("id", Type::String, "its record key; `artifact delete` takes it")
                 .field("name", Type::String, "the file name")
@@ -240,7 +245,7 @@ pub fn schema() -> Schema {
                 .field(
                     "kind",
                     Type::String,
-                    "`issues`, `pull requests`, `pipelines` or `secrets`",
+                    "`issues`, `pull requests`, `pipelines`, `secrets`, `collaborators` or `artifacts`",
                 )
                 .field("count", Type::Integer, "how many items the list has"),
         )

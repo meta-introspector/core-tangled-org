@@ -49,6 +49,8 @@ pub enum Slot {
     PipelineView,
     SecretList,
     SecretListHeader,
+    CollaboratorList,
+    CollaboratorListHeader,
     ArtifactList,
     ArtifactListHeader,
 }
@@ -66,6 +68,8 @@ impl Slot {
             Self::PipelineView => "pipeline_view",
             Self::SecretList => "secret_list",
             Self::SecretListHeader => "secret_list_header",
+            Self::CollaboratorList => "collaborator_list",
+            Self::CollaboratorListHeader => "collaborator_list_header",
             Self::ArtifactList => "artifact_list",
             Self::ArtifactListHeader => "artifact_list_header",
         }
@@ -77,11 +81,13 @@ impl Slot {
             Self::TicketListHeader
             | Self::PipelineListHeader
             | Self::SecretListHeader
+            | Self::CollaboratorListHeader
             | Self::ArtifactListHeader => "Listing",
             Self::CommentView => "Comment",
             Self::RepoView => "Repo",
             Self::PipelineList | Self::PipelineView => "Pipeline",
             Self::SecretList => "Secret",
+            Self::CollaboratorList => "Collaborator",
             Self::ArtifactList => "Artifact",
         }
     }
@@ -92,6 +98,7 @@ impl Slot {
             Self::TicketListHeader
                 | Self::PipelineListHeader
                 | Self::SecretListHeader
+                | Self::CollaboratorListHeader
                 | Self::ArtifactListHeader
         )
     }

@@ -35,6 +35,7 @@ use serde_json::Value;
 const APPVIEW: &str = "https://bobbin.tngl.boltless.dev";
 const WEB: &str = "https://web.tngl.boltless.dev";
 const CORE: &str = "did:plc:2pt74ankjflp6tryyp7aloqe";
+const BOB: &str = "did:plc:xbserj4jfuhzkbl3mszkvvrb";
 const PASSWORD: &str = "password";
 const BASE: &str = "654c8cfe28c36ed5ab49a6de9dee332d2e41a79c";
 const HEAD: &str = "4a0de78658a52a12568619dc14c64f9556219fa8";
@@ -643,6 +644,122 @@ fn git_pushes_over_https_with_the_credential_helper() {
     let head = checkout.ok(nobody.path(), &["rev-parse", "HEAD"]).stdout;
     let remote = checkout.ok(nobody.path(), &["ls-remote", "origin", "refs/heads/main"]);
     assert!(remote.stdout.starts_with(head.trim()), "{}", remote.stdout);
+}
+
+fn collaborators(actor: &Actor, repo: &str) -> Vec<String> {
+    let listed = actor
+        .run_in(repo, &["repo", "collaborator", "list", "-F", "json"])
+        .json();
+    listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|collaborator| collaborator["subject"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+#[ignore = "needs the localinfra stack"]
+fn bob_is_listed_as_a_collaborator_of_core() {
+    let Actors { david, .. } = actors();
+    assert!(collaborators(david, CORE).contains(&BOB.to_owned()));
+    let rows = david.ok(&["repo", "collab", "ls"]).stdout;
+    assert!(rows.contains("bob.pds.tngl.boltless.dev"), "{rows}");
+}
+
+#[test]
+#[ignore = "needs the localinfra stack"]
+fn the_owner_adds_and_removes_a_collaborator_who_can_push_in_between() {
+    let Actors { alice, charlie, .. } = actors();
+    let charlie_handle = "charlie.pds.tngl.boltless.dev";
+    let name = format!("collab-{}", stamp());
+    let created = alice
+        .ok(&["repo", "create", &name, "--knot", KNOT, "--json"])
+        .json();
+    let repo = Repo(created["did"].as_str().unwrap().to_owned());
+    let checkout = Checkout::new(&format!("https://{KNOT}/{}", repo.0));
+    let nobody = tempfile::tempdir().unwrap();
+    for _ in 0..60 {
+        if checkout.git(nobody.path(), &["ls-remote", "origin"]).code == Some(0) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+    for _ in 0..60 {
+        if alice.run_in(&repo.0, &["repo", "view", "-F", "json"]).code == Some(0) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+    let setup = checkout.setup_git(alice, &repo.0);
+    assert_eq!(setup.code, Some(0), "{}", setup.stderr);
+    checkout.commit();
+    checkout.ok(&alice.dir, &["push", "origin", "HEAD:refs/heads/main"]);
+
+    checkout.commit();
+    let stranger = checkout.git(&charlie.dir, &["push", "origin", "HEAD:refs/heads/main"]);
+    assert!(stranger.stderr.contains("403"), "{}", stranger.stderr);
+    assert!(collaborators(alice, &repo.0).is_empty());
+    let empty = alice.run_in(&repo.0, &["repo", "collaborator", "list"]);
+    assert!(
+        empty.stderr.contains("has no collaborators"),
+        "{}",
+        empty.stderr
+    );
+
+    let refused = charlie.run_in(&repo.0, &["repo", "collaborator", "add", charlie_handle]);
+    assert_ne!(refused.code, Some(0));
+    assert!(
+        refused.stderr.contains("only the owner"),
+        "{}",
+        refused.stderr
+    );
+    let owner = alice.run_in(
+        &repo.0,
+        &["repo", "collaborator", "add", "alice.pds.tngl.boltless.dev"],
+    );
+    assert_ne!(owner.code, Some(0));
+    assert!(
+        owner.stderr.contains("can push already"),
+        "{}",
+        owner.stderr
+    );
+
+    let added = alice.run_in(
+        &repo.0,
+        &["repo", "collaborator", "add", charlie_handle, "--json"],
+    );
+    assert_eq!(added.code, Some(0), "{}", added.stderr);
+    assert_eq!(added.json()["added"], true);
+    let charlie_did = added.json()["did"].as_str().unwrap().to_owned();
+    assert_eq!(
+        collaborators(alice, &repo.0),
+        std::slice::from_ref(&charlie_did)
+    );
+    checkout.ok(&charlie.dir, &["push", "origin", "HEAD:refs/heads/main"]);
+
+    let refused = charlie.run_in(&repo.0, &["repo", "collaborator", "rm", charlie_handle]);
+    assert!(
+        refused.stderr.contains("only the owner"),
+        "{}",
+        refused.stderr
+    );
+    let removed = alice.run_in(
+        &repo.0,
+        &["repo", "collaborator", "remove", &charlie_did, "--json"],
+    );
+    assert_eq!(removed.code, Some(0), "{}", removed.stderr);
+    assert_eq!(removed.json()["removed"], true);
+    assert!(collaborators(alice, &repo.0).is_empty());
+    checkout.commit();
+    let gone = checkout.git(&charlie.dir, &["push", "origin", "HEAD:refs/heads/main"]);
+    assert!(gone.stderr.contains("403"), "{}", gone.stderr);
+    let again = alice.run_in(&repo.0, &["repo", "collaborator", "rm", charlie_handle]);
+    assert!(
+        again.stderr.contains("is not a collaborator"),
+        "{}",
+        again.stderr
+    );
 }
 
 // Artifacts.

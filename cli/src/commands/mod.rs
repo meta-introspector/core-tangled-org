@@ -1,6 +1,7 @@
 mod api;
 mod artifact;
 mod auth;
+mod collaborator;
 mod comment;
 mod config;
 mod event;
@@ -121,6 +122,7 @@ async fn run_repo(context: Context, global: &Global, command: RepoCommand) -> an
         RepoCommand::Edit(args) => write::edit_repo(context, global, args).await,
         RepoCommand::Create(args) => write::create_repo(context, global, args).await,
         RepoCommand::Delete(args) => write::delete_repo(context, global, args).await,
+        RepoCommand::Collaborator(args) => collaborator::run(context, global, args.command).await,
     }
 }
 

@@ -234,6 +234,17 @@ pub fn repo(fields: RepoFields) -> Value {
     )
 }
 
+pub fn collaborator(did: &str, known: Option<&str>, since: &str) -> Value {
+    let name = known
+        .filter(|handle| !handle.is_empty() && *handle != "handle.invalid")
+        .unwrap_or(did);
+    Value::from(
+        Object::new("Collaborator", name)
+            .with("user", account(did, known))
+            .with("since", timestamp(since)),
+    )
+}
+
 pub fn listing(kind: &str, count: usize) -> Value {
     Value::from(
         Object::new("Listing", kind)
