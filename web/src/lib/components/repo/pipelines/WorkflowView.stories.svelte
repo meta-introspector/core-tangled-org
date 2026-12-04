@@ -208,7 +208,7 @@
 	{#snippet template(args)}
 		<WorkflowView {...args}>
 			{#snippet actions()}
-				<PipelineRetryButton retry={async () => {}} />
+				<PipelineRetryButton workflowName={args.workflow.name} retry={async () => {}} />
 			{/snippet}
 		</WorkflowView>
 	{/snippet}

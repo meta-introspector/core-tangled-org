@@ -68,10 +68,11 @@ export const aggregateStatus = (pipeline: PipelineSummary): PipelineStatus => {
 	return "success";
 };
 
-export const finishedCount = (pipeline: PipelineSummary): number => {
-	const counts = statusCounts(pipeline);
-	return counts.success + counts.failed + counts.timeout + counts.cancelled;
-};
+export const isWorkflowFinished = (status: PipelineStatus): boolean =>
+	status === "success" || status === "failed" || status === "timeout" || status === "cancelled";
+
+export const finishedCount = (pipeline: PipelineSummary): number =>
+	pipeline.workflows.filter((workflow) => isWorkflowFinished(workflow.status)).length;
 
 export const isFinished = (pipeline: PipelineSummary): boolean =>
 	pipeline.workflows.length > 0 && finishedCount(pipeline) === pipeline.workflows.length;

@@ -4,7 +4,11 @@
 	import { resolve } from "$app/paths";
 	import PipelineRetryButton from "#lib/components/repo/pipelines/PipelineRetryButton.svelte";
 	import WorkflowView from "#lib/components/repo/pipelines/WorkflowView.svelte";
-	import { isFinished, isLive } from "#lib/components/repo/pipelines/pipeline.ts";
+	import {
+		isFinished,
+		isLive,
+		isWorkflowFinished
+	} from "#lib/components/repo/pipelines/pipeline.ts";
 	import { LogStream } from "#lib/components/repo/pipelines/logStream.svelte.ts";
 	import {
 		getPipeline,
@@ -27,7 +31,7 @@
 		workflow: WorkflowSummary;
 		access?: { knot?: string; private: boolean };
 		/** resolves to the new run's id */
-		retry?: () => Promise<string>;
+		retry?: (workflowName?: string) => Promise<string>;
 	}
 
 	let {
@@ -47,6 +51,7 @@
 	const currentWorkflow = $derived(
 		currentPipeline.workflows.find((candidate) => candidate.name === workflow.name) ?? workflow
 	);
+	const pipelineFinished = $derived(isFinished(currentPipeline));
 
 	$effect(() => {
 		currentPipeline = pipeline;
@@ -80,12 +85,13 @@
 		})
 	);
 
-	const retryToNewRun = async () => {
+	const retryToNewRun = async (onlyWorkflow?: string) => {
 		if (!retry) return;
-		const id = await retry();
+		const workflowName = onlyWorkflow ?? workflow.name;
+		const id = await retry(onlyWorkflow);
 		await goto(
 			resolve(
-				`/${ownerHandle}/${repoName}/pipelines/${id}/workflow/${encodeURIComponent(workflow.name)}` as "/"
+				`/${ownerHandle}/${repoName}/pipelines/${id}/workflow/${encodeURIComponent(workflowName)}` as "/"
 			)
 		);
 	};
@@ -108,8 +114,12 @@
 	error={stream.error}
 >
 	{#snippet actions()}
-		{#if retry && isFinished(currentPipeline)}
-			<PipelineRetryButton retry={retryToNewRun} />
+		{#if retry && isWorkflowFinished(currentWorkflow.status)}
+			<PipelineRetryButton
+				workflowName={currentWorkflow.name}
+				pipelineDisabled={!pipelineFinished}
+				retry={retryToNewRun}
+			/>
 		{/if}
 	{/snippet}
 </WorkflowView>

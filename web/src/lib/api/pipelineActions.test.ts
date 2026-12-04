@@ -76,6 +76,20 @@ describe("pipeline actions", () => {
 		});
 	});
 
+	it("sends the workflow filter when retrying a single workflow", async () => {
+		const fetch = answer(200, { pipeline: "3mretried" });
+
+		await expect(
+			retryPipeline(agent, spindle, target, "3mpipeline", ["deploy-gcp-dev.yml"])
+		).resolves.toBe("3mretried");
+		const [, init] = fetch.mock.calls[0];
+		expect(JSON.parse(String(init?.body))).toEqual({
+			repo: target.repoDid,
+			pipeline: "3mpipeline",
+			workflows: ["deploy-gcp-dev.yml"]
+		});
+	});
+
 	it("declares a repo to its spindle with the owner's own token", async () => {
 		const fetch = answer(200);
 

@@ -24,11 +24,12 @@ export const retryPipeline = async (
 	agent: OAuthUserAgent,
 	spindle: URL,
 	target: SpindleTarget,
-	pipeline: string
+	pipeline: string,
+	workflows?: string[]
 ): Promise<string> => {
 	const retried = await ok(
 		(await spindleXrpc(agent, spindle, target)).call(retryPipelineSchema, {
-			input: { repo: target.repoDid, pipeline }
+			input: { repo: target.repoDid, pipeline, workflows }
 		})
 	);
 	return retried.pipeline;

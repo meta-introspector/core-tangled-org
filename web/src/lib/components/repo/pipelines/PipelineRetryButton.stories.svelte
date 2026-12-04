@@ -7,7 +7,8 @@
 
 	const { Story } = defineMeta({
 		title: "Repo/Pipelines/PipelineRetryButton",
-		component: PipelineRetryButton
+		component: PipelineRetryButton,
+		args: { workflowName: "deploy-gcp-dev.yml" }
 	});
 
 	const retryButton = (canvas: ReturnType<typeof within>) => canvas.getByTestId("retryPipeline");
@@ -44,9 +45,12 @@
 	play={async ({ canvas }) => {
 		await userEvent.click(retryButton(canvas));
 		await waitFor(() => expect(retryButton(canvas)).toHaveAttribute("data-variant", "danger"));
-		await waitFor(() => expect(retryButton(canvas)).toHaveAttribute("data-variant", "ghost"), {
-			timeout: 3000
-		});
+		await waitFor(
+			() => expect(retryButton(canvas)).toHaveAttribute("data-variant", "default"),
+			{
+				timeout: 3000
+			}
+		);
 	}}
 />
 

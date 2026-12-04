@@ -28,13 +28,20 @@
 	const retry = async (
 		repo: { repoDid?: string; knot?: string },
 		spindle: string,
-		id: string
+		id: string,
+		workflowName?: string
 	) => {
 		const agent = auth.agent;
 		const target = spindleTargetOf(repo);
 		if (!agent) throw new Error("Sign in to retry this pipeline.");
 		if (!target) throw new Error("This repository has no DID on its spindle yet.");
-		return retryPipeline(agent, new URL(serviceUrlFor(spindle)), target, id);
+		return retryPipeline(
+			agent,
+			new URL(serviceUrlFor(spindle)),
+			target,
+			id,
+			workflowName === undefined ? undefined : [workflowName]
+		);
 	};
 </script>
 
@@ -66,7 +73,9 @@
 			{pipeline}
 			{workflow}
 			access={repo}
-			retry={access.canPush ? () => retry(repo, spindle, pipeline.id) : undefined}
+			retry={access.canPush
+				? (workflowName) => retry(repo, spindle, pipeline.id, workflowName)
+				: undefined}
 		/>
 	{:else}
 		<Bones capture={repoPipelinesWorkflowrunviewSkeletonFixture} />
