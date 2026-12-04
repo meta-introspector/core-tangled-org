@@ -17,8 +17,18 @@
 		<link rel="apple-touch-icon" sizes="180x180" href="/pwa-icons/ios/180.png" />
 		<link rel="apple-touch-icon" sizes="167x167" href="/pwa-icons/ios/167.png" />
 		<link rel="apple-touch-icon" sizes="152x152" href="/pwa-icons/ios/152.png" />
-		<link rel="manifest" href="/pwa-manifest.json" />
+		<link id="pwa-manifest" rel="manifest" href="/pwa-manifest.json" />
 		<script>
+			const { userAgent, userAgentData, maxTouchPoints } = navigator;
+			// iPadOS and Android tablets can report desktop user agents.
+			const useMobileManifest =
+				/Android|iPhone|iPad|iPod/.test(userAgent) ||
+				userAgentData?.platform === "Android" ||
+				(maxTouchPoints > 1 && /Macintosh|Linux/.test(userAgent));
+			if (!useMobileManifest) {
+				document.getElementById("pwa-manifest").setAttribute("href", "/pwa-manifest-desktop.json");
+			}
+
 			const favicon = document.getElementById("favicon");
 			const applyFavicon = () => {
 				const theme = document.documentElement.dataset.theme;
