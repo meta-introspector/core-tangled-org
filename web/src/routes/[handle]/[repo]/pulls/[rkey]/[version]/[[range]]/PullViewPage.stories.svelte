@@ -4,6 +4,8 @@
 	import { expect, userEvent, waitFor, within } from "storybook/test";
 	import type { ComponentProps } from "svelte";
 	import { holdErrorReset } from "#storybook/holdErrorReset.ts";
+	import { installFetch } from "#storybook/installFetch.ts";
+	import { rememberMentions } from "#lib/components/ui/mentionPeople.ts";
 	import {
 		base,
 		bobbinUrl,
@@ -144,6 +146,10 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 
 	const asAuthor = { accounts: [pullAuthor] };
 	const asReviewer = { accounts: [pullCollaborator] };
+	const assigned = { did: "did:plc:assigned", handle: "assigned.test" };
+	const bodyMention = { did: "did:plc:mentioned", handle: "mentioned.test" };
+	const member = { did: "did:plc:member", handle: "member.test" };
+	const familiar = { did: "did:plc:familiar", handle: "familiar.test" } as const;
 	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
 
 	const diffRendered = async ({ canvas }: PlayContext) => {
@@ -392,6 +398,93 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 		await userEvent.keyboard("{Escape}");
 		await expect(canvas.queryByRole("button", { name: "Close" })).toBeNull();
 		await expect(canvas.queryByRole("button", { name: "Resubmit" })).toBeNull();
+	}}
+/>
+
+<Story
+	name="Discussion mention suggestions"
+	args={{
+		data: pageData({ pull: { assignees: [assigned], body: `Thanks @${bodyMention.handle}` } })
+	}}
+	parameters={{
+		auth: asAuthor,
+		sveltekit_experimental: { state: { page: { data: { repo } } } }
+	}}
+	beforeEach={() => {
+		const historyKey = `tangled.mentionHistory.${pullAuthor.did}`;
+		const saved = localStorage.getItem(historyKey);
+		localStorage.removeItem(historyKey);
+		rememberMentions(pullAuthor.did, [
+			{ $type: "org.tangled.markup.markdown#mentionUser", ...familiar }
+		]);
+		const restore = installFetch((url) => {
+			if (url.pathname.endsWith("org.tangled.actor.searchActorsTypeahead")) {
+				const actors =
+					url.searchParams.get("q")?.toLowerCase() === "ch"
+						? [{ did: "did:plc:chris", handle: "chris.test" }]
+						: [];
+				return Response.json({ actors });
+			}
+			if (url.pathname.endsWith("org.tangled.repo.listCollaborators")) {
+				const since = "2026-08-16T09:00:00Z";
+				return Response.json({
+					items: [
+						{
+							subject: member.did,
+							addedBy: repo.ownerDid,
+							createdAt: since,
+							effectiveSince: since
+						}
+					]
+				});
+			}
+			if (url.pathname.endsWith("blue.microcosm.identity.resolveMiniDoc")) {
+				const identifier = url.searchParams.get("identifier");
+				const person = [bodyMention, member].find(
+					({ did, handle }) => did === identifier || handle === identifier
+				);
+				if (person) return Response.json(person);
+			}
+		});
+		return () => {
+			restore();
+			if (saved === null) localStorage.removeItem(historyKey);
+			else localStorage.setItem(historyKey, saved);
+		};
+	}}
+	play={async ({ canvas }) => {
+		const editor = visible(await canvas.findAllByPlaceholderText("Write your comment here"));
+		await userEvent.type(editor, "@");
+		const list = await within(document.body).findByRole("listbox", { name: "Suggestions" });
+		const suggestions = within(list);
+		await waitFor(
+			async () => {
+				for (const { handle } of [
+					pullCollaborator,
+					assigned,
+					bodyMention,
+					familiar,
+					member
+				]) {
+					await expect(suggestions.getByText(handle)).toBeVisible();
+				}
+			},
+			{ timeout: 5000 }
+		);
+		await userEvent.type(editor, "CH");
+		await expect(suggestions.queryByText(assigned.handle)).toBeNull();
+		await suggestions.findByText("chris.test");
+		await expect(suggestions.getAllByRole("option")[0]).toHaveTextContent(
+			pullCollaborator.handle
+		);
+		await userEvent.keyboard("{Enter}");
+		await expect(editor).toHaveValue(`@${pullCollaborator.handle} `);
+
+		await userEvent.clear(editor);
+		await userEvent.type(editor, "@CHARLE");
+		await suggestions.findByText(pullCollaborator.handle);
+		await userEvent.keyboard("{Enter}");
+		await expect(editor).toHaveValue(`@${pullCollaborator.handle} `);
 	}}
 />
 

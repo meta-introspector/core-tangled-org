@@ -20,6 +20,7 @@
 	import Button from "#lib/components/ui/Button.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import MarkdownEditor from "#lib/components/ui/MarkdownEditor.svelte";
+	import { rememberMentions } from "#lib/components/ui/mentionPeople.ts";
 	import Spinner from "#lib/components/ui/Spinner.svelte";
 	import type { MarkupContext } from "#lib/markup/index.ts";
 	import type { MarkdownMention } from "#lib/markup/mentions.ts";
@@ -137,6 +138,7 @@
 			return putComment(agent, recordKeyOf(rkey || tidNow()), draft, createdAtValue);
 		};
 		const saved = await write();
+		if (rkey === undefined) rememberMentions(agent.sub, mentions);
 		if (bobbinUrl) {
 			const ctx = createBobbinClient({ serviceUrl: bobbinUrl });
 			await awaitIndexedOrSaved(ctx, { uri: saved.uri, cid: saved.cid });

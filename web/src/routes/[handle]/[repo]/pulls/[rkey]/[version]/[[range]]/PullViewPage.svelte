@@ -26,7 +26,7 @@
 	import { httpStatusFor } from "#lib/api/load.ts";
 	import { ensureEntitySubscription } from "#lib/api/graph.ts";
 	import { ifPublic } from "#lib/api/public.ts";
-	import type { MarkdownMention } from "#lib/api/markupMentions.ts";
+	import { resolveMarkdownMentions, type MarkdownMention } from "#lib/api/markupMentions.ts";
 	import { createComment, editComment, eraseComment } from "#lib/api/comment.ts";
 	import { liveCommitStatuses } from "#lib/api/liveCommitStatuses.svelte.ts";
 	import { approvePipeline } from "#lib/api/pipelineActions.ts";
@@ -93,7 +93,11 @@
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import DiffView from "#lib/components/repo/DiffView.svelte";
 	import PullDiscussion from "#lib/components/repo/pulls/PullDiscussion.svelte";
-	import { setMentionPeople } from "#lib/components/ui/mentionPeople.ts";
+	import {
+		mentionedPeople,
+		rememberMentions,
+		setMentionPeople
+	} from "#lib/components/ui/mentionPeople.ts";
 	import PullReviewCommentForm, {
 		type CommentFormApi
 	} from "#lib/components/repo/pulls/PullReviewCommentForm.svelte";
@@ -151,7 +155,10 @@
 	}
 
 	let { data: dataProp }: Props = $props();
-	setMentionPeople(() => participants);
+	setMentionPeople(
+		() => [...participants, ...pull.assignees, ...mentionedPeople(pull.mentions)],
+		() => bodyMentionPeople
+	);
 	const data = $derived(await dataProp);
 
 	const auth = getAuth();
@@ -344,6 +351,13 @@
 			people.push({ did: comment.authorDid, handle: comment.authorHandle });
 		}
 		return people;
+	});
+	const bodyMentionPeople = $derived.by(() => {
+		if (!pull.body) return Promise.resolve([]);
+		const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
+		return resolveMarkdownMentions(ctx, undefined, pull.body, pull.mentions).then(
+			mentionedPeople
+		);
 	});
 
 	const targetBranches = createLoad(async () => {
@@ -751,6 +765,7 @@
 			mentions,
 			embed
 		});
+		rememberMentions(user.did, mentions);
 		const bobbinUrl = data.publicConfig?.bobbinUrl;
 		const ctx = bobbinUrl ? createBobbinClient({ serviceUrl: bobbinUrl }) : undefined;
 		if (ctx) await awaitIndexedOrSaved(ctx, { uri: saved.uri, cid: saved.cid });

@@ -1,3 +1,5 @@
+import { isHandle } from "@atcute/lexicons/syntax";
+import Fuse from "fuse.js";
 import type { BobbinContext } from "#lib/api/client.ts";
 import { INVALID_HANDLE } from "#lib/api/identity.ts";
 import { listIssues } from "#lib/api/issue.ts";
@@ -6,7 +8,7 @@ import { searchActorsTypeahead } from "#lib/api/search.ts";
 import { didOf } from "#lib/api/syntax.ts";
 import { rkeyFromUri } from "#lib/api/uri.ts";
 import type { TicketState } from "#lib/components/repo/tickets/TicketStatePill.svelte";
-import type { MentionPerson } from "#lib/components/ui/mentionPeople.ts";
+import type { FrequentMention, MentionPerson } from "#lib/components/ui/mentionPeople.ts";
 
 export interface UserSuggestion {
 	kind: "user";
@@ -56,8 +58,9 @@ const userSuggestion = (did: string, handle: string): UserSuggestion => ({
 });
 
 export const recommendUsers = (
-	people: MentionPerson[],
-	exclude: string | undefined
+	people: readonly MentionPerson[],
+	exclude: string | undefined,
+	limit = RECOMMENDATION_LIMIT
 ): UserSuggestion[] => {
 	const seen = new Set(exclude ? [exclude] : []);
 	const picked: UserSuggestion[] = [];
@@ -65,9 +68,39 @@ export const recommendUsers = (
 		if (!handle || handle === INVALID_HANDLE || seen.has(did)) continue;
 		seen.add(did);
 		picked.push(userSuggestion(did, handle));
-		if (picked.length === RECOMMENDATION_LIMIT) break;
+		if (picked.length === limit) break;
 	}
 	return picked;
+};
+
+export const mentionSuggestions = (
+	query: string,
+	viewer: string | undefined,
+	context: MentionPerson[],
+	history: FrequentMention[],
+	collaborators: MentionPerson[],
+	searchResults: UserSuggestion[]
+): UserSuggestion[] => {
+	const counts = new Map<string, number>(history.map(({ did, count }) => [did, count]));
+	const contextual = context.toSorted(
+		(a, b) => (counts.get(b.did) ?? 0) - (counts.get(a.did) ?? 0)
+	);
+	const people = [...contextual, ...history, ...collaborators];
+	const prefix = query.toLowerCase();
+	const matching = people.filter(({ handle }) => handle?.toLowerCase().startsWith(prefix));
+	const fuzzy =
+		prefix.length > 1
+			? new Fuse(people, { keys: ["handle"], threshold: 0.4, ignoreLocation: true })
+					.search(prefix)
+					.map(({ item }) => item)
+			: [];
+	return recommendUsers(
+		[...matching, ...fuzzy, ...searchResults].filter(
+			({ handle }) => handle && isHandle(handle)
+		),
+		viewer,
+		query ? SUGGESTION_LIMIT : RECOMMENDATION_LIMIT
+	);
 };
 
 export const recommendPeople = async (

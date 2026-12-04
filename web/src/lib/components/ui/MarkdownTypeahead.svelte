@@ -18,17 +18,22 @@
 	import User from "#lib/components/ui/User.svelte";
 	import { tagInput } from "#lib/components/ui/TagInput.svelte";
 	import { applyEdit, findTrigger, type Trigger } from "#lib/components/ui/markdownFormat.ts";
-	import { getMentionPeople, type MentionPerson } from "#lib/components/ui/mentionPeople.ts";
+	import {
+		frequentMentions,
+		getMentionPeople,
+		type MentionPerson
+	} from "#lib/components/ui/mentionPeople.ts";
 	import { matchCommands, type Tool } from "#lib/components/ui/markdownTools.ts";
 	import {
 		filterTickets,
 		linkTicket,
 		loadTickets,
+		mentionSuggestions,
 		mentionTicket,
-		recommendPeople,
 		suggestUsers,
 		type Suggestion,
-		type TicketSuggestion
+		type TicketSuggestion,
+		type UserSuggestion
 	} from "#lib/components/ui/markdownSuggestions.ts";
 
 	const VIEWPORT_INSET = 8;
@@ -69,7 +74,9 @@
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let request: AbortController | undefined;
 	const tickets = new SvelteMap<string, Promise<TicketSuggestion[]>>();
-	let collaborators: Promise<MentionPerson[]> | undefined;
+	let collaborators:
+		{ repo: typeof repo; bobbin: typeof bobbin; people: Promise<MentionPerson[]> } | undefined;
+	const loadedPeople = new WeakMap<Promise<MentionPerson[]>, MentionPerson[]>();
 
 	const open = $derived(
 		trigger !== null &&
@@ -125,17 +132,85 @@
 	};
 
 	const collaboratorList = () => {
-		collaborators ??= Promise.resolve(repo).then((info) =>
-			info && bobbin ? listCollaborators(bobbin, info) : []
+		const source = repo;
+		const ctx = bobbin;
+		if (!source || !ctx) return undefined;
+		if (collaborators?.repo === source && collaborators.bobbin === ctx)
+			return collaborators.people;
+		const people = Promise.resolve(source).then((info) =>
+			info ? listCollaborators(ctx, info) : []
 		);
-		collaborators.catch(() => {
-			collaborators = undefined;
+		collaborators = { repo: source, bobbin: ctx, people };
+		people.catch(() => {
+			if (collaborators?.people === people) collaborators = undefined;
 		});
-		return collaborators;
+		return people;
 	};
 
-	const recommendations = () =>
-		recommendPeople(mentionPeople?.() ?? [], collaboratorList, auth?.currentDid ?? undefined);
+	const searchMentions = (query: string, signal: AbortSignal) => {
+		const viewer = auth?.currentDid ?? undefined;
+		const history = frequentMentions(viewer);
+		const known = mentionPeople?.known() ?? [];
+		const ctx = bobbin;
+		let resolved: MentionPerson[] = [];
+		let members: MentionPerson[] = [];
+		let matches: UserSuggestion[] = [];
+		let failed = false;
+		let pending = query && ctx ? 1 : 0;
+
+		const show = () => {
+			if (signal.aborted) return;
+			const selected = activeIndex > 0 ? items[activeIndex]?.key : undefined;
+			items = mentionSuggestions(
+				query,
+				viewer,
+				[...known, ...resolved],
+				history,
+				members,
+				matches
+			);
+			activeIndex = Math.max(
+				0,
+				items.findIndex((item) => item.key === selected)
+			);
+			status = pending ? "loading" : failed ? "failed" : "ready";
+		};
+		const finish = () => {
+			pending--;
+			show();
+		};
+		const loadPeople = (
+			source: Promise<MentionPerson[]> | undefined,
+			apply: (people: MentionPerson[]) => void
+		) => {
+			if (!source) return;
+			const loaded = loadedPeople.get(source);
+			if (loaded) {
+				apply(loaded);
+				return;
+			}
+			pending++;
+			void source.then((people) => {
+				loadedPeople.set(source, people);
+				apply(people);
+				finish();
+			}, finish);
+		};
+		loadPeople(collaboratorList(), (people) => (members = people));
+		loadPeople(mentionPeople?.resolve?.(), (people) => (resolved = people));
+		show();
+
+		if (query && ctx) {
+			timer = setTimeout(() => {
+				void suggestUsers(ctx, query, signal)
+					.then(
+						(people) => (matches = people),
+						() => (failed = true)
+					)
+					.then(finish);
+			}, SEARCH_DELAY);
+		}
+	};
 
 	const settle = async (controller: AbortController, pending: Promise<Suggestion[]>) => {
 		try {
@@ -172,22 +247,7 @@
 			);
 			return;
 		}
-		if (next.query === "") {
-			status = "loading";
-			void settle(controller, recommendations());
-			return;
-		}
-		if (!bobbin) {
-			items = [];
-			status = "ready";
-			return;
-		}
-		const ctx = bobbin;
-		status = "loading";
-		timer = setTimeout(
-			() => void settle(controller, suggestUsers(ctx, next.query, controller.signal)),
-			SEARCH_DELAY
-		);
+		searchMentions(next.query, controller.signal);
 	};
 
 	const place = (from: number) => {
