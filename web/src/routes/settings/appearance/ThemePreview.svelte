@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { previewMenus } from "#routes/settings/appearance/previewMenus.ts";
 	import { resolve } from "$app/paths";
+	import { hasThemeImport } from "#lib/customTheme.ts";
 	import {
 		inspectable,
 		inspectTarget,
@@ -23,6 +24,13 @@
 		activeSelector?: string;
 		oninspect: (target: RuleTarget, style: CSSStyleDeclaration) => void;
 	}
+	type PreviewFrame = {
+		src: string;
+		element: HTMLIFrameElement;
+		doc: Document;
+		highlight: HTMLStyleElement;
+	};
+	type ThemedFrame = PreviewFrame & { style: HTMLStyleElement; external: boolean };
 	let {
 		css,
 		mode,
@@ -36,33 +44,85 @@
 	}: Props = $props();
 	let hovered = $state<ReturnType<typeof inspectTarget>>();
 	let badge = $state("");
-	let frame = $state<HTMLIFrameElement>();
 	const src = $derived(
 		resolve("/settings/appearance/preview/[view]", { view }) +
 			(allowExternal ? "?external=1" : "")
 	);
-	let loadedSrc = $state<string>();
-	let loadedDoc = $state<Document>();
-	const doc = $derived(
-		loadedSrc === src && loadedDoc === frame?.contentDocument ? loadedDoc : undefined
+	let pending = $state.raw<PreviewFrame>();
+	let shown = $state.raw<ThemedFrame>();
+	let failed = $state.raw<{ src: string; element: HTMLIFrameElement }>();
+	let backdrop = $state.raw<{ background: string; foreground: string }>();
+	// A permission change must discard the previous iframe, even while the next one loads.
+	const visible = $derived(
+		shown && shown.external === allowExternal && shown.element.isConnected ? shown : undefined
 	);
-	let custom: HTMLStyleElement;
-	function loaded(event: Event) {
-		if (!frame || event.currentTarget !== frame) return;
-		const next = frame.contentDocument;
-		loadedSrc = src;
-		loadedDoc = next?.querySelector(
-			`[data-preview-page="${view}"][data-preview-external="${allowExternal}"]`
-		)
-			? next
-			: undefined;
-		if (!loadedDoc) return;
-		custom = loadedDoc.createElement("style");
-		const highlight = loadedDoc.createElement("style");
+	const active = $derived(visible?.src === src ? visible : undefined);
+	const doc = $derived(active?.doc);
+	const failedToLoad = $derived(failed?.src === src && failed.element.isConnected);
+	const frames = $derived(visible && visible.src !== src ? [visible.src, src] : [src]);
+
+	function loaded(event: Event, frameSrc: string) {
+		const element = event.currentTarget as HTMLIFrameElement;
+		if (frameSrc !== src || !element.isConnected) return;
+		const next = element.contentDocument;
+		if (shown?.element === element && shown.doc !== next) shown = undefined;
+		if (
+			!next?.querySelector(
+				`[data-preview-page="${view}"][data-preview-external="${allowExternal}"]`
+			)
+		) {
+			failed = { src: frameSrc, element };
+			pending = undefined;
+			return;
+		}
+		failed = undefined;
+		const highlight = next.createElement("style");
 		highlight.textContent =
 			"[data-theme-inspected] { outline: 2px solid var(--color-border-focus, #9581cf) !important; outline-offset: -2px !important; }";
-		loadedDoc.head.append(custom, highlight);
+		next.head.append(highlight);
+		pending = { src: frameSrc, element, doc: next, highlight };
 	}
+
+	function setMode(page: Document, appearance: "light" | "dark") {
+		page.documentElement.dataset.theme = appearance;
+		page.documentElement.classList.toggle("dark", appearance === "dark");
+	}
+
+	$effect(() => {
+		const next = pending;
+		if (!next || next.src !== src || !next.element.isConnected) return;
+		const style = next.doc.createElement("style");
+		const suppressTransitions = next.doc.createElement("style");
+		suppressTransitions.textContent = "*, *::before, *::after { transition: none !important; }";
+		const external = allowExternal;
+		const listeners = new AbortController();
+		let revealed = false;
+		const reveal = () => {
+			if (revealed || pending !== next || next.src !== src || !next.element.isConnected)
+				return;
+			// Resolve the draft's colors before restoring transitions and revealing the frame.
+			void next.doc.body.offsetHeight;
+			suppressTransitions.remove();
+			revealed = true;
+			shown = { ...next, style, external };
+			pending = undefined;
+		};
+		const imports = external && hasThemeImport(css);
+		if (imports) {
+			const options = { signal: listeners.signal };
+			style.addEventListener("load", reveal, options);
+			style.addEventListener("error", reveal, options);
+		}
+		setMode(next.doc, mode);
+		style.textContent = css;
+		next.highlight.before(style, suppressTransitions);
+		if (!imports) reveal();
+		return () => {
+			listeners.abort();
+			suppressTransitions.remove();
+			if (!revealed) style.remove();
+		};
+	});
 
 	$effect(() => {
 		if (!doc) return;
@@ -91,16 +151,29 @@
 	});
 
 	$effect(() => {
-		if (!doc) return;
-		if (custom.textContent !== css) custom.textContent = css;
-		doc.documentElement.dataset.theme = mode;
-		doc.documentElement.classList.toggle("dark", mode === "dark");
-		if (!onsample) return;
-		const page = doc;
+		if (!active) return;
+		const { doc: page, style } = active;
 		const source = css;
 		const report = onsample;
-		const frame = requestAnimationFrame(() => report(source, page));
-		return () => cancelAnimationFrame(frame);
+		const sample = () => {
+			const canvas = getComputedStyle(page.body);
+			backdrop = {
+				background:
+					canvas.getPropertyValue("--color-background-canvas").trim() ||
+					canvas.backgroundColor,
+				foreground:
+					canvas.getPropertyValue("--color-foreground-default").trim() || canvas.color
+			};
+			report?.(source, page);
+		};
+		const frame = requestAnimationFrame(sample);
+		if (allowExternal) style.addEventListener("load", sample);
+		if (style.textContent !== source) style.textContent = source;
+		setMode(page, mode);
+		return () => {
+			cancelAnimationFrame(frame);
+			style.removeEventListener("load", sample);
+		};
 	});
 
 	$effect(() => {
@@ -190,22 +263,28 @@
 </script>
 
 <div class="relative min-h-0 flex-1">
-	{#key src}
+	{#each frames as frameSrc (frameSrc)}
+		{@const shownHere = visible?.src === frameSrc}
 		<iframe
-			bind:this={frame}
-			onload={loaded}
-			{src}
+			onload={(event) => loaded(event, frameSrc)}
+			src={frameSrc}
 			sandbox="allow-same-origin"
-			title="Theme preview"
-			class="block size-full rounded-md border border-border-default"
+			title={shownHere || !visible ? "Theme preview" : "Loading theme preview"}
+			inert={!shownHere || !active}
+			class="absolute inset-0 size-full border-0"
+			class:invisible={!shownHere}
 		></iframe>
-	{/key}
+	{/each}
 	{#if !doc}
 		<p
 			role="status"
-			class="absolute inset-0 grid place-items-center bg-background-default text-foreground-muted"
+			class={visible && !failedToLoad
+				? "sr-only"
+				: "absolute inset-0 grid place-items-center bg-background-default text-foreground-muted"}
+			style:background-color={backdrop?.background}
+			style:color={backdrop?.foreground}
 		>
-			{loadedSrc === src ? "Could not load the preview." : "Loading preview…"}
+			{failedToLoad ? "Could not load the preview. Try another page." : "Loading preview…"}
 		</p>
 	{/if}
 	{#if doc && badge}

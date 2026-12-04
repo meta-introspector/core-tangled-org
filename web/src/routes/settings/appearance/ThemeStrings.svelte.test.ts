@@ -41,21 +41,23 @@ it("does not overwrite a changed draft with a late deep-link import", async () =
 	);
 	url.searchParams.set("string", "alice.test/theme");
 	open();
-	await expect.element(page.getByRole("button", { name: "Load draft" })).toBeDisabled();
+	const load = page.getByRole("dialog", { name: "Load theme from a string" });
+	const loadTheme = load.getByRole("button", { name: "Load theme", exact: true });
+	await expect.element(loadTheme).toBeDisabled();
 	draft = ".edited {}";
 	read.resolve(new Response(".imported {}"));
 	await expect
 		.poll(() => document.querySelector("[role=alert]")?.textContent)
 		.toContain("Draft changed");
 	expect(draft).toBe(".edited {}");
-	await page.getByRole("button", { name: "Load draft" }).click();
+	await loadTheme.click();
 	await expect.poll(() => draft).toBe(".retried {}");
 });
 
 it("resumes a draft after login and publishes only its CSS on confirmation", async () => {
 	open('@import "https://themes.example/paper.css";');
 	const original = draft;
-	await page.getByRole("button", { name: "Publish string" }).click();
+	await page.getByRole("button", { name: "Publish theme" }).click();
 	await expect.element(page.getByRole("button", { name: "Copy CSS" })).toBeVisible();
 	const login = page.getByRole("link", { name: "Sign in" }).element() as HTMLAnchorElement;
 	login.addEventListener("click", (event) => event.preventDefault(), { once: true });
@@ -98,7 +100,7 @@ it("rejects invalid CSS in a resumed draft", async () => {
 
 it("stays in the editor when the sign-in stash is unavailable", async () => {
 	open();
-	await page.getByRole("button", { name: "Publish string" }).click();
+	await page.getByRole("button", { name: "Publish theme" }).click();
 	vi.stubGlobal("sessionStorage", {
 		setItem() {
 			throw new Error("Storage disabled");

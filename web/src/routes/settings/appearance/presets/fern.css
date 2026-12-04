@@ -2,15 +2,52 @@
 :root {
 	--color-background-canvas: #e5ede6; /* page */
 	--color-background-default: #f6faf3; /* cards and fields */
+	--color-background-subtle: #eaf4eb; /* card frames and button groups */
 	--color-background-inset: #eaf1e5; /* inset surfaces */
+	--color-background-muted: #dcebdd; /* count badges */
+	--color-background-strong: #cbdecd; /* hovered counts and highlighted controls */
+	--color-background-emphasis: var(--color-foreground-default);
+	--color-background-highlight: var(--color-background-info-subtle-hover);
+	--color-background-navigation-frame: var(--color-background-canvas);
+	--color-background-navigation-item: var(--color-background-default);
 	--color-foreground-default: #273b32; /* text */
 	--color-foreground-muted: #4c6354; /* secondary text */
+	--color-foreground-subtle: #596b5a;
+	--color-foreground-placeholder: var(--color-foreground-subtle);
+	--color-foreground-disabled: var(--color-background-strong);
+	--color-foreground-inverted: var(--color-background-default);
 	--color-border-default: #c0d1c0; /* borders */
-	--color-background-info-emphasis: #21593e; /* primary buttons */
-	--color-foreground-on-emphasis: #f6faf3; /* button text */
+	--color-border-subtle: #d5e1d5;
+	--color-border-strong: #849d86;
+	--color-border-disabled: var(--color-border-subtle);
+	--color-border-navigation-item-active: var(--color-border-default);
+	--color-shadow-inner-strong: var(--color-background-strong);
+	--color-shadow-inner-strong-hover: var(--color-background-strong);
+	--color-shadow-inner-subtle: var(--color-border-default);
+	--color-shadow-ring: var(--color-border-default);
+	--color-background-info-emphasis: #155f4c; /* primary buttons */
+	--color-foreground-on-info-emphasis: #f6faf3; /* primary button text */
+	--color-background-info-subtle: #e0f6ee;
+	--color-background-info-subtle-hover: #c4ebdd;
+	--color-foreground-info: #0e6753;
+	--color-foreground-info-strong: #075241;
+	--color-foreground-highlight: var(--color-foreground-info-strong);
+	--color-foreground-link-default: var(--color-foreground-default);
+	--color-foreground-link-hover: var(--color-foreground-info);
+	--color-foreground-link-info: var(--color-foreground-info);
+	--color-foreground-link-info-hover: var(--color-foreground-info-strong);
+	--color-foreground-link-disabled: var(--color-foreground-disabled);
+	--color-border-focus: #26856d; /* focus rings */
+	--color-border-range: #aadfcd;
+	--color-drawing-accent: var(--color-border-focus);
 	--color-background-success-subtle: #cdead2; /* status badges */
+	--color-background-success-subtle-hover: #a7e5b1;
+	--color-background-success-emphasis: #207438;
+	--color-background-success-emphasis-hover: #1b6731;
+	--color-foreground-success: #1f6331;
 	--color-foreground-success-strong: #265139; /* badge text */
-	--color-border-focus: #448160; /* focus rings */
+	--color-foreground-link-success: var(--color-foreground-success);
+	--color-foreground-link-success-hover: var(--color-foreground-success-strong);
 	--color-syntax-keyword: #884065; /* keywords */
 	--color-syntax-function: #346176; /* functions */
 	--color-syntax-string: #277451; /* strings */
@@ -21,15 +58,52 @@
 .dark {
 	--color-background-canvas: #17251e; /* page */
 	--color-background-default: #22332a; /* cards and fields */
+	--color-background-subtle: #27372e; /* card frames and button groups */
 	--color-background-inset: #2a3c30; /* inset surfaces */
+	--color-background-muted: #2f473a; /* count badges */
+	--color-background-strong: #3c5748; /* hovered counts and highlighted controls */
+	--color-background-emphasis: var(--color-foreground-default);
+	--color-background-highlight: var(--color-background-info-subtle-hover);
+	--color-background-navigation-frame: var(--color-background-default);
+	--color-background-navigation-item: var(--color-background-inset);
 	--color-foreground-default: #e0efdf; /* text */
 	--color-foreground-muted: #aec6ae; /* secondary text */
+	--color-foreground-subtle: #90ae9d;
+	--color-foreground-placeholder: var(--color-foreground-subtle);
+	--color-foreground-disabled: var(--color-background-strong);
+	--color-foreground-inverted: var(--color-background-canvas);
 	--color-border-default: #45614c; /* borders */
-	--color-background-info-emphasis: #89d6a0; /* primary buttons */
-	--color-foreground-on-emphasis: #17251e; /* button text */
+	--color-border-subtle: #2d4337;
+	--color-border-strong: #547663;
+	--color-border-disabled: var(--color-border-subtle);
+	--color-border-navigation-item-active: var(--color-border-default);
+	--color-shadow-inner-strong: var(--color-background-canvas);
+	--color-shadow-inner-strong-hover: var(--color-background-default);
+	--color-shadow-inner-subtle: var(--color-background-canvas);
+	--color-shadow-ring: var(--color-border-default);
+	--color-background-info-emphasis: #7dd6bb; /* primary buttons */
+	--color-foreground-on-info-emphasis: #17251e; /* primary button text */
+	--color-background-info-subtle: #1d4338;
+	--color-background-info-subtle-hover: #195444;
+	--color-foreground-info: #87d2ba;
+	--color-foreground-info-strong: #aee4d2;
+	--color-foreground-highlight: var(--color-foreground-info-strong);
+	--color-foreground-link-default: var(--color-foreground-default);
+	--color-foreground-link-hover: var(--color-foreground-info);
+	--color-foreground-link-info: var(--color-foreground-info);
+	--color-foreground-link-info-hover: var(--color-foreground-info-strong);
+	--color-foreground-link-disabled: var(--color-foreground-disabled);
+	--color-border-focus: #78cab1; /* focus rings */
+	--color-border-range: #20725d;
+	--color-drawing-accent: var(--color-border-focus);
 	--color-background-success-subtle: #2b4c36; /* status badges */
+	--color-background-success-subtle-hover: #2e5c38;
+	--color-background-success-emphasis: #2a753d;
+	--color-background-success-emphasis-hover: #1b6731;
+	--color-foreground-success: #72d587;
 	--color-foreground-success-strong: #aadaba; /* badge text */
-	--color-border-focus: #89d6a0; /* focus rings */
+	--color-foreground-link-success: var(--color-foreground-success);
+	--color-foreground-link-success-hover: var(--color-foreground-success-strong);
 	--color-syntax-keyword: #dea9c3; /* keywords */
 	--color-syntax-function: #9eced7; /* functions */
 	--color-syntax-string: #98d3a7; /* strings */

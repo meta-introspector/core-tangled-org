@@ -2,27 +2,52 @@
 :root {
 	--color-background-canvas: #ece6d6; /* page */
 	--color-background-default: #fff9e9; /* cards and fields */
+	--color-background-subtle: #f9f1e2; /* card frames and button groups */
 	--color-background-inset: #f3ecd9; /* inset surfaces */
+	--color-background-muted: #ece2cd; /* count badges */
+	--color-background-strong: #e2d5ba; /* hovered counts and highlighted controls */
+	--color-background-emphasis: var(--color-foreground-default);
+	--color-background-highlight: var(--color-background-info-subtle-hover);
+	--color-background-navigation-frame: var(--color-background-canvas);
+	--color-background-navigation-item: var(--color-background-default);
 	--color-foreground-default: #322e28; /* text */
 	--color-foreground-muted: #635b50; /* secondary text */
+	--color-foreground-subtle: #696252;
+	--color-foreground-placeholder: var(--color-foreground-subtle);
+	--color-foreground-disabled: var(--color-background-strong);
+	--color-foreground-inverted: var(--color-background-default);
 	--color-border-default: #c6bda7; /* borders */
+	--color-border-subtle: #e1d7c4;
+	--color-border-strong: #a1957d;
+	--color-border-disabled: var(--color-border-subtle);
+	--color-border-navigation-item-active: var(--color-border-default);
+	--color-shadow-inner-strong: var(--color-background-strong);
+	--color-shadow-inner-strong-hover: var(--color-background-strong);
+	--color-shadow-inner-subtle: var(--color-border-default);
+	--color-shadow-ring: var(--color-border-default);
 	--color-background-info-emphasis: #803a22; /* primary buttons */
-	--color-background-info-subtle: color-mix(
-		in srgb,
-		var(--color-background-info-emphasis) 10%,
-		var(--color-background-default)
-	);
-	--color-background-info-subtle-hover: color-mix(
-		in srgb,
-		var(--color-background-info-emphasis) 24%,
-		var(--color-background-default)
-	);
+	--color-foreground-on-info-emphasis: #fff9e9; /* primary button text */
+	--color-background-info-subtle: #ffe8e0;
+	--color-background-info-subtle-hover: #fed6c9;
+	--color-foreground-info: #84412b;
+	--color-foreground-info-strong: #68311f;
+	--color-foreground-highlight: var(--color-foreground-info-strong);
 	--color-foreground-link-default: var(--color-foreground-default);
-	--color-foreground-link-hover: var(--color-background-info-emphasis);
-	--color-foreground-on-emphasis: #fff9e9; /* button text */
-	--color-background-success-subtle: #e4ebcb; /* status badges */
-	--color-foreground-success-strong: #455222; /* badge text */
+	--color-foreground-link-hover: var(--color-foreground-info);
+	--color-foreground-link-info: var(--color-foreground-info);
+	--color-foreground-link-info-hover: var(--color-foreground-info-strong);
+	--color-foreground-link-disabled: var(--color-foreground-disabled);
 	--color-border-focus: #98502f; /* focus rings */
+	--color-border-range: #f6c5b5;
+	--color-drawing-accent: var(--color-border-focus);
+	--color-background-success-subtle: #e4ebcb; /* status badges */
+	--color-background-success-subtle-hover: #c6de99;
+	--color-background-success-emphasis: #546d02;
+	--color-background-success-emphasis-hover: #4a6000;
+	--color-foreground-success: #485d0b;
+	--color-foreground-success-strong: #455222; /* badge text */
+	--color-foreground-link-success: var(--color-foreground-success);
+	--color-foreground-link-success-hover: var(--color-foreground-success-strong);
 	--color-syntax-keyword: #914325; /* keywords */
 	--color-syntax-function: #764620; /* functions */
 	--color-syntax-string: #635d24; /* strings */
@@ -33,15 +58,52 @@
 .dark {
 	--color-background-canvas: #241f1a; /* page */
 	--color-background-default: #302923; /* cards and fields */
+	--color-background-subtle: #362f28; /* card frames and button groups */
 	--color-background-inset: #3b342c; /* inset surfaces */
+	--color-background-muted: #483e34; /* count badges */
+	--color-background-strong: #574b3e; /* hovered counts and highlighted controls */
+	--color-background-emphasis: var(--color-foreground-default);
+	--color-background-highlight: var(--color-background-info-subtle-hover);
+	--color-background-navigation-frame: var(--color-background-default);
+	--color-background-navigation-item: var(--color-background-inset);
 	--color-foreground-default: #eee4d3; /* text */
 	--color-foreground-muted: #c2b39d; /* secondary text */
+	--color-foreground-subtle: #b19c87;
+	--color-foreground-placeholder: var(--color-foreground-subtle);
+	--color-foreground-disabled: var(--color-background-strong);
+	--color-foreground-inverted: var(--color-background-canvas);
 	--color-border-default: #5d5146; /* borders */
+	--color-border-subtle: #423a30;
+	--color-border-strong: #7a6a59;
+	--color-border-disabled: var(--color-border-subtle);
+	--color-border-navigation-item-active: var(--color-border-default);
+	--color-shadow-inner-strong: var(--color-background-canvas);
+	--color-shadow-inner-strong-hover: var(--color-background-default);
+	--color-shadow-inner-subtle: var(--color-background-canvas);
+	--color-shadow-ring: var(--color-border-default);
 	--color-background-info-emphasis: #e4a47c; /* primary buttons */
-	--color-foreground-on-emphasis: #241f1a; /* button text */
-	--color-background-success-subtle: #39442d; /* status badges */
-	--color-foreground-success-strong: #d8e3a2; /* badge text */
+	--color-foreground-on-info-emphasis: #241f1a; /* primary button text */
+	--color-background-info-subtle: #4b3425;
+	--color-background-info-subtle-hover: #5e3b25;
+	--color-foreground-info: #e4ae8c;
+	--color-foreground-info-strong: #f2c8ae;
+	--color-foreground-highlight: var(--color-foreground-info-strong);
+	--color-foreground-link-default: var(--color-foreground-default);
+	--color-foreground-link-hover: var(--color-foreground-info);
+	--color-foreground-link-info: var(--color-foreground-info);
+	--color-foreground-link-info-hover: var(--color-foreground-info-strong);
+	--color-foreground-link-disabled: var(--color-foreground-disabled);
 	--color-border-focus: #e4a47c; /* focus rings */
+	--color-border-range: #885432;
+	--color-drawing-accent: var(--color-border-focus);
+	--color-background-success-subtle: #39442d; /* status badges */
+	--color-background-success-subtle-hover: #475724;
+	--color-background-success-emphasis: #566e16;
+	--color-background-success-emphasis-hover: #4a6000;
+	--color-foreground-success: #a8ca5b;
+	--color-foreground-success-strong: #d8e3a2; /* badge text */
+	--color-foreground-link-success: var(--color-foreground-success);
+	--color-foreground-link-success-hover: var(--color-foreground-success-strong);
 	--color-syntax-keyword: #f2a983; /* keywords */
 	--color-syntax-function: #efc68c; /* functions */
 	--color-syntax-string: #c9ce87; /* strings */

@@ -31,7 +31,7 @@ it("offers the clicked badge’s fill and foreground without changing its appear
 	const openRule = starter(open);
 	expect(openRule).toContain(".dark .tngl-badge[data-state=open] {");
 	expect(openRule).toContain("--color-background-success-emphasis:");
-	expect(openRule).toContain("--color-foreground-on-emphasis:");
+	expect(openRule).toContain("--color-foreground-on-success-emphasis:");
 	expect(openRule).toContain("--radius-md:");
 	const colors = () => [getComputedStyle(open).color, getComputedStyle(open).backgroundColor];
 	const before = colors();
@@ -39,7 +39,10 @@ it("offers the clicked badge’s fill and foreground without changing its appear
 	custom.textContent = openRule;
 	doc.head.append(custom);
 	expect(colors()).toEqual(before);
-	custom.textContent = openRule.replace(/(--color-foreground-on-emphasis:) [^;]+/, "$1 #123456");
+	custom.textContent = openRule.replace(
+		/(--color-foreground-on-success-emphasis:) [^;]+/,
+		"$1 #123456"
+	);
 	expect(colors()).toEqual(["rgb(18, 52, 86)", before[1]]);
 });
 
@@ -66,7 +69,11 @@ it("opens a muted tag’s own rule even with existing ticket colors on the share
 	custom.textContent = shared;
 	for (const prop of ["--color-background-inset", "--color-foreground-default"])
 		expect(topic).toContain(`${prop}:`);
-	for (const prop of ["--color-alpha-dark-5", "--color-foreground-on-emphasis", "--radius-md"])
+	for (const prop of [
+		"--color-alpha-dark-5",
+		"--color-foreground-on-success-emphasis",
+		"--radius-md"
+	])
 		expect(topic).not.toContain(`${prop}:`);
 	const originalPill = colors();
 	custom.textContent =

@@ -2,12 +2,14 @@
 	import { getContext, setContext } from "svelte";
 	import { tv, type VariantProps } from "tailwind-variants";
 
+	export const buttonPressedClass =
+		"bg-background-info-subtle text-foreground-info-strong inset-ring inset-ring-foreground-info hover:bg-background-info-subtle-hover hover:inset-ring-foreground-info-strong forced-colors:outline forced-colors:-outline-offset-1";
+
 	const emphasis = [
-		"[--btn-from:color-mix(in_oklch,var(--btn-brand),white_15%)] [--btn-highlight:color-mix(in_oklch,var(--btn-brand),white_30%)] [--btn-ring:color-mix(in_oklch,var(--btn-brand),black_10%)] [--btn-ring-from:color-mix(in_oklch,var(--btn-from),black_10%)]",
-		"bg-(--btn-highlight) bg-linear-to-b from-(--btn-from) to-(--btn-brand) text-foreground-on-emphasis text-shadow-2xs/25 [&_svg:not(.animate-spin)]:drop-shadow-[0_1px_0_rgb(0_0_0/0.25)] [&_[data-spinner]]:drop-shadow-[0_1px_0_rgb(0_0_0/0.25)] shadow-[inset_0_2px_0_0_var(--btn-highlight)] edge-ring-inset inset-ring-transparent",
+		"[--btn-from:color-mix(in_oklch,var(--btn-brand),black_7%)] [--btn-highlight:color-mix(in_oklch,var(--btn-brand),black_2%)] [--btn-to:color-mix(in_oklch,var(--btn-brand),black_15%)] [--btn-ring:color-mix(in_oklch,var(--btn-to),black_10%)] [--btn-ring-from:color-mix(in_oklch,var(--btn-from),black_10%)]",
+		"bg-(--btn-highlight) bg-linear-to-b from-(--btn-from) to-(--btn-to) text-shadow-2xs/25 [&_svg:not(.animate-spin)]:drop-shadow-[0_1px_0_rgb(0_0_0/0.25)] [&_[data-spinner]]:drop-shadow-[0_1px_0_rgb(0_0_0/0.25)] shadow-[inset_0_2px_0_0_var(--btn-highlight)] edge-ring-inset inset-ring-transparent",
 		"after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:p-px after:bg-linear-to-b after:from-(--btn-ring-from) after:to-(--btn-ring) after:[mask:linear-gradient(#000_0_0)_content-box_exclude,linear-gradient(#000_0_0)] after:transition-[--tw-gradient-from] after:duration-150 after:ease-out-strong",
 		"hover:from-(--btn-highlight) hover:[--btn-ring-from:color-mix(in_oklch,var(--btn-highlight),black_10%)] aria-expanded:from-(--btn-highlight) aria-expanded:[--btn-ring-from:color-mix(in_oklch,var(--btn-highlight),black_10%)]",
-		"focus-visible:outline-(--btn-brand)",
 		"disabled:opacity-50 aria-disabled:opacity-50"
 	];
 
@@ -29,8 +31,14 @@
 					"disabled:bg-background-subtle disabled:text-foreground-subtle disabled:inset-ring-transparent",
 					"aria-disabled:bg-background-subtle aria-disabled:text-foreground-subtle aria-disabled:inset-ring-transparent"
 				],
-				primary: ["[--btn-brand:var(--color-background-info-emphasis)]", ...emphasis],
-				destructive: ["[--btn-brand:var(--color-background-destructive)]", ...emphasis],
+				primary: [
+					"text-foreground-on-info-emphasis [--btn-brand:var(--color-background-info-emphasis)] focus-visible:outline-border-focus",
+					...emphasis
+				],
+				destructive: [
+					"text-foreground-on-destructive [--btn-brand:var(--color-background-destructive)] focus-visible:outline-foreground-danger",
+					...emphasis
+				],
 				ghost: [
 					"bg-transparent",
 					"hover:bg-background-inset aria-expanded:bg-background-inset",
@@ -489,18 +497,14 @@
 	}
 
 	.hold-button[data-variant="destructive"] .hold-fill {
-		background: linear-gradient(
-			to bottom,
-			color-mix(in oklch, var(--btn-from), black 0%),
-			color-mix(in oklch, var(--btn-brand), black 10%)
-		);
+		background: linear-gradient(to bottom, var(--btn-from), var(--btn-to));
 		box-shadow: inset 0 2px 0 0 color-mix(in oklch, var(--btn-highlight), black 5%);
-		color: var(--color-foreground-on-emphasis);
+		color: var(--color-foreground-on-destructive);
 	}
 
 	.hold-button[data-variant="primary"] .hold-fill {
 		background: var(--color-background-success-emphasis-hover);
-		color: var(--color-foreground-on-emphasis);
+		color: var(--color-foreground-on-success-emphasis);
 	}
 
 	.hold-faces {

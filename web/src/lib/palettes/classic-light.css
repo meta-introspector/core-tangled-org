@@ -12,8 +12,8 @@
 
 		--color-foreground-default: #111827;
 		--color-foreground-muted: #4b5563;
-		--color-foreground-subtle: #6b7280;
-		--color-foreground-placeholder: #6b7484;
+		--color-foreground-subtle: #626a78;
+		--color-foreground-placeholder: var(--color-foreground-subtle);
 		--color-foreground-disabled: #d1d5db;
 		--color-foreground-inverted: #f3f4f6;
 		--color-foreground-link-default: #111827;

@@ -2,6 +2,50 @@ import { expect, it, onTestFinished } from "vitest";
 import { fromStore, writable } from "svelte/store";
 import { mount, tick, unmount } from "svelte";
 import ThemePreview from "#routes/settings/appearance/ThemePreview.svelte";
+import type { PreviewPage } from "#routes/settings/appearance/previewPages.ts";
+
+it("keeps the themed preview visible until the next page is styled", async () => {
+	const target = document.body.appendChild(document.createElement("div"));
+	const selection = writable<PreviewPage>("issue");
+	const current = fromStore(selection);
+	const preview = mount(ThemePreview, {
+		target,
+		props: {
+			css: ".dark body { background-color: #302923; }",
+			mode: "dark",
+			get view() {
+				return current.current;
+			},
+			onnavigate: () => {},
+			inspect: false,
+			oninspect: () => {}
+		}
+	});
+	onTestFinished(async () => {
+		await unmount(preview);
+		target.remove();
+	});
+	const first = target.querySelector("iframe")!;
+	const fixture = (view: PreviewPage) =>
+		`<main data-preview-page="${view}" data-preview-external="false"></main>`;
+	first.srcdoc = fixture("issue");
+	await expect.poll(() => first.inert).toBe(false);
+
+	selection.set("dashboard");
+	await tick();
+	const next = target.querySelector<HTMLIFrameElement>('iframe[title="Loading theme preview"]')!;
+	expect(first.isConnected).toBe(true);
+	expect(first.classList.contains("invisible")).toBe(false);
+	expect(next.classList.contains("invisible")).toBe(true);
+	expect(first.inert).toBe(true);
+	next.srcdoc = fixture("dashboard");
+
+	await expect.poll(() => next.inert).toBe(false);
+	expect(first.isConnected).toBe(false);
+	expect(next.inert).toBe(false);
+	expect(next.contentDocument?.documentElement.classList.contains("dark")).toBe(true);
+	expect(getComputedStyle(next.contentDocument!.body).backgroundColor).toBe("rgb(48, 41, 35)");
+});
 
 it("outlines every cursor match, but inspects the nearest specific hook", async () => {
 	const target = document.body.appendChild(document.createElement("div"));

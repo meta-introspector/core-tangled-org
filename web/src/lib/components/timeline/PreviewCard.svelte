@@ -22,7 +22,7 @@
 </script>
 
 {#snippet heading()}
-	<h3 class="flex items-center gap-xs text-black dark:text-white">
+	<h3 class="flex items-center gap-xs text-foreground-default">
 		<Icon class="size-4 shrink-0" aria-hidden="true" />
 		{title}
 	</h3>

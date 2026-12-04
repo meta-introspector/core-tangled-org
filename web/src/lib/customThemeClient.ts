@@ -85,6 +85,15 @@ export function saveTheme(css: string | null, allowExternal = false) {
 	restoreTheme();
 }
 
+export function restoreRemovedTheme(theme: Theme) {
+	if (localStorage.getItem(KEY) !== null || localStorage.getItem(LEGACY_KEY) !== null)
+		return false;
+	// A theme with revoked external resources can remain saved while its CSS is inactive.
+	localStorage.setItem(KEY, JSON.stringify({ ...theme, css: validateCSS(theme.css, true) }));
+	restoreTheme();
+	return true;
+}
+
 export function revokeThemeResources(expectedCSS: string) {
 	const theme = readInstalledTheme();
 	if (theme?.allowExternal && theme.css === expectedCSS) {

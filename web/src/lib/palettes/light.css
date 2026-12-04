@@ -37,6 +37,8 @@
 	--color-foreground-placeholder: #737373;
 	--color-foreground-disabled: #d4d4d4;
 	--color-foreground-on-emphasis: #ffffff;
+	--color-foreground-on-success-emphasis: #ffffff;
+	--color-foreground-on-destructive: #ffffff;
 	--color-foreground-inverted: #f5f5f5;
 	--color-foreground-highlight: #3730a3;
 	--color-foreground-success: #00822a;
@@ -61,7 +63,7 @@
 	--color-foreground-link-warning: #b85900;
 	--color-foreground-link-warning-hover: #b05e00;
 	--color-foreground-link-info: #5750f1;
-	--color-foreground-link-info-hover: #6d67f5;
+	--color-foreground-link-info-hover: #4a41e0;
 
 	--color-border-default: #e5e5e5;
 	--color-border-subtle: #f0f0f0;

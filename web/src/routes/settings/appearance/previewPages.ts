@@ -1,9 +1,9 @@
 export const previewPages = {
-	dashboard: "Dashboard",
-	repository: "Repository",
-	issue: "Issue",
-	pull: "Pull request",
-	profile: "User profile"
+	dashboard: { label: "Dashboard", path: "/timeline" },
+	repository: { label: "Repository", path: "/garden.example/hello" },
+	issue: { label: "Issue", path: "/garden.example/hello/issues/42" },
+	pull: { label: "Pull request", path: "/garden.example/hello/pulls/43" },
+	profile: { label: "User profile", path: "/garden.example" }
 } as const;
 
 export type PreviewPage = keyof typeof previewPages;
@@ -13,15 +13,11 @@ export function previewDestination(href: string, origin: string): PreviewPage | 
 	const url = URL.parse(href, origin);
 	if (!url || url.origin !== origin) return;
 	const path = url.pathname.replace(/\/$/, "");
-	if (!path || path === "/timeline") return "dashboard";
-	if (path === "/garden.example" && !url.search) return "profile";
-	const repo = "/garden.example/hello";
-	if (path === repo) return "repository";
-	if (path === `${repo}/issues` || path === `${repo}/issues/42`) return "issue";
-	if (
-		path === `${repo}/pulls` ||
-		path === `${repo}/pulls/43` ||
-		path.startsWith(`${repo}/pulls/43/`)
-	)
-		return "pull";
+	if (!path) return "dashboard";
+	const exact = pageChoices.find((view) => previewPages[view].path === path);
+	if (exact === "profile" && url.search) return;
+	if (exact) return exact;
+	const repo = previewPages.repository.path;
+	if (path === `${repo}/issues`) return "issue";
+	if (path === `${repo}/pulls` || path.startsWith(`${previewPages.pull.path}/`)) return "pull";
 }

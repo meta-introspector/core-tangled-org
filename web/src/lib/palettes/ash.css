@@ -16,21 +16,22 @@
 
 		--color-foreground-default: #eceef0;
 		--color-foreground-muted: #c4c9cf;
-		--color-foreground-subtle: #a3a9b1;
-		--color-foreground-placeholder: #a1a3aa;
+		--color-foreground-subtle: #aab0b8;
+		--color-foreground-placeholder: var(--color-foreground-subtle);
 		--color-foreground-disabled: #5d6069;
 		--color-foreground-inverted: #1e1f22;
+		--color-foreground-info: #b9bffd;
 		--color-foreground-link-default: #eceef0;
-		--color-foreground-link-hover: #00a8fc;
+		--color-foreground-link-hover: #4fc3ff;
 		--color-foreground-link-disabled: #7c7f88;
-		--color-foreground-link-info: #00a8fc;
-		--color-foreground-link-info-hover: #4fc3ff;
+		--color-foreground-link-info: #4fc3ff;
+		--color-foreground-link-info-hover: #80d4ff;
 
 		--color-border-default: #4e5058;
 		--color-border-subtle: #404249;
 		--color-border-strong: #686b74;
 		--color-border-disabled: #4e5058;
-		--color-border-focus: #5865f2;
+		--color-border-focus: #8b85f7;
 		--color-border-navigation-item-active: #4e5058;
 
 		--color-drawing-accent: #5865f2;

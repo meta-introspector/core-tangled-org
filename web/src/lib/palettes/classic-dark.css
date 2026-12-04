@@ -18,6 +18,8 @@
 		--color-foreground-inverted: #111827;
 		--color-foreground-link-default: #f3f4f6;
 		--color-foreground-link-disabled: #6b7280;
+		--color-foreground-link-info: var(--color-foreground-info);
+		--color-foreground-link-info-hover: var(--color-foreground-info-strong);
 
 		--color-border-default: #374151;
 		--color-border-subtle: #2b3544;

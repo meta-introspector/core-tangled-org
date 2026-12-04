@@ -1,5 +1,9 @@
 <script module lang="ts">
+	import { getContext, setContext } from "svelte";
 	import { tv, type VariantProps } from "tailwind-variants";
+
+	const avatarPlaceholders = Symbol();
+	export const renderAvatarPlaceholders = () => setContext(avatarPlaceholders, true);
 
 	export const avatarSizeClass = {
 		mini: "size-3.25",
@@ -64,11 +68,12 @@
 	}: Props = $props();
 
 	const px = $derived(pixels ?? avatarSizePx[size]);
+	const useAvatarService = !getContext<boolean>(avatarPlaceholders);
 	const source = $derived(
 		moderation?.level === "hide"
 			? undefined
 			: (src ??
-					(did
+					(did && useAvatarService
 						? avatarUrl(
 								did,
 								px === undefined ? undefined : avatarWidthFor(px),

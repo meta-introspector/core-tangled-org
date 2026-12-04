@@ -53,7 +53,7 @@
 			</h2>
 			{#if unreadCount > 0}
 				<span
-					class="flex h-5 min-w-5 items-center justify-center rounded-full bg-background-info-emphasis px-2xs typography-paragraph-small text-foreground-on-emphasis"
+					class="flex h-5 min-w-5 items-center justify-center rounded-full bg-background-info-emphasis px-2xs typography-paragraph-small text-foreground-on-info-emphasis"
 				>
 					{formatCount(unreadCount)}
 				</span>

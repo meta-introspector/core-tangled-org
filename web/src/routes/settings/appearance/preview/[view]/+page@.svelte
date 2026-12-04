@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { page } from "$app/state";
+	import { renderAvatarPlaceholders } from "#lib/components/ui/Avatar.svelte";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Modal from "#lib/components/ui/Modal.svelte";
 	import ProfileChrome from "#lib/components/profile/ProfileChrome.svelte";
@@ -30,6 +31,7 @@
 	let { data }: { data: PageData } = $props();
 	const view = $derived(data.view);
 	renderComboboxOptions();
+	renderAvatarPlaceholders();
 </script>
 
 <svelte:head><meta name="robots" content="noindex" /></svelte:head>
@@ -77,10 +79,3 @@
 		</RepoFrame>
 	{/if}
 </div>
-
-<style>
-	/* sample users have no avatar. show the gradient instead of a broken image */
-	[data-preview-page] :global(img[src^="/avatar/"]) {
-		visibility: hidden;
-	}
-</style>

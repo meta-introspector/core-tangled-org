@@ -9,14 +9,14 @@
 
 	export const statePill = tv({
 		slots: {
-			base: "tngl-badge inline-flex items-center gap-2xs rounded-md py-3xs text-foreground-on-emphasis select-none",
+			base: "tngl-badge inline-flex items-center gap-2xs rounded-md py-3xs select-none",
 			icon: "shrink-0"
 		},
 		variants: {
 			state: {
-				open: "bg-background-success-emphasis",
-				closed: "bg-background-emphasis dark:bg-background-subtle",
-				completed: "bg-background-info-emphasis"
+				open: "bg-background-success-emphasis text-foreground-on-success-emphasis",
+				closed: "bg-background-emphasis text-foreground-inverted dark:bg-background-subtle dark:text-foreground-default",
+				completed: "bg-background-info-emphasis text-foreground-on-info-emphasis"
 			},
 			size: {
 				small: {

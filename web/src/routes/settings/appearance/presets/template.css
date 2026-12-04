@@ -7,7 +7,7 @@
 	--color-foreground-muted: #525252; /* secondary text */
 	--color-border-default: #e5e5e5; /* borders */
 	--color-background-info-emphasis: #5750f1; /* primary buttons */
-	--color-foreground-on-emphasis: #ffffff; /* button text */
+	--color-foreground-on-info-emphasis: #ffffff; /* button text */
 	--color-background-success-subtle: #dcfce7; /* status badges */
 	--color-foreground-success-strong: #166534; /* badge text */
 	--color-border-focus: #7c75e5; /* focus rings */
@@ -26,7 +26,7 @@
 	--color-foreground-muted: #c4c4c4; /* secondary text */
 	--color-border-default: #2c2c2c; /* borders */
 	--color-background-info-emphasis: #6a63f0; /* primary buttons */
-	--color-foreground-on-emphasis: #ffffff; /* button text */
+	--color-foreground-on-info-emphasis: #ffffff; /* button text */
 	--color-background-success-subtle: #14532d; /* status badges */
 	--color-foreground-success-strong: #bbf7d0; /* badge text */
 	--color-border-focus: #8b85f7; /* focus rings */

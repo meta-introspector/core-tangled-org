@@ -18,6 +18,7 @@
 	import Field from "#lib/components/ui/Field.svelte";
 	import Input from "#lib/components/ui/Input.svelte";
 	import Modal from "#lib/components/ui/Modal.svelte";
+	import Tooltip from "#lib/components/ui/Tooltip.svelte";
 
 	let { css, onimport }: { css: string; onimport: (css: string) => void } = $props();
 
@@ -48,9 +49,10 @@
 		try {
 			const imported = await readThemeString(reference, fetch, controller.signal);
 			if (controller.signal.aborted) return;
-			if (css !== original) throw new Error("Draft changed. Load again to replace it.");
-			onimport(imported);
+			if (css !== original)
+				throw new Error("Draft changed while loading. Select Load theme to try again.");
 			loadOpen = false;
+			onimport(imported);
 		} catch (error) {
 			if (!controller.signal.aborted)
 				loadError = error instanceof Error ? error.message : String(error);
@@ -74,7 +76,7 @@
 			sessionStorage.setItem(stashKey, validateCSS(css, true));
 		} catch {
 			event.preventDefault();
-			loginError = "Could not save your draft for sign-in. Copy the CSS before you leave.";
+			loginError = "Could not save your draft for sign-in. Copy your CSS before continuing.";
 		}
 	}
 
@@ -89,13 +91,14 @@
 			}
 		} catch {
 			publishOpen = true;
-			loginError = "Could not restore the draft from this tab.";
+			loginError =
+				"Could not restore your draft. Close this dialog to edit or paste your CSS.";
 		}
 	});
 
 	const publish = createAction(async () => {
 		const did = auth?.currentDid;
-		if (!did) throw new Error("Sign in to publish a string.");
+		if (!did) throw new Error("Sign in to publish your theme.");
 		const contents = validateCSS(css, true);
 		const agent = await auth.agentFor(did);
 		const rkey = tidNow();
@@ -113,27 +116,33 @@
 	);
 </script>
 
-<Button
-	square
-	icon={Download}
-	aria-label="Load string"
-	title="Load string"
-	aria-haspopup="dialog"
-	onclick={() => toggleLoad(true)}
-/>
-<Button
-	square
-	icon={Upload}
-	aria-label="Publish string"
-	title="Publish string"
-	aria-haspopup="dialog"
-	onclick={() => {
-		loginError = "";
-		publishOpen = true;
-	}}
-/>
+<Tooltip content="Load theme from a string" delay={500} skipPointerDelay={false} group>
+	<Button
+		icon={Download}
+		class="@max-narrow/theme-actions:w-(--btn-size) @max-narrow/theme-actions:px-0"
+		aria-label="Load theme from a string"
+		aria-haspopup="dialog"
+		onclick={() => toggleLoad(true)}
+	>
+		<span class="@max-narrow/theme-actions:sr-only">Load theme</span>
+	</Button>
+</Tooltip>
+<Tooltip content="Publish theme" delay={500} skipPointerDelay={false} group>
+	<Button
+		icon={Upload}
+		class="@max-narrow/theme-actions:w-(--btn-size) @max-narrow/theme-actions:px-0"
+		aria-label="Publish theme"
+		aria-haspopup="dialog"
+		onclick={() => {
+			loginError = "";
+			publishOpen = true;
+		}}
+	>
+		<span class="@max-narrow/theme-actions:sr-only">Publish theme</span>
+	</Button>
+</Tooltip>
 
-<Modal bind:open={() => loadOpen, toggleLoad} title="Load string">
+<Modal bind:open={() => loadOpen, toggleLoad} title="Load theme from a string">
 	<form
 		class="flex flex-col gap-md"
 		onsubmit={(event) => {
@@ -141,7 +150,10 @@
 			void load(source);
 		}}
 	>
-		<Field label="String URL, owner/rkey or at:// URI">
+		<Field
+			label="String link or reference"
+			subtitle="Use a Tangled string link, owner/rkey, or an at:// URI."
+		>
 			{#snippet children({ id })}
 				<Input
 					{id}
@@ -157,16 +169,16 @@
 		<div class="flex flex-wrap justify-end gap-xs">
 			<Button onclick={() => toggleLoad(false)}>Cancel</Button>
 			<Button type="submit" variant="primary" loading={!!pending} disabled={!source.trim()}
-				>Load draft</Button
+				>Load theme</Button
 			>
 		</div>
 	</form>
 </Modal>
 
-<Modal bind:open={publishOpen} title="Publish string">
+<Modal bind:open={publishOpen} title="Publish theme">
 	<ErrorAlert label={loginError} />
 	{#if !auth?.currentDid}
-		<p>Sign in to publish your draft as a public string.</p>
+		<p>Sign in to publish your theme as a public string.</p>
 		<div class="flex flex-wrap justify-end gap-xs">
 			<CopyButton value={css} label="Copy CSS" showLabel />
 			<Button
@@ -177,7 +189,7 @@
 			>
 		</div>
 	{:else if published}
-		<p role="status">Published {THEME_FILENAME}.</p>
+		<p role="status">Theme published.</p>
 		<div class="flex flex-wrap justify-end gap-xs">
 			<CopyButton
 				value={new URL(published, page.url.origin).href}
@@ -187,7 +199,7 @@
 			<Button href={published}>View string</Button>
 		</div>
 	{:else}
-		<p>Publish {THEME_FILENAME} as a public string?</p>
+		<p>This creates a public string with your CSS.</p>
 		<ErrorAlert label={publish.error} />
 		<div class="flex flex-wrap justify-end gap-xs">
 			<Button disabled={publish.loading} onclick={() => (publishOpen = false)}>Cancel</Button>

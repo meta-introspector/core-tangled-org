@@ -50,9 +50,9 @@ it("keeps consent through edits but not a new string", async () => {
 	await expect.poll(() => editor.element().textContent).toBe(css + " ");
 	incoming = css + " ";
 	expect(frame()).toContain("external=1");
-	await page.getByRole("button", { name: "Load string", exact: true }).click();
-	const load = page.getByRole("dialog", { name: "Load string" });
-	await load.getByRole("button", { name: "Load draft" }).click();
+	await page.getByRole("button", { name: "Load theme from a string", exact: true }).click();
+	const load = page.getByRole("dialog", { name: "Load theme from a string" });
+	await load.getByRole("button", { name: "Load theme", exact: true }).click();
 	await expect.element(apply).toBeDisabled();
 	expect(frame()).not.toContain("external=1");
 });

@@ -66,6 +66,8 @@
 		side?: TooltipVariants["side"];
 		/** ms to wait before opening on hover. Keyboard focus always opens immediately. */
 		delay?: number;
+		/** Let recent tooltip activity or pointer focus bypass the hover delay. */
+		skipPointerDelay?: boolean;
 		/** Skip the tooltip entirely — handy when the label is only useful in some states. */
 		disabled?: boolean;
 		/** Two-way: set it to drive the tooltip yourself, e.g. a transient "Copied!". */
@@ -83,6 +85,7 @@
 		content,
 		side = "top",
 		delay = 300,
+		skipPointerDelay = true,
 		disabled = false,
 		open = $bindable(false),
 		arrow = true,
@@ -262,7 +265,9 @@
 		cancel();
 		if (disabled || open) return;
 		const instant =
-			delay === 0 || Date.now() - lastHiddenAt < SKIP_DELAY || (group && active?.group());
+			delay === 0 ||
+			(skipPointerDelay &&
+				(Date.now() - lastHiddenAt < SKIP_DELAY || (group && active?.group())));
 		if (instant) {
 			show();
 			return;
@@ -279,10 +284,12 @@
 
 	const onClick = () => hide();
 
-	const onFocusIn = () => {
+	const onFocusIn = (event: FocusEvent) => {
 		// no delay on focus: aria-describedby only resolves while the bubble is rendered, so
 		// it has to be up by the time a keyboard user lands on the trigger
-		if (!disabled) show();
+		const keyboardFocus =
+			event.target instanceof Element && event.target.matches(":focus-visible");
+		if (!disabled && (skipPointerDelay || keyboardFocus)) show();
 	};
 
 	const onToggle = (event: Event) => {

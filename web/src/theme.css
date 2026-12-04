@@ -34,6 +34,11 @@
 
 @custom-variant mobile (@media (pointer: coarse) and (width < 48rem));
 
+@utility text-foreground-on-info-emphasis {
+	/* Keep the shared foreground as a fallback for existing custom themes. */
+	color: var(--color-foreground-on-info-emphasis, var(--color-foreground-on-emphasis));
+}
+
 @theme {
 	--radius: calc(var(--radius-md) / 2);
 	--radius-xs: calc(var(--radius-md) / 4);

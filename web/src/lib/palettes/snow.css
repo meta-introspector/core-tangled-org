@@ -16,14 +16,14 @@
 
 		--color-foreground-default: #282a30;
 		--color-foreground-muted: #4e535b;
-		--color-foreground-subtle: #6e747b;
-		--color-foreground-placeholder: #6f747d;
+		--color-foreground-subtle: #687078;
+		--color-foreground-placeholder: var(--color-foreground-subtle);
 		--color-foreground-disabled: #d4d7dc;
 		--color-foreground-link-default: #282a30;
-		--color-foreground-link-hover: #5e6ad2;
+		--color-foreground-link-hover: #4c56b8;
 		--color-foreground-link-disabled: #a0a4ab;
-		--color-foreground-link-info: #5e6ad2;
-		--color-foreground-link-info-hover: #4c56b8;
+		--color-foreground-link-info: #4c56b8;
+		--color-foreground-link-info-hover: #3f489f;
 
 		--color-border-default: #e9eaed;
 		--color-border-subtle: #f4f5f6;

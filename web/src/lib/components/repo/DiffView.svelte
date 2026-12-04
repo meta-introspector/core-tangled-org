@@ -1,7 +1,5 @@
 <script lang="ts">
 	const iconOnlyNarrow = "@max-[42rem]/toolbar:w-(--btn-size) @max-[42rem]/toolbar:px-0";
-	const pressedClass =
-		"bg-background-info-subtle text-foreground-info-strong inset-ring inset-ring-foreground-info hover:bg-background-info-subtle-hover hover:inset-ring-foreground-info-strong forced-colors:outline forced-colors:-outline-offset-1";
 	import FileDiff from "$icon/file-diff";
 	import FileCode from "$icon/file-code";
 	import FileDown from "$icon/file-down";
@@ -23,7 +21,7 @@
 		railEasing
 	} from "#lib/motion/spring.ts";
 	import { revealWidth } from "#lib/motion/reveal.ts";
-	import Button, { buttonIcon } from "#lib/components/ui/Button.svelte";
+	import Button, { buttonIcon, buttonPressedClass } from "#lib/components/ui/Button.svelte";
 	import EmptyState from "#lib/components/ui/EmptyState.svelte";
 	import Segment from "#lib/components/ui/Segment.svelte";
 	import SegmentedControl from "#lib/components/ui/SegmentedControl.svelte";
@@ -279,6 +277,7 @@
 							max={TREE_MAX_WIDTH}
 							resetTo={TREE_WIDTH}
 							side="before"
+							aria-label="Resize file tree"
 						/>
 					</div>
 				</div>
@@ -335,7 +334,7 @@
 							icon={TextWrap}
 							title="Wrap lines"
 							aria-pressed={wrap}
-							class={wrap ? `ml-auto ${pressedClass}` : "ml-auto"}
+							class={wrap ? `ml-auto ${buttonPressedClass}` : "ml-auto"}
 							onclick={() => (wrap = !wrap)}
 						/>
 					</div>
@@ -392,7 +391,9 @@
 							onclick={() => (wrap = !wrap)}
 							variant="ghost"
 							size="small"
-							class={wrap ? `${iconOnlyNarrow} ${pressedClass}` : iconOnlyNarrow}
+							class={wrap
+								? `${iconOnlyNarrow} ${buttonPressedClass}`
+								: iconOnlyNarrow}
 						>
 							<span class="hidden @min-[42rem]/toolbar:inline">Wrap</span>
 						</Button>
