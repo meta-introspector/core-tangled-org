@@ -351,7 +351,7 @@ curl -s https://knot.example.com/xrpc/org.tangled.knot.describeKnot
 ssh-keyscan -t ed25519 your.knot.com
 ```
 
-The health endpoint should answer `{"version":"knot 2.0.0"}`,
+The health endpoint should answer `{"version":"knot 1.20.0"}`,
 `describeKnot` should answer with your knot's `did:web`,
 and the keyscan should match the fingerprint that your users already have.
 Then clone a repository anonymously, and push to a repository that you own.
