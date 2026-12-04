@@ -233,10 +233,14 @@ in {
 
   # nss labels of the roots behind the leaked emudhra intermediates. the other two
   # certs in nix/pkgs/spindle-distrusted-roots were never in nss
-  security.pki.caCertificateBlacklist = [
-    "Comodo AAA Services root"
-    "emSign ECC Root CA - G3"
-  ];
+  security.pki.caCertificateBlacklist =
+    [
+      "Comodo AAA Services root"
+    ]
+    ++ lib.optionals (lib.versionOlder pkgs.cacert.version "3.131.1") [
+      # removed from nss in 3.131.1 which means that cacert refuses to blocklist missing certs
+      "emSign ECC Root CA - G3"
+    ];
 
   systemd.tmpfiles.rules = [
     "d /run/spindle 0755 root root -"
@@ -334,7 +338,6 @@ in {
 
   # create bind sources before local-fs.target, which means we have to do this
   # at initrd time
-  boot.initrd.systemd.enable = true;
   boot.initrd.systemd.tmpfiles.settings."00-persist-layout" = {
     "/sysroot/persist/rw-store".d = {
       mode = "0755";

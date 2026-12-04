@@ -56,7 +56,7 @@ in
   pkgs.runCommand "spindle-nixos-image-${system}" {} ''
     mkdir -p "$out"
     cp ${imageSpecJSON} "$out/spec.json"
-    ln -s ${microvm.kernel}/${guest.linux-kernel.target} "$out/kernel"
+    ln -s ${microvm.kernel}/${microvm.kernel.target or guest.linux-kernel.target} "$out/kernel"
     ln -s ${microvm.initrdPath} "$out/initrd"
     ln -s ${microvm.storeDisk} "$out/store-disk"
   ''
