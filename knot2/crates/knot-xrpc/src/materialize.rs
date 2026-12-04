@@ -15,6 +15,22 @@ use crate::refrecords::SpindleManifest;
 
 type RegistryWriter = CheckpointedWriter<RepoRegistryCob>;
 
+fn initialize_meta<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    git: &Repo,
+    did: &RepoDid,
+    signer: &dyn Signer,
+    now: UnixSeconds,
+) -> Result<(), crate::grants::SyncError> {
+    if chain::tip(git)?.is_none() {
+        let feed = crate::firehose::feed_of(state, did);
+        let mut emit = feed.emit(did, now);
+        futures::executor::block_on(chain::initialize(git, did, signer, &mut *emit, now))?;
+        emit.finish()?;
+    }
+    Ok(())
+}
+
 fn announce_unframed<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     git: &Repo,
@@ -58,6 +74,10 @@ pub fn enable_surfaces<H: HttpTransport, C: Clock>(state: &Arc<XrpcState<H, C>>)
         let _guard = state.cob_locks.meta();
         match state.repos.open_meta(&state.knot_did) {
             Ok(meta) => {
+                if let Err(error) = initialize_meta(state, &meta, &knot_did, &signer, now) {
+                    tracing::error!(%error, "the knot's own chain failed to start");
+                    failed += 1;
+                }
                 crate::grants::noted(
                     crate::grants::sync_members(state, &meta),
                     knot_record::grant::GrantCollection::Member,

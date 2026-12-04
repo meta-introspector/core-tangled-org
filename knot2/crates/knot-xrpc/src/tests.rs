@@ -7562,6 +7562,63 @@ mod grant_lists {
         }
 
         #[tokio::test]
+        async fn boot_gives_an_empty_knot_account_a_signed_chain() {
+            use jacquard_common::types::crypto::PublicKey;
+            use jacquard_repo::commit::Commit;
+
+            let world = World::new();
+            crate::materialize::enable_surfaces(&world.state);
+            let did = world.state.knot_repo.clone();
+
+            assert!(
+                records_in(&world, &did, &member_collection())
+                    .await
+                    .is_empty()
+            );
+
+            let response = crate::atproto::sync_get_repo(
+                world.state(),
+                HeaderMap::new(),
+                crate::Method::from_nsid("com.atproto.sync.getRepo"),
+                crate::query::ValidatedQuery(crate::atproto::RepoExportParams {
+                    did: crate::atproto::RepoSubject::Did(did.clone()),
+                    since: None,
+                }),
+            )
+            .await
+            .unwrap();
+            let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+                .await
+                .unwrap();
+            let car = knot_record::car_blocks(&body).unwrap();
+            let [root] = car.roots.as_slice() else {
+                panic!("the export has one commit root")
+            };
+            let signer = world.state.secrets.signer(&world.state.knot_did).unwrap();
+            let key = knot_types::ActorId::from_secp256k1(signer.public_key().as_bytes());
+            Commit::<String>::from_cbor(&car.blocks[root])
+                .unwrap()
+                .verify(&PublicKey::decode(key.as_str()).unwrap())
+                .unwrap();
+
+            let listed = json_of(
+                crate::atproto::sync_list_repos(
+                    world.state(),
+                    axum::extract::Query(serde_json::from_value(serde_json::json!({})).unwrap()),
+                )
+                .await
+                .unwrap(),
+            )
+            .await;
+            assert_eq!(listed["repos"][0]["did"], did.as_str());
+
+            let meta = Repo::open(world.state.meta_path.clone()).unwrap();
+            let first = knot_record::chain::tip(&meta).unwrap().unwrap().git;
+            crate::materialize::enable_surfaces(&world.state);
+            assert_eq!(knot_record::chain::tip(&meta).unwrap().unwrap().git, first);
+        }
+
+        #[tokio::test]
         async fn every_member_of_the_grant_list_gets_a_record_on_the_knot_account() {
             let world = World::new();
             world.seed(None, "limpet.nel.pet");
