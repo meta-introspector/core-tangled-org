@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
 	import CheckDouble from "$icon/check-double";
+	import Envelope from "$icon/envelope";
 	import Gear from "$icon/gear";
-	import DotBadge from "$icon/dot-badge";
 	import Inbox from "$icon/inbox";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Segment from "#lib/components/ui/Segment.svelte";
@@ -42,7 +42,7 @@
 			<Segment value="inbox" icon={Inbox} onclick={() => onReadFilter?.("inbox")}
 				>Inbox</Segment
 			>
-			<Segment value="unread" icon={DotBadge} onclick={() => onReadFilter?.("unread")}
+			<Segment value="unread" icon={Envelope} onclick={() => onReadFilter?.("unread")}
 				>Unread</Segment
 			>
 		</SegmentedControl>
