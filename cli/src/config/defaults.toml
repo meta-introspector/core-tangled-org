@@ -149,7 +149,7 @@ ticket_view = '''
 ++ if(assignees, "assignees: " ++ assignees.join(", ") ++ "\n")
 ++ if(target_branch, "target_branch: " ++ target_branch ++ "\n")
 ++ if(url, "url: " ++ url ++ "\n")
-++ "uri: " ++ uri ++ "\n"
+++ "at_uri: " ++ at_uri ++ "\n"
 ++ "---\n\n# " ++ title ++ "\n\n"
 ++ coalesce(body, "no description provided") ++ "\n"
 ++ if(show_comments, if(comments, "\n## Comments\n" ++ comments.map(|c| "\n" ++ c).join("")))
@@ -164,7 +164,7 @@ comment_view = '''
 ++ if(reply_to, "reply_to: \"" ++ reply_to ++ "\"\n")
 ++ if(commit, "commit: " ++ commit ++ "\n")
 ++ if(url, "url: " ++ url ++ "\n")
-++ "uri: " ++ uri ++ "\n"
+++ "at_uri: " ++ at_uri ++ "\n"
 ++ "---\n\n"
 ++ coalesce(body, "no text") ++ "\n"
 '''

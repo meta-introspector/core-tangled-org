@@ -47,7 +47,7 @@ fn comment_object(comment: &Comment) -> Object {
         .unwrap_or_default();
     Object::new("Comment", body.clone())
         .with("id", rkey_in(&comment.uri))
-        .with("uri", comment.uri.as_str())
+        .with("at_uri", comment.uri.as_str())
         .with("ticket", Object::new("Id", ticket).with("key", ticket))
         .with("author", profile(&comment.author))
         .with("body", body)
@@ -177,7 +177,7 @@ pub fn ticket(kind: Kind, ticket: &Ticket, extras: Extras<'_>) -> Value {
         )
         .with("source_branch", extras.source_branch)
         .with("repo", extras.repo)
-        .with("uri", ticket.uri.clone());
+        .with("at_uri", ticket.uri.clone());
     if let Some(comments) = extras.comments {
         object.set(
             "comments",
@@ -230,7 +230,7 @@ pub fn repo(fields: RepoFields) -> Value {
             .with("source", fields.source)
             .with("contribution_policy", fields.contribution_policy)
             .with("url", fields.url)
-            .with("uri", fields.uri),
+            .with("at_uri", fields.uri),
     )
 }
 

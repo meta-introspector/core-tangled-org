@@ -36,7 +36,7 @@ pub fn schema() -> Schema {
                     "branch a pull request comes from; OWNER/NAME:BRANCH for a fork",
                 )
                 .field("repo", Type::String, "OWNER/NAME of the repository")
-                .field("uri", Type::String, "the AT URI of the record"),
+                .field("at_uri", Type::String, "the AT URI of the record"),
         )
         .with(
             ObjectType::new("Id", "a ticket id: the record key, such as 42 or 3mzakfuhe2222")
@@ -81,7 +81,7 @@ pub fn schema() -> Schema {
             ObjectType::new("Comment", "a comment on a ticket")
                 .display("comment")
                 .field("id", Type::String, "record key")
-                .field("uri", Type::String, "the at-uri of the record")
+                .field("at_uri", Type::String, "the AT URI of the record")
                 .field(
                     "ticket",
                     Type::object("Id"),
@@ -132,7 +132,7 @@ pub fn schema() -> Schema {
                 .field("source", Type::String, "the DID or the URL it was forked or imported from")
                 .field("contribution_policy", Type::String, "who can open issues and pull requests")
                 .field("url", Type::String, "link on the web")
-                .field("uri", Type::String, "the AT URI of its manifest"),
+                .field("at_uri", Type::String, "the AT URI of its manifest"),
         )
         .with(
             ObjectType::new("Pipeline", "a CI pipeline on the spindle")
@@ -204,7 +204,7 @@ pub fn schema() -> Schema {
                 .field("created", Type::Timestamp, "when it was uploaded")
                 .field("author", account(), "who uploaded it")
                 .field("url", Type::String, "link to download it")
-                .field("uri", Type::String, "the AT URI of its record"),
+                .field("at_uri", Type::String, "the AT URI of its record"),
         )
         .with(
             ObjectType::new("Workflow", "a workflow of a pipeline")

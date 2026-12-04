@@ -37,7 +37,7 @@ pub fn artifacts(all: &[ArtifactFields]) -> Vec<Value> {
                         account(&fields.author, fields.author_handle.as_deref()),
                     )
                     .with("url", fields.url.clone())
-                    .with("uri", fields.uri.clone()),
+                    .with("at_uri", fields.uri.clone()),
             )
         })
         .collect()

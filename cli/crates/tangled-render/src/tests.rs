@@ -631,7 +631,7 @@ fn comment_view_shows_the_ticket_the_pin_and_the_link() {
         "---\nid: \"3mzpinned2222\"\n",
         "\nticket: \"17\"\nkind: pull request\nauthor: bob.test\n",
         "\ncommit: ae47abd582bb137cfbd234ab33332e4064efc98d\n",
-        "\nuri: at://did:plc:repo/org.tangled.feed.comment/3mzpinned2222\n---\n\nlooks good\n",
+        "\nat_uri: at://did:plc:repo/org.tangled.feed.comment/3mzpinned2222\n---\n\nlooks good\n",
     ] {
         assert!(markdown.contains(line), "no {line:?} in\n{markdown}");
     }
