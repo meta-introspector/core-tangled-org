@@ -4,11 +4,13 @@ import {
 	TYPE_REACTIONS,
 	TYPE_REPO_VIEW,
 	TYPE_VIEWER,
+	countOf,
 	type CountDescriptor,
 	type DocDescriptor,
 	type ReactionsDescriptor,
 	type RepoViewDescriptor,
-	type ViewerDescriptor
+	type ViewerDescriptor,
+	type Sidecar
 } from "#lib/api/enrich.ts";
 
 // author docs come back keyed by the author's did
@@ -75,6 +77,12 @@ export const FOLLOWING_COUNT: CountDescriptor = {
 	source: "org.tangled.graph.follow:.repo",
 	type: TYPE_COUNT
 };
+
+export const PROFILE_ACTIVITY_COUNTS = [REPO_COUNT, STRING_COUNT, STARRED_COUNT, FOLLOWING_COUNT];
+
+export const hasProfileActivity = (data: Sidecar, did: string): boolean =>
+	PROFILE_ACTIVITY_COUNTS.some((descriptor) => countOf(data, did, descriptor) > 0);
+
 export const FOLLOW_VIEWER: ViewerDescriptor = {
 	source: "org.tangled.graph.follow:subject",
 	type: TYPE_VIEWER

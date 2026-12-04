@@ -14,10 +14,12 @@ import {
 	FOLLOWER_COUNT,
 	FOLLOWING_COUNT,
 	FOLLOW_VIEWER,
+	PROFILE_ACTIVITY_COUNTS,
 	REPO_COUNT,
 	STARRED_COUNT,
 	STRING_COUNT,
-	VOUCH_COUNT
+	VOUCH_COUNT,
+	hasProfileActivity
 } from "#lib/api/descriptors.ts";
 import { httpStatusFor, settle, stream, toHttpError } from "#lib/api/load.ts";
 import { isDid, isHandle } from "@atcute/lexicons/syntax";
@@ -25,14 +27,7 @@ import { ClientResponseError } from "#lib/api/client.ts";
 import type { ProfileCounts } from "#lib/components/profile/types.ts";
 import type { LayoutLoad } from "./$types";
 
-const PROFILE_COUNTS = [
-	REPO_COUNT,
-	STRING_COUNT,
-	STARRED_COUNT,
-	FOLLOWER_COUNT,
-	FOLLOWING_COUNT,
-	VOUCH_COUNT
-];
+const PROFILE_COUNTS = [...PROFILE_ACTIVITY_COUNTS, FOLLOWER_COUNT, VOUCH_COUNT];
 
 export const load: LayoutLoad = async (event) => {
 	const parent = await event.parent();
@@ -79,6 +74,7 @@ export const load: LayoutLoad = async (event) => {
 		return {
 			identity: { did, handle: doc.handle },
 			counts,
+			hasActivity: hasProfileActivity(enriched.data, did),
 			viewerFollowRkey:
 				viewerDid && viewerDid !== did
 					? viewerRkeyOf(enriched.data, did, FOLLOW_VIEWER)
@@ -109,9 +105,8 @@ export const load: LayoutLoad = async (event) => {
 	);
 
 	const notJoinedPromise = stream(
-		Promise.all([profilePromise, countsPromise]).then(
-			([profile, { repos, strings, stars, following }]) =>
-				!profile && repos + strings + stars + following === 0
+		Promise.all([profilePromise, resolved]).then(
+			([profile, { hasActivity }]) => !profile && !hasActivity
 		)
 	);
 

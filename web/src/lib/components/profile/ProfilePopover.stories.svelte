@@ -10,8 +10,7 @@
 	const DID = "did:plc:3p7ejjxnufohsygt5vbyxb2i" as const;
 
 	// mock payloads so the card renders populated offline. pass one via `preview` to
-	// skip the on-demand bobbin fetch; leave it off to exercise the live loading/error
-	// path against a running app.
+	// skip the on-demand bobbin fetch; leave it off to check a live profile.
 	const fullCard: ProfileCardData = {
 		did: DID,
 		handle: HANDLE,

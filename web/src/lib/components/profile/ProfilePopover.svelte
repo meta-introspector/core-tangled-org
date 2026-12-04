@@ -47,12 +47,20 @@
 	// vouch button only renders when signed in
 	const signedIn = $derived(Boolean(auth?.currentDid));
 
-	type Status = "idle" | "loading" | "loaded" | "error";
-	let status = $state<Status>("idle");
-	let card = $state<ProfileCardData | null>(null);
-	let networkVouches = $state<NetworkVouch[]>([]);
-	let viewerVouch = $state<DirectVouch | null>(null);
-	let requested = false;
+	interface LoadedProfile {
+		identifier: string;
+		card: ProfileCardData;
+		networkVouches: NetworkVouch[];
+		viewerVouch: DirectVouch | null;
+	}
+
+	let loaded = $state<LoadedProfile>();
+	const profile = $derived(loaded?.identifier === identifier ? loaded : undefined);
+	const card = $derived(preview?.card ?? profile?.card);
+	const networkVouches = $derived(
+		preview ? (preview.networkVouches ?? []) : (profile?.networkVouches ?? [])
+	);
+	const lookup = $derived({ identifier, pending: undefined as Promise<boolean> | undefined });
 
 	let hovercard = $state<Hovercard>();
 	export const toggle = () => hovercard?.toggle() ?? false;
@@ -62,150 +70,134 @@
 		() => card?.did
 	);
 
-	const load = async () => {
-		if (requested) return;
+	const load = async (): Promise<boolean> => {
+		if (card) return true;
+		if (!auth) return false;
 
-		if (preview) {
-			requested = true;
-			card = preview.card;
-			networkVouches = preview.networkVouches ?? [];
-			status = "loaded";
-			return;
-		}
+		const request = lookup;
+		if (request.pending) return request.pending;
 
-		if (!auth) return;
-		requested = true;
-		status = "loading";
-
-		const bobbinUrl = auth.bobbinUrl;
+		const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl });
 		const viewerDid = auth.currentDid ?? undefined;
-
-		try {
-			const ctx = createBobbinClient({ serviceUrl: bobbinUrl });
-			card = await fetchProfileCard(ctx, { identifier, viewerDid });
-			status = "loaded";
-		} catch {
-			status = "error";
-			requested = false; // let a later hover retry
-			return;
-		}
-
-		const agent = auth.agent;
-		if (!agent || card.isSelf || !viewerDid) return;
-		const cache = new IdentityCache(createBobbinClient({ serviceUrl: bobbinUrl }));
-		const subjectDid = card.did;
-		networkVouchesFor(auth, subjectDid)
-			.then(async (items) => {
-				viewerVouch = directVouch({ viewer: viewerDid, actor: subjectDid, vouches: items });
-				networkVouches = (await resolveVouches([...items], subjectDid, cache))
-					.filter((v) => v.direction === "incoming" && v.did !== viewerDid)
-					.map((v) => ({ did: v.did, handle: v.handle, kind: v.kind }));
+		request.pending = fetchProfileCard(ctx, { identifier: request.identifier, viewerDid })
+			.then((result) => {
+				if (!result || request !== lookup) return false;
+				loaded = {
+					identifier: request.identifier,
+					card: result,
+					networkVouches: [],
+					viewerVouch: null
+				};
+				if (auth.agent && !result.isSelf && viewerDid) {
+					const entry = loaded;
+					const subjectDid = result.did;
+					networkVouchesFor(auth, subjectDid)
+						.then(async (items) => {
+							entry.viewerVouch = directVouch({
+								viewer: viewerDid,
+								actor: subjectDid,
+								vouches: items
+							});
+							entry.networkVouches = (
+								await resolveVouches([...items], subjectDid, new IdentityCache(ctx))
+							)
+								.filter((v) => v.direction === "incoming" && v.did !== viewerDid)
+								.map((v) => ({ did: v.did, handle: v.handle, kind: v.kind }));
+						})
+						.catch(() => {
+							entry.networkVouches = [];
+						});
+				}
+				return true;
 			})
-			.catch(() => {
-				networkVouches = [];
+			.finally(() => {
+				request.pending = undefined;
 			});
+		return request.pending;
 	};
 </script>
 
-<Hovercard
-	bind:this={hovercard}
-	{disabled}
-	{openDelay}
-	class={className}
-	cardClass="w-80 p-sm"
-	onIntent={load}
->
-	{#snippet content()}
-		{#if status === "loaded" && gate.masked}
-			<ModerationNotice {gate} />
-		{:else if status === "loaded" && card}
-			{@const cardPath = profileIdentifier(card.handle, card.did)}
-			<div class="flex flex-col gap-xs">
-				<div class="flex items-center gap-xs">
-					<a href={resolve(`/${cardPath}` as "/")} class="block size-12 shrink-0">
-						<VouchAvatar did={card.did} handle={card.handle} size="full" pixels={48} />
-					</a>
-					<div class="min-w-0">
-						<a
-							href={resolve(`/${cardPath}` as "/")}
-							title={card.handle}
-							class="block truncate font-medium text-foreground-default hover:underline"
-						>
-							{card.handle}
-						</a>
-						{#if card.pronouns}
-							<p class="typography-paragraph-small text-foreground-muted">
-								{card.pronouns}
-							</p>
-						{/if}
-					</div>
-				</div>
-
-				{#if card.description}
-					<p
-						class="mt-3xs line-clamp-3 px-3xs typography-paragraph-small wrap-break-word"
+{#snippet content()}
+	{#if card && gate.masked}
+		<ModerationNotice {gate} />
+	{:else if card}
+		{@const cardPath = profileIdentifier(card.handle, card.did)}
+		<div class="flex flex-col gap-xs">
+			<div class="flex items-center gap-xs">
+				<a href={resolve(`/${cardPath}` as "/")} class="block size-12 shrink-0">
+					<VouchAvatar did={card.did} handle={card.handle} size="full" pixels={48} />
+				</a>
+				<div class="min-w-0">
+					<a
+						href={resolve(`/${cardPath}` as "/")}
+						title={card.handle}
+						class="block truncate font-medium text-foreground-default hover:underline"
 					>
-						{card.description}
-					</p>
-				{/if}
+						{card.handle}
+					</a>
+					{#if card.pronouns}
+						<p class="typography-paragraph-small text-foreground-muted">
+							{card.pronouns}
+						</p>
+					{/if}
+				</div>
+			</div>
 
-				<FollowerFollowing
-					actor={cardPath}
-					followers={card.followers}
-					following={card.following}
-					class="my-2xs! px-2xs"
-				/>
+			{#if card.description}
+				<p class="mt-3xs line-clamp-3 px-3xs typography-paragraph-small wrap-break-word">
+					{card.description}
+				</p>
+			{/if}
 
-				{#if !card.isSelf}
-					<div class="flex items-start gap-xs">
+			<FollowerFollowing
+				actor={cardPath}
+				followers={card.followers}
+				following={card.following}
+				class="my-2xs! px-2xs"
+			/>
+
+			{#if !card.isSelf}
+				<div class="flex items-start gap-xs">
+					<div class="flex-1">
+						<FollowButton profileDid={card.did} initialRkey={card.viewerFollowRkey} />
+					</div>
+					{#if signedIn}
 						<div class="flex-1">
-							<FollowButton
+							<VouchButton
 								profileDid={card.did}
-								initialRkey={card.viewerFollowRkey}
+								profileLabel={card.handle}
+								initialVouch={profile?.viewerVouch ?? null}
+								{networkVouches}
 							/>
 						</div>
-						{#if signedIn}
-							<div class="flex-1">
-								<VouchButton
-									profileDid={card.did}
-									profileLabel={card.handle}
-									initialVouch={viewerVouch}
-									{networkVouches}
-								/>
-							</div>
-						{/if}
-					</div>
-				{/if}
-
-				{#if networkVouches.length > 0}
-					<div
-						in:revealItem={{
-							duration: prefersReducedMotion.current ? 0 : RAIL_DURATION,
-							easing: railEasing
-						}}
-					>
-						<NetworkVouches
-							subject={cardPath}
-							vouches={networkVouches}
-							popover={false}
-						/>
-					</div>
-				{/if}
-			</div>
-		{:else if status === "error"}
-			<p class="py-md text-center typography-paragraph-small text-foreground-muted">
-				Couldn't load profile.
-			</p>
-		{:else}
-			<div class="flex animate-pulse flex-col gap-xs" aria-label="Loading profile">
-				<div class="flex items-center gap-xs">
-					<div class="size-12 shrink-0 rounded-full bg-background-subtle"></div>
-					<div class="h-4 w-32 rounded-md bg-background-subtle"></div>
+					{/if}
 				</div>
-				<div class="my-2xs h-4 w-2/3 rounded-md bg-background-subtle"></div>
-				<div class="h-8 rounded-md bg-background-subtle"></div>
-			</div>
-		{/if}
-	{/snippet}
-	{@render children()}
-</Hovercard>
+			{/if}
+
+			{#if networkVouches.length > 0}
+				<div
+					in:revealItem={{
+						duration: prefersReducedMotion.current ? 0 : RAIL_DURATION,
+						easing: railEasing
+					}}
+				>
+					<NetworkVouches subject={cardPath} vouches={networkVouches} popover={false} />
+				</div>
+			{/if}
+		</div>
+	{/if}
+{/snippet}
+
+{#key identifier}
+	<Hovercard
+		bind:this={hovercard}
+		{disabled}
+		{openDelay}
+		class={className}
+		cardClass="w-80 p-sm"
+		canOpen={load}
+		{content}
+	>
+		{@render children()}
+	</Hovercard>
+{/key}

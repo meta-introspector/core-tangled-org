@@ -1,14 +1,15 @@
 import type { Handle } from "@atcute/lexicons/syntax";
 import { describe, expect, it, vi } from "vitest";
 import { createBobbinClient } from "#lib/api/client.ts";
-import { REPO_VIEW } from "#lib/api/descriptors.ts";
-import { TYPE_MINIDOC, TYPE_REPO_VIEW } from "#lib/api/enrich.ts";
+import { FOLLOWER_COUNT, REPO_COUNT, REPO_VIEW } from "#lib/api/descriptors.ts";
+import { TYPE_COUNT, TYPE_MINIDOC, TYPE_REPO_VIEW, type Sidecar } from "#lib/api/enrich.ts";
 import {
 	fetchPeoplePage,
 	fetchForksPage,
 	fetchPinned,
 	fetchPinSuggestions,
 	fetchProfileActivity,
+	fetchProfileCard,
 	fetchReposPage,
 	fetchStarredPage
 } from "#lib/components/profile/pages.ts";
@@ -16,6 +17,45 @@ import type { Fetch } from "#lib/fetch.ts";
 const enriched = () => Response.json({ output: { items: [], hits: [] }, data: {} });
 
 const bobDoc = { did: "did:plc:bob", handle: "bob.test" };
+
+describe("fetchProfileCard", () => {
+	const fetchCard = (profileStatus: number, data: Sidecar = {}) => {
+		const fetchMock: Fetch = async (_input, init) => {
+			const { xrpc } = JSON.parse(String(init?.body)) as { xrpc: string };
+			if (xrpc === "blue.microcosm.identity.resolveMiniDoc")
+				return Response.json({ output: bobDoc, data });
+			if (xrpc !== "org.tangled.actor.getProfile")
+				throw new Error(`unexpected XRPC: ${xrpc}`);
+			if (profileStatus !== 200)
+				return Response.json({ error: "RecordNotFound" }, { status: profileStatus });
+			return Response.json({
+				output: {
+					uri: `at://${bobDoc.did}/org.tangled.actor.profile/self`,
+					value: {}
+				},
+				data: {}
+			});
+		};
+		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.example", fetch: fetchMock });
+		return fetchProfileCard(ctx, { identifier: bobDoc.handle });
+	};
+
+	it("returns no card for an identity without a Tangled profile or activity", async () => {
+		await expect(
+			fetchCard(404, { [bobDoc.did]: { [FOLLOWER_COUNT.source]: { [TYPE_COUNT]: 1 } } })
+		).resolves.toBeNull();
+	});
+
+	it("returns a card for a profile without activity", async () => {
+		await expect(fetchCard(200)).resolves.toMatchObject(bobDoc);
+	});
+
+	it("returns a card for an active account without a profile record", async () => {
+		await expect(
+			fetchCard(404, { [bobDoc.did]: { [REPO_COUNT.source]: { [TYPE_COUNT]: 1 } } })
+		).resolves.toMatchObject(bobDoc);
+	});
+});
 
 const star = (id: string, subject: unknown) => ({
 	uri: `at://did:plc:alice/org.tangled.feed.star/${id}`,

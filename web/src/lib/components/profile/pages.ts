@@ -1,4 +1,4 @@
-import type { BobbinContext } from "#lib/api/client.ts";
+import { ClientResponseError, type BobbinContext } from "#lib/api/client.ts";
 import { ifPublic } from "#lib/api/public.ts";
 import { isDid, isResourceUri, type Did } from "@atcute/lexicons/syntax";
 import {
@@ -20,9 +20,11 @@ import {
 	FOLLOWING_COUNT,
 	FOLLOWING_DOCS,
 	FOLLOW_VIEWER,
+	PROFILE_ACTIVITY_COUNTS,
 	REPO_OWNER_DOCS,
 	REPO_VIEW,
-	STAR_SUBJECT_DOCS
+	STAR_SUBJECT_DOCS,
+	hasProfileActivity
 } from "#lib/api/descriptors.ts";
 import {
 	ACCOUNT_MODERATION,
@@ -496,19 +498,26 @@ export interface ProfileCardOptions {
 export const fetchProfileCard = async (
 	ctx: BobbinContext,
 	{ identifier, viewerDid }: ProfileCardOptions
-): Promise<ProfileCardData> => {
+): Promise<ProfileCardData | null> => {
 	const enriched = await enrich<MiniDoc>(ctx, {
 		xrpc: "blue.microcosm.identity.resolveMiniDoc",
 		params: { identifier },
-		enrich: [...targetAll(FOLLOW_STATS, ["did"]), target(ACCOUNT_MODERATION, ["did"])],
+		enrich: [
+			...targetAll([...PROFILE_ACTIVITY_COUNTS, FOLLOWER_COUNT, FOLLOW_VIEWER], ["did"]),
+			target(ACCOUNT_MODERATION, ["did"])
+		],
 		viewer: viewerDid
 	});
 	const doc = enriched.output;
 	const did = doc.did;
 	const isSelf = viewerDid === did;
 
-	const view = await getLabeledProfile(ctx, did).catch(() => undefined);
+	const view = await getLabeledProfile(ctx, did).catch((cause) => {
+		if (cause instanceof ClientResponseError && cause.status === 404) return undefined;
+		throw cause;
+	});
 	const profile = view?.output.value;
+	if (!profile && !hasProfileActivity(enriched.data, did)) return null;
 
 	const viewerFollowRkey = isSelf ? null : viewerRkeyOf(enriched.data, did, FOLLOW_VIEWER);
 

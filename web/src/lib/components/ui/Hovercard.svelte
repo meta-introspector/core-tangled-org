@@ -70,6 +70,8 @@
 		// fired when the card opens; a good place to lazily load its content
 		onOpen?: () => void;
 		onIntent?: () => void;
+		// checked at intent time, with the hover delay running while the check resolves
+		canOpen?: () => Promise<boolean>;
 		origin?: PopoverOrigin;
 	}
 
@@ -84,6 +86,7 @@
 		cardClass,
 		onOpen,
 		onIntent,
+		canOpen,
 		origin
 	}: Props = $props();
 
@@ -102,13 +105,20 @@
 
 	let openTimer: ReturnType<typeof setTimeout> | undefined;
 	let closeTimer: ReturnType<typeof setTimeout> | undefined;
+	let openRequest = 0;
 	let open = $state(false);
 	let mounted = $state(false);
 
-	const clearTimers = () => {
+	const cancelShow = () => {
 		clearTimeout(openTimer);
+		openTimer = undefined;
+		openRequest++;
+	};
+
+	const clearTimers = () => {
+		cancelShow();
 		clearTimeout(closeTimer);
-		openTimer = closeTimer = undefined;
+		closeTimer = undefined;
 	};
 
 	const show = () => {
@@ -129,13 +139,26 @@
 		cardEl.hidePopover();
 	};
 
+	const requestShow = (delay?: number) => {
+		clearTimers();
+		const request = openRequest;
+		onIntent?.();
+		const allowed = canOpen?.().catch(() => false);
+		const showWhenReady = async () => {
+			if (allowed && !(await allowed)) return;
+			if (request === openRequest && !inactive) show();
+		};
+
+		if (delay === undefined) void showWhenReady();
+		else openTimer = setTimeout(showWhenReady, delay);
+	};
+
 	export const toggle = () => {
 		if (inactive) return false;
 		if (cardEl?.matches(":popover-open")) {
 			hide();
 		} else {
-			onIntent?.();
-			show();
+			requestShow();
 		}
 		return true;
 	};
@@ -143,13 +166,11 @@
 	const scheduleShow = (event: PointerEvent) => {
 		// touch has no hover; a tap would open the card and swallow the tap's own action
 		if (inactive || event.pointerType === "touch") return;
-		clearTimeout(closeTimer);
-		onIntent?.();
-		openTimer = setTimeout(show, openDelay);
+		requestShow(openDelay);
 	};
 
 	const scheduleHide = () => {
-		clearTimeout(openTimer);
+		cancelShow();
 		closeTimer = setTimeout(hide, closeDelay);
 	};
 
