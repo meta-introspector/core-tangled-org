@@ -20,10 +20,7 @@ pub async fn run(context: Context, global: &Global, command: SecretCommand) -> a
 async fn secrets(
     context: &Context,
     global: &Global,
-) -> anyhow::Result<(
-    tangled::pipelines::SecretHandler<tangled::Authenticated>,
-    String,
-)> {
+) -> anyhow::Result<(tangled::pipelines::SecretHandler, String)> {
     let opened = session::open(context, global).await?;
     let target = context.repo()?;
     let mut client = opened.client;

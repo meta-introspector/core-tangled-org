@@ -208,7 +208,7 @@ pub fn build(
 
 pub async fn upload(
     ui: &Ui,
-    client: &tangled::Tangled<tangled::Authenticated>,
+    client: &tangled::Tangled,
     repo: &tangled::RepoDid,
     attachments: &[Attachment],
 ) -> anyhow::Result<Vec<tangled::models::Blob>> {

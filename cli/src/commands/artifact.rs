@@ -71,14 +71,15 @@ async fn all_artifacts(
     list: &ListArgs,
 ) -> anyhow::Result<Vec<serde_json::Value>> {
     let did = context.repo()?.did.clone();
+    let limit = usize::from(list.limit);
     let mut items = Vec::new();
     let mut cursor: Option<String> = None;
-    while items.len() < list.limit {
+    while items.len() < limit {
         let request = tangled::lexicons::org_tangled::repo::list_artifacts::ListArtifacts {
             subject: jacquard_common::SmolStr::new(did.as_str()),
             cursor: cursor.take().map(jacquard_common::SmolStr::new),
             offset: None,
-            limit: Some(list.limit.clamp(1, PAGE) as i64),
+            limit: Some(limit.min(PAGE) as i64),
             order: Some(jacquard_common::SmolStr::new_static(list.order.as_str())),
         };
         let page = serde_json::to_value(context.client.xrpc(&request).await?)?;
@@ -89,7 +90,7 @@ async fn all_artifacts(
             break;
         }
     }
-    items.truncate(list.limit);
+    items.truncate(limit);
     Ok(items)
 }
 
@@ -104,7 +105,7 @@ async fn list(context: Context, global: &Global, args: ArtifactListArgs) -> anyh
             if args.list.order == tangled::params::Direction::Ascending {
                 items.reverse();
             }
-            items.truncate(args.list.limit);
+            items.truncate(usize::from(args.list.limit));
             let tagged = items
                 .iter()
                 .map(|item| (text(item, "/uri"), vec![tag.name.clone()]))

@@ -371,9 +371,10 @@ pub struct ListArgs {
         short = 'L',
         long,
         default_value_t = 30,
-        help = "Limit the number of results"
+        value_parser = clap::value_parser!(u16).range(1..=1000),
+        help = "Limit the number of results, up to 1000"
     )]
-    pub limit: usize,
+    pub limit: u16,
     #[arg(long, value_parser = order_parser(), default_value = "newest", help = "Show the newest or oldest first")]
     pub order: tangled::params::Direction,
     #[arg(
@@ -1152,9 +1153,10 @@ pub struct PipelineListArgs {
         short = 'L',
         long,
         default_value_t = 30,
-        help = "Limit the number of pipelines"
+        value_parser = clap::value_parser!(u16).range(1..=1000),
+        help = "Limit the number of pipelines, up to 1000"
     )]
-    pub limit: usize,
+    pub limit: u16,
     #[arg(
         short = 'F',
         long,

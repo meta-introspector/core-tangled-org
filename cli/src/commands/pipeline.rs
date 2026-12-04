@@ -13,8 +13,6 @@ use crate::context::{Context, Target};
 use crate::detect;
 use crate::ui::{self, Hint as _};
 
-const MAX_PAGE: usize = 250;
-
 pub async fn list(context: Context, global: &Global, args: PipelineListArgs) -> anyhow::Result<()> {
     let context = context.with_repo().await?;
     let target = context.repo()?;
@@ -24,20 +22,19 @@ pub async fn list(context: Context, global: &Global, args: PipelineListArgs) -> 
         .iter()
         .map(|rev| detect::commit(rev))
         .collect::<anyhow::Result<Vec<_>>>()?;
-    let per_page = u8::try_from(args.limit.clamp(1, MAX_PAGE)).unwrap_or(u8::MAX);
     let first = client
         .repo(&target.did)
         .pipelines()
         .list()
         .commits(commits)
         .triggers(args.trigger.iter().map(|trigger| trigger.kind()))
-        .per_page(per_page)
+        .per_page(args.limit)
         .send()
         .await
         .map_err(spindle_error)?;
     let items: Vec<Pipeline> = first
         .into_stream()
-        .take(args.limit)
+        .take(usize::from(args.limit))
         .try_collect()
         .await
         .map_err(spindle_error)?;

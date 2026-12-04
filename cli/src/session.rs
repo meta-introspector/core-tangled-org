@@ -114,7 +114,7 @@ impl tangled::auth::SessionStore for CliStore {
 }
 
 pub struct Opened {
-    pub client: tangled::Tangled<tangled::Authenticated>,
+    pub client: tangled::Tangled,
     pub account: StoredAccount,
 }
 
@@ -257,7 +257,7 @@ pub async fn login_oauth(
 }
 
 pub fn save_password_login(
-    client: &tangled::Tangled<tangled::Authenticated>,
+    client: &tangled::Tangled,
     storage: Storage,
 ) -> anyhow::Result<StoredAccount> {
     let Some(tangled::auth::Session::Password(session)) = client.session() else {

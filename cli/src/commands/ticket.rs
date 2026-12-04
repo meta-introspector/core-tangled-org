@@ -7,12 +7,6 @@ use crate::cli::{Global, ListArgs, TicketListArgs, ViewArgs};
 use crate::context::Context;
 use crate::ui;
 
-const MAX_PAGE: usize = 100;
-
-fn page_size(list: &ListArgs) -> u8 {
-    u8::try_from(list.limit.clamp(1, MAX_PAGE)).unwrap_or(100)
-}
-
 fn to_values<T: serde::Serialize>(items: &[T]) -> anyhow::Result<Vec<serde_json::Value>> {
     items
         .iter()
@@ -32,12 +26,12 @@ pub async fn list(context: Context, global: &Global, args: TicketListArgs) -> an
                 .list()
                 .states(states)
                 .direction(args.list.order)
-                .per_page(page_size(&args.list))
+                .per_page(args.list.limit)
                 .send()
                 .await?;
             let items: Vec<_> = page
                 .into_stream()
-                .take(args.list.limit)
+                .take(usize::from(args.list.limit))
                 .try_collect()
                 .await?;
             to_values(&items)?
@@ -48,12 +42,12 @@ pub async fn list(context: Context, global: &Global, args: TicketListArgs) -> an
                 .list()
                 .states(states)
                 .direction(args.list.order)
-                .per_page(page_size(&args.list))
+                .per_page(args.list.limit)
                 .send()
                 .await?;
             let items: Vec<_> = page
                 .into_stream()
-                .take(args.list.limit)
+                .take(usize::from(args.list.limit))
                 .try_collect()
                 .await?;
             to_values(&items)?

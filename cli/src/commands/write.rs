@@ -61,7 +61,7 @@ pub(super) fn writing(
     opened: &Opened,
     global: &Global,
     args: &WriteArgs,
-) -> anyhow::Result<tangled::Tangled<tangled::Authenticated>> {
+) -> anyhow::Result<tangled::Tangled> {
     writing_with(opened, global, policy_of(args, 1))
 }
 
@@ -69,7 +69,7 @@ fn writing_with(
     opened: &Opened,
     global: &Global,
     policy: tangled::write::WritePolicy,
-) -> anyhow::Result<tangled::Tangled<tangled::Authenticated>> {
+) -> anyhow::Result<tangled::Tangled> {
     let mut client = opened.client.with_write_policy(policy);
     if let Some(knot) = &global.knot_url {
         client = client.with_knot(knot)?;
@@ -133,7 +133,7 @@ impl Draft {
     pub(super) async fn compose(
         self,
         ui: &Ui,
-        client: &tangled::Tangled<tangled::Authenticated>,
+        client: &tangled::Tangled,
         repo: &tangled::RepoDid,
         current: Option<String>,
     ) -> anyhow::Result<Composed> {
@@ -154,7 +154,7 @@ impl Draft {
 }
 
 pub(super) async fn current_body(
-    client: &tangled::Tangled<tangled::Authenticated>,
+    client: &tangled::Tangled,
     context: &Context,
 ) -> anyhow::Result<String> {
     let knot = context.repo()?.repo.knot()?;
@@ -229,7 +229,7 @@ pub(super) fn finish_with(
 }
 
 fn update(
-    client: &tangled::Tangled<tangled::Authenticated>,
+    client: &tangled::Tangled,
     context: &Context,
 ) -> anyhow::Result<tangled::tickets::UpdateTicketBuilder> {
     let repo = client.repo(&context.repo()?.did);
