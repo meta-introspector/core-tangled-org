@@ -93,8 +93,8 @@
 	};
 	const commitLegend: { label: string; kind: CommitKind; shape: CommitShape }[] = [
 		{ label: "Existing commits", kind: "existing", shape: "circle" },
-		{ label: "Incoming commits", kind: "pull", shape: "square" },
-		{ label: "Created by merge", kind: "created", shape: "square" }
+		{ label: "Incoming commits", kind: "pull", shape: "circle" },
+		{ label: "Created by merge", kind: "created", shape: "circle" }
 	];
 
 	const STEP = 26;
