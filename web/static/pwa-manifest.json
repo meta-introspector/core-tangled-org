@@ -3,19 +3,37 @@
 	"description": "tightly-knit social coding.",
 	"icons": [
 		{
-			"src": "/pwa-icons/android/144.png",
+			"src": "/pwa-icons/desktop/144.png",
 			"sizes": "144x144",
 			"type": "image/png"
 		},
 		{
-			"src": "/pwa-icons/android/192.png",
+			"src": "/pwa-icons/desktop/192.png",
 			"sizes": "192x192",
 			"type": "image/png"
 		},
 		{
-			"src": "/pwa-icons/android/512.png",
+			"src": "/pwa-icons/desktop/512.png",
 			"sizes": "512x512",
 			"type": "image/png"
+		},
+		{
+			"src": "/pwa-icons/android/144.png",
+			"sizes": "144x144",
+			"type": "image/png",
+			"purpose": "maskable"
+		},
+		{
+			"src": "/pwa-icons/android/192.png",
+			"sizes": "192x192",
+			"type": "image/png",
+			"purpose": "maskable"
+		},
+		{
+			"src": "/pwa-icons/android/512.png",
+			"sizes": "512x512",
+			"type": "image/png",
+			"purpose": "maskable"
 		}
 	],
 	"start_url": "/",
