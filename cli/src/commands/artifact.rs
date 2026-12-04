@@ -2,17 +2,19 @@ use std::collections::HashMap;
 use std::io::Write as _;
 
 use anyhow::{Context as _, anyhow, bail};
+use futures::StreamExt as _;
+use futures::TryStreamExt as _;
 use serde_json::json;
 
 use super::write::{finish, writing};
 use crate::cli::{
-    ArtifactCommand, ArtifactDeleteArgs, ArtifactListArgs, ArtifactUploadArgs, Global, ListArgs,
+    ArtifactCommand, ArtifactDeleteArgs, ArtifactListArgs, ArtifactUploadArgs, Global,
 };
 use crate::context::{Context, Target};
 use crate::session;
 use crate::ui::{self, Hint as _};
 
-const PAGE: usize = 100;
+const TAGS_PER_PAGE: i64 = 100;
 
 pub async fn run(
     context: Context,
@@ -26,10 +28,80 @@ pub async fn run(
     }
 }
 
+struct Item {
+    uri: String,
+    cid: String,
+    name: String,
+    commit: String,
+    blob: String,
+    bytes: u64,
+    mime: String,
+    created: String,
+    editor: String,
+}
+
+impl Item {
+    fn from_json(item: &serde_json::Value) -> Self {
+        Self {
+            uri: text(item, "/uri"),
+            cid: text(item, "/cid"),
+            name: text(item, "/value/name"),
+            commit: text(item, "/value/subject/oid"),
+            blob: text(item, "/value/artifact/ref/$link"),
+            bytes: item
+                .pointer("/value/artifact/size")
+                .and_then(serde_json::Value::as_u64)
+                .unwrap_or_default(),
+            mime: text(item, "/value/artifact/mimeType"),
+            created: text(item, "/value/createdAt"),
+            editor: text(item, "/value/x-tngl-editor"),
+        }
+    }
+
+    fn json(&self) -> serde_json::Value {
+        json!({
+            "uri": self.uri,
+            "cid": self.cid,
+            "value": {
+                "$type": tangled::models::artifacts::ARTIFACT_COLLECTION,
+                "name": self.name,
+                "subject": { "oid": self.commit },
+                "artifact": {
+                    "$type": "blob",
+                    "ref": { "$link": self.blob },
+                    "mimeType": self.mime,
+                    "size": self.bytes,
+                },
+                "createdAt": self.created,
+                "x-tngl-editor": self.editor,
+            },
+        })
+    }
+}
+
+impl From<tangled::models::Artifact> for Item {
+    fn from(artifact: tangled::models::Artifact) -> Self {
+        Self {
+            uri: artifact.uri.to_string(),
+            cid: artifact.cid.to_string(),
+            name: artifact.name,
+            commit: artifact.commit.to_string(),
+            blob: artifact.blob.cid().to_owned(),
+            bytes: u64::try_from(artifact.blob.size()).unwrap_or(u64::MAX),
+            mime: artifact.blob.mime_type().to_owned(),
+            created: artifact.created_at.as_str().to_owned(),
+            editor: artifact
+                .editor
+                .map(|editor| editor.as_str().to_owned())
+                .unwrap_or_default(),
+        }
+    }
+}
+
 struct Tag {
     name: String,
     commit: String,
-    artifacts: Vec<serde_json::Value>,
+    artifacts: Vec<Item>,
 }
 
 async fn tags(context: &Context) -> anyhow::Result<Vec<Tag>> {
@@ -39,15 +111,20 @@ async fn tags(context: &Context) -> anyhow::Result<Vec<Tag>> {
     loop {
         let request = tangled::lexicons::org_tangled::temp::git::list_tags::ListTags {
             cursor: cursor.take().map(Into::into),
-            limit: Some(PAGE as i64),
+            limit: Some(TAGS_PER_PAGE),
             repo: did.clone(),
         };
         let page = serde_json::to_value(context.client.xrpc(&request).await?)?;
         let found = page["tags"].as_array().cloned().unwrap_or_default();
-        all.extend(found.iter().map(|tag| Tag {
-            name: text(tag, "/name"),
-            commit: text(tag, "/oid"),
-            artifacts: tag["artifacts"].as_array().cloned().unwrap_or_default(),
+        all.extend(found.iter().map(|tag| {
+            Tag {
+                name: text(tag, "/name"),
+                commit: text(tag, "/oid"),
+                artifacts: tag["artifacts"]
+                    .as_array()
+                    .map(|artifacts| artifacts.iter().map(Item::from_json).collect())
+                    .unwrap_or_default(),
+            }
         }));
         cursor = page["cursor"].as_str().map(str::to_owned);
         if cursor.is_none() || found.is_empty() {
@@ -66,38 +143,11 @@ async fn tag(context: &Context, name: &str) -> anyhow::Result<Tag> {
         .ok_or_else(|| anyhow!("`{name}` is not a tag of {slug}"))
 }
 
-async fn all_artifacts(
-    context: &Context,
-    list: &ListArgs,
-) -> anyhow::Result<Vec<serde_json::Value>> {
-    let did = context.repo()?.did.clone();
-    let limit = usize::from(list.limit);
-    let mut items = Vec::new();
-    let mut cursor: Option<String> = None;
-    while items.len() < limit {
-        let request = tangled::lexicons::org_tangled::repo::list_artifacts::ListArtifacts {
-            subject: jacquard_common::SmolStr::new(did.as_str()),
-            cursor: cursor.take().map(jacquard_common::SmolStr::new),
-            offset: None,
-            limit: Some(limit.min(PAGE) as i64),
-            order: Some(jacquard_common::SmolStr::new_static(list.order.as_str())),
-        };
-        let page = serde_json::to_value(context.client.xrpc(&request).await?)?;
-        let found = page["items"].as_array().cloned().unwrap_or_default();
-        items.extend(found.iter().cloned());
-        cursor = page["cursor"].as_str().map(str::to_owned);
-        if cursor.is_none() || found.is_empty() {
-            break;
-        }
-    }
-    items.truncate(limit);
-    Ok(items)
-}
-
 async fn list(context: Context, global: &Global, args: ArtifactListArgs) -> anyhow::Result<()> {
     let context = context.with_repo().await?;
     let target = context.repo()?;
     let renderer = ui::renderer(global, args.list.format.as_deref(), &[])?;
+    let limit = usize::from(args.list.limit);
     let (items, tagged) = match &args.tag {
         Some(name) => {
             let tag = tag(&context, name).await?;
@@ -105,15 +155,29 @@ async fn list(context: Context, global: &Global, args: ArtifactListArgs) -> anyh
             if args.list.order == tangled::params::Direction::Ascending {
                 items.reverse();
             }
-            items.truncate(usize::from(args.list.limit));
+            items.truncate(limit);
             let tagged = items
                 .iter()
-                .map(|item| (text(item, "/uri"), vec![tag.name.clone()]))
+                .map(|item| (item.uri.clone(), vec![tag.name.clone()]))
                 .collect();
             (items, tagged)
         }
         None => {
-            let items = all_artifacts(&context, &args.list).await?;
+            let page = context
+                .client
+                .repo(&target.did)
+                .artifacts()
+                .list()
+                .direction(args.list.order)
+                .per_page(args.list.limit)
+                .send()
+                .await?;
+            let items: Vec<Item> = page
+                .into_stream()
+                .take(limit)
+                .map_ok(Item::from)
+                .try_collect()
+                .await?;
             let tagged = match &renderer {
                 Some(_) if !items.is_empty() => tag_names(&context).await,
                 _ => HashMap::new(),
@@ -123,6 +187,7 @@ async fn list(context: Context, global: &Global, args: ArtifactListArgs) -> anyh
     };
 
     let Some(renderer) = renderer else {
+        let items: Vec<_> = items.iter().map(Item::json).collect();
         let text = serde_json::to_string_pretty(&items)?;
         writeln!(context.ui.stdout(), "{text}")?;
         return Ok(());
@@ -135,12 +200,12 @@ async fn list(context: Context, global: &Global, args: ArtifactListArgs) -> anyh
     let item = renderer.required(tangled_render::Slot::ArtifactList)?;
     let header = renderer.template(tangled_render::Slot::ArtifactListHeader)?;
     let handles = context
-        .handles(items.iter().map(|item| text(item, "/value/x-tngl-editor")))
+        .handles(items.iter().map(|item| item.editor.clone()))
         .await;
     let fields: Vec<_> = items
-        .iter()
+        .into_iter()
         .map(|item| {
-            let tags = tagged.get(&text(item, "/uri")).cloned().unwrap_or_default();
+            let tags = tagged.get(&item.uri).cloned().unwrap_or_default();
             fields(&context, target, item, tags, &handles)
         })
         .collect::<anyhow::Result<_>>()?;
@@ -161,9 +226,9 @@ async fn tag_names(context: &Context) -> HashMap<String, Vec<String>> {
     match tags(context).await {
         Ok(tags) => {
             for tag in tags {
-                for artifact in &tag.artifacts {
+                for artifact in tag.artifacts {
                     names
-                        .entry(text(artifact, "/uri"))
+                        .entry(artifact.uri)
                         .or_default()
                         .push(tag.name.clone());
                 }
@@ -182,36 +247,30 @@ async fn tag_names(context: &Context) -> HashMap<String, Vec<String>> {
 fn fields(
     context: &Context,
     target: &Target,
-    item: &serde_json::Value,
+    item: Item,
     tags: Vec<String>,
     handles: &HashMap<String, String>,
 ) -> anyhow::Result<tangled_render::ArtifactFields> {
-    let uri = text(item, "/uri");
-    let id = tangled::AtUri::new(uri.as_str())
+    let id = tangled::AtUri::new(item.uri.as_str())
         .ok()
         .and_then(|uri| uri.rkey().map(|rkey| rkey.as_str().to_owned()))
-        .with_context(|| format!("`{uri}` is not the AT URI of an artifact"))?;
-    let name = text(item, "/value/name");
-    let author = text(item, "/value/x-tngl-editor");
+        .with_context(|| format!("`{}` is not the AT URI of an artifact", item.uri))?;
     let url = match tags.first() {
-        Some(tag) => download_url(&context.web, target, tag, &name)?,
-        None => blob_url(target, &text(item, "/value/artifact/ref/$link"))?,
+        Some(tag) => download_url(&context.web, target, tag, &item.name)?,
+        None => blob_url(target, &item.blob)?,
     };
     Ok(tangled_render::ArtifactFields {
         id,
-        commit: text(item, "/value/subject/oid"),
-        bytes: item
-            .pointer("/value/artifact/size")
-            .and_then(serde_json::Value::as_u64)
-            .unwrap_or_default(),
-        mime: text(item, "/value/artifact/mimeType"),
-        created: text(item, "/value/createdAt"),
-        author_handle: handles.get(&author).cloned(),
-        author,
-        name,
+        commit: item.commit,
+        bytes: item.bytes,
+        mime: item.mime,
+        created: item.created,
+        author_handle: handles.get(&item.editor).cloned(),
+        author: item.editor,
+        name: item.name,
         tags,
         url,
-        uri,
+        uri: item.uri,
     })
 }
 
@@ -292,9 +351,9 @@ async fn delete(context: Context, global: &Global, args: ArtifactDeleteArgs) -> 
             let tag = tag(&context, name).await?;
             let named: Vec<String> = tag
                 .artifacts
-                .iter()
-                .filter(|item| text(item, "/value/name") == args.artifact)
-                .map(|item| text(item, "/uri"))
+                .into_iter()
+                .filter(|item| item.name == args.artifact)
+                .map(|item| item.uri)
                 .collect();
             match named.as_slice() {
                 [] => bail!("{} has no artifact `{}`", tag.name, args.artifact),
