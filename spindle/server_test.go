@@ -272,3 +272,41 @@ func TestNewOwnsLifecycleContextBeforeStart(t *testing.T) {
 		t.Fatalf("lifecycle context inherited caller cancellation: %v", err)
 	}
 }
+
+func TestRouterCorsHealthAndDidDocument(t *testing.T) {
+	idHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/did+json")
+		_, _ = io.WriteString(w, `{"id":"did:web:spindle.example"}`)
+	})
+
+	for _, tc := range []struct {
+		name    string
+		origins []string
+		want    string
+	}{
+		{name: "off by default", origins: nil, want: ""},
+		{name: "wildcard origin", origins: []string{"*"}, want: "*"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := &Spindle{
+				cfg: &config.Config{
+					Role:   config.RoleExecutor,
+					Server: config.Server{CorsOrigins: tc.origins},
+				},
+				identity: idHandler,
+			}
+			for _, path := range []string{"/_health", "/.well-known/did.json"} {
+				rr := httptest.NewRecorder()
+				req := httptest.NewRequest(http.MethodGet, path, nil)
+				req.Header.Set("Origin", "http://caladon:5199")
+				s.Router().ServeHTTP(rr, req)
+				if rr.Code != http.StatusOK {
+					t.Fatalf("%s status = %d, want 200", path, rr.Code)
+				}
+				if got := rr.Header().Get("Access-Control-Allow-Origin"); got != tc.want {
+					t.Fatalf("%s Access-Control-Allow-Origin = %q, want %q", path, got, tc.want)
+				}
+			}
+		})
+	}
+}

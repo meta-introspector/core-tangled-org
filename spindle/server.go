@@ -22,6 +22,7 @@ import (
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/cors"
 	"github.com/hashicorp/go-version"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel/attribute"
@@ -910,9 +911,21 @@ func (s *Spindle) Router() http.Handler {
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		w.Write(s.GetMotdContent())
 	})
-	mux.Get("/_health", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, "{\"status\":\"ok\"}\n")
+	mux.Group(func(r chi.Router) {
+		if len(s.cfg.Server.CorsOrigins) > 0 {
+			r.Use(cors.Handler(cors.Options{
+				AllowedOrigins: s.cfg.Server.CorsOrigins,
+				AllowedMethods: []string{http.MethodGet},
+				MaxAge:         86400,
+			}))
+		}
+		r.Get("/_health", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, "{\"status\":\"ok\"}\n")
+		})
+		if s.identity != nil {
+			r.Get(identity.DocumentPath, s.identity)
+		}
 	})
 	if s.cfg.Role != config.RoleExecutor {
 		if s.mill != nil {
@@ -920,10 +933,6 @@ func (s *Spindle) Router() http.Handler {
 		}
 
 		mux.Mount("/xrpc", s.XrpcRouter())
-	}
-
-	if s.identity != nil {
-		mux.Get(identity.DocumentPath, s.identity)
 	}
 
 	if s.oidc != nil {
