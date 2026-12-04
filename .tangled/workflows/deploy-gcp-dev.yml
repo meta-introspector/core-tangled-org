@@ -16,6 +16,7 @@ dependencies:
   - git
   - curl
   - jq
+  - nodejs
 
 environment:
   GCP_PROJECT: exemplary-proxy-507408-d6
@@ -24,7 +25,8 @@ environment:
   CI_SERVICE_ACCOUNT: ci-deployer-next@exemplary-proxy-507408-d6.iam.gserviceaccount.com
   DEPLOY_LOCK: gs://exemplary-proxy-507408-d6-svfe-next-deploy-lock/lock
   SOURCE_DATE_EPOCH: "0"
-  VITE_OAUTH_CLIENT_ID: https://next.tangled.org/oauth-client-metadata.json
+  OAUTH_METADATA_OBJECT: gs://exemplary-proxy-507408-d6-next-oauth/oauth-client-metadata.json
+  VITE_OAUTH_CLIENT_ID: https://storage.googleapis.com/exemplary-proxy-507408-d6-next-oauth/oauth-client-metadata.json
   VITE_OAUTH_REDIRECT_URI: https://next.tangled.org/oauth/callback
 
 steps:
@@ -87,8 +89,35 @@ steps:
       ref=$(git ls-remote --exit-code https://knot1.tangled.sh/tangled.org/core refs/heads/master)
       if [[ "$ref" != "$TANGLED_COMMIT_SHA"$'\t'refs/heads/master ]]; then
         echo "master moved; skipping $TANGLED_COMMIT_SHA"
+        set +u
         exit 0
       fi
+
+      node --experimental-strip-types --no-warnings --input-type=module <<'EOF' > "$HOME/.oauth-client-metadata.json"
+import { registerHooks } from "node:module";
+import { pathToFileURL } from "node:url";
+const root = process.cwd() + "/web/src/lib/";
+registerHooks({
+  resolve(specifier, ctx, next) {
+    if (specifier === "#lib/api/syntax.ts") return { url: "data:text/javascript,export const didOf = (s) => s;", shortCircuit: true };
+    if (specifier === "#lib/auth/agent.ts") return { url: "data:text/javascript,export const serviceDidForHost = (h) => 'did:web:' + (h.includes('://') ? new URL(h).host : h).replace(/:/g, '%3A');", shortCircuit: true };
+    if (specifier.startsWith("#lib/")) return { url: pathToFileURL(root + specifier.slice(5)).href, shortCircuit: true };
+    return next(specifier, ctx);
+  }
+});
+const mod = await import(pathToFileURL(root + "oauth-client-metadata.ts").href);
+const { client_uri, ...rest } = mod.default;
+const scope = `${mod.oauthLoginScope({
+  bobbinUrl: "https://api.next.tangled.org",
+  deliberiUrl: "https://notifs.next.tangled.org",
+  migratorUrl: "https://migrator-dev.tangled.network",
+  pocketServiceDid: "did:web:tangled.org",
+  sitesUrl: "https://sites.tangled.org",
+  moderationServiceDid: "did:plc:3t4yxvxwjrl55odxe2rwwhfr"
+})} ${mod.MANAGE_ACCOUNT_SCOPE}`;
+console.log(JSON.stringify({ ...rest, scope, client_id: process.env.VITE_OAUTH_CLIENT_ID, redirect_uris: [process.env.VITE_OAUTH_REDIRECT_URI] }, null, 2));
+EOF
+      gcloud storage cp --quiet --content-type application/json --cache-control no-cache         "$HOME/.oauth-client-metadata.json" "$OAUTH_METADATA_OBJECT"
 
       regions=(europe-north1 asia-northeast3)
       for region in "${regions[@]}"; do
