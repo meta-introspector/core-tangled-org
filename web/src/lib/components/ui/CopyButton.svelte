@@ -15,7 +15,7 @@
 		DRAW_EASING
 	} from "#lib/motion/spring.ts";
 	import { prefersReducedMotion } from "svelte/motion";
-	import type { Snippet } from "svelte";
+	import { getContext, type Snippet } from "svelte";
 	import Button, { buttonIcon, type ButtonVariants } from "#lib/components/ui/Button.svelte";
 
 	interface Props {
@@ -38,6 +38,7 @@
 		class?: string;
 		children?: Snippet;
 		feedback?: "label" | "icon";
+		menuItem?: boolean;
 	}
 
 	let {
@@ -58,8 +59,19 @@
 		title,
 		"aria-label": ariaLabel,
 		children,
-		feedback = "label"
+		feedback = "label",
+		menuItem = false
 	}: Props = $props();
+
+	const registerItem = getContext<((el: HTMLElement) => () => void) | undefined>(
+		"dropdown-register"
+	);
+	const menuRegistration = $derived(menuItem ? registerItem : undefined);
+	let el = $state<HTMLAnchorElement | HTMLButtonElement>();
+
+	$effect(() => {
+		if (el) return menuRegistration?.(el);
+	});
 
 	let status = $state<CopyStatus>("idle");
 	let labelWidths = $state<Partial<Record<CopyStatus, number>>>({});
@@ -117,6 +129,7 @@
 {/snippet}
 
 <Button
+	bind:ref={el}
 	{href}
 	{variant}
 	{size}
@@ -124,6 +137,8 @@
 	class={className}
 	{title}
 	aria-label={ariaLabel ?? label}
+	role={menuRegistration ? "menuitem" : undefined}
+	tabindex={menuRegistration ? -1 : undefined}
 	onclick={(event) => {
 		event.preventDefault();
 		void copy();

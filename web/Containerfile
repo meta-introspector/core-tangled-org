@@ -22,6 +22,8 @@ COPY . .
 # vite.config.ts falls back to the prod oauth client when these are unset
 ARG VITE_OAUTH_CLIENT_ID
 ARG VITE_OAUTH_REDIRECT_URI
+# full Git commit of the checkout used for this build
+ARG VITE_FRONTEND_COMMIT
 ARG APP_VERSION
 RUN corepack pnpm run build
 

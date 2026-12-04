@@ -24,4 +24,7 @@ steps:
   - name: build and deploy preview worker
     command: |
       cd web
-      CLOUDFLARE_API_TOKEN=$CLOUDFLARE_WORKER_DEPLOY_TOKEN pnpm run deploy:cloudflare-preview
+      CLOUDFLARE_API_TOKEN=$CLOUDFLARE_WORKER_DEPLOY_TOKEN \
+        VITE_FRONTEND_COMMIT="$TANGLED_COMMIT_SHA" \
+        VITE_FRONTEND_COMMIT_REPO_DID="${TANGLED_PIPELINE_SOURCE:-}" \
+        pnpm run deploy:cloudflare-preview

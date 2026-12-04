@@ -58,6 +58,7 @@ steps:
         --file=web/Containerfile \
         --build-arg VITE_OAUTH_CLIENT_ID="$VITE_OAUTH_CLIENT_ID" \
         --build-arg VITE_OAUTH_REDIRECT_URI="$VITE_OAUTH_REDIRECT_URI" \
+        --build-arg VITE_FRONTEND_COMMIT="$TANGLED_COMMIT_SHA" \
         --build-arg APP_VERSION="$(git rev-parse HEAD:web)" \
         --tag="$repo/svfe-next:dev-$TANGLED_COMMIT_SHA" \
         --provenance=false \
