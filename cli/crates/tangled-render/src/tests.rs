@@ -120,9 +120,9 @@ fn default_list_is_a_gh_style_table() {
     let defaults = defaults();
     assert_eq!(
         list_text(&renderer(&defaults, "default", false), false),
-        "14  Update the remote url if it changed  @oppi.li       bug \n\
-         13  Support for GitHub Enterprise        @alice.test\n\
-         8   Add an easier upgrade command        @bob.exampl…   bug   enhancement \n"
+        "14  Update the remote url if it changed  oppi.li        bug \n\
+         13  Support for GitHub Enterprise        alice.test\n\
+         8   Add an easier upgrade command        bob.example…   bug   enhancement \n"
     );
 }
 
@@ -191,10 +191,10 @@ fn default_view_lines_up_its_fields() {
         "Update the remote url 14\n\
          \n\
          state      open\n\
-         author     @oppi.li\n\
+         author     oppi.li\n\
          opened     2 days ago\n\
          labels      bug \n\
-         assignees  @bob.test\n\
+         assignees  bob.test\n\
          \nsteps:\n1. push\n2. watch it fail\n\
          \n\
          view this issue on tangled: https://tangled.org/x/y/issues/14\n"
@@ -283,7 +283,7 @@ fn bad_templates_report_where_they_came_from() {
         .get_mut("default")
         .unwrap()
         .templates
-        .insert("handle".into(), "nme".into());
+        .insert("account".into(), "nme".into());
     let theme = Theme {
         formats: &defaults.formats,
         aliases: &defaults.aliases,
@@ -296,7 +296,7 @@ fn bad_templates_report_where_they_came_from() {
         .unwrap()
         .to_string();
     assert!(
-        error.starts_with("invalid template in formats.default.handle"),
+        error.starts_with("invalid template in formats.default.account"),
         "{error}"
     );
     assert!(error.contains("`name`"), "{error}");
@@ -616,7 +616,7 @@ fn comment_view_shows_the_ticket_the_pin_and_the_link() {
         default.starts_with("comment 3mzpinned2222\n\non         17 Fix the push\n"),
         "{default}"
     );
-    assert!(default.contains("\nauthor     @bob.test\n"), "{default}");
+    assert!(default.contains("\nauthor     bob.test\n"), "{default}");
     assert!(default.contains("\npinned to  ae47abd\n"), "{default}");
     assert!(!default.contains("reply to"), "{default}");
     assert!(

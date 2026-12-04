@@ -844,7 +844,7 @@ fn artifacts_are_uploaded_listed_and_deleted_on_a_tag() {
     let text = david.ok(&["artifact", "list", "--tag", TAG]).stdout;
     let row = text.lines().find(|line| line.contains(&build)).unwrap();
     assert!(row.contains(TAG) && row.contains("2.9 KiB"), "{text}");
-    assert!(row.contains("@alice.pds.tngl.boltless.dev"), "{text}");
+    assert!(row.contains("alice.pds.tngl.boltless.dev"), "{text}");
 
     let markdown = david
         .ok(&["artifact", "list", "--tag", TAG, "-F", "markdown"])
@@ -1238,7 +1238,7 @@ fn comments_are_pinned_unpinned_and_replied_to() {
     assert_eq!(find(&on_pull, &pinned)["embed"]["commit"], HEAD);
     let text = alice.ok(&["issue", "view", issue.id(), "-c"]).stdout;
     assert!(
-        text.contains("\n    @charlie.pds.tngl.boltless.dev · "),
+        text.contains("\n    charlie.pds.tngl.boltless.dev · "),
         "{text}"
     );
     assert!(text.contains(&reply), "{text}");

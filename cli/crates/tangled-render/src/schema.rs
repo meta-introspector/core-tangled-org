@@ -1,7 +1,7 @@
 use tangled_template::{ObjectType, Schema, Type};
 
 pub fn schema() -> Schema {
-    let handle = || Type::object("Handle");
+    let account = || Type::object("Account");
     Schema::new()
         .with(
             ObjectType::new("Ticket", "an issue or a pull request")
@@ -9,13 +9,13 @@ pub fn schema() -> Schema {
                 .field("title", Type::String, "the title")
                 .field("body", Type::String, "the description, in Markdown")
                 .field("state", Type::object("State"), "open or closed")
-                .field("author", handle(), "who opened it")
+                .field("author", account(), "who opened it")
                 .field(
                     "labels",
                     Type::list(Type::object("Label")),
                     "applied labels",
                 )
-                .field("assignees", Type::list(handle()), "assigned accounts")
+                .field("assignees", Type::list(account()), "assigned accounts")
                 .field("created", Type::Timestamp, "when it was opened")
                 .field(
                     "comments",
@@ -52,15 +52,15 @@ pub fn schema() -> Schema {
                 .field("is_closed", Type::Boolean, "true if the ticket is closed or merged"),
         )
         .with(
-            ObjectType::new("Handle", "an account")
-                .display("handle")
+            ObjectType::new("Account", "an account")
+                .display("account")
                 .field(
                     "name",
                     Type::String,
                     "the handle, or the DID if the handle is unknown",
                 )
                 .field("handle", Type::String, "the handle, or empty")
-                .field("did", Type::String, "the did"),
+                .field("did", Type::String, "the DID"),
         )
         .with(
             ObjectType::new("Label", "a label on a ticket")
@@ -87,7 +87,7 @@ pub fn schema() -> Schema {
                     Type::object("Id"),
                     "the issue or pull request it is on",
                 )
-                .field("author", handle(), "who wrote it")
+                .field("author", account(), "who wrote it")
                 .field("body", Type::String, "the text, in Markdown")
                 .field("created", Type::Timestamp, "when it was written")
                 .field(
@@ -120,7 +120,7 @@ pub fn schema() -> Schema {
             ObjectType::new("Repo", "a repository")
                 .field("slug", Type::String, "OWNER/NAME")
                 .field("name", Type::String, "the name of the repository")
-                .field("owner", handle(), "the account that owns it")
+                .field("owner", account(), "the account that owns it")
                 .field("did", Type::String, "the repository's did")
                 .field("knot", Type::String, "the knot that hosts it")
                 .field("description", Type::String, "what the repository is about")
@@ -186,7 +186,7 @@ pub fn schema() -> Schema {
                     "the name of the environment variable",
                 )
                 .field("created", Type::Timestamp, "when it was added")
-                .field("created_by", Type::object("Handle"), "who added it"),
+                .field("created_by", account(), "who added it"),
         )
         .with(
             ObjectType::new("Artifact", "a file attached to a tag of the repository")
@@ -202,7 +202,7 @@ pub fn schema() -> Schema {
                 .field("bytes", Type::Integer, "the size in bytes")
                 .field("mime", Type::String, "the media type, such as application/gzip")
                 .field("created", Type::Timestamp, "when it was uploaded")
-                .field("author", Type::object("Handle"), "who uploaded it")
+                .field("author", account(), "who uploaded it")
                 .field("url", Type::String, "link to download it")
                 .field("uri", Type::String, "the AT URI of its record"),
         )

@@ -41,7 +41,7 @@ rest = "bright black"
 [formats.default]
 id = 'self'
 state = 'name'
-handle = 'if(handle, "@" ++ handle, did)'
+account = 'name'
 label = 'background(self.color(), chip(name))'
 timestamp = 'self.ago()'
 comment = '''
@@ -123,7 +123,6 @@ artifact_list = 'row(id, name, if(tag, tag, commit.shortest(8)), size, author, c
 color = false
 id = '"#" ++ self'
 state = 'name'
-handle = 'name'
 label = 'name'
 timestamp = 'self.format("%Y-%m-%d %H:%M")'
 comment = '''

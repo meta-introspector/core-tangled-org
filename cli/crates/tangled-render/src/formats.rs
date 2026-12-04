@@ -100,7 +100,7 @@ impl Slot {
 const DISPLAYS: &[&str] = &[
     "id",
     "state",
-    "handle",
+    "account",
     "label",
     "timestamp",
     "comment",

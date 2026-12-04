@@ -1,6 +1,6 @@
 use tangled_template::{CommitId, Object, Value};
 
-use crate::objects::{handle, timestamp};
+use crate::objects::{account, timestamp};
 
 #[derive(Debug, Clone, Default)]
 pub struct WorkflowFields {
@@ -148,6 +148,6 @@ pub fn secret(key: &str, created: &str, by: &str, by_handle: Option<&str>) -> Va
         Object::new("Secret", key)
             .with("key", key)
             .with("created", timestamp(created))
-            .with("created_by", handle(by, by_handle)),
+            .with("created_by", account(by, by_handle)),
     )
 }

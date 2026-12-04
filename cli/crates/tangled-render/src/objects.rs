@@ -18,16 +18,16 @@ pub fn timestamp(text: &str) -> Value {
     )
 }
 
-pub fn handle(did: &str, known: Option<&str>) -> Object {
+pub fn account(did: &str, known: Option<&str>) -> Object {
     let known = known.filter(|handle| !handle.is_empty() && *handle != "handle.invalid");
-    Object::new("Handle", known.unwrap_or(did))
+    Object::new("Account", known.unwrap_or(did))
         .with("name", known.unwrap_or(did))
         .with("handle", known.unwrap_or_default())
         .with("did", did)
 }
 
 fn profile(profile: &Profile) -> Object {
-    handle(&profile.did, profile.handle.as_deref())
+    account(&profile.did, profile.handle.as_deref())
 }
 
 fn rkey_in(uri: &str) -> &str {
@@ -141,7 +141,7 @@ pub fn ticket(kind: Kind, ticket: &Ticket, extras: Extras<'_>) -> Value {
     });
     let assignees = ticket.assignees.iter().map(|did| {
         let known = extras.handles.and_then(|handles| handles.get(did));
-        Value::from(handle(did, known.map(String::as_str)))
+        Value::from(account(did, known.map(String::as_str)))
     });
     let mut object = Object::new("Ticket", ticket.title.text.clone())
         .with(
@@ -214,7 +214,7 @@ pub fn repo(fields: RepoFields) -> Value {
             .with("name", fields.name)
             .with(
                 "owner",
-                handle(&fields.owner_did, fields.owner_handle.as_deref()),
+                account(&fields.owner_did, fields.owner_handle.as_deref()),
             )
             .with("did", fields.did)
             .with("knot", fields.knot)

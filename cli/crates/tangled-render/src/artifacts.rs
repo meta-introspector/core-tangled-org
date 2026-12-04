@@ -1,6 +1,6 @@
 use tangled_template::{CommitId, Object, Value};
 
-use crate::objects::{handle, timestamp};
+use crate::objects::{account, timestamp};
 
 #[derive(Debug, Clone, Default)]
 pub struct ArtifactFields {
@@ -34,7 +34,7 @@ pub fn artifacts(all: &[ArtifactFields]) -> Vec<Value> {
                     .with("created", timestamp(&fields.created))
                     .with(
                         "author",
-                        handle(&fields.author, fields.author_handle.as_deref()),
+                        account(&fields.author, fields.author_handle.as_deref()),
                     )
                     .with("url", fields.url.clone())
                     .with("uri", fields.uri.clone()),

@@ -9,7 +9,7 @@ pub use artifacts::{ArtifactFields, artifacts, size};
 pub use formats::{Choice, FormatDef, Renderer, SetupError, Slot, Theme, list, single};
 pub use model::{Comment, Kind, Label, LabelDef, Markup, Profile, Ticket};
 pub use objects::{
-    CommentExtras, Extras, RepoFields, comment_view, handle, listing, repo, state_label, ticket,
+    CommentExtras, Extras, RepoFields, account, comment_view, listing, repo, state_label, ticket,
 };
 pub use pipelines::{PipelineFields, WorkflowFields, pipeline, pipelines, secret};
 pub use schema::schema;

@@ -147,7 +147,7 @@ fn templates() -> String {
          Strings are \"double quoted\" with escapes, or 'single quoted' and raw.\n\
          Keywords: `self`, and in views `show_comments` (true with --comments).\n\
          Colors: label(\"name\", x) plus a [colors] table; values are labelled with their\n\
-         field and type, such as `state open`, `id`, `handle`, `label`, `title`.\n",
+         field and type, such as `state open`, `id`, `account`, `label`, `title`.\n",
     );
     out
 }
