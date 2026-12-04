@@ -114,6 +114,7 @@ function firstPaint(
 		},
 		CSSStyleSheet: Sheet,
 		document: {
+			documentElement: { getAttribute: () => null },
 			adoptedStyleSheets: sheets,
 			createElement: () => ({ textContent: "" }),
 			head: { append: (node: { textContent: string }) => (style = node.textContent) }
@@ -150,6 +151,11 @@ describe("installed stylesheet", () => {
 		for (const allowExternal of [false, "true", null]) {
 			expect(firstPaint(JSON.stringify({ css, allowExternal }), "/", key)).toBe("");
 		}
+	});
+	it("skips disabled CSS before hydration", () => {
+		const css = "body { color: green }";
+		const disabled = JSON.stringify({ css, allowExternal: false, disabled: true });
+		expect(firstPaint(disabled, "/", "tangled.theme.installed")).toBe("");
 	});
 	it("ignores unavailable storage or invalid CSS", () => {
 		expect(firstPaint(null)).toBe("");

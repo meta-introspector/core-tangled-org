@@ -108,12 +108,20 @@ export const themeAttribute = (theme: Theme): string =>
 
 export const readTheme = (): Theme => themeFromCookies(document.cookie);
 
-export const applyTheme = (theme: Theme): void => {
+export function setThemeAttributes(theme: Theme): boolean {
 	const root = document.documentElement;
+	let changed = false;
 	for (const [name, value] of themeAttributes(theme)) {
+		if (root.getAttribute(name) === (value ?? null)) continue;
 		if (value) root.setAttribute(name, value);
 		else root.removeAttribute(name);
+		changed = true;
 	}
+	return changed;
+}
+
+export const applyTheme = (theme: Theme): void => {
+	setThemeAttributes(theme);
 	const value = serializeTheme(theme);
 	document.cookie =
 		value === serializeTheme(DEFAULT_THEME)

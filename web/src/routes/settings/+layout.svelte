@@ -3,7 +3,6 @@
 	import { page } from "$app/state";
 	import type { SettingsNavItem } from "#lib/components/settings/SettingsNav.svelte";
 	import SettingsPanel from "#lib/components/settings/SettingsPanel.svelte";
-	import Palette from "$icon/palette";
 	import User from "$icon/user-round";
 	import Key from "$icon/key";
 	import Mail from "$icon/mail";
@@ -17,7 +16,6 @@
 
 	const items: SettingsNavItem[] = [
 		{ id: "profile", label: "Profile", href: "/settings", icon: User },
-		{ id: "appearance", label: "Appearance", href: "/settings/appearance", icon: Palette },
 		{
 			id: "organizations",
 			label: "Organizations",

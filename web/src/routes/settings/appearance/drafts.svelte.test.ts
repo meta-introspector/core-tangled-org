@@ -119,6 +119,7 @@ it("reports the actual appearance of an edited single-mode theme on apply", asyn
 	await expect.poll(text).toContain(`/* ${name} */`);
 	await editDraft();
 	await apply.click();
+	expect(document.documentElement.dataset.theme).toBe(mode);
 	await expect
 		.element(page.getByText(`Theme saved for ${mode} mode.`, { exact: false }))
 		.toBeVisible();

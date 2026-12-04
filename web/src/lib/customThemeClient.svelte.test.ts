@@ -4,8 +4,10 @@ import {
 	restoreTheme,
 	revokeThemeResources,
 	saveTheme,
+	setCustomThemeEnabled,
 	watchThemeStorage
 } from "#lib/customThemeClient.ts";
+import { applyTheme, readTheme } from "#lib/theme.ts";
 
 const legacy = "tangled.theme.css";
 const key = "tangled.theme.installed";
@@ -53,6 +55,40 @@ it("migrates legacy CSS without inheriting permission, even for an identical rep
 	expect(readInstalledTheme()).toEqual({ css, allowExternal: false });
 	saveTheme(null);
 	expect(readInstalledTheme()).toBeNull();
+});
+
+it("switches between a saved custom theme and the previous built-in theme", () => {
+	const previous = readTheme();
+	onTestFinished(() => {
+		saveTheme(null);
+		applyTheme(previous);
+	});
+	const root = document.documentElement;
+	const css = ":root { --custom-theme-test: green }";
+	const value = () => getComputedStyle(root).getPropertyValue("--custom-theme-test").trim();
+	const builtIn = { system: false, preset: "snow" } as const;
+	applyTheme(builtIn);
+	saveTheme(css, false, "dark");
+	expect(root.dataset.theme).toBe("dark");
+	expect(root.dataset.paletteLight).toBeUndefined();
+	expect(value()).toBe("green");
+
+	setCustomThemeEnabled(false);
+	restoreTheme();
+	expect(readInstalledTheme()).toEqual({
+		css,
+		allowExternal: false,
+		disabled: true,
+		mode: "dark"
+	});
+	expect(root.dataset.theme).toBe("light");
+	expect(root.dataset.paletteLight).toBe("snow");
+	expect(value()).toBe("");
+	expect(readTheme()).toEqual(builtIn);
+
+	setCustomThemeEnabled(true);
+	expect(root.dataset.theme).toBe("dark");
+	expect(value()).toBe("green");
 });
 
 it("keeps an actual import rule until revocation without discarding the CSS", () => {

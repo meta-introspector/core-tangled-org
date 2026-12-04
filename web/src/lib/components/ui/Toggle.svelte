@@ -7,15 +7,15 @@
 		slots: {
 			label: "items-center gap-xs",
 			input: [
-				"peer absolute inset-0 size-full cursor-pointer appearance-none rounded-full bg-background-muted",
+				"absolute inset-0 size-full cursor-pointer appearance-none rounded-full bg-background-muted",
 				"checked:bg-foreground-default",
 				"enabled:hover:bg-background-strong checked:enabled:hover:bg-foreground-muted",
-				"focus-visible:ring-2 focus-visible:ring-border-focus focus-visible:outline-none",
+				"focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus",
 				"disabled:cursor-not-allowed disabled:bg-background-inset checked:disabled:bg-foreground-disabled"
 			],
 			thumb: [
-				"pointer-events-none absolute top-[2px] left-[2px] size-sm rounded-full bg-background-default",
-				"transition-transform duration-150 peer-checked:translate-x-[16px]"
+				"pointer-events-none absolute size-sm rounded-full bg-background-default",
+				"motion-safe:transition-transform motion-safe:duration-150"
 			],
 			text: ""
 		},
@@ -74,9 +74,58 @@
 			class={classes.input()}
 			{...rest}
 		/>
-		<span class={classes.thumb()} aria-hidden="true"></span>
+		<span class={["thumb", classes.thumb()]} aria-hidden="true"></span>
 	</span>
 	{#if children}
 		<span class={classes.text()}>{@render children()}</span>
 	{/if}
 </label>
+
+<style>
+	.thumb {
+		--thumb-inset: calc((var(--spacing-md) - var(--spacing-sm)) / 2);
+		top: var(--thumb-inset);
+		left: var(--thumb-inset);
+	}
+
+	input:checked + .thumb {
+		translate: calc(var(--spacing-2xl) - var(--spacing-md));
+	}
+
+	@media (forced-colors: active) {
+		input,
+		.thumb {
+			forced-color-adjust: none;
+		}
+
+		input {
+			color: ButtonText;
+			border: 1px solid currentColor;
+			background: ButtonFace;
+		}
+
+		input:checked {
+			background: currentColor;
+		}
+
+		input:disabled {
+			color: GrayText;
+		}
+
+		input:focus-visible {
+			outline-color: Highlight;
+		}
+
+		.thumb {
+			background: ButtonText;
+		}
+
+		input:disabled + .thumb {
+			background: GrayText;
+		}
+
+		input:checked + .thumb {
+			background: ButtonFace;
+		}
+	}
+</style>

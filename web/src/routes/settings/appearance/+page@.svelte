@@ -245,11 +245,11 @@
 				const removed = readInstalledTheme();
 				if (
 					removed?.css !== installedTheme?.css ||
-					removed?.allowExternal !== installedTheme?.allowExternal
+					removed?.allowExternal !== installedTheme?.allowExternal ||
+					removed?.disabled !== installedTheme?.disabled ||
+					removed?.mode !== installedTheme?.mode
 				)
-					throw new Error(
-						"The applied theme changed in another tab. Try resetting again."
-					);
+					throw new Error("The saved theme changed in another tab. Try resetting again.");
 				saveTheme(null);
 				undo = { draft: previous, removed: removed ?? undefined };
 				changeDraft(template, mode, removed ? "Custom CSS removed." : "Draft reset.");
@@ -261,7 +261,7 @@
 			confirmChange({
 				title: "Reset custom CSS?",
 				description: installedTheme
-					? "This will load the template and remove the applied theme from this browser. You can undo this."
+					? "This will load the template and remove the saved theme from this browser. You can undo this."
 					: "This will replace your draft with the template. You can undo this.",
 				label: "Reset custom CSS",
 				run: reset
@@ -279,8 +279,8 @@
 				let message = "Previous draft restored.";
 				if (previous.removed) {
 					message = restored
-						? "Draft and applied theme restored."
-						: "Previous draft restored. The applied theme changed in another tab.";
+						? "Draft and saved theme restored."
+						: "Previous draft restored. The saved theme changed in another tab.";
 				}
 				changeDraft(old.css, old.mode, message);
 				baseline = old.baseline;
@@ -331,19 +331,15 @@
 
 	function applyDraft() {
 		try {
-			saveTheme(draft, allowExternal);
+			const appearance = draftAppearance(sheet);
+			saveTheme(draft, allowExternal, appearance ?? "system");
 			installedSource = draft;
 			baseline = draft;
 			if (undo?.removed) undo = { draft: undo.draft };
 			failure = "";
-			const appearance = draftAppearance(sheet);
 			if (new URL(location.href).searchParams.get("notheme") === "1")
 				notice = "Theme saved. Custom CSS is off for this page.";
-			else if (appearance && appearance !== siteMode())
-				notice =
-					appearance === "dark"
-						? "Theme saved for dark mode. Switch Tangled to dark mode to use it."
-						: "Theme saved for light mode. Switch Tangled to light mode to use it.";
+			else if (appearance) notice = `Theme saved for ${appearance} mode.`;
 			else notice = appliedNotice;
 		} catch (error) {
 			notice = "";
