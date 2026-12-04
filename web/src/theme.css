@@ -147,6 +147,9 @@
 	--color-foreground-warning-disabled: #fcd34d;
 	--color-foreground-info: #4338ca;
 	--color-foreground-info-strong: #3730a3;
+	--color-foreground-created-commit: var(--color-teal-600);
+	--color-foreground-target-branch: var(--color-teal-700);
+	--color-foreground-pull-branch: var(--color-violet-600);
 	--color-foreground-link-default: #0a0a0a;
 	--color-foreground-link-hover: #5750f1;
 	--color-foreground-link-disabled: #a3a3a3;
@@ -850,6 +853,9 @@
 		--color-foreground-warning-disabled: #b45309;
 		--color-foreground-info: #a5acfb;
 		--color-foreground-info-strong: #c7cffe;
+		--color-foreground-created-commit: var(--color-teal-200);
+		--color-foreground-target-branch: var(--color-teal-300);
+		--color-foreground-pull-branch: var(--color-violet-300);
 		--color-foreground-link-default: #fafafa;
 		--color-foreground-link-hover: #a5acfb;
 		--color-foreground-link-disabled: #737373;

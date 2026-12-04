@@ -508,7 +508,7 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 		const message = dialog.getByLabelText("Commit message");
 		await userEvent.clear(message);
 		await userEvent.type(message, "Keep this merge message");
-		await userEvent.click(dialog.getByRole("button", { name: /^Squash Add/ }));
+		await userEvent.click(dialog.getByRole("button", { name: /^Squash\b/ }));
 		await expect(dialog.getByLabelText("Commit message")).not.toHaveValue(
 			"Keep this merge message"
 		);
@@ -524,7 +524,7 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 		await waitFor(() => expect(panel).not.toHaveAttribute("open"));
 		await expect(merge).toHaveFocus();
 		await userEvent.keyboard("{Enter}");
-		await userEvent.click(await dialog.findByRole("button", { name: /^Rebase Apply/ }));
+		await userEvent.click(await dialog.findByRole("button", { name: /^Rebase\b/ }));
 		await expect(dialog.getByRole("button", { name: "Rebase and merge" })).toBeEnabled();
 	}}
 />
