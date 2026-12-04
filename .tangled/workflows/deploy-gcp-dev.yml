@@ -1,18 +1,6 @@
 when:
   - event: push
-    branch: sv-fe
-    paths:
-      - bobbin/**
-      - crates/**
-      - lexicons/**
-      - Cargo.toml
-      - Cargo.lock
-      - rust-toolchain.toml
-      - web/**
-      - flake.nix
-      - flake.lock
-      - nix/pkgs/web-static-files.nix
-      - .tangled/workflows/deploy-gcp-dev.yml
+    branch: master
 
 audience: //iam.googleapis.com/projects/264757501569/locations/global/workloadIdentityPools/tangled-ci/providers/spindle
 
@@ -25,20 +13,16 @@ virtualisation:
 dependencies:
   - google-cloud-sdk
   - docker-buildx
+  - git
+  - curl
+  - jq
 
 environment:
   GCP_PROJECT: exemplary-proxy-507408-d6
-  GCP_REGION: europe-north1
-  REGISTRY: europe-north1-docker.pkg.dev/exemplary-proxy-507408-d6/tangled
+  REGISTRY: europe-north1-docker.pkg.dev
   WIF_PROVIDER: projects/264757501569/locations/global/workloadIdentityPools/tangled-ci/providers/spindle
   CI_SERVICE_ACCOUNT: ci-deployer-next@exemplary-proxy-507408-d6.iam.gserviceaccount.com
-  IM_SERVICE_ACCOUNT: im-deployer-next@exemplary-proxy-507408-d6.iam.gserviceaccount.com
-  DEPLOYMENT: tangled-dev
-  BOBBIN_CACHE: europe-north1-docker.pkg.dev/exemplary-proxy-507408-d6/tangled/bobbin-cache:buildcache
-  SVFE_CACHE: europe-north1-docker.pkg.dev/exemplary-proxy-507408-d6/tangled/svfe-cache:buildcache
-  TF_VERSION: "=1.5.7"
-  # buildx passes this to the builds, and rewrite-timestamp clamps the files in the
-  # layers to it too, so rebuilding the same source gives the same digest
+  DEPLOY_LOCK: gs://exemplary-proxy-507408-d6-svfe-next-deploy-lock/lock
   SOURCE_DATE_EPOCH: "0"
   VITE_OAUTH_CLIENT_ID: https://next.tangled.org/oauth-client-metadata.json
   VITE_OAUTH_REDIRECT_URI: https://next.tangled.org/oauth/callback
@@ -46,7 +30,7 @@ environment:
 steps:
   - name: authenticate to gcp
     command: |
-      set -eu
+      set -euo pipefail
       umask 077
       printf '%s' "$TANGLED_ID_TOKEN" > "$HOME/.tangled-id-token"
       gcloud iam workload-identity-pools create-cred-config "$WIF_PROVIDER" \
@@ -54,69 +38,73 @@ steps:
         --credential-source-file="$HOME/.tangled-id-token" \
         --output-file="$HOME/.gcp-wif.json"
       gcloud auth login --cred-file="$HOME/.gcp-wif.json" --quiet
-      gcloud config set project "$GCP_PROJECT" --quiet
-      gcloud auth print-access-token > "$HOME/.gcp-token"
-      docker login --username=oauth2accesstoken \
-        --password="$(cat "$HOME/.gcp-token")" "$GCP_REGION-docker.pkg.dev"
-
-  # bobbin's Containerfile copies from the repo root, so the root is the context
-  - name: build and push bobbin
-    command: |
-      set -eu
-      tag="dev-${TANGLED_COMMIT_SHA:0:8}"
-      docker-buildx build \
-        --file=bobbin/containerfiles/bobbin.Containerfile \
-        --build-arg BOBBIN_PROFILE=dev-deploy \
-        --tag="$REGISTRY/bobbin-next:$tag" \
-        --tag="$REGISTRY/bobbin-next:dev" \
-        --provenance=false \
-        --cache-from "type=registry,ref=$BOBBIN_CACHE" \
-        --cache-to "type=registry,ref=$BOBBIN_CACHE,mode=max" \
-        --output type=registry,rewrite-timestamp=true .
-      echo "bobbin-next:$tag"
+      gcloud auth configure-docker "$REGISTRY" --quiet
 
   - name: build and push svfe
     command: |
-      set -eu
-      tag="dev-${TANGLED_COMMIT_SHA:0:8}"
-
+      set -euo pipefail
+      test "$(git rev-parse HEAD)" = "$TANGLED_COMMIT_SHA"
+      repo="$REGISTRY/$GCP_PROJECT/tangled"
       out=$(nix build .#web-static-files --no-link --print-out-paths)
       mkdir -p web/static
       rm -rf web/static/fonts web/static/logos
       cp -fr "$out"/* web/static
 
+      docker-buildx create --use --driver docker-container
       docker-buildx build \
+        --platform=linux/amd64 \
         --file=web/Containerfile \
         --build-arg VITE_OAUTH_CLIENT_ID="$VITE_OAUTH_CLIENT_ID" \
         --build-arg VITE_OAUTH_REDIRECT_URI="$VITE_OAUTH_REDIRECT_URI" \
         --build-arg APP_VERSION="$(git rev-parse HEAD:web)" \
-        --tag="$REGISTRY/svfe-next:$tag" \
-        --tag="$REGISTRY/svfe-next:dev" \
+        --tag="$repo/svfe-next:dev-$TANGLED_COMMIT_SHA" \
         --provenance=false \
-        --cache-from "type=registry,ref=$SVFE_CACHE" \
-        --cache-to "type=registry,ref=$SVFE_CACHE,mode=max" \
+        --cache-from "type=registry,ref=$repo/svfe-cache:buildcache" \
+        --cache-to "type=registry,ref=$repo/svfe-cache:buildcache,mode=max" \
+        --metadata-file="$HOME/.svfe-image.json" \
         --output type=registry,rewrite-timestamp=true web/
-      echo "svfe-next:$tag"
 
-  # reuse the last deployed blueprint here.
-  # the image ref input is what rolls the services: terraform diffs the image
-  # string, and a floating :dev tag looks unchanged, so pin the sha tag
-  - name: deploy
+  - name: roll svfe in both cells
     command: |
-      set -eu
-      export CLOUDSDK_AUTH_ACCESS_TOKEN="$(cat "$HOME/.gcp-token")"
-      dep="projects/$GCP_PROJECT/locations/$GCP_REGION/deployments/$DEPLOYMENT"
+      set -euo pipefail
+      digest=$(jq -er '."containerimage.digest" | select(test("^sha256:[a-f0-9]{64}$"))' "$HOME/.svfe-image.json")
+      image="$REGISTRY/$GCP_PROJECT/tangled/svfe-next@$digest"
+      printf '%s\n' "$TANGLED_COMMIT_SHA" > "$HOME/.svfe-lock"
+      elapsed=0
+      while ! result=$(gcloud storage cp --quiet --if-generation-match=0 "$HOME/.svfe-lock" "$DEPLOY_LOCK" 2>&1); do
+        if ! grep -q '\b412\b' <<< "$result" || (( elapsed >= 600 )); then
+          printf '%s\n' "$result" >&2
+          exit 1
+        fi
+        sleep 15
+        elapsed=$((elapsed + 15))
+      done
+      generation=$(gcloud storage objects describe "$DEPLOY_LOCK" --format='value(generation)')
+      test -n "$generation"
+      trap 'gcloud storage rm --quiet --if-generation-match="$generation" "$DEPLOY_LOCK"' EXIT
 
-      src=$(gcloud infra-manager deployments describe "$dep" \
-        --format='value(terraformBlueprint.gcsSource)')
+      # a build that took longer than its successor cannot roll back the branch
+      ref=$(git ls-remote --exit-code https://knot1.tangled.sh/tangled.org/core refs/heads/master)
+      if [[ "$ref" != "$TANGLED_COMMIT_SHA"$'\t'refs/heads/master ]]; then
+        echo "master moved; skipping $TANGLED_COMMIT_SHA"
+        exit 0
+      fi
 
-      ref=":dev-${TANGLED_COMMIT_SHA:0:8}"
-      printf 'env_name = "dev"\nimage_refs = { bobbin = "%s", svfe = "%s" }\n' "$ref" "$ref" > /tmp/im-inputs.env
-
-      gcloud infra-manager deployments apply "$dep" \
-        --service-account="projects/$GCP_PROJECT/serviceAccounts/$IM_SERVICE_ACCOUNT" \
-        --gcs-source="$src" \
-        --inputs-file=/tmp/im-inputs.env \
-        --tf-version-constraint="$TF_VERSION"
-
-      gcloud infra-manager deployments describe "$dep" --format='value(latestRevision)'
+      regions=(europe-north1 asia-northeast3)
+      for region in "${regions[@]}"; do
+        previous=$(gcloud run services describe svfe-next --project="$GCP_PROJECT" --region="$region" \
+          --format='value(spec.template.spec.containers[0].image)')
+        printf '%s: %s -> %s\n' "$region" "$previous" "$image"
+      done
+      pids=()
+      for region in "${regions[@]}"; do
+        gcloud run services update svfe-next --project="$GCP_PROJECT" --region="$region" \
+          --image="$image" --quiet &
+        pids+=("$!")
+      done
+      failed=0
+      for pid in "${pids[@]}"; do
+        wait "$pid" || failed=1
+      done
+      test "$failed" = 0
+      curl --fail --silent --show-error --max-time 20 "$VITE_OAUTH_CLIENT_ID" >/dev/null
