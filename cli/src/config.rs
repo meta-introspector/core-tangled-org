@@ -68,7 +68,6 @@ const SECTIONS: &[&str] = &[
     "api",
     "web",
     "ui",
-    "auth",
     "formats",
     "template-aliases",
     "colors",
@@ -207,27 +206,11 @@ pub struct Ui {
     pub format: String,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum StorageChoice {
-    #[default]
-    Auto,
-    Keyring,
-    File,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct Auth {
-    pub storage: StorageChoice,
-}
-
 #[derive(Debug, Clone, Default)]
 pub struct Config {
     pub api: Api,
     pub web: Web,
     pub ui: Ui,
-    pub auth: Auth,
     pub formats: BTreeMap<String, tangled_render::FormatDef>,
     pub template_aliases: BTreeMap<String, String>,
     pub colors: BTreeMap<String, tangled_template::StyleSpec>,
@@ -387,7 +370,6 @@ impl Stack {
         for (variable, name) in [
             ("TANGLED_APPVIEW", "api.appview"),
             ("TANGLED_WEB", "web.url"),
-            ("TANGLED_KEYRING", "auth.storage"),
             ("TANGLED_PAGER", "ui.pager"),
             ("TANGLED_FORMAT", "ui.format"),
         ] {
@@ -497,7 +479,6 @@ impl Stack {
             api: self.section(&merged, "api")?,
             web: self.section(&merged, "web")?,
             ui: self.section(&merged, "ui")?,
-            auth: self.section(&merged, "auth")?,
             formats: self.section(&merged, "formats")?,
             template_aliases: self.section(&merged, "template-aliases")?,
             colors: self.section(&merged, "colors")?,

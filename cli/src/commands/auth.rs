@@ -24,10 +24,9 @@ async fn login(context: &Context, global: &Global, args: LoginArgs) -> anyhow::R
         .or(args.username.as_deref())
         .context("no handle given")?;
     let account = if let Some(password) = args.password {
-        let storage = crate::secrets::Storage::choose(args.insecure_storage, &context.ui)?;
         let mut login = context
             .client
-            .with_session_store(session::CliStore(storage))
+            .with_session_store(session::CliStore)
             .login(handle, password);
         if let Some(code) = &args.auth_factor {
             login = login.auth_factor(code);
@@ -36,14 +35,13 @@ async fn login(context: &Context, global: &Global, args: LoginArgs) -> anyhow::R
             login = login.pds(pds);
         }
         let client = login.send().await?;
-        session::save_password_login(&client, storage)?
+        session::save_password_login(&client)?
     } else {
         session::login_oauth(
             context,
             global,
             OAuthLogin {
                 handle,
-                insecure_storage: args.insecure_storage,
                 open_browser: !args.no_browser,
             },
         )
@@ -79,14 +77,6 @@ async fn status(context: &Context, global: &Global) -> anyhow::Result<()> {
         }
         Method::Password => writeln!(out, "method: password (not scoped)")?,
     }
-    writeln!(
-        out,
-        "storage: {}",
-        match account.storage {
-            crate::secrets::Storage::Keyring => "system keyring",
-            crate::secrets::Storage::File => "file in the state directory",
-        }
-    )?;
     if opened.client.refreshed() {
         writeln!(out, "session: refreshed")?;
     }

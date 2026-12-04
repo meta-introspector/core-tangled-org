@@ -850,7 +850,7 @@ pub struct AuthArgs {
 pub enum AuthCommand {
     #[command(
         about = "Log in through your PDS in the browser",
-        long_about = "Log in through your PDS in the browser.\n\ntangled starts an OAuth login on your PDS, and listens on 127.0.0.1 for the response. The session requests the same scopes as the Tangled website, and is stored in the system keyring.\n\nWith --password, or with TANGLED_PASSWORD set, tangled logs in with the account's password instead. Password sessions aren't scoped, so prefer OAuth.\n\nExamples:\n\n    tangled auth login alice.bsky.social\n\n    # On a machine without a browser, open the link elsewhere\n    tangled auth login alice.bsky.social --no-browser\n\n    # In CI\n    TANGLED_PASSWORD=$PASSWORD tangled auth login alice.bsky.social"
+        long_about = "Log in through your PDS in the browser.\n\ntangled starts an OAuth login on your PDS, and listens on 127.0.0.1 for the response. The session requests the same scopes as the Tangled website, and is stored in a file in the state directory that only you can read.\n\nWith --password, or with TANGLED_PASSWORD set, tangled logs in with the account's password instead. Password sessions aren't scoped, so prefer OAuth.\n\nExamples:\n\n    tangled auth login alice.bsky.social\n\n    # On a machine without a browser, open the link elsewhere\n    tangled auth login alice.bsky.social --no-browser\n\n    # In CI\n    TANGLED_PASSWORD=$PASSWORD tangled auth login alice.bsky.social"
     )]
     Login(LoginArgs),
     #[command(about = "Show the account you're logged in as, and refresh the session if needed")]
@@ -882,11 +882,6 @@ pub struct LoginArgs {
     pub username: Option<String>,
     #[arg(long, help = "Print the login link instead of opening a browser")]
     pub no_browser: bool,
-    #[arg(
-        long,
-        help = "Store the session in a file in the state directory instead of the system keyring"
-    )]
-    pub insecure_storage: bool,
     #[arg(
         short,
         long,

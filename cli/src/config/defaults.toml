@@ -9,9 +9,6 @@ color = "auto"
 pager = ["less", "-FRX"]
 format = "default"
 
-[auth]
-storage = "auto"
-
 [template-aliases]
 'dim(content)' = 'label("punct", content)'
 'heading(content)' = 'label("heading", content)'

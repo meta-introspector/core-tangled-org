@@ -249,10 +249,6 @@ clap_mangen = "0.2"
 clap-markdown = "0.1"
 comrak = { version = "1.2", default-features = false }
 open = "5"
-keyring-core = "1"
-apple-native-keyring-store = { version = "1", features = ["keychain"] }
-windows-native-keyring-store = "1"
-zbus-secret-service-keyring-store = { version = "1", features = ["rt-tokio-crypto-rust"] }
 russh-config = "0.58"
 rpassword = "7"
 secrecy = "0.10"

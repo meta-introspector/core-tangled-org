@@ -77,8 +77,6 @@ impl Actor {
                 "--no-pager",
                 "--color",
                 "never",
-                "--config",
-                "auth.storage=file",
                 "-R",
                 repo,
             ])
@@ -181,7 +179,6 @@ fn actors() -> &'static Actors {
                 "login",
                 "--password",
                 PASSWORD,
-                "--insecure-storage",
                 &handle,
             ]);
             actor
@@ -636,7 +633,6 @@ fn git_pushes_over_https_with_the_credential_helper() {
         "login",
         "--password",
         PASSWORD,
-        "--insecure-storage",
         "alice.pds.tngl.boltless.dev",
     ]);
     checkout.ok(&ci.dir, &["push", "origin", "HEAD:refs/heads/main"]);

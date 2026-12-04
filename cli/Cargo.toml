@@ -20,7 +20,6 @@ clap-markdown = { workspace = true }
 comrak = { workspace = true }
 etcetera = { workspace = true }
 jiff = { workspace = true }
-keyring-core = { workspace = true }
 futures = { workspace = true }
 http = { workspace = true }
 jacquard-common = { workspace = true }
@@ -45,15 +44,6 @@ thiserror = { workspace = true }
 toml = { workspace = true, features = ["std", "serde", "parse", "display", "preserve_order"] }
 tokio = { workspace = true }
 url = { workspace = true }
-
-[target.'cfg(target_os = "macos")'.dependencies]
-apple-native-keyring-store = { workspace = true }
-
-[target.'cfg(target_os = "windows")'.dependencies]
-windows-native-keyring-store = { workspace = true }
-
-[target.'cfg(target_os = "linux")'.dependencies]
-zbus-secret-service-keyring-store = { workspace = true }
 
 [dev-dependencies]
 wiremock = { workspace = true }

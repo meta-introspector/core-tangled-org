@@ -21,7 +21,6 @@ use clap::CommandFactory as _;
 async fn main() -> ExitCode {
     let mut cli = parse();
     let loaded = config::Settings::load(&cli.global).map(|settings| {
-        secrets::Storage::prefer(settings.config.auth.storage);
         cli.global.settings = settings;
     });
     let ui = Arc::new(ui::Ui::new(&cli.global));

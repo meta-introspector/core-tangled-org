@@ -179,7 +179,6 @@ impl Env {
                 "login",
                 "--password",
                 "secret",
-                "--insecure-storage",
                 "owner.test",
             ])
             .await;
@@ -209,8 +208,6 @@ impl Env {
                 "--no-pager",
                 "--color",
                 "never",
-                "--config",
-                "auth.storage=file",
             ])
             .args(args)
             .env_remove("TANGLED_REPO")

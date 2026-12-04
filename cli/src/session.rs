@@ -7,7 +7,6 @@ use secrecy::ExposeSecret as _;
 
 use crate::cli::Global;
 use crate::context::Context;
-use crate::secrets::Storage;
 use crate::store::{lock_state, remove, state_dir, write_atomic};
 use crate::ui::Ui;
 
@@ -36,7 +35,6 @@ pub struct StoredAccount {
     pub did: String,
     pub handle: String,
     pub pds: String,
-    pub storage: Storage,
     #[serde(flatten)]
     pub method: Method,
 }
@@ -68,15 +66,12 @@ fn oauth_key(did: &str, session_id: &str) -> String {
     format!("oauth:{did}:{session_id}")
 }
 
-fn store_password_tokens(
-    storage: Storage,
-    session: &tangled::auth::PasswordSession,
-) -> anyhow::Result<()> {
+fn store_password_tokens(session: &tangled::auth::PasswordSession) -> anyhow::Result<()> {
     let text = secrecy::SecretString::from(serde_json::to_string(session)?);
-    storage.set(&password_key(&session.did), text.expose_secret())
+    crate::secrets::set(&password_key(&session.did), text.expose_secret())
 }
 
-pub struct CliStore(pub Storage);
+pub struct CliStore;
 
 impl tangled::auth::SessionStore for CliStore {
     fn get<'a>(
@@ -84,9 +79,7 @@ impl tangled::auth::SessionStore for CliStore {
         key: &'a str,
     ) -> futures::future::BoxFuture<'a, Result<Option<String>, tangled::auth::StoreError>> {
         Box::pin(async move {
-            Ok(self
-                .0
-                .get(key)
+            Ok(crate::secrets::get(key)
                 .map_err(|error| format!("{error:#}"))?
                 .map(|secret| secret.expose_secret().to_owned()))
         })
@@ -98,10 +91,7 @@ impl tangled::auth::SessionStore for CliStore {
         value: String,
     ) -> futures::future::BoxFuture<'a, Result<(), tangled::auth::StoreError>> {
         Box::pin(async move {
-            Ok(self
-                .0
-                .set(key, &value)
-                .map_err(|error| format!("{error:#}"))?)
+            Ok(crate::secrets::set(key, &value).map_err(|error| format!("{error:#}"))?)
         })
     }
 
@@ -109,7 +99,9 @@ impl tangled::auth::SessionStore for CliStore {
         &'a self,
         key: &'a str,
     ) -> futures::future::BoxFuture<'a, Result<(), tangled::auth::StoreError>> {
-        Box::pin(async move { Ok(self.0.delete(key).map_err(|error| format!("{error:#}"))?) })
+        Box::pin(
+            async move { Ok(crate::secrets::delete(key).map_err(|error| format!("{error:#}"))?) },
+        )
     }
 }
 
@@ -136,7 +128,6 @@ pub fn client_id(global: &Global) -> String {
 
 fn oauth_config(
     global: &Global,
-    storage: Storage,
     client_id: &str,
     scope: &str,
     redirect: &str,
@@ -148,7 +139,7 @@ fn oauth_config(
     };
     config
         .plc(global.plc_url.trim_end_matches('/'))
-        .shared_store(Arc::new(CliStore(storage)))
+        .shared_store(Arc::new(CliStore))
 }
 
 #[derive(serde::Deserialize)]
@@ -186,7 +177,6 @@ async fn scope_of(context: &Context, global: &Global, client_id: &str) -> anyhow
 
 pub struct OAuthLogin<'a> {
     pub handle: &'a str,
-    pub insecure_storage: bool,
     pub open_browser: bool,
 }
 
@@ -199,14 +189,9 @@ pub async fn login_oauth(
     let doc = context.client.resolver().lookup_user(&asked).await?;
     let client_id = client_id(global);
     let scope = scope_of(context, global, &client_id).await?;
-    let storage = Storage::choose(login.insecure_storage, &context.ui)?;
-    let flow = context.client.oauth(oauth_config(
-        global,
-        storage,
-        &client_id,
-        &scope,
-        RESTORE_REDIRECT,
-    ))?;
+    let flow = context
+        .client
+        .oauth(oauth_config(global, &client_id, &scope, RESTORE_REDIRECT))?;
     let handle = doc.handle.clone();
     let open_browser = login.open_browser;
     let ui = &context.ui;
@@ -245,7 +230,6 @@ pub async fn login_oauth(
         did: did.to_string(),
         handle: doc.handle,
         pds: client.current().pds().await?,
-        storage,
         method: Method::Oauth {
             session_id,
             client_id,
@@ -256,25 +240,20 @@ pub async fn login_oauth(
     Ok(account)
 }
 
-pub fn save_password_login(
-    client: &tangled::Tangled,
-    storage: Storage,
-) -> anyhow::Result<StoredAccount> {
+pub fn save_password_login(client: &tangled::Tangled) -> anyhow::Result<StoredAccount> {
     let Some(tangled::auth::Session::Password(session)) = client.session() else {
         bail!("the login gave no password session");
     };
-    record_password_login(&session, storage)
+    record_password_login(&session)
 }
 
 fn record_password_login(
     session: &tangled::auth::PasswordSession,
-    storage: Storage,
 ) -> anyhow::Result<StoredAccount> {
     let account = StoredAccount {
         did: session.did.to_string(),
         handle: session.handle.clone(),
         pds: session.pds.clone(),
-        storage,
         method: Method::Password,
     };
     replace_account(&account)?;
@@ -283,15 +262,11 @@ fn record_password_login(
 
 fn replace_account(account: &StoredAccount) -> anyhow::Result<()> {
     if let Ok(Some(previous)) = load_account()
-        && !same_secret(&previous, account)
+        && secret_key(&previous) != secret_key(account)
     {
         forget_secret(&previous)?;
     }
     save_account(account)
-}
-
-fn same_secret(one: &StoredAccount, other: &StoredAccount) -> bool {
-    one.storage == other.storage && secret_key(one) == secret_key(other)
 }
 
 fn secret_key(account: &StoredAccount) -> String {
@@ -302,19 +277,18 @@ fn secret_key(account: &StoredAccount) -> String {
 }
 
 fn forget_secret(account: &StoredAccount) -> anyhow::Result<()> {
-    account.storage.delete(&secret_key(account))
+    crate::secrets::delete(&secret_key(account))
 }
 
 pub async fn open(context: &Context, global: &Global) -> anyhow::Result<Opened> {
     let Some(account) = load_account()? else {
         bail!("not logged in; run `tangled auth login <handle>`");
     };
-    let storage = Storage::forced().unwrap_or(account.storage);
     match &account.method {
         Method::Password => {
             let did = tangled::Did::new_owned(&account.did)
                 .map_err(|_| anyhow!("`{}` is not a valid DID", account.did))?;
-            let Some(secret) = storage.get(&password_key(&account.did))? else {
+            let Some(secret) = crate::secrets::get(&password_key(&account.did))? else {
                 bail!("the saved session is gone; run `tangled auth login` again");
             };
             if let Some(pds) = &global.pds_url {
@@ -322,11 +296,11 @@ pub async fn open(context: &Context, global: &Global) -> anyhow::Result<Opened> 
                     serde_json::from_str(secret.expose_secret())
                         .context("the saved session is damaged; log in again")?;
                 session.pds = tangled::base_url(pds)?;
-                store_password_tokens(storage, &session)?;
+                store_password_tokens(&session)?;
             }
             let client = context
                 .client
-                .with_session_store(CliStore(storage))
+                .with_session_store(CliStore)
                 .restore(&did)
                 .await?
                 .ok_or_else(|| {
@@ -347,13 +321,10 @@ pub async fn open(context: &Context, global: &Global) -> anyhow::Result<Opened> 
             }
             let did = tangled::Did::new_owned(&account.did)
                 .map_err(|_| anyhow!("`{}` is not a valid DID", account.did))?;
-            let flow = context.client.oauth(oauth_config(
-                global,
-                storage,
-                client_id,
-                scope,
-                RESTORE_REDIRECT,
-            ))?;
+            let flow =
+                context
+                    .client
+                    .oauth(oauth_config(global, client_id, scope, RESTORE_REDIRECT))?;
             let client = flow.restore(&did, session_id).await.map_err(|error| {
                 anyhow!("the OAuth session could not be restored ({error}); run `tangled auth login` again")
             })?;
@@ -402,7 +373,6 @@ mod tests {
             did: "did:plc:a".into(),
             handle: "a.test".into(),
             pds: "https://pds.test".into(),
-            storage: Storage::Keyring,
             method: Method::Oauth {
                 session_id: "s1".into(),
                 client_id: "https://tangled.org/oauth-cli-client-metadata.json".into(),
@@ -411,17 +381,29 @@ mod tests {
         };
         let json = serde_json::to_value(&oauth).unwrap();
         assert_eq!(json["method"], "oauth");
-        assert_eq!(json["storage"], "keyring");
         let back: StoredAccount = serde_json::from_value(json).unwrap();
         assert_eq!(secret_key(&back), "oauth:did:plc:a:s1");
         let password = StoredAccount {
             method: Method::Password,
-            storage: Storage::File,
             ..oauth
         };
         let json = serde_json::to_string(&password).unwrap();
         assert!(!json.contains("jwt"));
         let back: StoredAccount = serde_json::from_str(&json).unwrap();
         assert_eq!(secret_key(&back), "password:did:plc:a");
+    }
+
+    #[test]
+    fn account_file_from_a_keyring_login_still_loads() {
+        for method in [
+            r#""method":"password""#,
+            r#""method":"oauth","session_id":"s1","client_id":"c","scope":"atproto""#,
+        ] {
+            let json = format!(
+                r#"{{"did":"did:plc:a","handle":"a.test","pds":"https://pds.test","storage":"keyring",{method}}}"#
+            );
+            let back: StoredAccount = serde_json::from_str(&json).unwrap();
+            assert_eq!(back.did, "did:plc:a");
+        }
     }
 }
