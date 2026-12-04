@@ -553,6 +553,7 @@ pub async fn create_repo(
         .maybe_spindle(args.spindle)
         .maybe_topics((!args.topics.is_empty()).then_some(args.topics))
         .maybe_default_branch(args.default_branch)
+        .visibility(args.visibility.into())
         .policy(policy_of(&args.write, 1))
         .send()
         .await;
@@ -574,6 +575,7 @@ pub async fn create_repo(
             "did": created.did.as_str(),
             "name": created.name,
             "slug": slug,
+            "private": args.visibility == crate::cli::VisibilityArg::Private,
             "declaration": created.declaration,
             "url": url,
         });
@@ -585,7 +587,10 @@ pub async fn create_repo(
         return Ok(());
     }
     let mut out = context.ui.stdout();
-    writeln!(out, "created {slug}")?;
+    match args.visibility {
+        crate::cli::VisibilityArg::Public => writeln!(out, "created {slug}")?,
+        crate::cli::VisibilityArg::Private => writeln!(out, "created {slug}, private")?,
+    }
     writeln!(out, "did: {}", created.did)?;
     writeln!(out, "{url}")?;
     Ok(())

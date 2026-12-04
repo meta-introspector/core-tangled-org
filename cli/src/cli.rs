@@ -989,8 +989,33 @@ pub struct RepoCreateArgs {
         help = "Default branch [default: chosen by the knot]"
     )]
     pub default_branch: Option<String>,
+    #[arg(
+        long,
+        value_enum,
+        value_name = "VISIBILITY",
+        default_value = "public",
+        help = "Who can access the repository"
+    )]
+    pub visibility: VisibilityArg,
     #[command(flatten)]
     pub write: WriteArgs,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum VisibilityArg {
+    #[value(help = "Any account, and anyone without an account")]
+    Public,
+    #[value(help = "The owner and the collaborators of the repository")]
+    Private,
+}
+
+impl From<VisibilityArg> for tangled::models::repos::Visibility {
+    fn from(visibility: VisibilityArg) -> Self {
+        match visibility {
+            VisibilityArg::Public => Self::Public,
+            VisibilityArg::Private => Self::Private,
+        }
+    }
 }
 
 #[derive(Debug, clap::Args)]
