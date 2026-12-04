@@ -12,19 +12,19 @@
 		{
 			style: "merge",
 			heading: "Merge commit",
-			description: "Keep all commits and add a merge commit.",
+			description: "Join both histories with a merge commit.",
 			action: "Create a merge commit"
 		},
 		{
 			style: "rebase",
 			heading: "Rebase",
-			description: "Apply each commit to the target branch.",
+			description: "Replay the PR commits on the target branch.",
 			action: "Rebase and merge"
 		},
 		{
 			style: "squash",
 			heading: "Squash",
-			description: "Add all changes as a single commit.",
+			description: "Combine the PR commits into one new commit.",
 			action: "Squash and merge"
 		},
 		{
@@ -66,14 +66,41 @@
 		{ from: originalTarget, to: 5, methods: ["rebase", "squash"] },
 		{ from: 5, to: 6, methods: ["rebase"] }
 	];
-	const history = [0, 1, originalTarget, 3, 5];
+	type CommitKind = "existing" | "pull" | "created";
+	type CommitShape = "circle" | "square";
+	const commitMarks: {
+		index: number;
+		kind: CommitKind;
+		shape: CommitShape;
+		methods?: MergeStyle[];
+	}[] = [
+		{ index: 0, kind: "existing", shape: "circle" },
+		{ index: 1, kind: "existing", shape: "circle" },
+		{ index: originalTarget, kind: "existing", shape: "circle" },
+		{ index: 3, kind: "pull", shape: "square" },
+		{ index: pullTip, kind: "pull", shape: "square" },
+		{ index: 5, kind: "created", shape: "square", methods: ["rebase", "squash"] },
+		{ index: 6, kind: "created", shape: "square", methods: ["rebase"] },
+		{ index: 6, kind: "created", shape: "circle", methods: ["merge"] }
+	];
+	const commitColors: Record<CommitKind, { fill: string; stroke: string }> = {
+		existing: { fill: "fill-background-default", stroke: "stroke-foreground-placeholder" },
+		pull: { fill: "fill-background-default", stroke: "stroke-foreground-pull-branch" },
+		created: {
+			fill: "fill-foreground-created-commit",
+			stroke: "stroke-foreground-created-commit"
+		}
+	};
+	const commitLegend: { label: string; kind: CommitKind; shape: CommitShape }[] = [
+		{ label: "Existing commits", kind: "existing", shape: "circle" },
+		{ label: "Incoming commits", kind: "pull", shape: "square" },
+		{ label: "Created by merge", kind: "created", shape: "square" }
+	];
 
 	const STEP = 26;
-	const R = 5;
+	const MARK_RADIUS = 4;
 	const LANE = 6;
 	const LANE_GAP = 28;
-	const targetTipColor = "text-ansi-cyan";
-	const pullTipColor = "text-ansi-magenta";
 
 	const point = (commit: Commit) => ({
 		x: LANE + (commit.branch ?? 0) * LANE_GAP,
@@ -173,6 +200,32 @@
 	};
 </script>
 
+{#snippet commitMark(x: number, y: number, kind: CommitKind, shape: CommitShape, visible = true)}
+	{@const { fill, stroke } = commitColors[kind]}
+	{@const classes = ["graph-fade", fill, stroke]}
+	{#if shape === "circle"}
+		<circle
+			cx={x}
+			cy={y}
+			r={MARK_RADIUS}
+			class={classes}
+			stroke-width="2"
+			opacity={visible ? 1 : 0}
+		/>
+	{:else}
+		<rect
+			x={x - MARK_RADIUS}
+			y={y - MARK_RADIUS}
+			width={MARK_RADIUS * 2}
+			height={MARK_RADIUS * 2}
+			rx="1"
+			class={classes}
+			stroke-width="2"
+			opacity={visible ? 1 : 0}
+		/>
+	{/if}
+{/snippet}
+
 {#snippet graph(caption: string, method: MergeStyle, animated = false)}
 	{@const target = targetByMethod[method]}
 	{@const original = point(commits[originalTarget])}
@@ -188,10 +241,7 @@
 		</figcaption>
 		<div class="grid grid-cols-[minmax(0,1fr)_2.5rem_minmax(0,1fr)] items-start gap-x-2xs">
 			<span
-				class={[
-					"graph-tip text-end typography-monospace-small wrap-anywhere",
-					targetTipColor
-				]}
+				class="graph-label text-end typography-monospace-small wrap-anywhere text-foreground-target-branch"
 				style:margin-block-start="{original.y - 8}px"
 				style:transform={targetOffset}>{targetBranch}</span
 			>
@@ -215,28 +265,13 @@
 						stroke-dashoffset={mergeConnection ? (visible ? 0 : 1) : undefined}
 					/>
 				{/each}
-				{#each history as i (i)}
-					{@const { x, y } = point(commits[i])}
-					<circle
-						cx={x}
-						cy={y}
-						r={R - 1}
-						class="graph-fade fill-background-default stroke-foreground-placeholder"
-						stroke-width="2"
-						opacity={i === target || (i === 5 && method !== "rebase") ? 0 : 1}
-					/>
+				{#each commitMarks as { index, kind, shape, methods } (`${index}-${shape}`)}
+					{@const { x, y } = point(commits[index])}
+					{@render commitMark(x, y, kind, shape, !methods || methods.includes(method))}
 				{/each}
-				<circle cx={pull.x} cy={pull.y} r={R} class={["fill-current", pullTipColor]} />
-				<circle
-					cx={original.x}
-					cy={original.y}
-					r={R}
-					class={["graph-tip fill-current", targetTipColor]}
-					style:transform={targetOffset}
-				/>
 			</svg>
 			<span
-				class={["typography-monospace-small wrap-anywhere", pullTipColor]}
+				class="typography-monospace-small wrap-anywhere text-foreground-pull-branch"
 				style:margin-block-start="{pull.y - 8}px">pr-{pullId}</span
 			>
 		</div>
@@ -295,7 +330,7 @@
 				{/if}
 			</div>
 			<div
-				class="grid w-full gap-md rounded-md border border-border-default px-sm pt-sm pb-2xl md:@narrow:grid-cols-[minmax(0,1fr)_1px_minmax(0,1fr)] md:@narrow:pb-sm"
+				class="group/illustration relative grid w-full gap-md rounded-md border border-border-default px-sm pt-sm pb-2xl md:@narrow:grid-cols-[minmax(0,1fr)_1px_minmax(0,1fr)] md:@narrow:pb-sm"
 			>
 				{@render graph("Before", "manual")}
 				<div
@@ -303,6 +338,21 @@
 					class="h-px self-stretch bg-border-default md:@narrow:h-auto"
 				></div>
 				{@render graph("After", draft.style, true)}
+				<ul
+					aria-label="Commit types"
+					class="pointer-events-none absolute start-md bottom-sm m-0 flex max-w-[calc(100%-var(--spacing-2xl))] list-none flex-wrap gap-x-xs gap-y-2xs rounded-sm bg-background-inset/90 px-xs py-2xs typography-paragraph-small text-foreground-muted opacity-0 backdrop-blur-xs group-hover/illustration:opacity-100 motion-safe:transition-opacity motion-safe:duration-150"
+				>
+					{#each commitLegend as { label, kind, shape } (kind)}
+						{@const markerShape =
+							kind === "created" && draft.style === "merge" ? "circle" : shape}
+						<li class="flex items-center gap-2xs">
+							<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+								{@render commitMark(6, 6, kind, markerShape)}
+							</svg>
+							{label}
+						</li>
+					{/each}
+				</ul>
 			</div>
 		</div>
 		<div>
@@ -367,7 +417,7 @@
 	}
 
 	@media (prefers-reduced-motion: no-preference) {
-		.graph-tip {
+		.graph-label {
 			transition: transform var(--graph-duration, 0ms) var(--graph-easing, ease-out);
 		}
 
