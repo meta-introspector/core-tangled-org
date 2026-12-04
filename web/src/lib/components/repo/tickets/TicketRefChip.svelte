@@ -18,18 +18,18 @@
 	<a
 		href={resolve(href as "/")}
 		data-testid="ticketRefChip"
-		class="inline-flex max-w-full min-w-0 items-baseline gap-xs rounded-md bg-background-inset py-3xs pr-xs pl-2xs leading-5 text-foreground-default no-underline transition-colors hover:bg-background-muted focus-visible:outline-2 focus-visible:outline-border-focus"
+		class="inline-flex max-w-full min-w-0 items-baseline gap-2xs rounded-md bg-background-inset py-3xs ps-0.75 pe-xs leading-5 text-foreground-default no-underline transition-colors hover:bg-background-muted focus-visible:outline-2 focus-visible:outline-border-focus"
 	>
 		<TicketStatePill
 			isPull={ref.isPull}
 			state={ref.state}
 			tone="subtle"
 			iconOnly
-			class="shrink-0 self-center"
+			class="shrink-0 self-center rounded-[calc(var(--radius-md)-var(--spacing)*0.75)]"
 		/>
 		<span class="shrink-0">{label}</span>
 		{#if ref.title.trim()}
-			<span class="min-w-0 truncate">{ref.title}</span>
+			<span class="ms-2xs min-w-0 truncate">{ref.title}</span>
 		{/if}
 	</a>
 	{#snippet content()}
