@@ -17,6 +17,8 @@
 	const searchResponse = (url: URL, init?: RequestInit) => {
 		if (!url.pathname.endsWith("/org.tangled.query.enrichResponse")) return undefined;
 		const { params } = JSON.parse(String(init?.body)) as { params: { q: string } };
+		if (params.q.includes("unreachable"))
+			return Response.json({ error: "InternalServerError" }, { status: 500 });
 		const hits = params.q.includes("zzz") ? [] : names;
 		return Response.json({
 			output: {
@@ -125,8 +127,45 @@
 	parameters={{ auth: true }}
 	play={async (context) => {
 		await typeQuery("zzz-nothing")(context);
+		const canvas = within(context.canvasElement);
+		await expect(canvas.getByText('No results for "zzz-nothing"')).toBeInTheDocument();
+		await expect(canvas.getByRole("link", { name: "Open search page" })).toHaveAttribute(
+			"href",
+			"/search?q=zzz-nothing"
+		);
+	}}
+/>
+
+<Story
+	name="Search error"
+	args={{ accounts: [accounts[0]] }}
+	parameters={{ auth: true }}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.type(canvas.getByRole("combobox", { name: "Search" }), "unreachable");
 		await expect(
-			within(context.canvasElement).getByText('No results for "zzz-nothing"')
+			await canvas.findByText("Unable to search repositories. Try again in a moment.")
 		).toBeInTheDocument();
+		await expect(canvas.getByRole("link", { name: "Open search page" })).toHaveAttribute(
+			"href",
+			"/search?q=unreachable"
+		);
+	}}
+/>
+
+<Story
+	name="Search empty field"
+	args={{ accounts: [accounts[0]] }}
+	parameters={{ auth: true }}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(canvas.getByRole("combobox", { name: "Search" }));
+		await expect(
+			canvas.getByText("Search repositories by name, description, topic or website.")
+		).toBeInTheDocument();
+		await expect(canvas.getByRole("link", { name: "Open search page" })).toHaveAttribute(
+			"href",
+			"/search"
+		);
 	}}
 />
