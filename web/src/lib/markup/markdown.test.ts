@@ -24,13 +24,6 @@ describe("renderMarkdown", () => {
 		expect(html).toContain("<s>gone</s>");
 	});
 
-	it("renders a soft line break as a line break, outside code", async () => {
-		const html = await render("foo\nbar\n\n`a\nb`\n\n```\nc\nd\n```");
-		expect(html).toContain("<p>foo<br />\nbar</p>");
-		expect(html).toContain("<code>a b</code>");
-		expect(html).toContain("<code>c\nd\n</code>");
-	});
-
 	it("gives headings github's slugs and an anchor link", async () => {
 		const html = await render("## Hello, World!");
 		expect(html).toContain('id="hello-world"');

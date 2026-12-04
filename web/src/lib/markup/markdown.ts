@@ -86,7 +86,6 @@ const build = (host: string, lines: boolean): MarkdownIt => {
 	const md = new MarkdownIt({
 		html: true,
 		linkify: true,
-		breaks: true,
 		// the appview only rewrites dashes in the blog, readmes keep their text
 		typographer: false
 	})
