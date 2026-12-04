@@ -8,6 +8,8 @@ use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 
 pub const CID: &str = "bafyreie5737gdxlw5i64vzichcalba3z2v5n6icifvx5xytvske7mr3hpm";
 pub const COMMIT: &str = "ae47abd582bb137cfbd234ab33332e4064efc98d";
+pub const OTHER: &str = "ae99abd582bb137cfbd234ab33332e4064efc98d";
+pub const REFS: &str = "YWU0N2FiZDU4MmJiMTM3Y2ZiZDIzNGFiMzMzMzJlNDA2NGVmYzk4ZCByZWZzL2hlYWRzL21haW4KYWU5OWFiZDU4MmJiMTM3Y2ZiZDIzNGFiMzMzMzJlNDA2NGVmYzk4ZCByZWZzL2hlYWRzL3N0YWdpbmctenoKYWU5OWFiZDU4MmJiMTM3Y2ZiZDIzNGFiMzMzMzJlNDA2NGVmYzk4ZCByZWZzL3RhZ3MvdjIK";
 pub const ISSUE: &str = "3mzissue22222";
 pub const PULL: &str = "a-b_c.d:e~f";
 pub const COMMENT: &str = "3mzcomment222";
@@ -67,6 +69,11 @@ pub fn record(collection: &str, rkey: &str) -> Option<Value> {
             "body": markdown,
             "createdAt": created
         }),
+        ("org.tangled.git.refs", "self") => json!({
+            "$type": "org.tangled.git.refs",
+            "defaultBranch": "main",
+            "refs": { "$bytes": REFS }
+        }),
         ("org.tangled.feed.reaction", REACTION) => json!({
             "$type": "org.tangled.feed.reaction",
             "subject": on(PULL),
@@ -74,6 +81,43 @@ pub fn record(collection: &str, rkey: &str) -> Option<Value> {
             "createdAt": created
         }),
         _ => return None,
+    })
+}
+
+fn pipeline(status: &str) -> Value {
+    let run = |name: &str, status: &str| {
+        json!({
+            "id": name,
+            "status": status,
+            "definition": {
+                "id": name,
+                "source": {
+                    "$type": "org.tangled.ci.defs#fileSource",
+                    "repo": "did:plc:repo",
+                    "commit": COMMIT,
+                    "path": format!(".tangled/workflows/{name}")
+                },
+                "triggers": ["org.tangled.event.push"]
+            }
+        })
+    };
+    json!({
+        "id": "3mzpipeline22",
+        "repo": "did:plc:repo",
+        "commit": COMMIT,
+        "createdAt": "2026-11-25T10:00:00Z",
+        "trigger": {
+            "$type": "org.tangled.event.push",
+            "repo": "did:plc:repo",
+            "ref": "refs/heads/main",
+            "oldSha": "0000000000000000000000000000000000000000",
+            "newSha": COMMIT
+        },
+        "workflows": [
+            run("build.yml", "success"),
+            run("lint.yml", status),
+            run("deploy.yml", "cancelled"),
+        ]
     })
 }
 
@@ -109,6 +153,35 @@ impl Respond for Router {
                     "createdAt": "2026-11-23T12:00:00.000Z"
                 }
             })),
+            "org.tangled.ci.getPipeline" | "org.tangled.ci.queryPipelines" => {
+                let status = if query.get("pipeline").map(String::as_str) == Some("blocked") {
+                    "blocked"
+                } else {
+                    "failed"
+                };
+                let pipeline = pipeline(status);
+                if path.ends_with("getPipeline") {
+                    ok(pipeline)
+                } else {
+                    ok(json!({ "total": 1, "pipelines": [pipeline] }))
+                }
+            }
+            "org.tangled.ci.cancelPipeline" => ok(json!({})),
+            "org.tangled.ci.approvePipeline" => {
+                let body: Value = serde_json::from_slice(&request.body).unwrap_or_default();
+                if body["pipeline"] == "blocked" {
+                    ok(json!({}))
+                } else {
+                    ResponseTemplate::new(400).set_body_json(json!({
+                        "error": "PipelineNotBlocked",
+                        "message": "no workflow is blocked"
+                    }))
+                }
+            }
+            "org.tangled.ci.retryPipeline" => ok(json!({ "pipeline": "3mzrerun22222" })),
+            "org.tangled.event.notifyEvent" => {
+                ok(json!({ "ci": { "pipelines": ["3mzstarted222"], "message": "queued" } }))
+            }
             "com.atproto.repo.getRecord" => {
                 let (collection, rkey) = (&query["collection"], &query["rkey"]);
                 match record(collection, rkey) {
@@ -174,13 +247,7 @@ impl Env {
             dir: tempfile::tempdir().unwrap(),
         };
         let login = env
-            .run(&[
-                "auth",
-                "login",
-                "--password",
-                "secret",
-                "owner.test",
-            ])
+            .run(&["auth", "login", "--password", "secret", "owner.test"])
             .await;
         assert!(login.status.success(), "{}", text(&login.stderr));
         env.server.reset().await;
@@ -249,6 +316,37 @@ impl Env {
                     .as_str()
                     .is_some_and(|collection| collection.starts_with("org.tangled.feed."))
             })
+            .collect()
+    }
+}
+
+impl Env {
+    pub async fn spindle(&self, args: &[&str]) -> std::process::Output {
+        let url = self.server.uri();
+        let mut all = vec!["--spindle-url", url.as_str()];
+        all.extend_from_slice(args);
+        self.run(&all).await
+    }
+
+    pub async fn bodies(&self, nsid: &str) -> Vec<Value> {
+        self.server
+            .received_requests()
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|request| request.url.path() == format!("/xrpc/{nsid}"))
+            .map(|request| serde_json::from_slice(&request.body).unwrap_or_default())
+            .collect()
+    }
+
+    pub async fn queries(&self, nsid: &str) -> Vec<String> {
+        self.server
+            .received_requests()
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|request| request.url.path() == format!("/xrpc/{nsid}"))
+            .map(|request| request.url.query().unwrap_or_default().to_owned())
             .collect()
     }
 }

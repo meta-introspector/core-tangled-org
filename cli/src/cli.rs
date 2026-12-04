@@ -177,7 +177,7 @@ pub enum Command {
     Repo(RepoArgs),
     #[command(
         about = "Work with CI pipelines",
-        long_about = "Work with CI pipelines.\n\nPipelines run on the spindle set in the repository's settings. Reading them doesn't require logging in.\n\nExamples:\n\n    # List the last 30 pipelines\n    tangled pipeline list\n\n    # List the pipelines of the commit you have checked out\n    tangled pipeline list --commit HEAD\n\n    # Follow a pipeline, and fail if any workflow fails\n    tangled pipeline logs 3mzcmrxt3wqeh --exit-status",
+        long_about = "Work with CI pipelines.\n\nPipelines run on the spindle set in the repository's settings. Reading them doesn't require logging in.\n\nExamples:\n\n    # List the last 30 pipelines\n    tangled pipeline list\n\n    # List the pipelines of the commit you have checked out\n    tangled pipeline list --commit HEAD\n\n    # Follow a pipeline, and fail if any workflow fails\n    tangled pipeline logs 3mzcmrxt3wqeh --exit-status\n\n    # Show the latest pipeline on the default branch\n    tangled pipeline status\n\n    # Start the manual workflows on the commit you have checked out\n    tangled pipeline trigger --input ENVIRONMENT=staging\n\n    # Run the failed workflows of a pipeline again\n    tangled pipeline retry 3mzcmrxt3wqeh --failed",
         alias = "pipelines"
     )]
     Pipeline(PipelineArgs),
@@ -1185,6 +1185,26 @@ pub enum PipelineCommand {
         long_about = "Stream a pipeline's logs until its workflows finish.\n\nThe spindle sends every line from the start, then follows the workflows while they run. With more than one workflow, each line is prefixed with the name of its workflow."
     )]
     Logs(PipelineLogsArgs),
+    #[command(
+        about = "Show the latest pipeline on a branch",
+        long_about = "Show the latest pipeline on a branch.\n\nThe branch is the default branch of the repository unless --branch is given. The pipeline is the newest one that ran on the commit at the tip of the branch."
+    )]
+    Status(PipelineStatusArgs),
+    #[command(
+        about = "Start the manual workflows on a commit",
+        long_about = "Start the manual workflows on a commit.\n\nOnly workflows with the manual trigger can be started. tangled prints the ID of each pipeline that the spindle starts.\n\nWithout --ref, the ref is the branch or tag that REV names, or else the branch or tag of the repository whose tip is the commit, preferring the default branch."
+    )]
+    Trigger(PipelineTriggerArgs),
+    #[command(about = "Cancel a pipeline, or some of its workflows")]
+    Cancel(PipelineCancelArgs),
+    #[command(about = "Approve a pipeline whose workflows are waiting for approval")]
+    Approve(PipelineApproveArgs),
+    #[command(
+        about = "Run a pipeline again, or some of its workflows",
+        long_about = "Run a pipeline again, or some of its workflows.\n\nThe spindle starts a new pipeline and leaves the original one as it was. tangled prints the ID of the new pipeline.",
+        visible_alias = "rerun"
+    )]
+    Retry(PipelineRetryArgs),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -1277,6 +1297,107 @@ pub struct PipelineLogsArgs {
     pub json: bool,
     #[arg(long, help = "Exit with status 1 if any workflow didn't succeed")]
     pub exit_status: bool,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct PipelineStatusArgs {
+    #[arg(short, long, help = "Branch to show, instead of the default branch")]
+    pub branch: Option<String>,
+    #[arg(long, help = "Exit with status 1 if the pipeline didn't succeed")]
+    pub exit_status: bool,
+    #[arg(
+        short = 'F',
+        long,
+        value_name = "FORMAT",
+        help = FORMAT_HELP
+    )]
+    pub format: Option<String>,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct PipelineTriggerArgs {
+    #[arg(
+        value_name = "REV",
+        default_value = "HEAD",
+        help = "Commit to run on: a hash, branch, tag or HEAD"
+    )]
+    pub rev: String,
+    #[arg(
+        short,
+        long = "ref",
+        value_name = "REF",
+        help = "Ref the commit came from, such as main or refs/tags/v1"
+    )]
+    pub git_ref: Option<String>,
+    #[arg(
+        short,
+        long,
+        value_name = "NAME",
+        help = "Only this workflow, such as deploy.yml (can be repeated)"
+    )]
+    pub workflow: Vec<String>,
+    #[arg(
+        short,
+        long,
+        value_name = "KEY=VALUE",
+        value_parser = parse_input,
+        help = "Input for the workflows, given to them as TANGLED_INPUT_<KEY> (can be repeated)"
+    )]
+    pub input: Vec<(String, String)>,
+}
+
+fn parse_input(input: &str) -> Result<(String, String), String> {
+    match input.split_once('=') {
+        Some((key, value)) if !key.is_empty() => Ok((key.to_owned(), value.to_owned())),
+        _ => Err(format!("`{input}` is not KEY=VALUE")),
+    }
+}
+
+#[derive(Debug, clap::Args)]
+pub struct PipelineCancelArgs {
+    #[arg(
+        value_name = "ID",
+        help = "Pipeline ID, as shown by `tangled pipeline list`"
+    )]
+    pub id: String,
+    #[arg(
+        short,
+        long,
+        value_name = "NAME",
+        help = "Only this workflow, such as build.yml (can be repeated)"
+    )]
+    pub workflow: Vec<String>,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct PipelineApproveArgs {
+    #[arg(
+        value_name = "ID",
+        help = "Pipeline ID, as shown by `tangled pipeline list`"
+    )]
+    pub id: String,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct PipelineRetryArgs {
+    #[arg(
+        value_name = "ID",
+        help = "Pipeline ID, as shown by `tangled pipeline list`"
+    )]
+    pub id: String,
+    #[arg(
+        short,
+        long,
+        value_name = "NAME",
+        help = "Only this workflow, such as build.yml (can be repeated)"
+    )]
+    pub workflow: Vec<String>,
+    #[arg(
+        long,
+        conflicts_with = "workflow",
+        help = "Only the workflows that failed, timed out or were cancelled"
+    )]
+    pub failed: bool,
 }
 
 #[derive(Debug, clap::Args)]

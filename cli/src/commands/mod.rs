@@ -135,6 +135,11 @@ async fn run_pipeline(
         PipelineCommand::List(args) => pipeline::list(context, global, args).await,
         PipelineCommand::View(args) => pipeline::view(context, global, args).await,
         PipelineCommand::Logs(args) => pipeline::logs(context, global, args).await,
+        PipelineCommand::Status(args) => pipeline::status(context, global, args).await,
+        PipelineCommand::Trigger(args) => pipeline::trigger(context, global, args).await,
+        PipelineCommand::Cancel(args) => pipeline::cancel(context, global, args).await,
+        PipelineCommand::Approve(args) => pipeline::approve(context, global, args).await,
+        PipelineCommand::Retry(args) => pipeline::retry(context, global, args).await,
     }
 }
 

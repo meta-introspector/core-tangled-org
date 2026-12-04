@@ -8,9 +8,13 @@ use tangled::models::pipelines::{
     LogFrame, Pipeline, StepOutcome, StepStatus, Trigger, TriggerKind, WorkflowSource,
 };
 
-use crate::cli::{Global, PipelineListArgs, PipelineLogsArgs, PipelineViewArgs};
+use crate::cli::{
+    Global, PipelineApproveArgs, PipelineCancelArgs, PipelineListArgs, PipelineLogsArgs,
+    PipelineRetryArgs, PipelineStatusArgs, PipelineTriggerArgs, PipelineViewArgs,
+};
 use crate::context::{Context, Target};
 use crate::detect;
+use crate::session;
 use crate::ui::{self, Hint as _};
 
 pub async fn list(context: Context, global: &Global, args: PipelineListArgs) -> anyhow::Result<()> {
@@ -190,6 +194,311 @@ pub async fn logs(context: Context, global: &Global, args: PipelineLogsArgs) -> 
     Ok(())
 }
 
+pub async fn status(
+    context: Context,
+    global: &Global,
+    args: PipelineStatusArgs,
+) -> anyhow::Result<()> {
+    let context = context.with_repo().await?;
+    let client = client(&context, global)?;
+    let target = context.repo()?;
+    let repo = client.repo(&target.did);
+    let refs = repo
+        .get()
+        .send()
+        .await?
+        .refs
+        .ok_or_else(|| anyhow!("{} has no branches yet", target.slug()))?;
+    let branch = args.branch.unwrap_or_else(|| refs.default_branch.clone());
+    let name = format!("refs/heads/{branch}");
+    let head = refs
+        .refs
+        .iter()
+        .find(|candidate| candidate.name == name)
+        .ok_or_else(|| anyhow!("{} has no branch `{branch}`", target.slug()))?;
+    let commit = tangled::ObjectId::from_hex(head.oid.as_bytes())
+        .with_context(|| format!("reading the commit {}", head.oid))?;
+    let page = repo
+        .pipelines()
+        .list()
+        .commits([commit])
+        .per_page(1)
+        .send()
+        .await
+        .map_err(spindle_error)?;
+    let Some(pipeline) = page.items.into_iter().next() else {
+        let short = short(&head.oid);
+        if args.exit_status {
+            bail!("no pipeline ran on {branch} at {short}");
+        }
+        writeln!(
+            context.ui.status(),
+            "no pipeline ran on {branch} at {short}"
+        )?;
+        return Ok(());
+    };
+    let forks = fork_labels(&context, std::slice::from_ref(&pipeline)).await;
+    let fields = fields(&pipeline, target, &context.web, &forks);
+
+    match ui::renderer(global, args.format.as_deref(), &[])? {
+        None => {
+            let text = serde_json::to_string_pretty(&pipeline)?;
+            writeln!(context.ui.stdout(), "{text}")?;
+        }
+        Some(renderer) => {
+            let template = renderer.required(tangled_render::Slot::PipelineView)?;
+            let document = tangled_render::single(&template, &tangled_render::pipeline(&fields));
+            context
+                .ui
+                .page(context.ui.render(&document, &renderer).as_bytes())?;
+        }
+    }
+    if args.exit_status && !pipeline.is_success() {
+        bail!("pipeline {} on {branch} didn't succeed", pipeline.id);
+    }
+    Ok(())
+}
+
+pub async fn trigger(
+    context: Context,
+    global: &Global,
+    args: PipelineTriggerArgs,
+) -> anyhow::Result<()> {
+    let context = context.with_repo().await?;
+    let client = authed(&context, global).await?;
+    let target = context.repo()?;
+    let repo = client.repo(&target.did);
+    let refs = repo.get().send().await?.refs;
+    let rev = args.rev.trim();
+    let named = refs.as_ref().and_then(|refs| {
+        [format!("refs/heads/{rev}"), format!("refs/tags/{rev}")]
+            .into_iter()
+            .find_map(|name| refs.refs.iter().find(|candidate| candidate.name == name))
+    });
+    let commit = match detect::commit(rev) {
+        Ok(commit) => commit,
+        Err(error) => match named {
+            Some(named) => tangled::ObjectId::from_hex(named.oid.as_bytes())
+                .with_context(|| format!("reading the commit {}", named.oid))?,
+            None => return Err(error),
+        },
+    };
+    let hex = commit.to_string();
+    let git_ref = match args.git_ref {
+        Some(git_ref) => Some(full_ref(&git_ref, refs.as_ref())),
+        None => match named {
+            Some(named) => Some(named.name.clone()),
+            None => refs
+                .as_ref()
+                .map(|refs| ref_at(refs, &hex))
+                .transpose()?
+                .flatten(),
+        },
+    };
+
+    let triggered = repo
+        .pipelines()
+        .trigger()
+        .commit(commit)
+        .maybe_git_ref(git_ref.clone())
+        .workflows(args.workflow)
+        .inputs(args.input)
+        .send()
+        .await
+        .map_err(spindle_error)?;
+    if let Some(message) = triggered
+        .message
+        .as_deref()
+        .filter(|message| !message.is_empty())
+    {
+        writeln!(context.ui.status(), "{message}")?;
+    }
+    if triggered.pipelines.is_empty() {
+        return Err(
+            anyhow!("the spindle started no pipeline on {}", short(&hex))
+                .hint("only workflows with the manual trigger can be started"),
+        );
+    }
+    let on = git_ref
+        .as_deref()
+        .map(|git_ref| format!("{} at ", short_ref(git_ref)))
+        .unwrap_or_default();
+    for id in &triggered.pipelines {
+        writeln!(context.ui.stdout(), "{id}")?;
+        writeln!(
+            context.ui.status(),
+            "started pipeline {id} on {on}{}",
+            short(&hex)
+        )?;
+    }
+    Ok(())
+}
+
+pub async fn cancel(
+    context: Context,
+    global: &Global,
+    args: PipelineCancelArgs,
+) -> anyhow::Result<()> {
+    let context = context.with_repo().await?;
+    let client = authed(&context, global).await?;
+    let target = context.repo()?;
+    let id = args.id.trim();
+    client
+        .repo(&target.did)
+        .pipelines()
+        .cancel(id)
+        .workflows(args.workflow.iter().map(String::as_str))
+        .send()
+        .await
+        .map_err(spindle_error)?;
+    let what = if args.workflow.is_empty() {
+        String::new()
+    } else {
+        format!(" {} of", args.workflow.join(", "))
+    };
+    writeln!(context.ui.status(), "cancelled{what} pipeline {id}")?;
+    Ok(())
+}
+
+pub async fn approve(
+    context: Context,
+    global: &Global,
+    args: PipelineApproveArgs,
+) -> anyhow::Result<()> {
+    let context = context.with_repo().await?;
+    let client = authed(&context, global).await?;
+    let target = context.repo()?;
+    let id = args.id.trim();
+    client
+        .repo(&target.did)
+        .pipelines()
+        .approve(id)
+        .send()
+        .await
+        .map_err(|error| match &error {
+            tangled::Error::Xrpc { error: code, .. } if code == "PipelineNotBlocked" => {
+                anyhow!("no workflow of pipeline {id} is waiting for approval")
+            }
+            _ => spindle_error(error),
+        })?;
+    writeln!(context.ui.status(), "approved pipeline {id}")?;
+    Ok(())
+}
+
+pub async fn retry(
+    context: Context,
+    global: &Global,
+    args: PipelineRetryArgs,
+) -> anyhow::Result<()> {
+    let context = context.with_repo().await?;
+    let client = authed(&context, global).await?;
+    let target = context.repo()?;
+    let pipelines = client.repo(&target.did).pipelines();
+    let id = args.id.trim();
+    let workflows = if args.failed {
+        let pipeline = pipelines.read(id).send().await.map_err(spindle_error)?;
+        let failed: Vec<String> = pipeline
+            .workflows
+            .iter()
+            .filter(|run| {
+                matches!(
+                    run.status,
+                    tangled::models::WorkflowStatus::Failed
+                        | tangled::models::WorkflowStatus::Timeout
+                        | tangled::models::WorkflowStatus::Cancelled
+                )
+            })
+            .map(|run| run.id.clone())
+            .collect();
+        if failed.is_empty() {
+            bail!("no workflow of pipeline {id} failed");
+        }
+        failed
+    } else {
+        args.workflow
+    };
+    let rerun = pipelines
+        .retry(id)
+        .workflows(workflows.iter().map(String::as_str))
+        .send()
+        .await
+        .map_err(spindle_error)?;
+    writeln!(context.ui.stdout(), "{rerun}")?;
+    let what = if workflows.is_empty() {
+        String::new()
+    } else {
+        format!(" {} of", workflows.join(", "))
+    };
+    writeln!(
+        context.ui.status(),
+        "started pipeline {rerun} to run{what} pipeline {id} again"
+    )?;
+    Ok(())
+}
+
+fn full_ref(git_ref: &str, refs: Option<&tangled::models::repos::Refs>) -> String {
+    let git_ref = git_ref.trim();
+    if git_ref.starts_with("refs/") {
+        return git_ref.to_owned();
+    }
+    let tag = format!("refs/tags/{git_ref}");
+    let is_tag = refs.is_some_and(|refs| refs.refs.iter().any(|candidate| candidate.name == tag));
+    if is_tag {
+        tag
+    } else {
+        format!("refs/heads/{git_ref}")
+    }
+}
+
+fn ref_at(refs: &tangled::models::repos::Refs, oid: &str) -> anyhow::Result<Option<String>> {
+    let default = format!("refs/heads/{}", refs.default_branch);
+    let tips: Vec<&str> = refs
+        .refs
+        .iter()
+        .filter(|candidate| candidate.oid.eq_ignore_ascii_case(oid))
+        .map(|candidate| candidate.name.as_str())
+        .filter(|name| name.starts_with("refs/heads/") || name.starts_with("refs/tags/"))
+        .collect();
+    if tips.contains(&default.as_str()) {
+        return Ok(Some(default));
+    }
+    match tips.as_slice() {
+        [] => Ok(None),
+        [only] => Ok(Some((*only).to_owned())),
+        many => {
+            let names: Vec<&str> = many.iter().map(|name| short_ref(name)).collect();
+            Err(anyhow!(
+                "the commit {} is the tip of {}",
+                short(oid),
+                names.join(", ")
+            )
+            .hint("choose one with --ref"))
+        }
+    }
+}
+
+fn short_ref(git_ref: &str) -> &str {
+    git_ref
+        .strip_prefix("refs/heads/")
+        .or_else(|| git_ref.strip_prefix("refs/tags/"))
+        .unwrap_or(git_ref)
+}
+
+fn short(oid: &str) -> &str {
+    oid.get(..8).unwrap_or(oid)
+}
+
+async fn authed(context: &Context, global: &Global) -> anyhow::Result<tangled::Tangled> {
+    let mut client = session::open(context, global).await?.client;
+    if let Some(url) = &global.spindle_url {
+        client = client.with_spindle(url)?;
+    }
+    if let Some(knot) = &global.knot_url {
+        client = client.with_knot(knot)?;
+    }
+    Ok(client)
+}
+
 fn line(context: &Context, frame: &LogFrame, width: Option<usize>) -> Option<String> {
     let prefix = width
         .map(|width| {
@@ -217,10 +526,14 @@ fn line(context: &Context, frame: &LogFrame, width: Option<usize>) -> Option<Str
 }
 
 fn client(context: &Context, global: &Global) -> anyhow::Result<tangled::Tangled> {
-    Ok(match &global.spindle_url {
-        Some(url) => context.client.with_spindle(url)?,
-        None => context.client.clone(),
-    })
+    let mut client = context.client.clone();
+    if let Some(url) = &global.spindle_url {
+        client = client.with_spindle(url)?;
+    }
+    if let Some(knot) = &global.knot_url {
+        client = client.with_knot(knot)?;
+    }
+    Ok(client)
 }
 
 pub(super) fn spindle_error(error: tangled::Error) -> anyhow::Error {
