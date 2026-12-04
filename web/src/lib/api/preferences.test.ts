@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import { createBobbinClient } from "#lib/api/client.ts";
+import { createBobbinClient, MENTION_HISTORY_PREF } from "#lib/api/client.ts";
 import {
 	completeOnboarding,
 	dismissOnboardingNudge,
@@ -561,6 +561,18 @@ describe("preference transport with a pinned scope", () => {
 			}
 		]
 	};
+	const mentionHistory = {
+		$type: MENTION_HISTORY_PREF,
+		items: [
+			{
+				did: "did:plc:alice",
+				handle: "alice.example",
+				count: 1,
+				lastMentionedAt: "2026-11-01T00:00:00.000Z"
+			}
+		],
+		writers: [{ id: "browser", sequence: 1 }]
+	};
 
 	it.each([
 		{ description: "adding a private knot", stored: [], add: true, expected: privateKnot },
@@ -575,6 +587,12 @@ describe("preference transport with a pinned scope", () => {
 			stored: [recents],
 			add: false,
 			expected: recents
+		},
+		{
+			description: "preserving mention history during another edit",
+			stored: [mentionHistory],
+			add: false,
+			expected: mentionHistory
 		},
 		{ description: "saving only public preferences", stored: [], add: false, expected: null }
 	])("routes $description", async ({ stored, add, expected }) => {

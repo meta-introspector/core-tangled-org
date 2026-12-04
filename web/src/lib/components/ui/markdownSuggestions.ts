@@ -3,12 +3,13 @@ import Fuse from "fuse.js";
 import type { BobbinContext } from "#lib/api/client.ts";
 import { INVALID_HANDLE } from "#lib/api/identity.ts";
 import { listIssues } from "#lib/api/issue.ts";
+import type { MentionHistoryItem } from "#lib/api/lexicons/types/org/tangled/temp/actor/defs.ts";
 import { listPulls } from "#lib/api/records.ts";
 import { searchActorsTypeahead } from "#lib/api/search.ts";
 import { didOf } from "#lib/api/syntax.ts";
 import { rkeyFromUri } from "#lib/api/uri.ts";
 import type { TicketState } from "#lib/components/repo/tickets/TicketStatePill.svelte";
-import type { FrequentMention, MentionPerson } from "#lib/components/ui/mentionPeople.ts";
+import type { MentionPerson } from "#lib/components/ui/mentionPeople.ts";
 
 export interface UserSuggestion {
 	kind: "user";
@@ -77,13 +78,13 @@ export const mentionSuggestions = (
 	query: string,
 	viewer: string | undefined,
 	context: MentionPerson[],
-	history: FrequentMention[],
+	history: MentionHistoryItem[],
 	collaborators: MentionPerson[],
 	searchResults: UserSuggestion[]
 ): UserSuggestion[] => {
-	const counts = new Map<string, number>(history.map(({ did, count }) => [did, count]));
+	const ranks = new Map<string, number>(history.map(({ did }, index) => [did, index]));
 	const contextual = context.toSorted(
-		(a, b) => (counts.get(b.did) ?? 0) - (counts.get(a.did) ?? 0)
+		(a, b) => (ranks.get(a.did) ?? history.length) - (ranks.get(b.did) ?? history.length)
 	);
 	const people = [...contextual, ...history, ...collaborators];
 	const prefix = query.toLowerCase();

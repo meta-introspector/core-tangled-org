@@ -1,9 +1,17 @@
 import { ClientResponseError, ok } from "@atcute/client";
 import type { Datetime } from "@atcute/lexicons/syntax";
-import { PRIVATE_KNOTS_PREF, RECENTS_PREF, type BobbinContext } from "#lib/api/client.ts";
+import {
+	MENTION_HISTORY_PREF,
+	PRIVATE_KNOTS_PREF,
+	RECENTS_PREF,
+	type BobbinContext
+} from "#lib/api/client.ts";
 import { mainSchema as getPreferencesSchema } from "#lib/api/lexicons/types/com/bad-example/pocket/getPreferences.ts";
 import { mainSchema as putPreferencesSchema } from "#lib/api/lexicons/types/com/bad-example/pocket/putPreferences.ts";
-import type { RecentsPref } from "#lib/api/lexicons/types/org/tangled/temp/actor/defs.ts";
+import type {
+	MentionHistoryPref,
+	RecentsPref
+} from "#lib/api/lexicons/types/org/tangled/temp/actor/defs.ts";
 
 const KNOT_PREF = "org.tangled.temp.actor.defs#savedKnotPref";
 const SPINDLE_PREF = "org.tangled.temp.actor.defs#savedSpindlePref";
@@ -77,12 +85,15 @@ export const samePrefs = (a: unknown[], b: unknown[]): boolean => canonical(a) =
 const editStored = async (
 	ctx: BobbinContext,
 	replaced: string[],
-	edit: (stored: StoredPreferences) => StoredPreferences | null
+	edit: (stored: StoredPreferences) => StoredPreferences | null,
+	requireRevision = false
 ): Promise<StoredPreferences> => {
 	for (let tries = 0; tries < WRITE_TRIES; tries++) {
 		const { preferences: stored, rev } = await readStored(ctx);
 		const entries = edit(stored);
 		if (!entries) return stored;
+		if (requireRevision && rev === undefined)
+			throw new Error("Pocket does not support concurrent preference updates.");
 		const preferences = [
 			...stored.filter((pref) => !replaced.includes(pref.$type)),
 			...entries
@@ -200,4 +211,30 @@ export const editRecents = async (
 		return samePrefs(next, current) ? null : [{ $type: RECENTS_PREF, items: next }];
 	});
 	return recentsOf(saved);
+};
+
+export type MentionHistory = Pick<MentionHistoryPref, "items" | "writers">;
+
+const mentionHistoryOf = (stored: StoredPreferences): MentionHistory => {
+	for (const pref of stored) {
+		if (pref.$type === MENTION_HISTORY_PREF) return { items: pref.items, writers: pref.writers };
+	}
+	return { items: [], writers: [] };
+};
+
+export const editMentionHistory = async (
+	ctx: BobbinContext,
+	edit: (current: MentionHistory) => MentionHistory
+): Promise<MentionHistory> => {
+	const saved = await editStored(
+		ctx,
+		[MENTION_HISTORY_PREF],
+		(stored) => {
+			const current = mentionHistoryOf(stored);
+			const next = edit(current);
+			return next === current ? null : [{ ...next, $type: MENTION_HISTORY_PREF }];
+		},
+		true
+	);
+	return mentionHistoryOf(saved);
 };

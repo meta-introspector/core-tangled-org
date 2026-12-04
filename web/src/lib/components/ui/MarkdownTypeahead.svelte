@@ -18,11 +18,8 @@
 	import User from "#lib/components/ui/User.svelte";
 	import { tagInput } from "#lib/components/ui/TagInput.svelte";
 	import { applyEdit, findTrigger, type Trigger } from "#lib/components/ui/markdownFormat.ts";
-	import {
-		frequentMentions,
-		getMentionPeople,
-		type MentionPerson
-	} from "#lib/components/ui/mentionPeople.ts";
+	import { frequentMentions, watchMentionHistory } from "#lib/components/ui/mentionHistory.ts";
+	import { getMentionPeople, type MentionPerson } from "#lib/components/ui/mentionPeople.ts";
 	import { matchCommands, type Tool } from "#lib/components/ui/markdownTools.ts";
 	import {
 		filterTickets,
@@ -149,7 +146,7 @@
 
 	const searchMentions = (query: string, signal: AbortSignal) => {
 		const viewer = auth?.currentDid ?? undefined;
-		const history = frequentMentions(viewer);
+		let history = frequentMentions(viewer);
 		const known = mentionPeople?.known() ?? [];
 		const ctx = bobbin;
 		let resolved: MentionPerson[] = [];
@@ -179,6 +176,13 @@
 			pending--;
 			show();
 		};
+		if (viewer) {
+			const unwatch = watchMentionHistory(viewer, () => {
+				history = frequentMentions(viewer);
+				show();
+			});
+			signal.addEventListener("abort", unwatch, { once: true });
+		}
 		const loadPeople = (
 			source: Promise<MentionPerson[]> | undefined,
 			apply: (people: MentionPerson[]) => void

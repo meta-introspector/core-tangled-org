@@ -1,6 +1,54 @@
 import type {} from "@atcute/lexicons";
 import * as v from "@atcute/lexicons/validations";
 
+const _mentionHistoryItemSchema = /*#__PURE__*/ v.object({
+  $type: /*#__PURE__*/ v.optional(
+    /*#__PURE__*/ v.literal("org.tangled.temp.actor.defs#mentionHistoryItem"),
+  ),
+  /**
+   * @minimum 1
+   */
+  count: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [
+    /*#__PURE__*/ v.integerRange(1),
+  ]),
+  did: /*#__PURE__*/ v.didString(),
+  handle: /*#__PURE__*/ v.handleString(),
+  lastMentionedAt: /*#__PURE__*/ v.datetimeString(),
+});
+const _mentionHistoryPrefSchema = /*#__PURE__*/ v.object({
+  $type: /*#__PURE__*/ v.optional(
+    /*#__PURE__*/ v.literal("org.tangled.temp.actor.defs#mentionHistoryPref"),
+  ),
+  /**
+   * @maxLength 50
+   */
+  get items() {
+    return /*#__PURE__*/ v.constrain(
+      /*#__PURE__*/ v.array(mentionHistoryItemSchema),
+      [/*#__PURE__*/ v.arrayLength(0, 50)],
+    );
+  },
+  get writers() {
+    return /*#__PURE__*/ v.array(mentionHistoryWriterSchema);
+  },
+});
+const _mentionHistoryWriterSchema = /*#__PURE__*/ v.object({
+  $type: /*#__PURE__*/ v.optional(
+    /*#__PURE__*/ v.literal("org.tangled.temp.actor.defs#mentionHistoryWriter"),
+  ),
+  /**
+   * @maxLength 36
+   */
+  id: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.string(), [
+    /*#__PURE__*/ v.stringLength(0, 36),
+  ]),
+  /**
+   * @minimum 1
+   */
+  sequence: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [
+    /*#__PURE__*/ v.integerRange(1),
+  ]),
+});
 const _onboardingPrefSchema = /*#__PURE__*/ v.object({
   $type: /*#__PURE__*/ v.optional(
     /*#__PURE__*/ v.literal("org.tangled.temp.actor.defs#onboardingPref"),
@@ -134,6 +182,9 @@ const _savedSpindlePrefSchema = /*#__PURE__*/ v.object({
   },
 });
 
+type mentionHistoryItem$schematype = typeof _mentionHistoryItemSchema;
+type mentionHistoryPref$schematype = typeof _mentionHistoryPrefSchema;
+type mentionHistoryWriter$schematype = typeof _mentionHistoryWriterSchema;
 type onboardingPref$schematype = typeof _onboardingPrefSchema;
 type privateKnotsPref$schematype = typeof _privateKnotsPrefSchema;
 type recentIssue$schematype = typeof _recentIssueSchema;
@@ -144,6 +195,9 @@ type savedKnotPref$schematype = typeof _savedKnotPrefSchema;
 type savedService$schematype = typeof _savedServiceSchema;
 type savedSpindlePref$schematype = typeof _savedSpindlePrefSchema;
 
+export interface mentionHistoryItemSchema extends mentionHistoryItem$schematype {}
+export interface mentionHistoryPrefSchema extends mentionHistoryPref$schematype {}
+export interface mentionHistoryWriterSchema extends mentionHistoryWriter$schematype {}
 export interface onboardingPrefSchema extends onboardingPref$schematype {}
 export interface privateKnotsPrefSchema extends privateKnotsPref$schematype {}
 export interface recentIssueSchema extends recentIssue$schematype {}
@@ -154,6 +208,12 @@ export interface savedKnotPrefSchema extends savedKnotPref$schematype {}
 export interface savedServiceSchema extends savedService$schematype {}
 export interface savedSpindlePrefSchema extends savedSpindlePref$schematype {}
 
+export const mentionHistoryItemSchema =
+  _mentionHistoryItemSchema as mentionHistoryItemSchema;
+export const mentionHistoryPrefSchema =
+  _mentionHistoryPrefSchema as mentionHistoryPrefSchema;
+export const mentionHistoryWriterSchema =
+  _mentionHistoryWriterSchema as mentionHistoryWriterSchema;
 export const onboardingPrefSchema =
   _onboardingPrefSchema as onboardingPrefSchema;
 export const privateKnotsPrefSchema =
@@ -167,6 +227,15 @@ export const savedServiceSchema = _savedServiceSchema as savedServiceSchema;
 export const savedSpindlePrefSchema =
   _savedSpindlePrefSchema as savedSpindlePrefSchema;
 
+export interface MentionHistoryItem extends v.InferInput<
+  typeof mentionHistoryItemSchema
+> {}
+export interface MentionHistoryPref extends v.InferInput<
+  typeof mentionHistoryPrefSchema
+> {}
+export interface MentionHistoryWriter extends v.InferInput<
+  typeof mentionHistoryWriterSchema
+> {}
 export interface OnboardingPref extends v.InferInput<
   typeof onboardingPrefSchema
 > {}

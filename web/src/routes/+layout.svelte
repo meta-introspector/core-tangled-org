@@ -19,6 +19,7 @@
 	import { attestToPocketAt } from "#lib/api/attestation.ts";
 	import { keepLeasesFor, stopLeases } from "#lib/api/leases.ts";
 	import { createAuthenticatedBobbinClient } from "#lib/api/client.ts";
+	import { connectMentionHistory } from "#lib/components/ui/mentionHistory.ts";
 	import { setBlobUrl } from "#lib/markup/paths.ts";
 	import { setSsrBudget } from "#lib/ssr/render.ts";
 	import { onMount, setContext, untrack } from "svelte";
@@ -50,6 +51,13 @@
 
 	onMount(zoomMarkupImages);
 	onMount(restoreAvatarVersions);
+
+	$effect(() => {
+		const agent = auth.agent;
+		const did = auth.currentDid;
+		if (agent && did === agent.sub)
+			return connectMentionHistory(createAuthenticatedBobbinClient(auth, agent), did);
+	});
 
 	$effect(() => {
 		const agent = auth.agent;

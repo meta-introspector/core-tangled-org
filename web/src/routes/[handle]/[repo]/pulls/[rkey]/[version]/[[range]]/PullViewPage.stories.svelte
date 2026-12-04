@@ -5,7 +5,7 @@
 	import type { ComponentProps } from "svelte";
 	import { holdErrorReset } from "#storybook/holdErrorReset.ts";
 	import { installFetch } from "#storybook/installFetch.ts";
-	import { rememberMentions } from "#lib/components/ui/mentionPeople.ts";
+	import { rememberMentions } from "#lib/components/ui/mentionHistory.ts";
 	import {
 		base,
 		bobbinUrl,
@@ -410,11 +410,11 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 		auth: asAuthor,
 		sveltekit_experimental: { state: { page: { data: { repo } } } }
 	}}
-	beforeEach={() => {
+	beforeEach={async () => {
 		const historyKey = `tangled.mentionHistory.${pullAuthor.did}`;
 		const saved = localStorage.getItem(historyKey);
 		localStorage.removeItem(historyKey);
-		rememberMentions(pullAuthor.did, [
+		await rememberMentions(pullAuthor.did, [
 			{ $type: "org.tangled.markup.markdown#mentionUser", ...familiar }
 		]);
 		const restore = installFetch((url) => {

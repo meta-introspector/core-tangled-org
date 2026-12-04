@@ -13,6 +13,28 @@ import (
 
 const ()
 
+// TempActorDefs_MentionHistoryItem is a "mentionHistoryItem" in the org.tangled.temp.actor.defs schema.
+type TempActorDefs_MentionHistoryItem struct {
+	Count           int64  `json:"count" cborgen:"count"`
+	Did             string `json:"did" cborgen:"did"`
+	Handle          string `json:"handle" cborgen:"handle"`
+	LastMentionedAt string `json:"lastMentionedAt" cborgen:"lastMentionedAt"`
+}
+
+// TempActorDefs_MentionHistoryPref is a "mentionHistoryPref" in the org.tangled.temp.actor.defs schema.
+//
+// Private per-account mention totals and the last applied batch for each browser.
+type TempActorDefs_MentionHistoryPref struct {
+	Items   []*TempActorDefs_MentionHistoryItem   `json:"items" cborgen:"items"`
+	Writers []*TempActorDefs_MentionHistoryWriter `json:"writers" cborgen:"writers"`
+}
+
+// TempActorDefs_MentionHistoryWriter is a "mentionHistoryWriter" in the org.tangled.temp.actor.defs schema.
+type TempActorDefs_MentionHistoryWriter struct {
+	Id       string `json:"id" cborgen:"id"`
+	Sequence int64  `json:"sequence" cborgen:"sequence"`
+}
+
 // TempActorDefs_OnboardingPref is a "onboardingPref" in the org.tangled.temp.actor.defs schema.
 type TempActorDefs_OnboardingPref struct {
 	CompletedAt      *string `json:"completedAt,omitempty" cborgen:"completedAt,omitempty"`

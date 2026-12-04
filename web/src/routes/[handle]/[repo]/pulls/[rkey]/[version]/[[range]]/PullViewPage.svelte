@@ -93,11 +93,8 @@
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import DiffView from "#lib/components/repo/DiffView.svelte";
 	import PullDiscussion from "#lib/components/repo/pulls/PullDiscussion.svelte";
-	import {
-		mentionedPeople,
-		rememberMentions,
-		setMentionPeople
-	} from "#lib/components/ui/mentionPeople.ts";
+	import { rememberMentions } from "#lib/components/ui/mentionHistory.ts";
+	import { mentionedPeople, setMentionPeople } from "#lib/components/ui/mentionPeople.ts";
 	import PullReviewCommentForm, {
 		type CommentFormApi
 	} from "#lib/components/repo/pulls/PullReviewCommentForm.svelte";
@@ -765,7 +762,7 @@
 			mentions,
 			embed
 		});
-		rememberMentions(user.did, mentions);
+		await rememberMentions(user.did, mentions).catch(() => {});
 		const bobbinUrl = data.publicConfig?.bobbinUrl;
 		const ctx = bobbinUrl ? createBobbinClient({ serviceUrl: bobbinUrl }) : undefined;
 		if (ctx) await awaitIndexedOrSaved(ctx, { uri: saved.uri, cid: saved.cid });

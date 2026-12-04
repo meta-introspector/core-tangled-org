@@ -72,6 +72,40 @@
         }
       }
     },
+    "mentionHistoryPref": {
+      "type": "object",
+      "description": "Private per-account mention totals and the last applied batch for each browser.",
+      "required": ["items", "writers"],
+      "properties": {
+        "items": {
+          "type": "array",
+          "maxLength": 50,
+          "items": { "type": "ref", "ref": "#mentionHistoryItem" }
+        },
+        "writers": {
+          "type": "array",
+          "items": { "type": "ref", "ref": "#mentionHistoryWriter" }
+        }
+      }
+    },
+    "mentionHistoryItem": {
+      "type": "object",
+      "required": ["did", "handle", "count", "lastMentionedAt"],
+      "properties": {
+        "did": { "type": "string", "format": "did" },
+        "handle": { "type": "string", "format": "handle" },
+        "count": { "type": "integer", "minimum": 1 },
+        "lastMentionedAt": { "type": "string", "format": "datetime" }
+      }
+    },
+    "mentionHistoryWriter": {
+      "type": "object",
+      "required": ["id", "sequence"],
+      "properties": {
+        "id": { "type": "string", "maxLength": 36 },
+        "sequence": { "type": "integer", "minimum": 1 }
+      }
+    },
     "recentsPref": {
       "type": "object",
       "required": ["items"],
