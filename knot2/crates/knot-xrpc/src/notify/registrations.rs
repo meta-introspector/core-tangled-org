@@ -267,9 +267,15 @@ fn require_listed(
     match admission {
         Resolved::Ready(true) => Ok(()),
         Resolved::Warming if known => Err(crate::reads::warming_for("indexer lists")),
-        _ => Err(XrpcError::forbidden(
-            "only listed indexers can register for notices",
-        )),
+        _ => {
+            tracing::warn!(
+                indexer = did.as_str(),
+                "an unlisted indexer tried to register for notices"
+            );
+            Err(XrpcError::forbidden(
+                "only listed indexers can register for notices",
+            ))
+        }
     }
 }
 
