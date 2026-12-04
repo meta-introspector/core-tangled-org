@@ -6,6 +6,7 @@
 @import "./listView.css";
 @import "./theme.css";
 @import "./fonts.css";
+@import "./lib/fonts/cafe.css";
 
 /* UA widgets - scrollbars first among them - paint from color-scheme, not from
    our var theme, so any scroller would carry a light system track over a dark

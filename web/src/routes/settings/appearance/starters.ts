@@ -1,5 +1,6 @@
 import { generate, type CssNode } from "@eslint/css-tree";
 import { PRESET_NAMES, presetMode, themeLabel, type Preset } from "#lib/theme.ts";
+import cafe from "#routes/settings/appearance/presets/cafe.css?raw";
 import estuary from "#routes/settings/appearance/presets/estuary.css?raw";
 import fern from "#routes/settings/appearance/presets/fern.css?raw";
 import iris from "#routes/settings/appearance/presets/iris.css?raw";
@@ -40,6 +41,7 @@ function shippedStarter(preset: Preset) {
 
 export const starters = [
 	{ label: "Template", group: "Starters", value: "template", css: template },
+	{ label: "Cafe", group: "Starters", value: "cafe", css: cafe },
 	{ label: "Letterpress", group: "Starters", value: "letterpress", css: letterpress },
 	{ label: "Fern", group: "Starters", value: "fern", css: fern },
 	{ label: "Estuary", group: "Starters", value: "estuary", css: estuary },
