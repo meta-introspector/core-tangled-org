@@ -151,9 +151,11 @@
 		{:else}
 			<SettingsRow
 				title="Custom theme"
-				description="Choose a starter or write CSS, then select Apply theme."
+				description="Customize the interface with your own styles."
 			>
-				<Button href={resolve("/settings/appearance")}>Open theme editor</Button>
+				<Button icon={PaintRoller} href={resolve("/settings/appearance")}
+					>Open theme editor</Button
+				>
 			</SettingsRow>
 		{/if}
 		<ThemePicker bind:value={theme} disabled={customThemeEnabled} />
