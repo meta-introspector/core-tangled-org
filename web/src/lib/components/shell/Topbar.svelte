@@ -46,6 +46,7 @@
 	import { resolve } from "$app/paths";
 	import type { ResolvedPathname } from "$app/types";
 	import Button from "#lib/components/ui/Button.svelte";
+	import CopyButton from "#lib/components/ui/CopyButton.svelte";
 	import Dropdown from "#lib/components/ui/Dropdown.svelte";
 	import DropdownItem, { dropdownItem } from "#lib/components/ui/DropdownItem.svelte";
 	import Modal from "#lib/components/ui/Modal.svelte";
@@ -79,7 +80,11 @@
 	import ChevronLeft from "$icon/chevron-left";
 	import ChevronRight from "$icon/chevron-right";
 	import { buttonIcon } from "#lib/components/ui/Button.svelte";
-	import { siteLinkSections, type SiteLink } from "#lib/components/shell/siteLinks.ts";
+	import {
+		frontendCommit,
+		siteLinkSections,
+		type SiteLink
+	} from "#lib/components/shell/siteLinks.ts";
 	import StatusDot from "#lib/components/StatusDot.svelte";
 
 	interface Props {
@@ -104,7 +109,7 @@
 
 	const appPath = (path: string) => resolve(path as "/");
 
-	const siteLinkHref = (link: SiteLink) =>
+	const siteLinkHref = (link: Pick<SiteLink, "href" | "internal">) =>
 		link.internal ? appPath(link.href) : (link.href as ResolvedPathname);
 
 	let newSheetOpen = $state(false);
@@ -153,6 +158,26 @@
 			{/each}
 		</DropdownGroup>
 	{/each}
+	{#if frontendCommit}
+		<Separator />
+		<div class="group/commit flex items-center">
+			<DropdownItem
+				href={siteLinkHref(frontendCommit)}
+				rel="external noopener noreferrer"
+				aria-label={`Open commit ${frontendCommit.shortHash}`}
+				class="w-auto text-foreground-default hover:bg-transparent"
+			>
+				<span>Commit <span class="font-mono">{frontendCommit.shortHash}</span></span>
+			</DropdownItem>
+			<CopyButton
+				menuItem
+				value={frontendCommit.hash}
+				label="Copy commit hash"
+				title="Copy commit hash"
+				class="ml-auto shrink-0 hover:bg-transparent focus-visible:-outline-offset-2 pointer-fine:opacity-0 pointer-fine:group-hover/commit:opacity-100 pointer-fine:group-has-focus-visible/commit:opacity-100"
+			/>
+		</div>
+	{/if}
 {/snippet}
 
 <nav class={style.nav()} aria-label="main">

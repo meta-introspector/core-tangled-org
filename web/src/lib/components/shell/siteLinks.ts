@@ -1,3 +1,4 @@
+import { isDid } from "@atcute/lexicons/syntax";
 import type { Component } from "svelte";
 import type { SvelteHTMLElements } from "svelte/elements";
 import FileText from "$icon/file-text";
@@ -19,6 +20,19 @@ export interface SiteLinkSection {
 	links: SiteLink[];
 }
 
+const source = "https://tangled.org/@tangled.org/core";
+const commit = import.meta.env.VITE_FRONTEND_COMMIT as string | undefined;
+const repoDid = import.meta.env.VITE_FRONTEND_COMMIT_REPO_DID as string | undefined;
+const commitRepo = repoDid && isDid(repoDid) ? `https://tangled.org/${repoDid}` : source;
+export const frontendCommit =
+	commit && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(commit)
+		? {
+				hash: commit,
+				shortHash: commit.slice(0, 8),
+				href: `${commitRepo}/commit/${commit}`
+			}
+		: undefined;
+
 export const siteLinkSections: SiteLinkSection[] = [
 	{
 		title: "Resources",
@@ -26,7 +40,7 @@ export const siteLinkSections: SiteLinkSection[] = [
 		links: [
 			{ label: "Blog", href: "https://blog.tangled.org" },
 			{ label: "Docs", href: "https://docs.tangled.org" },
-			{ label: "Source", href: "https://tangled.org/@tangled.org/core" },
+			{ label: "Source", href: source },
 			{ label: "Status", href: "https://status.tangled.org", status: true }
 		]
 	},
