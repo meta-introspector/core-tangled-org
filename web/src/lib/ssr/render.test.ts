@@ -43,7 +43,7 @@ describe("renderOnServer", () => {
 
 	it("leaves larger files to the browser without spending the page budget", async () => {
 		const budget = budgetFor();
-		const atCap = "x".repeat(16 * 1024);
+		const atCap = "x".repeat(24 * 1024);
 		expect(await renderOnServer(budget, file(`${atCap}x`))).toBeNull();
 		expect(budget).toEqual(budgetFor());
 		expect(await renderOnServer(budget, file(atCap))).toContain(atCap);

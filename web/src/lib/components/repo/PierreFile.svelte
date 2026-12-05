@@ -55,12 +55,23 @@
 
 	const hover = new BlameHover(() => wrapper);
 	const budget = getSsrBudget();
+	const prerenderedHTML = $derived(budget ? await prerenderFile(budget, name, contents) : null);
+	const waiting = $derived(
+		budget
+			? !prerenderedHTML
+			: element && rendered === 0 && !element.shadowRoot?.querySelector("[data-dehydrated]")
+	);
 
 	const options = (forWrap: boolean): FileOptions<undefined, undefined> => ({
 		...pierreFileOptions(forWrap),
 		unsafeCSS: PIERRE_SELECTION_CSS + fileShadowCSS,
 		onPostRender: (node, file, phase) => {
-			rendered = untrack(() => rendered) + 1;
+			if (
+				phase !== "unmount" &&
+				node.shadowRoot?.querySelector("[data-code], [data-error-wrapper]")
+			) {
+				rendered = untrack(() => rendered) + 1;
+			}
 			return onPostRender?.(node, file, phase);
 		},
 		enableLineSelection: onLineSelected !== undefined,
@@ -163,14 +174,21 @@
 		bind:this={element}
 		class="diffs-container [--diffs-gap-style:none] [--diffs-selection-base:var(--color-border-focus)]"
 	>
-		{#if budget}
-			{@const prerenderedHTML = await prerenderFile(budget, name, contents)}
-			{#if prerenderedHTML}
-				<!-- eslint-disable-next-line svelte/no-at-html-tags -- pierre's own renderer output, token text is escaped by its hast builder -->
-				<template shadowrootmode="open">{@html prerenderedHTML}</template>
-			{/if}
+		{#if prerenderedHTML}
+			<!-- eslint-disable-next-line svelte/no-at-html-tags -- pierre escapes token text -->
+			<template shadowrootmode="open">{@html prerenderedHTML}</template>
 		{/if}
 	</diffs-container>
+	{#if waiting}
+		<div aria-hidden="true" class="grid bone-pulse gap-2xs">
+			{#each [66, 48, 84, 53, 72, 46, 79, 59] as width (width)}
+				<div class="flex h-4 gap-sm">
+					<div class="w-8 rounded-sm bg-background-muted"></div>
+					<div class="rounded-sm bg-background-muted" style:width="{width}%"></div>
+				</div>
+			{/each}
+		</div>
+	{/if}
 	{#if blame}
 		<BlameOverlay {blame} {hover} />
 	{/if}

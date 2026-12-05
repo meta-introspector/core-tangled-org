@@ -5,7 +5,7 @@ import type { MarkdownMention } from "#lib/markup/mentions.ts";
 
 // past any of these limits the browser renders it instead
 // code highlighting gets slow well before its output fills the page budget
-const MAX_FILE_CHARS = 16 * 1024;
+const MAX_FILE_CHARS = 24 * 1024;
 const MAX_MARKUP_CHARS = 256 * 1024;
 const MAX_PAGE_CHARS = 1024 * 1024;
 // html gets its own cap because highlighted code comes out around 15x its source

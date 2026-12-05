@@ -25,6 +25,7 @@ export const main = () => {
 		await waitFor(() =>
 			expect(host?.shadowRoot?.querySelector("[data-diffs-header]")).toBeNull()
 		);
+		await waitFor(() => expect(canvasElement.querySelector(".bone-pulse")).toBeNull());
 	};
 
 	const hostile: Record<string, string> = {
@@ -77,6 +78,14 @@ export const main = () => {
 </script>
 
 <Story name="TypeScript file" play={rendersContents} />
+
+<Story
+	name="Waiting for file text"
+	args={{ contents: null }}
+	play={async ({ canvasElement }) => {
+		await waitFor(() => expect(canvasElement.querySelector(".bone-pulse")).toBeVisible());
+	}}
+/>
 
 <Story
 	name="Wrapped"

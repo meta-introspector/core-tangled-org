@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { untrack } from "svelte";
-	import type { SelectedLineRange } from "@pierre/diffs";
+	import type { FileOptions, SelectedLineRange } from "@pierre/diffs";
 	import { goto } from "$app/navigation";
-	import { page } from "$app/state";
+	import { navigating, page } from "$app/state";
 	import type { ResolvedPathname } from "$app/types";
 	import { hasTextView, type BlobKind, type RepoBlobView } from "#lib/api/blob.ts";
 	import BlobHeader from "#lib/components/repo/BlobHeader.svelte";
@@ -111,7 +111,7 @@
 
 	let selectedLines = $derived(parseLineAnchor(page.url.hash));
 	let landed: string | undefined;
-	const landing = (): string => `${blob.path}${lineAnchor(selectedLines)}`;
+	const landing = (): string => `${blob.ref}:${blob.path}${lineAnchor(selectedLines)}`;
 
 	const selectLines = (range: SelectedLineRange | null): void => {
 		selectedLines = range;
@@ -126,17 +126,29 @@
 
 	const scrollToSelection = (node: HTMLElement): void => {
 		if (!selectedLines || landed === landing()) return;
+		const row = node.shadowRoot?.querySelector(`[data-line="${selectedLines.start}"]`);
+		if (!row) return;
 		landed = landing();
-		node.shadowRoot
-			?.querySelector(`[data-line="${selectedLines.start}"]`)
-			?.scrollIntoView({ block: "center" });
+		row.scrollIntoView({ block: "center" });
 	};
 
 	// rAF races pierre's async shiki pass, the measurement happens in
 	// pierre's own post-render hook
-	const onPostRender = (node: HTMLElement) => {
+	const onPostRender: FileOptions<undefined, undefined>["onPostRender"] = (node, _, phase) => {
+		if (phase === "unmount") return;
 		measure(node);
-		scrollToSelection(node);
+		// kit restores scroll after the navigation renders
+		const navigation = navigating.complete;
+		if (navigation) {
+			void navigation.then(
+				() => {
+					if (node.isConnected) scrollToSelection(node);
+				},
+				() => undefined
+			);
+		} else {
+			scrollToSelection(node);
+		}
 	};
 
 	// sveltekit reuses this component across [...path] navigations, drop the
@@ -283,19 +295,21 @@
 				{@attach stuck}
 			/>
 		{/if}
-		<div bind:this={codeHost}>
-			<PierreFile
-				name={fileName}
-				{contents}
-				{wrap}
-				{onPostRender}
-				blame={blame ? blameRequest.runs : undefined}
-				{selectedLines}
-				onLineSelected={selectLines}
-				matches={finder.matches}
-				current={finder.current}
-			/>
-		</div>
+		{#key blob}
+			<div bind:this={codeHost}>
+				<PierreFile
+					name={fileName}
+					{contents}
+					{wrap}
+					{onPostRender}
+					blame={blame ? blameRequest.runs : undefined}
+					{selectedLines}
+					onLineSelected={selectLines}
+					matches={finder.matches}
+					current={finder.current}
+				/>
+			</div>
+		{/key}
 	{:else}
 		<p class="py-2xl text-center text-foreground-muted">
 			Previews are not supported for this file type.

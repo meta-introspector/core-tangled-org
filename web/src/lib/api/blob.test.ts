@@ -69,7 +69,7 @@ describe("blobTransport", () => {
 	});
 
 	it("keeps the text of files that are too large to highlight on the server", () => {
-		const contents = "x".repeat(16 * 1024 + 1);
+		const contents = "x".repeat(24 * 1024 + 1);
 		expect(blobTransport.encode(renderedInPage(blob({ contents })))).toBe(false);
 	});
 
