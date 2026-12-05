@@ -3,6 +3,7 @@
 	import { expect, waitFor } from "storybook/test";
 	import type { RepoBlobView } from "#lib/api/blob.ts";
 	import BlobView from "#lib/components/repo/BlobView.svelte";
+	import { codeFileContents } from "#storybook/codeFile.ts";
 
 	const lastCommit = {
 		hash: "0123456789abcdef0123456789abcdef01234567",
@@ -14,41 +15,7 @@
 		when: "2026-07-28T09:00:00Z"
 	};
 
-	const codeContents = `import { serve } from "#lib/components/repo/server";
-import { createRouter, type Router } from "#lib/components/repo/router";
-import { logger } from "#lib/components/repo/logger";
-
-interface ServerOptions {
-	port: number;
-	development: boolean;
-}
-
-const configureRoutes = (router: Router) => {
-	router.get("/health", () => ({ status: "ok" }));
-	router.get("/repos/:did", ({ did }) => loadRepo(did));
-	router.get("/repos/:did/records", ({ did, query }) => listRecords(did, query));
-
-	router.post("/repos/:did/index", async ({ did, body }) => {
-		const result = await indexRepo(did, body.cursor);
-		return { indexed: result.records, cursor: result.cursor };
-	});
-};
-
-const options: ServerOptions = {
-	port: Number(process.env.PORT ?? 5555),
-	development: process.env.NODE_ENV !== "production"
-};
-
-const router = createRouter({ logger });
-configureRoutes(router);
-
-serve({
-	...options,
-	fetch: router.fetch,
-	onError: (error) => logger.error({ error }, "request failed")
-});
-`;
-	const codeLineCount = codeContents.trimEnd().split("\n").length;
+	const codeLineCount = codeFileContents.trimEnd().split("\n").length;
 
 	const codeBlob: RepoBlobView = {
 		ref: "main",
@@ -56,7 +23,7 @@ serve({
 		kind: "code",
 		sizeLabel: "1.2 kB",
 		lines: codeLineCount,
-		contents: codeContents,
+		contents: codeFileContents,
 		fileTooLarge: false,
 		defaultView: "code",
 		submodule: null,

@@ -19,6 +19,8 @@
 		textRange
 	} from "#lib/components/lines/highlight.ts";
 	import type { LineMatch } from "#lib/components/lines/search.ts";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import fileCapture from "#lib/bones/repo-pierrefile--type-script-file.bones.json";
 
 	interface Props {
 		// used for the header and to infer the highlighting language
@@ -180,14 +182,7 @@
 		{/if}
 	</diffs-container>
 	{#if waiting}
-		<div aria-hidden="true" class="grid bone-pulse gap-2xs">
-			{#each [66, 48, 84, 53, 72, 46, 79, 59] as width (width)}
-				<div class="flex h-4 gap-sm">
-					<div class="w-8 rounded-sm bg-background-muted"></div>
-					<div class="rounded-sm bg-background-muted" style:width="{width}%"></div>
-				</div>
-			{/each}
-		</div>
+		<Bones capture={fileCapture} />
 	{/if}
 	{#if blame}
 		<BlameOverlay {blame} {hover} />

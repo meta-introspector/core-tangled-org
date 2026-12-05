@@ -22,5 +22,8 @@ describe("PierreFile SSR", () => {
 		const html = await markup(contents);
 		expect(html).not.toContain("shadowrootmode");
 		expect(html).toContain("bone-pulse");
+		expect(html.match(/border-right:1px solid var\(--color-border-default\)/g)).toHaveLength(
+			34
+		);
 	});
 });

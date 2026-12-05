@@ -6,21 +6,16 @@
 	import { pageText, pierreFileOptions } from "#lib/components/repo/pierre.ts";
 	import { textCheck } from "#lib/api/blob.ts";
 	import type { PlayContext } from "#storybook/play.ts";
-
-	const contents = `import { serve } from "#lib/components/repo/server";
-
-// start the knot on the configured port
-export const main = () => {
-	serve({ port: 5555 });
-};
-`;
+	import { codeFileContents } from "#storybook/codeFile.ts";
 
 	// pierre renders into a shadow root, testing library cannot see through
 	const rendersContents = async ({ canvasElement }: PlayContext<"canvasElement">) => {
 		const host = canvasElement.querySelector("diffs-container");
 		await expect(host?.shadowRoot).toBeTruthy();
 		await waitFor(() =>
-			expect(host?.shadowRoot?.textContent).toContain("serve({ port: 5555 })")
+			expect(host?.shadowRoot?.textContent).toContain(
+				'onError: (error) => logger.error({ error }, "request failed")'
+			)
 		);
 		await waitFor(() =>
 			expect(host?.shadowRoot?.querySelector("[data-diffs-header]")).toBeNull()
@@ -73,25 +68,41 @@ export const main = () => {
 		title: "Repo/PierreFile",
 		component: PierreFile,
 		tags: ["autodocs"],
-		args: { name: "main.ts", contents }
+		args: { name: "main.ts", contents: codeFileContents }
 	});
 </script>
 
-<Story name="TypeScript file" play={rendersContents} />
+<script lang="ts">
+	let waitingContents = $state<string | null>(null);
+</script>
+
+<Story
+	name="TypeScript file"
+	parameters={{ bones: { class: "file-skeleton-fixture mx-md bg-background-default" } }}
+	play={rendersContents}
+/>
 
 <Story
 	name="Waiting for file text"
-	args={{ contents: null }}
-	play={async ({ canvasElement }) => {
+	asChild
+	play={async (context) => {
+		const { canvas, canvasElement, userEvent } = context;
 		await waitFor(() => expect(canvasElement.querySelector(".bone-pulse")).toBeVisible());
+		await userEvent.click(canvas.getByRole("button", { name: "Load file text" }));
+		await rendersContents(context);
 	}}
-/>
+>
+	<button type="button" onclick={() => (waitingContents = codeFileContents)}
+		>Load file text</button
+	>
+	<PierreFile name="main.ts" contents={waitingContents} />
+</Story>
 
 <Story
 	name="Wrapped"
 	args={{
 		wrap: true,
-		contents: `${contents}const url = "https://example.com/" + "a-very-long-path-segment-".repeat(8);\n`
+		contents: `${codeFileContents}const url = "https://example.com/" + "a-very-long-path-segment-".repeat(8);\n`
 	}}
 	play={async (context) => {
 		await rendersContents(context);
@@ -123,3 +134,11 @@ export const main = () => {
 		await expect(readBack("notes.txt", "a\r\nb\n", "a\r\nc\n")).rejects.toThrow();
 	}}
 />
+
+<style>
+	/* keep the gutter geometry from the blob navigation capture */
+	:global(.file-skeleton-fixture diffs-container) {
+		--diffs-gap-style: 2px solid var(--diffs-bg);
+		--diffs-scrollbar-gutter-override: 8px;
+	}
+</style>

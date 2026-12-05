@@ -64,6 +64,9 @@
 		"repo-issues-issuethreadview--skeleton-fixture": {
 			"route": "/iframe.html?id=repo-issues-issuethreadview--skeleton-fixture&viewMode=story"
 		},
+		"repo-pierrefile--type-script-file": {
+			"route": "/iframe.html?id=repo-pierrefile--type-script-file&viewMode=story"
+		},
 		"repo-pipelines-pipelinelist--default": {
 			"route": "/iframe.html?id=repo-pipelines-pipelinelist--default&viewMode=story"
 		},
