@@ -447,7 +447,7 @@
             command = pkgs.lib.getExe' fenix.packages.${system}.stable.rustfmt "rustfmt";
             options = ["--edition" "2024"];
             includes = ["*.rs"];
-            excludes = ["**/src/_lex/**" "**/src/gen/**"];
+            excludes = ["**/src/_lex/**" "**/src/gen/**" "**/third_party/**"];
           };
         };
       };

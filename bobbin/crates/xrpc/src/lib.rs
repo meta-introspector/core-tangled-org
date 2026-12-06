@@ -2905,26 +2905,25 @@ async fn list_members(
     ))
 }
 
-fn member_list_item(
-    edges: &Edges,
-    view: RecordView<Member<DefaultStr>>,
-) -> Option<MemberListItem> {
+fn member_list_item(edges: &Edges, view: RecordView<Member<DefaultStr>>) -> Option<MemberListItem> {
     let RecordView { uri, cid, value } = view;
     let subject = rkey_did(&uri)?;
     let org = authority_did(&uri)?;
-    let acceptance = AtUri::from_parts_owned(subject.as_str(), ORG_ACCEPTANCE_KIND, org.as_str())
-        .ok()?;
+    let acceptance =
+        AtUri::from_parts_owned(subject.as_str(), ORG_ACCEPTANCE_KIND, org.as_str()).ok()?;
     let key = EdgeKey::new(
         nsid_static(ORG_ACCEPTANCE_KIND),
         SubjectRef::Did(subject.clone()),
     );
-    edges.has_source(&key, &acceptance).then_some(MemberListItem {
-        subject,
-        created_at: value.created_at,
-        role: value.role,
-        uri,
-        cid,
-    })
+    edges
+        .has_source(&key, &acceptance)
+        .then_some(MemberListItem {
+            subject,
+            created_at: value.created_at,
+            role: value.role,
+            uri,
+            cid,
+        })
 }
 
 async fn list_repos(

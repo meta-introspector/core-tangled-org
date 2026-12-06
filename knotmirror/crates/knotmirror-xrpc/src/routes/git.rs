@@ -945,9 +945,12 @@ pub(crate) async fn merge_commit(
     let statuses = blocking(&state.blocking, job, move || {
         // 3. merge
         let merged = match input.style {
-            merge_commit::MergeCommitStyle::MergeStyleRebase(_style) => {
-                scratch.rebase(source_commit_id, target_commit_id, committer, signing_key.as_deref())
-            }
+            merge_commit::MergeCommitStyle::MergeStyleRebase(_style) => scratch.rebase(
+                source_commit_id,
+                target_commit_id,
+                committer,
+                signing_key.as_deref(),
+            ),
             merge_commit::MergeCommitStyle::MergeStyleMerge(style) => scratch.merge(
                 source_commit_id,
                 target_commit_id,
