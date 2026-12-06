@@ -371,6 +371,7 @@
 								<Input
 									{id}
 									name="title"
+									class="font-mono"
 									required
 									bind:value={title}
 									disabled={save.loading}

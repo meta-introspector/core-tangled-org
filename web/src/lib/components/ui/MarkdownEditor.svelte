@@ -21,11 +21,11 @@
 			compact: {
 				true: {
 					body: "grid-cols-[minmax(0,1fr)_auto] items-end gap-xs",
-					field: "min-w-0 flex-1 typography-paragraph-regular [&_textarea]:px-0 [&_textarea]:py-2xs [&_textarea]:placeholder:text-foreground-muted"
+					field: "min-w-0 flex-1 typography-monospace-regular [&_textarea]:px-0 [&_textarea]:py-2xs [&_textarea]:placeholder:text-foreground-muted"
 				},
 				false: {
 					root: "overflow-hidden transition-colors",
-					field: "typography-paragraph-large"
+					field: "typography-monospace-large"
 				}
 			},
 			layered: {

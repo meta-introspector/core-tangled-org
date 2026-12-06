@@ -149,6 +149,7 @@
 		<Input
 			id="issue-title"
 			name="title"
+			class="font-mono"
 			required
 			placeholder="One-line summary of your issue."
 			bind:value={title}

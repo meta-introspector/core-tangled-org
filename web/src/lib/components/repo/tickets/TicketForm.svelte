@@ -97,7 +97,14 @@
 <form onsubmit={save.run} class="flex flex-col gap-md">
 	<Field label="Title" for="ticket-title">
 		{#snippet children({ id })}
-			<Input {id} name="title" required bind:value={title} disabled={save.loading} />
+			<Input
+				{id}
+				name="title"
+				class="font-mono"
+				required
+				bind:value={title}
+				disabled={save.loading}
+			/>
 		{/snippet}
 	</Field>
 
